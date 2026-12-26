@@ -92,16 +92,24 @@ impl std::fmt::Debug for Computeds {
 /// What `computed(fn)` returns. Calling it reads the value.
 pub(super) struct ComputedHandle {
     id: u64,
-    owner: Computeds,
+    owner: std::sync::Weak<Computeds>,
+}
+
+impl ComputedHandle {
+    fn owner(&self) -> mlua::Result<Arc<Computeds>> {
+        self.owner.upgrade().ok_or_else(|| {
+            mlua::Error::runtime("this computed belongs to a component that has unmounted")
+        })
+    }
 }
 
 impl UserData for ComputedHandle {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_meta_method(MetaMethod::Call, |lua, this, _: mlua::MultiValue| {
-            this.owner.read(lua, this.id)
+            this.owner()?.read(lua, this.id)
         });
         methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
-            Ok(format!("computed {}", this.owner.label(this.id)))
+            Ok(format!("computed {}", this.owner()?.label(this.id)))
         });
     }
 }
@@ -126,20 +134,48 @@ impl ScriptContext {
     }
 
     pub(super) fn install_computed_api(&mut self, globals: &Table) -> Result<(), ScriptError> {
-        let computeds = self
-            .computeds
-            .clone()
-            .expect("computeds are created with _ENV");
+        let computeds = Arc::downgrade(self.computeds.as_ref().expect("computeds installed"));
         globals
             .set(
                 "computed",
                 self.lua()
                     .create_function(move |lua, callback: Function| {
-                        computeds.create(lua, callback)
+                        computeds.upgrade()
+                            .ok_or_else(|| mlua::Error::runtime("computed owner has unmounted"))?
+                            .create(lua, callback)
                     })
                     .map_err(lua_err)?,
             )
             .map_err(lua_err)
+    }
+
+    pub(super) fn install_collection_api(&self, mesh: &Table) -> mlua::Result<()> {
+        // The loader retains mesh through native references. A strong owner
+        // here would keep its entire _ENV alive through that chain.
+        let computeds = Arc::downgrade(self.computeds.as_ref().expect("computeds installed"));
+        let create = self.lua().create_function(move |lua, callback: Function| {
+            let computeds = computeds.upgrade()
+                .ok_or_else(|| mlua::Error::runtime("collection owner has unmounted"))?;
+            let handle = computeds.create(lua, callback)?;
+            let id = handle.id;
+            let graph = Arc::clone(&computeds.graph);
+            let invalidate = lua.create_function(move |_, ()| {
+                let mut graph = graph.lock().unwrap();
+                if !graph.computing.is_empty() {
+                    return Err(mlua::Error::runtime("cannot edit a collection inside computed"));
+                }
+                let node = graph.nodes.get_mut(&id).ok_or_else(|| {
+                    mlua::Error::runtime("this collection belongs to a reloaded component")
+                })?;
+                node.dirty = true;
+                Ok(())
+            })?;
+            Ok((handle, invalidate))
+        })?;
+        let collection = crate::policy::load_cached(self.lua(), include_str!("collection.luau"))
+            .set_name("=mesh.collection")
+            .call::<Function>(create)?;
+        mesh.set("collection", collection)
     }
 
     /// Publish each computed global whose value changed since it was last
@@ -247,12 +283,12 @@ impl ScriptContext {
     }
 
     pub(super) fn has_computeds(&self) -> bool {
-        self.computeds.as_ref().is_some_and(Computeds::is_active) || !self.computed_errors.is_empty()
+        self.computeds.as_deref().is_some_and(Computeds::is_active) || !self.computed_errors.is_empty()
     }
 
     pub(super) fn computed_globals_stale(&self) -> bool {
         self.computeds
-            .as_ref()
+            .as_deref()
             .is_some_and(Computeds::globals_unpublished)
     }
 
@@ -266,7 +302,7 @@ impl ScriptContext {
 }
 
 impl Computeds {
-    fn create(&self, lua: &Lua, callback: Function) -> mlua::Result<ComputedHandle> {
+    fn create(self: &Arc<Self>, lua: &Lua, callback: Function) -> mlua::Result<ComputedHandle> {
         let info = callback.info();
         let label = match (info.short_src, info.line_defined) {
             (Some(source), Some(line)) => format!("at {source}:{line}"),
@@ -297,7 +333,7 @@ impl Computeds {
         );
         Ok(ComputedHandle {
             id,
-            owner: self.clone(),
+            owner: Arc::downgrade(self),
         })
     }
 
@@ -345,7 +381,8 @@ impl Computeds {
     /// The id of `value` when it is a handle this component created.
     pub(super) fn handle_id(&self, value: &LuaValue) -> Option<mlua::Result<u64>> {
         let handle = value.as_userdata()?.borrow::<ComputedHandle>().ok()?;
-        Some(if Arc::ptr_eq(&handle.owner.graph, &self.graph) {
+        let local = handle.owner.upgrade().is_some_and(|owner| Arc::ptr_eq(&owner.graph, &self.graph));
+        Some(if local {
             Ok(handle.id)
         } else {
             Err(mlua::Error::runtime(

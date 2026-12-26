@@ -27,6 +27,16 @@ impl ControlPlaneLock {
     }
 
     pub fn acquire(directory: &Path) -> io::Result<Self> {
+        Self::open(directory, false)
+    }
+
+    /// Attempt exclusive acquisition without waiting. Contention returns
+    /// [`io::ErrorKind::WouldBlock`] so a worker can check for cancellation.
+    pub fn try_acquire(directory: &Path) -> io::Result<Self> {
+        Self::open(directory, true)
+    }
+
+    fn open(directory: &Path, nonblocking: bool) -> io::Result<Self> {
         fs::create_dir_all(directory)?;
         let path = directory.join(CONTROL_PLANE_LOCK_FILE);
         let mut options = OpenOptions::new();
@@ -43,8 +53,13 @@ impl ControlPlaneLock {
             ));
         }
         #[cfg(unix)]
-        if unsafe { libc::flock(std::os::fd::AsRawFd::as_raw_fd(&file), libc::LOCK_EX) } != 0 {
-            return Err(io::Error::last_os_error());
+        {
+            use std::os::fd::AsRawFd;
+            let mode = libc::LOCK_EX | if nonblocking { libc::LOCK_NB } else { 0 };
+            // SAFETY: the lock file remains owned until this guard drops.
+            if unsafe { libc::flock(file.as_raw_fd(), mode) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
         }
         Ok(Self {
             file,

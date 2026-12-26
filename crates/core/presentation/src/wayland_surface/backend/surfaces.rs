@@ -6,6 +6,9 @@ use std::sync::Arc;
 
 impl WaylandSurfaceBackend {
     pub fn new() -> Result<Self, PresentationError> {
+        // An inherited socket may belong to a nested compositor different
+        // from WAYLAND_DISPLAY and can be consumed only once.
+        let reconnectable = std::env::var_os("WAYLAND_SOCKET").is_none();
         let conn = Connection::connect_to_env()
             .map_err(|e| PresentationError::WaylandConnect(format!("connect_to_env: {e}")))?;
         let (globals, event_queue) = registry_queue_init::<State>(&conn)
@@ -62,6 +65,7 @@ impl WaylandSurfaceBackend {
         let dmabuf = DmabufProtocol::bind(&globals, &qh);
 
         let state = State {
+            transfers: transfer::Transfers::bind(&globals, &qh),
             registry_state,
             output_state,
             output_sizes: Default::default(),
@@ -75,6 +79,7 @@ impl WaylandSurfaceBackend {
             focus_grab_manager,
             viewporter,
             presentation,
+            presentation_clock: None,
             presentation_samples: std::collections::VecDeque::new(),
             idle_notifier,
             idle_notifications: HashMap::new(),
@@ -121,6 +126,7 @@ impl WaylandSurfaceBackend {
             _conn: conn,
             event_queue,
             state,
+            shortcuts: crate::global_shortcuts::GlobalShortcuts::new(&globals, reconnectable),
             dispatched_since_input_poll: false,
             namespace_suffix: String::new(),
             #[cfg(feature = "gpu")]

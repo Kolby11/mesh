@@ -479,22 +479,6 @@ impl<'a> StyleResolver<'a> {
         }
     }
 
-    #[cfg(test)]
-    pub(super) fn resolve_embedded_references_cached(
-        &self,
-        value: &str,
-        variables: &StyleVariables,
-        strict_animation_tokens: bool,
-    ) -> Result<String, String> {
-        let mut context = ResolutionContext::default();
-        self.resolve_embedded_references_cached_context(
-            value,
-            variables,
-            strict_animation_tokens,
-            &mut context,
-        )
-    }
-
     pub(super) fn resolve_embedded_references_cached_context(
         &self,
         value: &str,

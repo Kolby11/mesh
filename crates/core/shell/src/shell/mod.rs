@@ -8,7 +8,7 @@ use mesh_core_debug::{
     InterfaceEntry, ModuleEntry, ProviderEntry,
 };
 use mesh_core_diagnostics::DiagnosticsCollector;
-use mesh_core_locale::{LocaleEngine, LocaleSnapshot};
+use mesh_core_locale::LocaleEngine;
 use mesh_core_module::DependencyGraphError;
 use mesh_core_module::lifecycle::{ModuleInstance, ModuleState};
 use mesh_core_module::package::{
@@ -86,6 +86,7 @@ pub(super) use mesh_core_frontend_runtime::locale::{
 
 mod accessibility;
 mod auth_agent;
+mod capture;
 mod automation;
 mod backend;
 use mesh_core_frontend_runtime::component;
@@ -827,6 +828,7 @@ pub struct Shell {
     /// The `(graph epoch, locale revision)` the latest `mesh.packages`
     /// snapshot was built from; its module details resolve labels and prop
     /// schemas against both.
+    package_jobs: package::PackageJobs,
     packages_state_inputs: Option<(u64, u64, Option<u32>)>,
     profile_summaries: profile_summaries::ProfileSummaries,
     /// A service update was delivered since hidden surfaces last ran their
@@ -888,6 +890,7 @@ pub struct Shell {
     graph_epoch: u64,
     graph_load_ticket: u64,
     pending_profile_file_reconciliation: bool,
+    composition_editor: profile::editor::Editor,
     active_profile_authoring: Option<(String, serde_json::Value)>,
     pending_control_plane_commit: Option<runtime::PendingControlPlaneCommit>,
     pending_profile_write: Option<runtime::PendingProfileWrite>,
@@ -955,6 +958,7 @@ pub struct Shell {
     session_lock_published: Option<(u64, bool)>,
     /// Core authority for `mesh.auth-agent`.
     auth_agent: auth_agent::AuthAgent,
+    capture: capture::Capture,
     auth_agent_host: auth_agent::AuthAgentHost,
     /// Password lengths last written into protected surfaces' fields.
     secret_lengths_shown: HashMap<SurfaceId, usize>,
@@ -967,6 +971,7 @@ pub struct Shell {
 
 impl Drop for Shell {
     fn drop(&mut self) {
+        self.package_jobs.cancel_all();
         self.unmount_components();
         self.backend_respawn = None;
         for task in self.backend_restart_tasks.drain(..) {

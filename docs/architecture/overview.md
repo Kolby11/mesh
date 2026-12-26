@@ -172,7 +172,10 @@ Taffy pass. CSS box-geometry transitions only supply its timing. Moves under 8 p
 land at once on a surface without input in the last second. Painted rects
 feed paint alone: those nodes skip semantic projection and keep their retained
 style and attribute fingerprints, and a box that only moved replays its
-scene recording under a translation instead of recording again. Samples snap
+scene recording under a translation instead of recording again. Broad geometry
+updates retain material batch summaries when preorder, paths, emitted slots,
+material signatures and barriers all match. They refresh coordinate spaces and
+scroll viewports for later sparse updates. Samples snap
 to device pixels, so a frame that moves no pixel changes no node and presents
 nothing, and element metrics, which report the final layout, are republished
 only when it or a scroll offset changes. A promoted

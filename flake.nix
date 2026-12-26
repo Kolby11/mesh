@@ -47,6 +47,17 @@
           # installs outside the store.
           LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath runtimeLibs + ":/run/opengl-driver/lib";
 
+          # Only the component test process uses this font inventory.
+          MESH_TEST_FONTCONFIG_FILE = pkgs.writeText "mesh-test-fonts.conf" ''
+            <?xml version="1.0"?>
+            <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+            <fontconfig>
+              <dir>${pkgs.dejavu_fonts}/share/fonts</dir>
+              <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
+              <cachedir prefix="xdg">fontconfig</cachedir>
+            </fontconfig>
+          '';
+
           shellHook = ''
             echo "MESH dev shell ready"
             echo "Run: cargo run --release -p mesh-tools-cli --bin mesh-shell -- start"

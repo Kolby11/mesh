@@ -55,6 +55,12 @@ pub(super) fn validate_known_attribute_value(
     value: &str,
 ) -> Option<ElementDiagnostic> {
     match (tag, name) {
+        (_, "drop-type") if !matches!(value, "text" | "files") => Some(invalid_attr(
+            tag,
+            name,
+            "unknown drag payload type",
+            "Use text or files.",
+        )),
         (_, "focus-scope" | "modal") => validate_bool_attribute(tag, name, value),
         ("grid", "columns" | "rows") => validate_grid_tracks(tag, name, value),
         ("progress", "min" | "max" | "value") => validate_number_attribute(tag, name, value),
@@ -252,7 +258,7 @@ pub fn validate_element_event(tag: &str, event_name: &str) -> Option<ElementDiag
             action: "Use a canonical lowercase MESH element tag or a component tag.".into(),
         });
     };
-    if contract.events.iter().any(|event| event.name == event_name) {
+    if event_name == "drop" || contract.events.iter().any(|event| event.name == event_name) {
         return None;
     }
 

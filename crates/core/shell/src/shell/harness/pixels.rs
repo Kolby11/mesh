@@ -31,6 +31,10 @@ impl Image {
         let mut reader = decoder
             .read_info()
             .map_err(|error| failed(error.to_string()))?;
+        let header = reader.info();
+        if u64::from(header.width) * u64::from(header.height) > 32 * 1024 * 1024 {
+            return Err(failed("reference exceeds 32 megapixels".into()));
+        }
         let mut buffer = vec![0; reader.output_buffer_size()];
         let info = reader
             .next_frame(&mut buffer)
@@ -56,8 +60,9 @@ impl Image {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|error| failed(error.to_string()))?;
         }
-        let file = std::fs::File::create(path).map_err(|error| failed(error.to_string()))?;
-        let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), self.width, self.height);
+        let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))
+            .map_err(|error| failed(error.to_string()))?;
+        let mut encoder = png::Encoder::new(&mut file, self.width, self.height);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
         let mut writer = encoder
@@ -65,7 +70,10 @@ impl Image {
             .map_err(|error| failed(error.to_string()))?;
         writer
             .write_image_data(&self.rgba)
-            .map_err(|error| failed(error.to_string()))
+            .map_err(|error| failed(error.to_string()))?;
+        writer.finish().map_err(|error| failed(error.to_string()))?;
+        file.persist(path).map_err(|error| failed(error.to_string()))?;
+        Ok(())
     }
 
     /// Compare channel by channel; `None` when the sizes differ.

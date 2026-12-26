@@ -9,9 +9,10 @@ license.workspace = true
 allocation-profiling = ["mesh-core-debug/allocation-profiling"]
 gpu = ["mesh-core-presentation/gpu"]
 # `mesh_core_shell::harness::ComponentHarness` and the `mesh-shell test` runner.
-harness = ["mesh-core-scripting/manual-clock", "dep:mlua", "dep:tempfile", "dep:png"]
+harness = ["mesh-core-scripting/manual-clock", "dep:mlua", "dep:tempfile", "dep:png", "dep:mesh-core-files"]
 
 [dependencies]
+mesh-core-files = { workspace = true, optional = true }
 mesh-core-animation = { workspace = true }
 mesh-core-module = { workspace = true }
 mesh-core-capability = { workspace = true }
@@ -50,7 +51,9 @@ slotmap = { workspace = true }
 smallvec = "1"
 rayon = { workspace = true }
 
-# The authentication agent is a D-Bus service polkitd calls.
+# The portal and polkit calls use the shell runtime.
+futures-util = "0.3"
+pipewire = "0.10"
 zbus = { version = "~5.12.0", default-features = false, features = ["tokio"] }
 # PAM is loaded with dlopen and the session user read with getpwuid.
 libc = { workspace = true }
@@ -64,7 +67,11 @@ png = { version = "0.17", optional = true }
 name = "atspi_publication"
 required-features = ["harness"]
 
+[build-dependencies]
+pkg-config = "0.3"
+
 [dev-dependencies]
+mesh-core-files.workspace = true
 accesskit = { workspace = true }
 accesskit_consumer = { workspace = true }
 mesh-core-frontend-runtime = { workspace = true, features = ["test-support"] }

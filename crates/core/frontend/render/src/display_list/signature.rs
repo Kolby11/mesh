@@ -2,8 +2,6 @@ use mesh_core_elements::Prop;
 use std::hash::{Hash, Hasher};
 use std::path::Path;
 
-#[cfg(test)]
-use mesh_core_elements::BoxShadow;
 use mesh_core_elements::style::{BackgroundPaint, Color, GradientGeometry};
 use mesh_core_elements::{AffineTransform, LayoutRect, TextShadow, WidgetNode};
 
@@ -171,54 +169,6 @@ pub(super) fn primitive_signature_for_paint(paint: &PaintInput, slot: DisplayPri
     paint.signature_for_slot(slot)
 }
 
-#[cfg(test)]
-pub(super) fn hash_paint_content_attributes(
-    node: &WidgetNode,
-    hasher: &mut DisplaySignatureHasher,
-) {
-    match node.tag.as_str() {
-        "text" => {
-            hash_attribute(node, Prop::Content, hasher);
-            hash_attribute(node, Prop::Text, hasher);
-            hash_attribute(node, Prop::TextPath, hasher);
-            hash_attribute(node, Prop::ViewBox, hasher);
-            node.text_selection.hash(hasher);
-        }
-        "input" => {
-            hash_attribute(node, Prop::Value, hasher);
-            hash_attribute(node, Prop::Placeholder, hasher);
-            hash_attribute(node, Prop::Type, hasher);
-            node.state
-                .contains(mesh_core_elements::NodeState::FOCUSED)
-                .hash(hasher);
-            node.input_preedit.hash(hasher);
-        }
-        "icon" | "image" => {
-            hash_attribute(node, Prop::Src, hasher);
-            hash_attribute(node, Prop::Name, hasher);
-            hash_attribute(node, Prop::Size, hasher);
-        }
-        "shape" => {
-            hash_attribute(node, Prop::Type, hasher);
-            hash_attribute(node, Prop::Start, hasher);
-            hash_attribute(node, Prop::End, hasher);
-            hash_attribute(node, Prop::Inner, hasher);
-            hash_attribute(node, Prop::Points, hasher);
-            hash_attribute(node, Prop::D, hasher);
-            hash_attribute(node, Prop::FillRule, hasher);
-            hash_attribute(node, Prop::PathFill, hasher);
-            hash_attribute(node, Prop::ViewBox, hasher);
-            hash_attribute(node, Prop::ClipChildren, hasher);
-            hash_attribute(node, Prop::Values, hasher);
-            hash_attribute(node, Prop::Min, hasher);
-            node.computed_style.border_width.top.to_bits().hash(hasher);
-            let style = &node.computed_style;
-            style.column_gap.unwrap_or(style.gap).to_bits().hash(hasher);
-        }
-        _ => super::paint_node::indicator_mark(node).hash(hasher),
-    }
-}
-
 pub(super) fn batch_signature(node: &WidgetNode, slot: DisplayPrimitiveSlot) -> u64 {
     let mut hasher = DisplaySignatureHasher::default();
     slot.hash(&mut hasher);
@@ -324,19 +274,6 @@ pub(super) fn hash_color(color: Color, hasher: &mut DisplaySignatureHasher) {
     color.a.hash(hasher);
 }
 
-#[cfg(test)]
-pub(super) fn hash_box_shadow(shadow: BoxShadow, hasher: &mut DisplaySignatureHasher) {
-    shadow.offset_x.to_bits().hash(hasher);
-    shadow.offset_y.to_bits().hash(hasher);
-    shadow.blur_radius.to_bits().hash(hasher);
-    shadow.spread_radius.to_bits().hash(hasher);
-    shadow.color.r.hash(hasher);
-    shadow.color.g.hash(hasher);
-    shadow.color.b.hash(hasher);
-    shadow.color.a.hash(hasher);
-    shadow.inset.hash(hasher);
-}
-
 pub(super) fn hash_background_paint(paint: &BackgroundPaint, hasher: &mut DisplaySignatureHasher) {
     match paint {
         BackgroundPaint::None => 0_u8.hash(hasher),
@@ -394,12 +331,6 @@ pub(super) fn hash_background_paint(paint: &BackgroundPaint, hasher: &mut Displa
             }
         }
     }
-}
-
-#[cfg(test)]
-pub(super) fn hash_attribute(node: &WidgetNode, key: Prop, hasher: &mut DisplaySignatureHasher) {
-    key.hash(hasher);
-    node.attributes.get(key).hash(hasher);
 }
 
 pub(super) fn batch_barrier(

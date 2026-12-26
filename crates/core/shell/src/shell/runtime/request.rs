@@ -963,8 +963,29 @@ impl Shell {
         });
     }
 
+    pub(in crate::shell) fn capture_user_gesture(&self, root: &str, module: &str) -> bool {
+        self.user_activation.as_ref().is_some_and(|activation| {
+            activation.at.elapsed() <= USER_ACTIVATION_WINDOW
+                && matches!(&activation.source, UserActivationSource::Surface(surface) if surface == root)
+        }) && self.effect_scheduler.active_context().is_some_and(|context| {
+            context.source.module_id == module && context.source.runtime_id == root
+                && context.source.generation == self.activation_generation
+        })
+    }
+
+    pub(super) fn clear_surface_activation(&mut self, surface_id: &str) {
+        if matches!(
+            self.user_activation.as_ref().map(|activation| &activation.source),
+            Some(UserActivationSource::Surface(source)) if source == surface_id
+        ) {
+            self.user_activation = None;
+        }
+    }
+
     /// Drop queued effects issued by one runtime, answering their calls.
     pub(in crate::shell) fn discard_runtime_effects(&mut self, runtime_id: &str) {
+        self.clear_surface_activation(runtime_id);
+        self.retire_capture_for(runtime_id);
         self.effect_scheduler
             .lift_quarantine(|source| source.runtime_id == runtime_id);
         for call_id in self.effect_scheduler.discard_runtime(runtime_id) {
@@ -985,6 +1006,9 @@ impl Shell {
         operation: ProfileWriteOperation,
         result: Result<DurableProfileWriteResult, String>,
     ) -> VecDeque<SourcedRequest> {
+        if let ProfileWriteOperation::Composition { profile_id, ack } = operation {
+            return self.finish_composition_write(profile_id, ack, result);
+        }
         let result = match result {
             Ok(result) => result,
             Err(error) => {
@@ -1010,6 +1034,9 @@ impl Shell {
             }
         };
         match operation {
+            ProfileWriteOperation::Composition { .. } | ProfileWriteOperation::Package => {
+                unreachable!("transactional writes need activation")
+            }
             ProfileWriteOperation::NodeSlot {
                 profile_id,
                 apply_switch,
@@ -2165,12 +2192,14 @@ impl Shell {
                 available_only,
                 allow_elevated,
                 allow_high,
+                review_id,
             } => self.apply_install_module(
                 &source,
                 profile_id.as_deref(),
                 available_only,
                 allow_elevated,
                 allow_high,
+                review_id,
             ),
             CoreRequest::UninstallModule { module_id, force } => {
                 self.apply_uninstall_module(&module_id, force)
@@ -2214,6 +2243,11 @@ impl Shell {
                 vec![(root_instance, slot, Some(nodes))],
                 &expected_generation,
             ),
+            CoreRequest::ApplyRoots {
+                profile_id,
+                roots,
+                expected_generation,
+            } => self.apply_root_edits(&profile_id, roots, &expected_generation),
             CoreRequest::ApplyNodeSlots {
                 profile_id,
                 slots,
@@ -2520,6 +2554,12 @@ impl Shell {
             self.apply_diagnostics_command(command, payload)
         } else if interface == mesh_core_frontend_shell_adapter::AUTOMATION_INTERFACE {
             self.apply_automation_command(command, payload, source_module_id)
+        } else if interface == "mesh.composition" && command == "edit" {
+            self.composition_edit_request(payload, call_id.raw())
+        } else if interface == "mesh.packages" && matches!(command, "search" | "info" | "plan_install") {
+            self.query_packages(command, payload, call_id.raw())
+        } else if interface == "mesh.capture" {
+            self.apply_capture_command(command, source_module_id, call_id.raw())
         } else if interface == mesh_core_frontend_shell_adapter::AUTH_AGENT_INTERFACE {
             self.apply_auth_agent_command(command, payload, source_module_id)
         } else if let Some(request) = core_request {
@@ -2793,6 +2833,9 @@ impl Shell {
             return;
         }
 
+        if route.interface == "mesh.packages" {
+            self.cancel_package_job(call_id);
+        }
         let mut removed_from_throttle = false;
         let mut empty_throttle_keys = Vec::new();
         for (key, state) in &mut self.command_throttle {
@@ -4151,6 +4194,7 @@ fn core_service_request(
                 .get("allow_elevated")
                 .and_then(|value| value.as_bool())
                 .unwrap_or(false),
+            review_id: optional_text("review_id"),
             allow_high: payload
                 .get("allow_high")
                 .and_then(|value| value.as_bool())
@@ -4176,6 +4220,11 @@ fn core_service_request(
             root_instance: text("root_instance")?,
             slot: text("slot")?,
             nodes: payload.get("nodes")?.clone(),
+            expected_generation: text("expected_generation")?,
+        }),
+        ("mesh.composition", "apply_roots") => Some(CoreRequest::ApplyRoots {
+            profile_id: text("profile_id")?,
+            roots: payload.get("roots")?.clone(),
             expected_generation: text("expected_generation")?,
         }),
         ("mesh.composition", "apply_node_slots") => Some(CoreRequest::ApplyNodeSlots {
@@ -4245,6 +4294,7 @@ fn profiling_trigger_for_request(request: &CoreRequest) -> &'static str {
         CoreRequest::SetReducedMotion { .. } => "set_reduced_motion",
         CoreRequest::SetAuthAgentEnabled { .. } => "set_auth_agent_enabled",
         CoreRequest::ApplyNodeSlot { .. } => "apply_node_slot",
+        CoreRequest::ApplyRoots { .. } => "apply_roots",
         CoreRequest::ApplyNodeSlots { .. } => "apply_node_slots",
         CoreRequest::ResetNodeSlot { .. } => "reset_node_slot",
         CoreRequest::UnsetModuleProp { .. } => "unset_module_prop",
@@ -4373,6 +4423,63 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_non_focusing_ipc_action_cannot_inherit_a_click_for_capture() {
+        use mesh_core_frontend_runtime::component::testing::{
+            declare_action, test_frontend_component,
+        };
+        use mesh_core_presentation::{PRIMARY_POINTER_BUTTON, WindowEvent};
+
+        let mut component = test_frontend_component(
+            r#"<template><box /></template>
+            <script lang="luau">function run() return false end</script>"#,
+        );
+        declare_action(&mut component, "run", "run");
+        let mut shell = Shell::new();
+        shell.presentation_engine =
+            mesh_core_presentation::PresentationEngine::testing_with_popup_support(false);
+        let origin = shell
+            .register_mounted_component(Box::new(component))
+            .effect_origin();
+        let root = &origin.runtime_id;
+        let click = |shell: &mut Shell| {
+            shell
+                .presentation_engine
+                .testing_push_event(WindowEvent::PointerButton {
+                    surface_id: root.as_str().into(),
+                    x: 1.0,
+                    y: 1.0,
+                    button: PRIMARY_POINTER_BUTTON,
+                    pressed: true,
+                });
+            shell.dispatch_wayland().unwrap();
+        };
+        let may_capture = |shell: &mut Shell| {
+            let source = shell.effect_source_for_origin(origin.clone());
+            shell.effect_scheduler.set_active_context(EffectContext {
+                source,
+                transaction_id: 1,
+                depth: 0,
+            });
+            let allowed = shell.capture_user_gesture(root, &origin.module_id);
+            shell.effect_scheduler.clear_active_context();
+            allowed
+        };
+        click(&mut shell);
+        assert!(may_capture(&mut shell));
+        let (response, _) = shell.apply_ipc_action(root, "run").unwrap();
+        assert!(matches!(
+            response,
+            crate::shell::types::IpcActionResponse::Invoked { .. }
+        ));
+        assert!(shell.user_activation.is_none());
+        assert!(!may_capture(&mut shell));
+        click(&mut shell);
+        assert!(may_capture(&mut shell));
+        shell.discard_runtime_effects(root);
+        assert!(!may_capture(&mut shell));
+    }
+
+    #[test]
     fn composition_slot_commands_become_typed_requests() {
         let apply = core_service_request(
             "mesh.composition",
@@ -4434,6 +4541,21 @@ mod tests {
     }
 
     #[test]
+    fn root_edits_require_the_profile_and_generation() {
+        let edits = serde_json::json!([{"instance":"@example/panel#dock", "active":true}]);
+        let mut payload = serde_json::json!({
+            "profile_id":"desktop", "expected_generation":"g1", "roots":edits
+        });
+        assert!(matches!(
+            core_service_request("mesh.composition", "apply_roots", &payload),
+            Some(CoreRequest::ApplyRoots { profile_id, roots, expected_generation })
+                if profile_id == "desktop" && roots == edits && expected_generation == "g1"
+        ));
+        payload["expected_generation"] = serde_json::Value::Null;
+        assert!(core_service_request("mesh.composition", "apply_roots", &payload).is_none());
+    }
+
+    #[test]
     fn package_install_and_uninstall_commands_become_typed_requests() {
         let install = core_service_request(
             "mesh.packages",
@@ -4455,6 +4577,7 @@ mod tests {
                 available_only: true,
                 allow_elevated: true,
                 allow_high: false,
+                review_id: None,
             } if source == "/tmp/example-module" && profile_id == "desktop"
         ));
 

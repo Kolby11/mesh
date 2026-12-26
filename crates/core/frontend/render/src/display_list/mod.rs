@@ -789,7 +789,16 @@ impl RetainedDisplayList {
             if !(patch_batch_index && batch_index.patch(entry_node_ids, &self.entries)) {
                 batch_index.rebuild(root, offset_x, offset_y, &self.entries);
             }
-        } else {
+        } else if dirty_summary.geometry == 0
+            || self.entries.len() != next.len()
+            || !next.iter().all(|(key, entry)| {
+                self.entries.get(key).is_some_and(|previous| {
+                    previous.batch_signature == entry.batch_signature
+                        && previous.barrier == entry.barrier
+                })
+            })
+            || !batch_index.refresh_geometry(root, offset_x, offset_y)
+        {
             batch_index.rebuild(root, offset_x, offset_y, &next);
         }
         let batch_metrics = batch_index.metrics();

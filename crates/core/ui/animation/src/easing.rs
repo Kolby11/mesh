@@ -81,7 +81,10 @@ fn spring_eval(t: f32, stiffness: f32, damping: f32, mass: f32) -> f32 {
         1.0 - (-omega * time).exp() * (1.0 + omega * time)
     } else {
         let root = (zeta * zeta - 1.0).sqrt();
-        let (fast, slow) = (omega * (zeta + root), omega * (zeta - root));
+        // The two normalized rates multiply to one. Subtracting nearly
+        // equal terms rounds the slow rate to zero for heavy damping.
+        let rate = zeta + root;
+        let (fast, slow) = (omega * rate, omega / rate);
         let settle = SETTLE / slow;
         let time = t as f64 * settle;
         1.0 - (fast * (-slow * time).exp() - slow * (-fast * time).exp()) / (fast - slow)
@@ -193,12 +196,19 @@ fn solve_curve_x(target_x: f32, x1: f32, x2: f32) -> f32 {
 mod tests {
     #[test]
     fn springs_start_at_rest_settle_at_one_and_overshoot_only_when_underdamped() {
-        for (stiffness, damping) in [(120.0, 22.0), (300.0, 10.0), (100.0, 20.0), (50.0, 40.0)] {
+        for (stiffness, damping) in [
+            (120.0, 22.0),
+            (300.0, 10.0),
+            (100.0, 20.0),
+            (50.0, 40.0),
+            (1.0, 1_000_000_000.0),
+        ] {
             let curve = Easing::Spring(stiffness, damping, 1.0);
             assert!(apply_easing(curve, 0.0).abs() < 1e-6);
             assert_eq!(apply_easing(curve, 1.0), 1.0);
             assert!((apply_easing(curve, 0.999) - 1.0).abs() < 0.01);
             let samples: Vec<f32> = (0..=200).map(|i| apply_easing(curve, i as f32 / 200.0)).collect();
+            assert!(samples.iter().all(|sample| sample.is_finite()));
             let peak = samples.iter().cloned().fold(f32::MIN, f32::max);
             let underdamped = damping * damping < 4.0 * stiffness;
             assert_eq!(peak > 1.001, underdamped, "spring({stiffness}, {damping}) peak {peak}");

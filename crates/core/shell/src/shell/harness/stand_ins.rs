@@ -28,6 +28,7 @@ pub struct RecordedSurfaceRequest {
 /// itself, so a component can be exercised without its backend providers.
 #[derive(Debug, Default)]
 pub struct ServiceStandIns {
+    pub(super) seeded: std::collections::HashSet<String>,
     calls: Vec<RecordedServiceCall>,
     replies: HashMap<(String, String), serde_json::Value>,
     surface_requests: Vec<RecordedSurfaceRequest>,
@@ -122,18 +123,18 @@ impl ServiceStandIns {
 
 impl crate::shell::Shell {
     /// Whether a call to `interface` goes to the installed stand-ins: only in
-    /// a harness, and never for an interface the shell provides itself. The
-    /// exceptions are the authentication agent, which no request can reach here,
-    /// and automation, whose state comes from other programs: only a stand-in
-    /// can give their dialogs something to draw.
+    /// a harness. Shell authorities remain real unless the test supplied
+    /// a fixture or the interface represents a request from outside MESH.
     pub(in crate::shell) fn stands_in_for(&self, interface: &str) -> bool {
         use mesh_core_frontend_shell_adapter::{AUTH_AGENT_INTERFACE, AUTOMATION_INTERFACE};
-        self.service_stand_ins.is_some()
-            && (matches!(interface, AUTH_AGENT_INTERFACE | AUTOMATION_INTERFACE)
+        self.service_stand_ins.as_ref().is_some_and(|stubs| {
+            stubs.seeded.contains(interface)
+                || matches!(interface, AUTH_AGENT_INTERFACE | AUTOMATION_INTERFACE)
                 || self
                     .builtin_interface_catalog
                     .resolve(interface, None)
                     .contract
-                    .is_none())
+                    .is_none()
+        })
     }
 }

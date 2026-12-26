@@ -397,3 +397,109 @@ end
     assert_eq!(context_budget.aggregate_in_use(), 0);
     assert_eq!(realm_budget.aggregate_in_use(), realm_before);
 }
+
+#[test]
+fn typed_module_events_check_every_field_and_deliver_an_immutable_copy() {
+    let mut ctx = ScriptContext::new("@mesh/test", CapabilitySet::default()).unwrap();
+    ctx.load_script(
+        r#"
+local selected = module.event("Selected", { id = "int", tags = "string[]", label = "string?" })
+assert(module.events.Selected == selected)
+assert(not pcall(module.event, "Selected", {}))
+assert(not pcall(module.event, "Invalid", { value = "UnknownType" }))
+assert(not pcall(module.event, "bad.name", {}))
+calls = 0
+function init()
+    local off = selected:on(function(event)
+        calls += 1
+        immutable = not pcall(function() event.tags[1] = "changed" end)
+        received = event.id
+    end)
+    assert(not pcall(selected.emit, selected, { id = 1 }))
+    assert(not pcall(selected.emit, selected, { id = 1, tags = { "hi", 2 } }))
+    assert(not pcall(selected.emit, selected, { id = 1, tags = {}, extra = true }))
+    assert(not pcall(selected.emit, selected, { id = "1", tags = {} }))
+    local original = { id = 2, tags = { "x" } }
+    module.events.Selected:fire(original)
+    original.tags[1] = "after"
+    off()
+    selected:emit({ id = 3, tags = {}, label = "ok" })
+end
+"#,
+    )
+    .unwrap();
+    ctx.call_init().unwrap();
+    assert_eq!(ctx.state.get("calls"), Some(serde_json::json!(1)));
+    assert_eq!(ctx.state.get("received"), Some(serde_json::json!(2)));
+    assert_eq!(ctx.state.get("immutable"), Some(serde_json::json!(true)));
+}
+
+#[test]
+fn reload_and_failed_setup_expire_tasks_and_event_callbacks() {
+    let mut ctx = ScriptContext::new("@mesh/test", CapabilitySet::default()).unwrap();
+    let setup = r#"
+local selected = module.event("Selected", { id = "int" })
+selected:on(function() count += 1 end)
+task.delay(0, function() error("expired task ran") end)
+"#;
+    ctx.load_script(setup).unwrap();
+    assert_eq!(ctx.pending_task_count(), 1);
+    let error = ctx.load_script(&format!("{setup}\nerror('abort')")).unwrap_err();
+    assert!(error.to_string().contains("abort"), "{error}");
+    assert_eq!(ctx.pending_task_count(), 0);
+    ctx.load_script(
+        r#"
+count = 0
+local selected = module.event("Selected", { id = "int" })
+selected:on(function() count += 1 end)
+selected:fire({id = 1})
+"#,
+    )
+    .unwrap();
+    assert_eq!(ctx.state.get("count"), Some(serde_json::json!(1)));
+}
+
+#[test]
+fn delivery_before_subscription_does_not_create_an_untracked_channel() {
+    let mut ctx = ScriptContext::new(
+        "@mesh/test",
+        CapabilitySet::from_ids(["service.audio.read"]),
+    )
+    .unwrap();
+    ctx.set_interface_catalog(audio_catalog());
+    ctx.load_script(
+        r#"
+function listen()
+    local audio = require("mesh.audio@>=1.0")
+    audio.VolumeChanged:on(function(event) level = event.level end)
+end
+"#,
+    )
+    .unwrap();
+    ctx.emit_interface_event("audio", "VolumeChanged", &serde_json::json!({"level":2})).unwrap();
+    ctx.call_handler("listen", &[]).unwrap();
+    assert!(ctx.subscribed_interface_events()["audio"].contains("VolumeChanged"));
+    ctx.emit_interface_event("audio", "VolumeChanged", &serde_json::json!({"level":3})).unwrap();
+    assert_eq!(ctx.state.get("level"), Some(serde_json::json!(3)));
+}
+
+#[test]
+fn dropping_a_context_releases_a_self_referencing_event_subscriber() {
+    let lua = crate::pool::thread_vm();
+    let weak = lua.create_table().unwrap();
+    weak.set_metatable(Some(lua.create_table_from([("__mode", "v")]).unwrap())).unwrap();
+    let mut ctx = ScriptContext::new("@mesh/test", CapabilitySet::default()).unwrap();
+    ctx.load_script(
+        r#"
+marker = {}
+local retained = marker
+local channel = module.event("Changed", {})
+channel:on(function() retained.channel = channel end)
+"#,
+    )
+    .unwrap();
+    weak.raw_set(1, ctx.environment_for_test().raw_get::<mlua::Table>("marker").unwrap()).unwrap();
+    drop(ctx);
+    crate::pool::collect_realm(&lua);
+    assert!(weak.raw_get::<mlua::Value>(1).unwrap().is_nil());
+}

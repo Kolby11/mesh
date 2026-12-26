@@ -152,16 +152,20 @@ struct SurfaceState<R: SceneResources, O, E> {
     removed: bool,
 }
 
-struct State<R: SceneResources, O, E> {
-    surfaces: BTreeMap<SceneSurface, SurfaceState<R, O, E>>,
+type Preparation<B> = Box<dyn FnOnce(&mut B) + Send>;
+
+struct State<B: SceneRenderer> {
+    surfaces: BTreeMap<SceneSurface, SurfaceState<B::Resources, B::Output, B::Error>>,
+    preparation: Option<Preparation<B>>,
+    preparing: bool,
     ready: VecDeque<SceneSurface>,
     next_commit: u64,
     closed: bool,
     metrics: SceneThreadMetrics,
 }
 
-struct Shared<R: SceneResources, O, E> {
-    state: Mutex<State<R, O, E>>,
+struct Shared<B: SceneRenderer> {
+    state: Mutex<State<B>>,
     changed: Condvar,
     capacity: usize,
     wake_ui: Arc<dyn Fn() + Send + Sync>,
@@ -179,7 +183,7 @@ pub enum SceneThreadStartError<E> {
 /// render, and one completed output per admitted surface. Removed surfaces occupy
 /// their slot until the renderer acknowledges resource retirement.
 pub struct SceneRenderThread<B: SceneRenderer> {
-    shared: Arc<Shared<B::Resources, B::Output, B::Error>>,
+    shared: Arc<Shared<B>>,
     worker: Option<JoinHandle<()>>,
 }
 
@@ -197,6 +201,8 @@ impl<B: SceneRenderer> SceneRenderThread<B> {
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 surfaces: BTreeMap::new(),
+                preparation: None,
+                preparing: false,
                 ready: VecDeque::new(),
                 next_commit: 0,
                 closed: false,
@@ -211,8 +217,8 @@ impl<B: SceneRenderer> SceneRenderThread<B> {
         let worker = thread::Builder::new()
             .name("mesh-scene-render".into())
             .spawn(move || {
-                struct WorkerExit<R: SceneResources, O, E>(Arc<Shared<R, O, E>>);
-                impl<R: SceneResources, O, E> Drop for WorkerExit<R, O, E> {
+                struct WorkerExit<B: SceneRenderer>(Arc<Shared<B>>);
+                impl<B: SceneRenderer> Drop for WorkerExit<B> {
                     fn drop(&mut self) {
                         let mut state = self
                             .0
@@ -221,6 +227,7 @@ impl<B: SceneRenderer> SceneRenderThread<B> {
                             .unwrap_or_else(std::sync::PoisonError::into_inner);
                         state.closed = true;
                         state.ready.clear();
+                        let preparation = state.preparation.take();
                         let discarded: Vec<_> = state
                             .surfaces
                             .values_mut()
@@ -233,6 +240,7 @@ impl<B: SceneRenderer> SceneRenderThread<B> {
                             })
                             .collect();
                         drop(state);
+                        drop(preparation);
                         drop(discarded);
                         self.0.changed.notify_all();
                     }
@@ -265,6 +273,19 @@ impl<B: SceneRenderer> SceneRenderThread<B> {
                 Err(SceneThreadStartError::Panicked)
             }
         }
+    }
+
+    /// Allow one queued preparation alongside the one currently running.
+    /// Closing the worker drops a queued job and its response sender together.
+    #[cfg(feature = "renderer-gpu")]
+    pub(crate) fn prepare(&self, job: impl FnOnce(&mut B) + Send + 'static) -> bool {
+        let mut state = self.shared.state.lock().unwrap();
+        if state.closed || state.preparation.is_some() {
+            return false;
+        }
+        state.preparation = Some(Box::new(job));
+        self.shared.changed.notify_all();
+        true
     }
 
     pub fn submit(&self, snapshot: SceneSnapshot<B::Resources>) -> Result<u64, SceneSubmitError> {
@@ -488,6 +509,8 @@ impl<B: SceneRenderer> SceneRenderThread<B> {
         let state = self.shared.state.lock().unwrap();
         !state.closed
             && state.ready.is_empty()
+            && state.preparation.is_none()
+            && !state.preparing
             && state.surfaces.values().all(|surface| !surface.in_flight)
     }
 
@@ -514,6 +537,7 @@ impl<B: SceneRenderer> SceneRenderThread<B> {
         let mut state = self.shared.state.lock().unwrap();
         state.closed = true;
         state.ready.clear();
+        let preparation = state.preparation.take();
         let discarded: Vec<_> = state
             .surfaces
             .values_mut()
@@ -526,6 +550,7 @@ impl<B: SceneRenderer> SceneRenderThread<B> {
             })
             .collect();
         drop(state);
+        drop(preparation);
         drop(discarded);
         self.shared.changed.notify_all();
     }
@@ -573,17 +598,28 @@ fn join_within(worker: JoinHandle<()>, wait: std::time::Duration) {
 }
 
 fn run_worker<B: SceneRenderer>(
-    shared: &Shared<B::Resources, B::Output, B::Error>,
+    shared: &Shared<B>,
     backend: &mut B,
 ) {
     loop {
         let (key, frame) = {
             let mut state = shared.state.lock().unwrap();
-            while state.ready.is_empty() && !state.closed {
+            while state.ready.is_empty() && state.preparation.is_none() && !state.closed {
                 state = shared.changed.wait(state).unwrap();
             }
             if state.closed {
                 return;
+            }
+            if let Some(prepare) = state.preparation.take() {
+                state.preparing = true;
+                drop(state);
+                prepare(backend);
+                state = shared.state.lock().unwrap();
+                state.preparing = false;
+                // Give an already queued scene a turn between producer frames.
+                if state.ready.is_empty() || state.closed {
+                    continue;
+                }
             }
             let key = state.ready.pop_front().expect("ready queue is non-empty");
             let surface = state

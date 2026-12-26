@@ -352,6 +352,7 @@ fn load_installed_module_graph_with(
     // before the activation closure runs. A profile with no `from` resolves to
     // itself.
     let mut composition = CompositionContext::default();
+    let mut activation = None;
     if let Some(profile) = profile {
         let manifests = modules
             .iter()
@@ -393,7 +394,11 @@ fn load_installed_module_graph_with(
         // closure or make catalog validation fail.
         composition.node_slots = effective_profile.node_slots.clone();
         composition.orphaned_overrides = resolved.orphaned_overrides.clone();
-        effective_profile.apply_to_root(&mut root, &manifests)?;
+        effective_profile.apply_activation(
+            &mut root,
+            &manifests,
+            Some(activation.insert(Default::default())),
+        )?;
     }
 
     let provenance_by_module = modules
@@ -430,6 +435,7 @@ fn load_installed_module_graph_with(
         modules,
         composition,
         provenance_by_module,
+        activation.as_ref(),
     )?
     .with_isolated_modules(isolated)
     .with_runtime_incompatibilities(runtime_incompatibilities))

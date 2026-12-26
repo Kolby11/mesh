@@ -14,7 +14,8 @@
         "shell.surface",
         "service.composition.read",
         "service.composition.control"
-      ]
+      ],
+      "optionalCapabilities": ["service.theme.control", "service.settings.control"]
     },
     "provides": {
       "libraries": [

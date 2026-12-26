@@ -1,0 +1,218 @@
+<template>
+    <column class="kit-group" role="group" aria-label={t('library.title')}>
+        <row class="kit-group-head">
+            <column class="kit-group-copy">
+                <text class="kit-group-title" role="heading" aria-level="2">{t('library.title')}</text>
+                <text class="kit-group-description">{t(notice) .. progress}</text>
+            </column>
+            <row class="kit-group-actions">
+                {#if busy}
+                    <button class="kit-button kit-button-quiet" onclick={cancel}><text>{t('library.cancel')}</text></button>
+                {:else}
+                    <input class="library-input" label={t('library.query')} placeholder={t('library.query')} value={query} onchange={editQuery} />
+                    <button class="kit-button" onclick={searchLibrary}><text>{t('library.search')}</text></button>
+                {/if}
+            </row>
+        </row>
+        {#if error_text ~= ""}
+            <text class="kit-group-description" role="alert">{error_text}</text>
+        {/if}
+        {#if stale}
+            <text class="kit-group-description">{t('library.cached')}</text>
+        {/if}
+        {#if #steps > 0}
+            <list class="kit-group-list" label={t('library.review')}>
+                {#for step in steps key={step.module_id}}
+                    <list-item class="kit-row-frame">
+                        <row class="kit-row">
+                            <column class="kit-row-copy">
+                                <text class="kit-row-title">{step.module_id .. ' · ' .. step.version .. ' · ' .. step.trust}</text>
+                                <text class="kit-row-description">{step.repository}</text>
+                                <text class="kit-row-description">{step.digest}</text>
+                                {#for permission in step.permissions key={permission.id}}
+                                    <text class="kit-row-description">{t(permission.level) .. ' · ' .. t(permission.requirement) .. ' · ' .. permission.id .. ' — ' .. permission.description}</text>
+                                {/for}
+                            </column>
+                        </row>
+                    </list-item>
+                {/for}
+            </list>
+            {#if missing ~= ""}
+                <text class="kit-group-description">{t('library.missing') .. ' ' .. missing}</text>
+            {/if}
+            {#if not busy}
+                <row class="library-buttons">
+                    <button class="kit-button kit-button-quiet" onclick={closeReview}><text>{t('library.back')}</text></button>
+                    <button class="kit-button" class:kit-button-danger={high} onclick={installReviewed}><text>{t(install_label)}</text></button>
+                </row>
+            {/if}
+        {:else}
+            {#if #results > 0}
+                <list class="kit-group-list" label={t('library.title')}>
+                    {#for item in results key={item.module_id}}
+                        <list-item class="kit-row-frame">
+                            <row class="kit-row">
+                                <column class="kit-row-copy">
+                                    <text class="kit-row-title">{item.module_id .. ' · ' .. item.latest .. ' · ' .. item.kind}</text>
+                                    <text class="kit-row-description">{item.description}</text>
+                                </column>
+                                {#if item.installed}
+                                    <text class="kit-row-description">{t('library.installed')}</text>
+                                {:else}
+                                    <button class="kit-button" hidden={busy} aria-label={t('library.review') .. ' ' .. item.module_id} onclick={review(item.module_id, item.latest)}>
+                                        <text aria-hidden="true">{t('library.review')}</text>
+                                    </button>
+                                {/if}
+                            </row>
+                        </list-item>
+                    {/for}
+                </list>
+                <row class="library-buttons" hidden={busy}>
+                    <button class="kit-button kit-button-quiet" hidden={offset == 0} onclick={previousPage}><text>{t('library.previous')}</text></button>
+                    <button class="kit-button kit-button-quiet" hidden={next_offset == 0} onclick={nextPage}><text>{t('library.next')}</text></button>
+                </row>
+            {/if}
+        {/if}
+    </column>
+</template>
+
+<script lang="luau">
+local packages = require("mesh.packages")
+local t = import("mesh.i18n", "t")
+local PAGE_SIZE = 6
+local ticket, selected, review_id
+local elevated = false
+query = ""
+progress = ""
+missing = ""
+error_text = ""
+results = {}
+steps = {}
+busy = false
+stale = false
+high = false
+offset = 0
+next_offset = 0
+notice = "library.hint"
+install_label = "library.install"
+
+effect(function()
+    local message = ""
+    if busy then
+        for _, job in ipairs(packages.operations or {}) do
+            if (job.total or 0) > 0 then
+                message = " · " .. tostring(job.completed) .. "/" .. tostring(job.total)
+                break
+            end
+        end
+    end
+    progress = message
+end)
+
+local function run(status, send, done)
+    if busy then return end
+    busy, notice, error_text = true, status, ""
+    task.spawn(function()
+        local ok, response = pcall(function()
+            ticket = send()
+            return ticket:await()
+        end)
+        busy, ticket = false, nil
+        local value = ok and response and response.result or {}
+        if ok and response and response.status == "cancelled" then
+            notice = "library.cancelled"
+        elseif not ok or value.ok ~= true then
+            notice = "library.failed"
+            error_text = tostring(value.error or "")
+        else
+            stale = type(value.stale) == "string"
+            done(value)
+        end
+    end)
+end
+
+function cancel()
+    if ticket then ticket:cancel() end
+end
+
+function closeReview()
+    steps, selected, review_id, missing, error_text = {}, nil, nil, "", ""
+    notice = "library.hint"
+end
+
+function editQuery(event)
+    query = tostring(type(event) == "table" and event.value or event or "")
+    closeReview()
+    results, offset, next_offset, stale = {}, 0, 0, false
+end
+
+local function page(start)
+    closeReview()
+    run("library.searching", function()
+        return packages.search(query, start, PAGE_SIZE)
+    end, function(data)
+        local installed, rows = {}, {}
+        for _, entry in ipairs(packages.modules or {}) do installed[entry.id] = true end
+        for _, entry in ipairs(data.packages or {}) do
+            rows[#rows + 1] = {
+                module_id = entry.module_id, latest = entry.latest, kind = entry.kind,
+                description = entry.description or "", installed = entry.bundled == true or installed[entry.module_id] == true,
+            }
+        end
+        results, offset, next_offset = rows, start, tonumber(data.next_offset) or 0
+        notice = #rows == 0 and "library.empty" or "library.hint"
+    end)
+end
+
+function searchLibrary() page(0) end
+function previousPage() page(math.max(0, offset - PAGE_SIZE)) end
+function nextPage() page(next_offset) end
+
+function review(id, version)
+    if string.sub(id, 1, 1) ~= "@" then return end
+    local source = id .. "@" .. version
+    run("library.reviewing", function()
+        return packages.plan_install(source)
+    end, function(data)
+        local rows, unavailable = {}, {}
+        elevated, high = false, false
+        for _, step in ipairs(data.steps or {}) do
+            local permissions = {}
+            for _, cap in ipairs(step.permissions or {}) do
+                elevated = elevated or cap.level == "elevated"
+                high = high or cap.level == "high"
+                permissions[#permissions + 1] = {
+                    id = cap.id, description = cap.description or "", level = "library." .. cap.level,
+                    requirement = cap.required and "library.required" or "library.optional",
+                }
+            end
+            rows[#rows + 1] = {
+                module_id = step.module_id, version = step.version, trust = step.trust,
+                repository = step.source.repository or step.source.url or step.source.path or "",
+                digest = step.digest or "", permissions = permissions,
+            }
+        end
+        for name in pairs(data.missing_interfaces or {}) do unavailable[#unavailable + 1] = name end
+        table.sort(unavailable)
+        missing = table.concat(unavailable, ", ")
+        steps, selected, review_id = rows, source, data.review_id
+        install_label = high and "library.allow_high" or elevated and "library.allow_elevated" or "library.install"
+        notice = high and "library.warning" or "library.available_only"
+    end)
+end
+
+function installReviewed()
+    if not review_id or not selected or #steps == 0 then return end
+    run("library.installing", function()
+        return packages.install(selected, "", true, elevated, high, review_id)
+    end, function()
+        closeReview()
+        results, notice = {}, "library.success"
+    end)
+end
+</script>
+
+<style>
+    .library-input { width: 184px; height: 32px; flex-shrink: 0; }
+    .library-buttons { width: 100%; height: auto; gap: var(--spacing-sm); justify-content: flex-end; }
+</style>

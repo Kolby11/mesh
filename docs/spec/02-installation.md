@@ -49,7 +49,8 @@ mesh install <git-url>[#ref]     # clone a module repo into the modules dir
 mesh update [<module-id>|--all]  # fetch candidates, gate, then commit (§1.3)
      [--dry-run] [--keep|--replace]
 mesh rollback [<generation>]     # restore a previous lock generation
-mesh lock verify                 # recompute digests; report local edits
+mesh lock verify                 # recompute digests and report local edits
+mesh sign <module-dir> --key-id <id> --key <private.der>
 mesh uninstall <module-id>       # refuses while something still requires it
 mesh profile create <profile> [composition]  # an empty profile, or one started
                                  # from an installed composition
@@ -151,6 +152,13 @@ step before the commit can refuse without touching the running shell:
    revision is reproducible but has no update semantics; the version is what
    answers *"is there a compatible newer release"*.
 2. **Build the candidate closure** (one version per module id, [01 §5.2](01-module-system.md)).
+   Resolve changed registry releases together by registry, including new
+   transitive dependencies. Already installed dependencies stay fixed unless
+   selected for update. Conflicting ranges and competing registries for one
+   new dependency stop the transaction. A new dependency requiring elevated
+   or high privileges must be reviewed and installed separately. Dry runs
+   list new dependencies. Successful updates publish them in the same lock
+   generation without adding them to a profile.
 3. **Interface compatibility gate.** For every consumer, diff the
    `InterfaceContract` between locked and candidate. Because contracts are
    **data**, this runs without executing a line of module code:
@@ -174,8 +182,10 @@ step before the commit can refuse without touching the running shell:
 7. **Rollback.** `mesh rollback` restores a previous lock generation and
    re-materializes its revisions. Trees are re-fetched by revision rather than
    archived: git is content-addressed, so the revision is an exact and cheap way
-   back. The last ten generations are kept under
-   `~/.local/state/mesh/lock-history/`.
+   back. History lives beside `mesh.lock` in `lock-history/`. Rollback
+   refuses to overwrite a locally edited tree, changed signature or unlocked
+   destination. Restored signatures must still satisfy current trust policy.
+   Unlocked inventory entries unrelated to the selected generation survive.
 
 An `update`, `rollback`, `install` or `uninstall` that fails restores the
 previous state and closes its journal before it exits, so a later start never
@@ -300,7 +310,8 @@ best-effort.
 
 ### 4.1 Tracked forks
 
-**Shipped.** Editing an installed module in place loses the edits on update.
+**Shipped.** Updates refuse to discard local edits unless given `--replace`.
+Use `--keep` to skip edited modules.
 `mesh-shell module fork <id> [--as <new-id>]` copies the module to
 `<modulesDir>/<new-id>` (default `@local/<name>`; the `@mesh` scope is
 reserved), renames it in its `module.json` (any formatting; the rest of the
@@ -597,7 +608,40 @@ be reached. It then:
 
 Dependencies become available without joining the profile. `mesh update` moves
 a library module to the index's `latest` through the gates in §1.3. The shell's
-`mesh.packages.install` does not take module ids (**Target**).
+`mesh.packages.install` accepts the same library IDs and version ranges
+at runtime revision 3. In a running shell a worker loads the configured
+index, resolves dependencies and stages the reviewed transaction. Path
+and Git installs and removals also use that worker. The shell publishes
+the result through normal activation and rolls back a rejected candidate.
+A concurrent package change is refused while the first write is pending.
+Registry configuration and capability approval stay with the owner.
+
+Runtime revision 4 exposes `mesh.packages` 1.5. Its asynchronous methods
+require `service.packages.control`. The library UI in Settings → Modules is
+an ordinary scripted component. The registry is contacted only on request.
+
+| Method | Fields on a successful ticket result |
+| --- | --- |
+| `search(query, offset?, limit?)` | `packages` with module ID, description, kind, latest release and bundled flag, plus `total` and `next_offset`. Empty text browses the registry. Pages default to 24 and cap at 50. |
+| `info(module_id)` | `module_id` and the registry's `package` metadata including all releases. |
+| `plan_install(source)` | `steps` in installation order, `missing_interfaces` with provider suggestions for registry plans, and `review_id`. Each step includes the actual staged version, digest, source, revision, trust and requested permissions with privilege and required status. |
+| `install(source, profile_id?, available_only?, allow_elevated?, allow_high?, review_id?)` | When supplied, `review_id` must match the freshly staged plan. Any change requires a new review. Privilege checks still apply. |
+
+Registry responses include `stale` when a saved copy was used. A preview
+stages and verifies the sources in a private transaction and discards it
+without placing a module or granting permissions. Settings always supplies
+the review ID and installs into the available inventory. Applying a module
+to a profile is a separate action.
+
+The `operations` array exposes active work with `operation`, `phase`,
+`completed` and `total`. Counts refer to fetched, verified module trees.
+Zero total means the plan is still unknown. A caller can cancel its ticket
+during staging. Ticket cancellation and shell shutdown interrupt waits for the
+package and control-plane locks, active registry downloads and Git commands,
+including helpers in the same process group. CLI lock acquisition stays blocking.
+File copies and validation finish their current step before checking for
+cancellation. A final check precedes live publication.
+An already published change cannot be withdrawn through that ticket.
 
 ### 6.4 Trust
 
@@ -605,6 +649,11 @@ Being listed is not a review. The index protects against content changing after
 publication and against one author taking another's scope; it does not vouch
 for an author. Library modules carry the `community` trust tier.
 
+- `mesh-shell sign <module-dir> --key-id <id> --key <private.der>` accepts
+  an Ed25519 PKCS#8 DER private key outside the module. Use a regular file
+  with owner-only permissions and no additional hard links. The command
+  writes `module.sig` atomically and prints the public key entry as JSON.
+  Only the owner configures trusted keys. Signing never changes trust policy.
 - Signing attaches at the module-directory boundary in `module.sig`, a
   detached Ed25519 signature over the canonical module id/version/digest
   payload. Root-graph `trustPolicy.keys` provide the local trust anchors, each

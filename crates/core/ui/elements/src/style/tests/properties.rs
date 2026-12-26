@@ -1333,7 +1333,7 @@ fn mask_image_parses_linear_gradients_with_length_and_calc_stops() {
     )
     .expect("valid")
     .expect("not none");
-    assert_eq!(mask.angle_degrees, 180.0);
+    assert_eq!(mask.geometry, GradientGeometry::Linear { angle_degrees: 180.0 });
     let positions = mask
         .stops
         .iter()
@@ -1355,7 +1355,7 @@ fn mask_image_parses_linear_gradients_with_length_and_calc_stops() {
     let mask = parse_mask_image("linear-gradient(90deg, #000 calc(10px + 50%), #0000)")
         .unwrap()
         .unwrap();
-    assert_eq!(mask.angle_degrees, 90.0);
+    assert_eq!(mask.geometry, GradientGeometry::Linear { angle_degrees: 90.0 });
     assert_eq!(mask.resolved_stops(100.0), [(1.0, 0.6), (0.0, 1.0)]);
 
     // The stylesheet lowering writes adjacent equal stops as one color with
@@ -1365,10 +1365,19 @@ fn mask_image_parses_linear_gradients_with_length_and_calc_stops() {
         .unwrap();
     assert_eq!(lowered.resolved_stops(240.0), resolved);
 
+    let radial = parse_mask_image(
+        "radial-gradient(circle closest-side at 25% 60%, black 2px, transparent 80%)",
+    ).unwrap().unwrap();
+    assert_eq!(radial.geometry, GradientGeometry::Radial {
+        shape: RadialShape::Circle,
+        extent: RadialExtent::ClosestSide,
+        center: (0.25, 0.6),
+    });
+    assert_eq!(radial.resolved_stops(20.0), [(1.0, 0.1), (0.0, 0.8)]);
     assert_eq!(parse_mask_image("none"), Some(None));
     for invalid in [
         "url(mask.png)",
-        "radial-gradient(black, transparent)",
+        "radial-gradient(circle at NaN% 50%, black, transparent)",
         "linear-gradient(black)",
         "linear-gradient(black 2em, transparent)",
         "linear-gradient(black calc(100% * 2), transparent)",

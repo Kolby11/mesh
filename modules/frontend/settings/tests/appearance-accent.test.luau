@@ -14,7 +14,10 @@ local function wallpapers(count)
 end
 
 local function mount(h, theme, services)
-    local ui = h.mount({ services = services, theme = theme, width = 1200, output = { width = 1320, height = 900 } })
+    local ui = h.mount({
+        services = services, theme = theme, width = 1200, output = { width = 1320, height = 900 },
+        settings = { shell = { fonts = { ui_family = "DejaVu Sans" } } },
+    })
     h.advance(200)
     ui:find({ role = "tab", name = "Appearance" }):click()
     h.advance(300)
@@ -43,6 +46,6 @@ for _, theme in { "@mesh/liquid-glass", "@mesh/material" } do
         local ui = mount(h, theme, {})
         ui:find({ role = "button", name = "Orange" }):click()
         h.advance(500)
-        ui:expect_image("tests/images/accent-" .. theme:gsub("@mesh/", "") .. ".png", { tolerance = 3, max_diff_ratio = 0.002 })
+        ui:expect_image("tests/images/accent-" .. theme:gsub("@mesh/", "") .. ".png", { tolerance = 3, max_diff_ratio = 0.002, require_reference = true })
     end)
 end

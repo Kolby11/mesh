@@ -368,7 +368,9 @@ settings, objects and lists that hold one, and those of a module with a protecte
 ### 4.4 Module actions
 
 **Status: shipped** on the raw line protocol and as `action.run { surface,
-action }`; `action.list` (§3.2) names what exists.
+action }`; `action.list` (§3.2) names what exists. On Hyprland the
+[global shortcut protocol](10-keyboard.md#5-global-hotkeys) can deliver
+the same actions through compositor binds.
 
 Surface commands change visibility; a *module action* asks a module to do one
 of the things it offers, such as opening one panel of a surface that has many.

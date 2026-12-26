@@ -849,7 +849,7 @@ local function sync_element_inspector()
         number_label(math.max(0, height - vertical))
     )
     local style = selected.style or {}
-    element_computed_rows = {
+    local rows = {
         { name = "display", value = tostring(style.display or "") },
         { name = "position", value = tostring(style.position or "") },
         { name = "opacity", value = tostring(style.opacity or "") },
@@ -859,6 +859,26 @@ local function sync_element_inspector()
         { name = "overflow", value = string.format("%s / %s", tostring(style.overflow_x or ""), tostring(style.overflow_y or "")) },
         { name = "z-index", value = tostring(style.z_index or "") },
     }
+    local function detail(name, value)
+        table.insert(rows, { name = name, value = tostring(value) })
+    end
+    if type(selected.ancestors) == "table" then
+        detail("Path", table.concat(selected.ancestors, " › "))
+        detail("Children", selected.child_count or 0)
+    end
+    local script = selected.script
+    if type(script) == "table" then
+        detail("Component", script.component)
+        detail("State revision", script.state_generation)
+        if type(script.cpu_us) == "number" then
+            detail("Callback CPU", string.format("%.2f ms", script.cpu_us / 1000))
+        end
+        detail("Luau heap estimate", string.format("%.1f / %.1f KiB", script.heap_bytes / 1024, script.heap_limit / 1024))
+        detail("Queued items", script.queued_items)
+        for _, name in ipairs(script.template_services or {}) do detail("Template reads", name) end
+        for _, name in ipairs(script.background_services or {}) do detail("Background reads", name) end
+    end
+    element_computed_rows = rows
 end
 
 function runBenchmarkScenarioById(scenario_id)

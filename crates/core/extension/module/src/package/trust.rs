@@ -235,6 +235,54 @@ pub fn signed_provenance_payload(module_id: &str, version: &str, digest: &str) -
     format!("mesh-provenance/v1\n{module_id}\n{version}\n{digest}\n").into_bytes()
 }
 
+/// Sign a module tree with an external Ed25519 PKCS#8 DER file. Writes only
+/// the public detached signature and returns the PEM verification key.
+pub fn sign_module(root: &Path, key_id: &str, key_path: &Path) -> Result<String, String> {
+    use ring::signature::{Ed25519KeyPair, KeyPair};
+    use std::os::unix::fs::MetadataExt;
+    let root = root.canonicalize().map_err(|error| error.to_string())?;
+    let metadata = fs::symlink_metadata(key_path).map_err(|error| error.to_string())?;
+    if !metadata.is_file()
+        || metadata.mode() & 0o077 != 0
+        || metadata.nlink() != 1
+        || metadata.len() > 4096
+        || key_path
+            .canonicalize()
+            .map_err(|error| error.to_string())?
+            .starts_with(&root)
+    {
+        return Err(
+            "use a private, unlinked Ed25519 key file outside the module (mode 0600)".into(),
+        );
+    }
+    super::validate_module_tree(&root).map_err(|error| error.to_string())?;
+    let manifest = super::ModuleManifest::from_path(&root.join("module.json"))
+        .map_err(|error| error.to_string())?;
+    check_installable_module_id(&manifest.name)?;
+    let digest = super::module_tree_digest(&root).map_err(|error| error.to_string())?;
+    let payload = signed_provenance_payload(&manifest.name, &manifest.version, &digest);
+    let mut der = fs::read(key_path).map_err(|error| error.to_string())?;
+    let key = Ed25519KeyPair::from_pkcs8_maybe_unchecked(&der);
+    der.fill(0);
+    let key = key.map_err(|_| "expected an Ed25519 PKCS#8 DER key")?;
+    let record = SignedProvenance {
+        key_id: key_id.to_string(),
+        algorithm: "ed25519".into(),
+        signature: encode_base64(key.sign(&payload).as_ref()),
+    };
+    record.validate()?;
+    let public = [ED25519_SPKI_HEADER.as_slice(), key.public_key().as_ref()].concat();
+    let pem = format!(
+        "-----BEGIN PUBLIC KEY-----\n{}\n-----END PUBLIC KEY-----",
+        encode_base64(&public)
+    );
+    verify_ed25519(&pem, &payload, &record.signature)?;
+    let content = serde_json::to_vec_pretty(&record).map_err(|error| error.to_string())?;
+    super::profile::atomic_write_unlocked(&root.join(MODULE_SIGNATURE_FILE), &content)
+        .map_err(|error| error.to_string())?;
+    Ok(pem)
+}
+
 /// Result of applying a root graph's trust policy to one module.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TrustAssessment {
@@ -329,6 +377,25 @@ fn ed25519_key_from_pem(pem: &str) -> Result<[u8; 32], String> {
         .ok_or_else(|| "trusted key is not an Ed25519 public key".into())
 }
 
+fn encode_base64(bytes: &[u8]) -> String {
+    const DIGITS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    bytes
+        .chunks(3)
+        .flat_map(|chunk| {
+            let word = (0..3).fold(0u32, |word, at| {
+                word << 8 | u32::from(chunk.get(at).copied().unwrap_or(0))
+            });
+            (0..4).map(move |at| {
+                if at > chunk.len() {
+                    '='
+                } else {
+                    char::from(DIGITS[(word >> (18 - 6 * at)) as usize & 63])
+                }
+            })
+        })
+        .collect()
+}
+
 fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
     let bytes = input.as_bytes();
     if bytes.is_empty() || bytes.len() % 4 != 0 {
@@ -380,6 +447,52 @@ fn base64_value(value: u8) -> Result<u8, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn publisher_and_installer_share_the_signed_tree_format() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("mesh-sign-{}", std::process::id()));
+        let root = dir.join("module");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            root.join("module.json"),
+            r#"{"name":"@me/kit","version":"1.0.0","mesh":{"apiVersion":"0.1","kind":"library"}}"#,
+        )
+        .unwrap();
+        let private =
+            ring::signature::Ed25519KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new())
+                .unwrap();
+        let key = dir.join("key.der");
+        fs::write(&key, private.as_ref()).unwrap();
+        fs::set_permissions(&key, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(sign_module(&root, "publisher", &key).is_err());
+        fs::set_permissions(&key, fs::Permissions::from_mode(0o600)).unwrap();
+        let public_key = sign_module(&root, "publisher", &key).unwrap();
+        let signature = load_module_signature(&root).unwrap().unwrap();
+        let policy = TrustPolicy {
+            minimum: TrustTier::Verified,
+            keys: BTreeMap::from([(
+                "publisher".to_owned(),
+                TrustedKey {
+                    algorithm: "ed25519".into(),
+                    public_key,
+                },
+            )]),
+        };
+        let verify = || {
+            policy.validate_candidate(
+                "@me/kit",
+                "1.0.0",
+                &super::super::module_tree_digest(&root).unwrap(),
+                TrustTier::Verified,
+                Some(&signature),
+            )
+        };
+        verify().unwrap();
+        fs::write(root.join("edited"), "changed").unwrap();
+        assert!(verify().is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn minimum_trust_policy_accepts_only_the_requested_tier_or_stronger() {
@@ -497,25 +610,6 @@ mod tests {
             assert!(!assessment.signature_valid, "{case}");
             assert!(assessment.error.is_some(), "{case}");
         }
-    }
-
-    fn encode_base64(bytes: &[u8]) -> String {
-        const DIGITS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        bytes
-            .chunks(3)
-            .flat_map(|chunk| {
-                let word = (0..3).fold(0u32, |word, at| {
-                    word << 8 | u32::from(chunk.get(at).copied().unwrap_or(0))
-                });
-                (0..4).map(move |at| {
-                    if at > chunk.len() {
-                        '='
-                    } else {
-                        char::from(DIGITS[(word >> (18 - 6 * at)) as usize & 63])
-                    }
-                })
-            })
-            .collect()
     }
 
     #[test]

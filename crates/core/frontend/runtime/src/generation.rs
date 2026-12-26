@@ -111,24 +111,7 @@ impl RuntimeGenerationIndex {
     }
 
     pub fn sync(&mut self, key: &str, generation: u64) {
-        let key: Arc<str> = Arc::from(key);
-        self.ensure_entry(Arc::clone(&key));
-        let changed = {
-            let entry = self
-                .entries
-                .get_mut(&key)
-                .expect("synced runtime-generation entry");
-            if !entry.runtime {
-                self.runtime_count += 1;
-            }
-            let changed = !entry.runtime || entry.generation != generation;
-            entry.runtime = true;
-            entry.generation = generation;
-            changed
-        };
-        if changed {
-            self.bump_path(&key);
-        }
+        self.register(key, generation);
     }
 
     pub fn own_generation(&self, key: &str) -> Option<u64> {

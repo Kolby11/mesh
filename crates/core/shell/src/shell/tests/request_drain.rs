@@ -67,15 +67,24 @@ fn drain_requests_processes_a_normal_batch_without_dropping_anything() {
 
 #[test]
 fn provider_setting_is_validated_persisted_and_published_in_its_namespace() {
+    check_provider_setting(true);
+}
+
+#[test]
+fn provider_setting_uses_disabled_providers_own_schema() {
+    check_provider_setting(false);
+}
+
+fn check_provider_setting(enabled: bool) {
     let dir = tempfile::tempdir().unwrap();
     let _settings = isolated_settings_file(dir.path());
     let mut shell = Shell::new();
     let provider = "@mesh/open-meteo-weather";
     shell.installed_module_graph = Some(graph_from_json(
-        r#"{"modulesDir":"modules","modules":{
-            "@mesh/open-meteo-weather":{"kind":"backend","path":"weather","enabled":true},
+        &r#"{"modulesDir":"modules","modules":{
+            "@mesh/open-meteo-weather":{"kind":"backend","path":"weather","enabled":ENABLED},
             "@mesh/weather-interface":{"kind":"interface","path":"interface","enabled":true}
-        }}"#,
+        }}"#.replace("ENABLED", &enabled.to_string()),
         vec![
             include_str!("../../../../../../modules/backend/open-meteo-weather/module.json"),
             include_str!("../../../../../../modules/interfaces/weather/module.json"),

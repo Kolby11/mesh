@@ -155,8 +155,8 @@ function model.seek(position)
     return true
 end
 
--- Seconds a requested position is shown without the service reporting it.
--- Providers sample a playing player every two seconds.
+-- A poll or buffered metadata update can return an old position even
+-- after a fresh sample has already confirmed the seek.
 local SEEK_TIMEOUT = 5
 -- Seconds within which a reported position counts as the expected one.
 local SEEK_TOLERANCE = 2
@@ -174,6 +174,18 @@ local function seek_target(value)
     return math.clamp(target, 0, length > 0 and length or math.huge)
 end
 
+local function stale_position(history, position, now)
+    for _, old in ipairs(history) do
+        local elapsed = math.max(0, now - old.at)
+        -- Players can repeat a frozen sample or keep advancing the old clock.
+        if position >= old.position - SEEK_TOLERANCE
+            and position <= old.position + (old.playing and elapsed or 0) + SEEK_TOLERANCE then
+            return true
+        end
+    end
+    return false
+end
+
 -- The state of one seek control. `mesh.media` does not acknowledge a seek, and
 -- a player applies one late or lands near the requested position, so a control
 -- bound to `position()` alone jumps back to the old position and forward
@@ -187,10 +199,9 @@ end
 --                        A drag whose track changed under it sends nothing.
 --   seek.position(now)   the position to show at `now` (the current time when
 --                        omitted): the drag's, then the requested one (which
---                        advances while playing) until the service reports the
---                        player there or somewhere else it jumped to, the
---                        track changes, or five seconds pass; `position(now)`
---                        otherwise
+--                        advances while playing). For five seconds it filters
+--                        late samples from before this or a superseded seek.
+--                        Track changes and unrelated jumps still take effect.
 function model.seeker()
     local seeker = {}
     local drag_track = nil
@@ -198,8 +209,7 @@ function model.seeker()
     local pending = nil
 
     function seeker.begin()
-        pending = nil
-        drag_position = nil
+        drag_position = seeker.position()
         drag_track = ready() and track_key() or nil
     end
 
@@ -218,13 +228,24 @@ function model.seeker()
         if target == nil or (dragged_track ~= nil and dragged_track ~= track_key()) then
             return false
         end
+        now = now or os.time()
+        local key = track_key()
+        local playing = media.playback_state == "playing"
+        local history = {}
+        if pending and pending.track == key and now - pending.at < SEEK_TIMEOUT then
+            for _, old in ipairs(pending.history) do
+                if now - old.at < SEEK_TIMEOUT then table.insert(history, old) end
+            end
+            table.insert(history, { position = pending.target, at = pending.at, playing = pending.playing })
+        end
+        table.insert(history, { position = model.position(now), at = now, playing = playing })
+        -- Key repeat can keep replacing the request for an entire track.
+        while #history > 8 do table.remove(history, 1) end
         pending = {
-            target = target,
-            at = now or os.time(),
-            track = track_key(),
-            sample_position = media.position,
-            sample_at = media.updated_at,
-            sample_playing = media.playback_state == "playing",
+            track = key, at = now, target = target, history = history,
+            shown = target, shown_at = now, playing = playing,
+            sample_position = media.position, sample_at = media.updated_at,
+            following = false,
         }
         media.seek(target)
         return true
@@ -251,24 +272,27 @@ function model.seeker()
             return reported
         end
         local playing = media.playback_state == "playing"
-        local expected = pending.target + (playing and math.max(0, now - pending.at) or 0)
+        local elapsed = pending.playing and math.max(0, now - pending.shown_at) or 0
+        local expected = pending.shown + elapsed
         if media.position ~= pending.sample_position or media.updated_at ~= pending.sample_at then
-            local heading = pending.sample_position
-            if pending.sample_playing then
-                heading += math.max(0, media.updated_at - pending.sample_at)
-            end
-            if math.abs(reported - expected) <= SEEK_TOLERANCE
-                or math.abs(media.position - heading) > SEEK_TOLERANCE then
-                pending = nil
-                return reported
-            end
-            -- A sample taken before the player applied the seek.
             pending.sample_position = media.position
             pending.sample_at = media.updated_at
-            pending.sample_playing = playing
+            local arrived = math.abs(reported - expected) <= SEEK_TOLERANCE
+            pending.following = arrived or not stale_position(pending.history, reported, now)
+        end
+        if pending.following then
+            -- Whole-second sample timestamps can put the first reply one
+            -- tick behind the last painted frame. Let playback catch up.
+            if playing and reported < pending.shown and pending.shown - reported <= SEEK_TOLERANCE then
+                expected = pending.shown
+            else
+                expected = reported
+            end
         end
         local length = media.length
-        return length > 0 and math.min(expected, length) or expected
+        pending.shown = length > 0 and math.min(expected, length) or expected
+        pending.shown_at, pending.playing = now, playing
+        return pending.shown
     end
 
     return seeker

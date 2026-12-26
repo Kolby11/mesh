@@ -13,6 +13,36 @@
 
     <scroll class="workspace">
       <column class="slot-list">
+        {#if live_editor}
+          <column class="slot-card">
+            <row class="slot-heading">
+              <text class="slot-title">{previewing and "Previewing layout" or "Desktop surfaces"}</text>
+              {#if previewing}
+                <button class="quiet" onclick={saveLayout} aria-label="Save layout preview"><text>Save</text></button>
+                <button class="quiet" onclick={discardLayout} aria-label="Discard layout preview"><text>Discard</text></button>
+              {:else}
+                <button class="quiet" disabled={not composition.can_undo} onclick={undoLayout} aria-label="Undo layout"><text>Undo</text></button>
+                <button class="quiet" disabled={not composition.can_redo} onclick={redoLayout} aria-label="Redo layout"><text>Redo</text></button>
+              {/if}
+            </row>
+            {#for root in surface_rows key={root.instance}}
+              <row class="node">
+                <text class="node-copy">{root.instance}</text>
+                {#if root.anchor}
+                  <button class="quiet move-surface" onclick={moveSurface(root.instance, root.anchor)} aria-label={"Move " .. root.instance .. " to next edge"}>
+                    <text>{root.anchor}</text>
+                  </button>
+                {/if}
+                <button class="quiet duplicate-surface" onclick={duplicateSurface(root.instance, root.module)} aria-label={"Duplicate " .. root.instance}><text>Duplicate</text></button>
+                <button class="remove" onclick={removeSurface(root.instance)} aria-label={"Remove surface " .. root.instance}><text>Remove</text></button>
+              </row>
+            {/for}
+            <row class="node">
+              <input class="prop-input part-rule" value={part_rule} label="Public part CSS rule" oninput={changeRule} />
+              <button class="quiet" disabled={part_rule == ""} onclick={previewRule} aria-label="Preview style rule"><text>Preview CSS</text></button>
+            </row>
+          </column>
+        {/if}
         {#for slot in slot_rows key={slot.key}}
           <column class="slot-card">
             <row class="slot-heading">
@@ -146,6 +176,10 @@ local composition = require("mesh.composition")
 local edits = require("@mesh/composition-editor/edits")
 local copy_nodes = edits.copy_nodes
 
+live_editor = false
+previewing = false
+surface_rows = {}
+part_rule = ""
 slot_rows = {}
 palette_rows = {}
 prop_rows = {}
@@ -175,6 +209,49 @@ local function settle(call, before)
             status_text = CHANGES_HINT
         end
     end)
+end
+
+local function edit_layout(action, change)
+    if not live_editor then return end
+    local ok, call = pcall(function()
+        if change then
+            return composition.edit(composition.profile_id, action, composition.generation, {change})
+        end
+        return composition.edit(composition.profile_id, action, composition.generation)
+    end)
+    if ok then
+        settle(call, history)
+    else
+        status_text = "Layout edit unavailable. Check composition, settings and theme permissions."
+    end
+end
+
+function saveLayout() edit_layout("confirm") end
+function discardLayout() edit_layout("cancel") end
+function undoLayout() edit_layout("undo") end
+function redoLayout() edit_layout("redo") end
+function changeRule(value)
+    part_rule = tostring(type(value) == "table" and value.value or value or "")
+end
+function previewRule()
+    edit_layout("preview", {op = "stylesheet", css = part_rule, append = true})
+end
+
+function duplicateSurface(source, module_id)
+    local taken = {}
+    for _, root in ipairs(composition.roots or {}) do taken[root.instance] = true end
+    local n = 1
+    while taken[module_id .. "#copy-" .. n] do n += 1 end
+    edit_layout("preview", {op = "duplicate", source = source, instance = module_id .. "#copy-" .. n})
+end
+
+function moveSurface(instance, anchor)
+    local edges = {top = "right", right = "bottom", bottom = "left", left = "top"}
+    edit_layout("preview", {op = "root", instance = instance, active = true, anchor = edges[anchor] or "top"})
+end
+
+function removeSurface(instance)
+    edit_layout("preview", {op = "root", instance = instance, active = false})
 end
 
 local function slot_by_key(key)
@@ -272,6 +349,15 @@ effect(function(self)
         palette_rows = {}
         return
     end
+    live_editor = type(composition.previewing) == "boolean" and composition.profile_id ~= ""
+    previewing = composition.previewing == true
+    local surfaces = {}
+    for _, root in ipairs(composition.roots or {}) do
+        if root.active and root.module ~= "@mesh/composition-editor" then
+            table.insert(surfaces, root)
+        end
+    end
+    surface_rows = surfaces
     local next_slots = edits.rows(composition.slots)
     local next_palette = {}
     for index, entry in ipairs(composition.palette or {}) do
@@ -435,6 +521,10 @@ function resetSlot(slot_key)
 end
 
 function closeEditor()
+    if previewing then
+        status_text = "Save or discard the preview before closing."
+        return
+    end
     mesh.shell.hide_surface("@mesh/composition-editor")
 end
 </script>

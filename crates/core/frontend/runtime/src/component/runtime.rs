@@ -970,6 +970,7 @@ impl FrontendSurfaceComponent {
         // All components in this surface share one Lua realm so bind:this is a
         // live cross-component reference rather than a snapshot.
         script_ctx.attach_shared_vm(&self.surface_vm);
+        script_ctx.set_cpu_profiling(self.profiling_enabled);
         script_ctx.set_interface_catalog(self.interface_catalog.clone());
         let translator = self.shared_i18n_translator(&manifest.package.id);
         script_ctx.set_shared_i18n_translator(translator);
@@ -1136,8 +1137,7 @@ impl FrontendSurfaceComponent {
             package_id: manifest.package.id.clone(),
             unpatchable_template_expressions:
                 mesh_core_frontend::collect_unpatchable_template_expressions(component),
-            component_prop_binding_counts:
-                mesh_core_frontend::collect_component_prop_binding_counts(component),
+            structural_readers: mesh_core_frontend::collect_structural_readers(component),
             source_path: source_path.to_path_buf(),
             script_source_span: component.script.as_ref().map(|script| {
                 mesh_core_diagnostics::DiagnosticSourceSpan::new(script.span.start, script.span.end)

@@ -14,6 +14,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  gate-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test release, workload and GPU gate failure handling
+        run: python3 tools/test-performance-gates.py
+
   regression-baseline:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -29,9 +37,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
-      - name: Test workload gate failure handling
+      - name: Test module index and headless dock helpers
         run: |
-          python3 tools/test-performance-gates.py
           python3 tools/test-module-index.py
           python3 tools/test-headless-dock-side.py
       - name: Check D9 workload budgets

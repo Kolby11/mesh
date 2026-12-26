@@ -7,7 +7,6 @@ use mesh_core_elements::{WidgetNode, Prop};
 use mesh_core_interaction::find_node_bounds_by_key;
 use mesh_core_frontend_shell_adapter::SurfaceExtent;
 use mesh_core_theme::default_theme;
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 mod action;

@@ -364,11 +364,10 @@ impl BootedProfile {
         if let Some(reason) = shell.composition_mode.recovery_reason() {
             return Err(BootFailure::Recovery(reason.to_string()));
         }
-        if let Some(graph) = shell.installed_module_graph.as_ref()
-            && let Some(prepared) =
+        if let Some(graph) = shell.installed_module_graph.as_ref() {
+            let prepared =
                 crate::shell::surface_layout::prepare_theme_state_for_graph(&shell.settings, graph)
-                    .map_err(|error| failed("theme", &error))?
-        {
+                    .map_err(|error| failed("theme", &error))?;
             shell.install_prepared_theme(prepared);
         }
         shell

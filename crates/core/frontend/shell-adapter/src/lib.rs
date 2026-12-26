@@ -24,6 +24,14 @@ pub use mesh_core_frontend_abi::{
 
 pub type SurfaceId = String;
 
+/// A point in a top-level surface or one of its promoted child buffers.
+#[derive(Clone, Copy)]
+pub struct TransferPoint<'a> {
+    pub child: Option<(&'a str, (f32, f32))>,
+    pub x: f32,
+    pub y: f32,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ServiceObservationSummary {
     pub update_services: Vec<String>,
@@ -710,6 +718,7 @@ pub enum CoreRequest {
         available_only: bool,
         allow_elevated: bool,
         allow_high: bool,
+        review_id: Option<String>,
     },
     /// Remove an installed module and its lock entry. Without `force`, active
     /// profile references and dependent lock entries refuse the operation.
@@ -767,6 +776,12 @@ pub enum CoreRequest {
         root_instance: String,
         slot: String,
         nodes: serde_json::Value,
+        expected_generation: String,
+    },
+    /// Change the placement or presence of installed UI instances as one edit.
+    ApplyRoots {
+        profile_id: String,
+        roots: serde_json::Value,
         expected_generation: String,
     },
     /// Replace several slot lists in one revision-checked profile write, so a
@@ -2108,6 +2123,24 @@ pub trait ShellComponent: Send {
     fn locale_changed(&mut self, _locale: &LocaleEngine) -> Result<(), ComponentError> {
         Ok(())
     }
+    /// Snapshot a capability-authorized source at a real Wayland press.
+    fn drag_source(&self, _point: TransferPoint<'_>) -> Option<mesh_core_wayland::DragSource> {
+        None
+    }
+    /// Release local pointer capture after the compositor takes the drag.
+    fn drag_started(&mut self) {}
+    fn drop_target(&self, _point: TransferPoint<'_>) -> Option<mesh_core_wayland::DropTarget> {
+        None
+    }
+    /// Revalidate a completed transfer before dispatch. None rejects a stale target.
+    fn handle_drop(
+        &mut self,
+        _point: TransferPoint<'_>,
+        _target: &mesh_core_wayland::DropTarget,
+        _data: mesh_core_wayland::Transfer,
+    ) -> Result<Option<Vec<CoreRequest>>, ComponentError> {
+        Ok(None)
+    }
     fn handle_input(
         &mut self,
         _theme: &Theme,
@@ -2184,6 +2217,10 @@ pub trait ShellComponent: Send {
     fn set_popup_promoted(&mut self, _promoted: bool) {}
     fn debug_keybinds(&self) -> Vec<mesh_core_debug::DebugKeybindEntry> {
         Vec::new()
+    }
+    /// Metadata for a picked component instance, excluding values and script source.
+    fn inspect_script(&self, _instance: Option<&str>) -> Option<serde_json::Value> {
+        None
     }
     fn set_profiling_enabled(&mut self, _enabled: bool) {}
     fn take_profiling_records(&mut self) -> Vec<ComponentProfilingRecord> {
@@ -2509,6 +2546,11 @@ pub trait ShellComponent: Send {
     fn activated_bounds(&self) -> Option<mesh_core_elements::LayoutRect> {
         None
     }
+    /// An explicit transition key on the activated element, if any.
+    fn activated_motion_key(&self) -> Option<&str> {
+        None
+    }
+    fn set_trigger_motion_key(&mut self, _key: Option<&str>) {}
     /// The element that opened this surface, in this surface's coordinates.
     /// The surface grows out of it when shown and shrinks back into it when
     /// hidden. `None` leaves both to the authored styles.

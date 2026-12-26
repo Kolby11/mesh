@@ -492,6 +492,10 @@ pub enum ProfilingStage {
     /// covers the asynchronous GPU and compositor time `TotalSurfaceRender`
     /// excludes. Discarded updates carry the trigger `discarded`.
     DisplayLatency,
+    /// Latest routed input before painting to a confirmed display timestamp.
+    InputToPresentation,
+    /// Latest observed service dispatch before painting to confirmed display.
+    ServiceToPresentation,
     RedrawCount,
     #[default]
     TotalSurfaceRender,
@@ -514,6 +518,8 @@ impl ProfilingStage {
             Self::Paint => "paint",
             Self::PresentCommit => "present_commit",
             Self::DisplayLatency => "display_latency",
+            Self::InputToPresentation => "input_to_presentation",
+            Self::ServiceToPresentation => "service_to_presentation",
             Self::RedrawCount => "redraw_count",
             Self::TotalSurfaceRender => "total_surface_render",
         }

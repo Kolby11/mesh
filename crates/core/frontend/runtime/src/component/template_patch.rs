@@ -305,12 +305,16 @@ impl FrontendSurfaceComponent {
                     .get(instance.as_str())
                     .and_then(|runtime| {
                         runtime
-                            .component_prop_binding_counts
+                            .structural_readers
                             .get(expression.trim())
                             .copied()
                     })
-                    .unwrap_or(0);
-                if expected != components.map_or(0, Vec::len) {
+                    .unwrap_or_default();
+                // Empty, windowed and inner loops do not necessarily have
+                // indexed rows. A sibling binding can read the same source.
+                if expected.components != components.map_or(0, Vec::len)
+                    || expected.lists != lists.map_or(0, Vec::len)
+                {
                     return false;
                 }
                 if bindings.is_none() && lists.is_none() && components.is_none() {
@@ -743,6 +747,7 @@ impl FrontendSurfaceComponent {
                 runtime
                     .unpatchable_template_expressions
                     .contains(source.trim())
+                    || runtime.structural_readers.contains_key(source.trim())
             }) {
                 return None;
             }

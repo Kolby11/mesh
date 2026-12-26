@@ -956,9 +956,10 @@ impl BackendScriptContext {
                 return run;
             }
         };
-        loop {
-            let Some((id, body)) = self.tasks.lock().unwrap().pop_due(now) else {
-                break;
+        let due = self.tasks.lock().unwrap().due(now);
+        for key @ (_, id) in due {
+            let Some(body) = self.tasks.lock().unwrap().take_due(key) else {
+                continue;
             };
             let _budget = self.policy.begin_callback();
             let mut ready = self.take_publications();
@@ -1691,6 +1692,7 @@ impl BackendScriptContext {
         self.install_service_api(&mesh)?;
         mesh.set("json", crate::json::create_json_library(self.lua_ref()?)?)?;
         self.install_exec_api(&mesh)?;
+        self.install_process_api(&mesh)?;
         self.install_file_api(&mesh)?;
         self.install_http_api(&mesh)?;
         self.install_config_api(&mesh)?;
@@ -1720,6 +1722,7 @@ impl BackendScriptContext {
                     })?,
             )?;
         }
+        crate::context::tasks::install_job(self.lua_ref()?, &task)?;
         globals.set("task", task)?;
         crate::util::make_host_table_strict(self.lua_ref()?, &mesh, "mesh")?;
         globals.set("mesh", mesh)?;
@@ -1888,6 +1891,47 @@ impl BackendScriptContext {
 
         mesh.set("service", service)?;
         Ok(())
+    }
+
+    fn install_process_api(&self, mesh: &Table) -> mlua::Result<()> {
+        let lua = self.lua_ref()?;
+        let grants = self.capabilities.iter()
+            .filter_map(|id| mesh_core_capability::parse_process_observe_capability(id))
+            .map(str::to_owned)
+            .collect::<HashSet<_>>();
+        let allowed = grants.clone();
+        let owner = Arc::clone(&self.task_io);
+        let resources = self.policy.budget();
+        let started = Arc::clone(&self.host_side_effects_enabled);
+        let start = lua.create_function(move |lua, program: String| {
+            require_started(&started)?;
+            if !allowed.contains(&program) {
+                return super::task_io::TaskIo::ready(lua, JsonValue::Bool(false), resources.clone());
+            }
+            owner.spawn(lua, resources.clone(), move || super::process::snapshot(&program))
+        })?;
+        let blocking = lua.create_function(|_, ()| -> mlua::Result<()> {
+            Err(mlua::Error::runtime("mesh.processes requires a yieldable callback"))
+        })?;
+        mesh.set(
+            "processes",
+            super::task_io::yielding_host_function(lua, blocking, start)?,
+        )?;
+        let streams = Arc::clone(&self.streams);
+        let started = Arc::clone(&self.host_side_effects_enabled);
+        mesh.set(
+            "watch_process",
+            lua.create_function(move |lua, (program, pid): (String, i32)| {
+                require_started(&started)?;
+                if !grants.contains(&program) {
+                    return Ok(LuaValue::Boolean(false));
+                }
+                match super::process::watch(&streams, &program, pid).map_err(mlua::Error::external)? {
+                    Some(handle) => Ok(LuaValue::Table(stream_handle_table(lua, &handle)?)),
+                    None => Ok(LuaValue::Boolean(false)),
+                }
+            })?,
+        )
     }
 
     fn install_exec_api(&mut self, mesh: &Table) -> mlua::Result<()> {

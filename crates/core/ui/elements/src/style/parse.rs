@@ -1258,7 +1258,7 @@ fn parse_linear_gradient(value: &str) -> Option<(BackgroundPaint, u64)> {
     Some((paint, current))
 }
 
-/// `mask-image`: `none` (outer `Some(None)`) or one `linear-gradient(...)`
+/// `mask-image`: `none` (outer `Some(None)`) or one linear or radial gradient
 /// whose stops may be positioned by percentage, length or
 /// `calc(<percentage> ± <length>)`. Anything else is `None`.
 pub fn parse_mask_image(value: &str) -> Option<Option<MaskImage>> {
@@ -1266,15 +1266,20 @@ pub fn parse_mask_image(value: &str) -> Option<Option<MaskImage>> {
     if value == "none" {
         return Some(None);
     }
-    let inner = value
-        .strip_prefix("linear-gradient(")
-        .and_then(|rest| rest.strip_suffix(')'))?;
+    let (kind, inner) = value.strip_suffix(')')?.split_once('(')?;
     let parts = split_paint_list(inner)?;
     let parts = parts.iter().map(|part| part.trim()).collect::<Vec<_>>();
-    let (angle_degrees, stop_parts) = match parse_linear_direction(parts.first()?) {
-        Some(GradientDirection::ToBottom) => (180.0, &parts[1..]),
-        Some(GradientDirection::Angle(degrees)) => (degrees, &parts[1..]),
-        None => (180.0, parts.as_slice()),
+    let (geometry, stop_parts) = match kind {
+        "linear-gradient" => {
+            let (angle_degrees, stops) = match parse_linear_direction(parts.first()?) {
+                Some(GradientDirection::ToBottom) => (180.0, &parts[1..]),
+                Some(GradientDirection::Angle(degrees)) => (degrees, &parts[1..]),
+                None => (180.0, parts.as_slice()),
+            };
+            (GradientGeometry::Linear { angle_degrees }, stops)
+        }
+        "radial-gradient" => radial_geometry(&parts)?,
+        _ => return None,
     };
     let stops = stop_parts
         .iter()
@@ -1284,10 +1289,7 @@ pub fn parse_mask_image(value: &str) -> Option<Option<MaskImage>> {
     if stops.len() < 2 {
         return None;
     }
-    Some(Some(MaskImage {
-        angle_degrees,
-        stops,
-    }))
+    Some(Some(MaskImage { geometry, stops }))
 }
 
 /// A color with up to two positions; two positions are two stops of that
@@ -1368,13 +1370,7 @@ fn parse_mask_stop_position(token: &str) -> Option<MaskStopPosition> {
     })
 }
 
-fn parse_radial_gradient(value: &str) -> Option<(BackgroundPaint, u64)> {
-    let inner = value
-        .strip_prefix("radial-gradient(")
-        .and_then(|rest| rest.strip_suffix(')'))?;
-    let parts = split_paint_list(inner)?;
-    let mut parts = parts.iter().map(|part| part.trim()).collect::<Vec<_>>();
-    let method = take_gradient_interpolation(&mut parts)?;
+fn radial_geometry<'a>(parts: &'a [&'a str]) -> Option<(GradientGeometry, &'a [&'a str])> {
     let (shape, extent, center, stop_parts) = match parts.first() {
         Some(first) => match parse_radial_prelude(first) {
             Some(prelude) => (
@@ -1387,17 +1383,28 @@ fn parse_radial_gradient(value: &str) -> Option<(BackgroundPaint, u64)> {
                 RadialShape::Ellipse,
                 RadialExtent::FarthestCorner,
                 (0.5, 0.5),
-                parts.as_slice(),
+                parts,
             ),
         },
         None => return None,
     };
+    Some((GradientGeometry::Radial { shape, extent, center }, stop_parts))
+}
+
+fn parse_radial_gradient(value: &str) -> Option<(BackgroundPaint, u64)> {
+    let inner = value
+        .strip_prefix("radial-gradient(")
+        .and_then(|rest| rest.strip_suffix(')'))?;
+    let parts = split_paint_list(inner)?;
+    let mut parts = parts.iter().map(|part| part.trim()).collect::<Vec<_>>();
+    let method = take_gradient_interpolation(&mut parts)?;
+    let (geometry, stop_parts) = radial_geometry(&parts)?;
     if stop_parts.len() < 2 {
         return None;
     }
     let (colors, authored, current) = parse_gradient_stops(stop_parts)?;
     let paint = BackgroundPaint::Gradient(StyleGradient::new(
-        GradientGeometry::Radial { shape, extent, center },
+        geometry,
         resolve_gradient_stops(colors, authored),
         method,
     ));
@@ -1530,6 +1537,7 @@ fn parse_radial_position(tokens: &[&str]) -> Option<((f32, f32), usize)> {
         token
             .strip_suffix('%')
             .and_then(|rest| rest.trim().parse::<f32>().ok())
+            .filter(|value| value.is_finite())
             .map(|value| (value / 100.0).clamp(0.0, 1.0))
     };
     match tokens {

@@ -62,6 +62,24 @@ fn main() {
             "{}",
             registry::info(&args[2..]).unwrap_or_else(|error| exit_error(error))
         ),
+        Some("sign") => {
+            let [directory, flag, id, key_flag, key] = &args[2..] else {
+                exit_error("usage: mesh-shell sign <module-dir> --key-id <id> --key <private.der>");
+            };
+            if flag != "--key-id" || key_flag != "--key" {
+                exit_error("usage: mesh-shell sign <module-dir> --key-id <id> --key <private.der>");
+            }
+            let public_key = mesh_core_module::package::sign_module(
+                std::path::Path::new(directory),
+                id,
+                std::path::Path::new(key),
+            )
+            .unwrap_or_else(|error| exit_error(error));
+            println!(
+                "{}",
+                serde_json::json!({(id): {"algorithm":"ed25519", "publicKey":public_key}})
+            );
+        }
         Some("install") => cmd_install(&args[2..]),
         Some("update") => cmd_update(&args[2..]),
         Some("rollback") => cmd_rollback(&args[2..]),
@@ -2152,6 +2170,9 @@ fn apply_update(
         println!("everything is already at its locked revision");
         return Ok(None);
     }
+    for (id, step) in &plan.additions {
+        println!("dependency: add {id} {}", step.version);
+    }
     for candidate in &changed {
         println!(
             "{}: {} → {} ({})",
@@ -2201,7 +2222,14 @@ fn apply_update(
     transaction
         .protect_package_state(root_path, &modules_dir)
         .map_err(|error| error.to_string())?;
-    let updated = update::commit_update(&root, &modules_dir, &mut lock, &plan, transaction)?;
+    let updated = update::commit_update(
+        root_path,
+        &root,
+        &modules_dir,
+        &mut lock,
+        &plan,
+        transaction,
+    )?;
     Ok(Some((updated, lock.generation)))
 }
 
@@ -3160,6 +3188,10 @@ fn cmd_test(args: &[String]) {
             target => targets.push(target.to_string()),
         }
     }
+    if let Some(config) = std::env::var_os("MESH_TEST_FONTCONFIG_FILE").filter(|p| !p.is_empty()) {
+        // SAFETY: command dispatch is single-threaded and no font manager exists yet.
+        unsafe { std::env::set_var("FONTCONFIG_FILE", config) };
+    }
     if update_images {
         // SAFETY: set before any test runs and before the harness starts threads.
         unsafe { std::env::set_var(mesh_core_shell::harness::UPDATE_IMAGES_ENV, "1") };
@@ -3466,6 +3498,7 @@ fn cmd_help() {
     println!("  install   Install a module or composition from the library, a path or a git URL");
     println!("  update    Update locked modules to their source's current revision");
     println!("            [<module-id>|--all] [--dry-run] [--keep|--replace]");
+    println!("  sign      Sign <module-dir> --key-id <id> --key <private.der>");
     println!("  rollback  Restore the previous lock generation [<generation>]");
     println!("  uninstall Remove a module [--force]");
     println!("  permissions <module>  List what a module may do, in plain language");
@@ -3955,6 +3988,51 @@ mod tests {
         );
         run_update(&root_path, &options).unwrap();
         assert_eq!(locked(), "1.1.0");
+
+        std::fs::create_dir(repository.join("lib")).unwrap();
+        std::fs::write(
+            repository.join("lib/module.json"),
+            r#"{"name":"@me/lib","version":"1.0.0","mesh":{"apiVersion":"0.1","kind":"library"}}"#,
+        )
+        .unwrap();
+        std::fs::write(repository.join("kit/module.json"),
+            r#"{"name":"@me/kit","version":"2.0.0","mesh":{"apiVersion":"0.1","kind":"library","uses":{"modules":{"@me/lib":"^1"}}}}"#).unwrap();
+        git(&["add", "-A"]);
+        git(&["commit", "--quiet", "-m", "requires lib"]);
+        let revision = git(&["rev-parse", "HEAD"]);
+        std::fs::write(&index, serde_json::json!({"schemaVersion":1, "packages":{
+            "@me/kit":{"kind":"library","repository":repository,"latest":"2.0.0","versions":{
+                "2.0.0":{"revision":revision,"path":"kit","digest":module_tree_digest(&repository.join("kit")).unwrap(),"dependencies":{"@me/lib":"^1"}}
+            }},
+            "@me/lib":{"kind":"library","repository":repository,"latest":"1.0.0","versions":{
+                "1.0.0":{"revision":revision,"path":"lib","digest":module_tree_digest(&repository.join("lib")).unwrap()}
+            }}
+        }}).to_string()).unwrap();
+        let dry =
+            crate::update::UpdateOptions::parse(&["--all".into(), "--dry-run".into()]).unwrap();
+        run_update(&root_path, &dry).unwrap();
+        assert_eq!(locked(), "1.1.0");
+        assert!(!installed_manifests(&root_path).contains_key("@me/lib"));
+        run_update(&root_path, &options).unwrap();
+        assert_eq!(locked(), "2.0.0");
+        assert_eq!(installed_manifests(&root_path)["@me/lib"].version, "1.0.0");
+        let mut transaction =
+            PackageTransaction::begin(&config, PackageOwner::Cli, PackageOperation::Rollback)
+                .unwrap();
+        transaction
+            .protect_package_state(&root_path, &config.join("modules"))
+            .unwrap();
+        crate::update::rollback(
+            &root_path,
+            &config.join("modules"),
+            &config,
+            None,
+            &mut transaction,
+        )
+        .unwrap();
+        transaction.commit().unwrap();
+        assert_eq!(locked(), "1.1.0");
+        assert!(!installed_manifests(&root_path).contains_key("@me/lib"));
 
         crate::update::tests::remove_test_workspace(&directory);
     }

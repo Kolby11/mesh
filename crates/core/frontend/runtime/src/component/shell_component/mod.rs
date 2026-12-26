@@ -1,6 +1,7 @@
 mod child_surface;
 mod damage;
 mod internals;
+mod transfer;
 
 #[cfg(test)]
 mod tests;
@@ -2054,6 +2055,38 @@ impl ShellComponent for FrontendSurfaceComponent {
         true
     }
 
+    fn drag_source(
+        &self,
+        point: mesh_core_frontend_shell_adapter::TransferPoint<'_>,
+    ) -> Option<mesh_core_wayland::DragSource> {
+        self.outgoing_transfer(point)
+    }
+
+    fn drag_started(&mut self) {
+        self.release_pointer_capture(Some(mesh_core_wayland::PRIMARY_POINTER_BUTTON));
+        self.pointer_down_id = None;
+        self.pointer_down_bounds = None;
+        self.pointer_down_target = None;
+        self.active_slider_id = None;
+        self.invalidate_interaction_restyle();
+    }
+
+    fn drop_target(
+        &self,
+        point: mesh_core_frontend_shell_adapter::TransferPoint<'_>,
+    ) -> Option<mesh_core_wayland::DropTarget> {
+        self.resolve_drop_target(point).map(|(target, _)| target)
+    }
+
+    fn handle_drop(
+        &mut self,
+        point: mesh_core_frontend_shell_adapter::TransferPoint<'_>,
+        target: &mesh_core_wayland::DropTarget,
+        data: mesh_core_wayland::Transfer,
+    ) -> Result<Option<Vec<CoreRequest>>, ComponentError> {
+        self.deliver_drop(point, target, data)
+    }
+
     fn handle_input(
         &mut self,
         theme: &Theme,
@@ -2546,6 +2579,14 @@ impl ShellComponent for FrontendSurfaceComponent {
         self.open_motions.activated()
     }
 
+    fn activated_motion_key(&self) -> Option<&str> {
+        self.open_motions.activated_key.as_deref()
+    }
+
+    fn set_trigger_motion_key(&mut self, key: Option<&str>) {
+        self.open_motions.trigger_key = key.map(str::to_owned);
+    }
+
     fn set_open_trigger(&mut self, trigger: Option<mesh_core_elements::LayoutRect>) {
         self.set_surface_open_trigger(trigger);
     }
@@ -2725,7 +2766,31 @@ impl ShellComponent for FrontendSurfaceComponent {
         true
     }
 
+    fn inspect_script(&self, instance: Option<&str>) -> Option<serde_json::Value> {
+        let runtimes = self.runtimes.try_lock().ok()?;
+        let key = instance.unwrap_or_else(|| self.root_instance_key());
+        let runtime = runtimes.get(key)?;
+        let ctx = &runtime.script_ctx;
+        let budget = ctx.budget_counters();
+        let (mut template, mut background) = ctx.service_read_origins();
+        template.truncate(32);
+        background.truncate(32);
+        Some(serde_json::json!({
+            "component": runtime.module_id,
+            "state_generation": ctx.state().mutation_generation(),
+            "template_services": template, "background_services": background,
+            "cpu_us": budget.cpu_us, "instructions": budget.instructions_executed,
+            "heap_bytes": budget.attributed_heap_bytes, "heap_limit": budget.heap_limit,
+            "queued_items": budget.queued_items, "queued_bytes": budget.queued_output_bytes,
+        }))
+    }
+
     fn set_profiling_enabled(&mut self, enabled: bool) {
+        if enabled != self.profiling_enabled {
+            for runtime in self.runtimes.lock().unwrap().values() {
+                runtime.script_ctx.set_cpu_profiling(enabled);
+            }
+        }
         self.profiling_enabled = enabled;
         if !enabled {
             self.profiling_records.get_mut().clear();
@@ -3346,7 +3411,7 @@ impl FrontendSurfaceComponent {
             true,
         );
         if let Some(damage) = motion_damage.as_mut() {
-            // The parents' extents before and after the move cover both the
+            // The anchors' extents before and after the move cover both the
             // pixels the boxes left and the ones they reached.
             damage.extend(
                 motion_anchors
@@ -3892,7 +3957,7 @@ const MAX_SETTLE_PASSES: usize = 2;
 
 impl FrontendSurfaceComponent {
     /// The node whose painted extent bounds each recorded layout move: the
-    /// moved boxes' parent, or the outermost scroll owner above it, whose
+    /// moving subtree or its parent, or the outermost scroll owner, whose
     /// descendants report content-space bounds.
     fn layout_motion_anchor_ids(&mut self) -> Vec<mesh_core_elements::NodeId> {
         std::mem::take(&mut self.layout_motion_anchors)

@@ -14,6 +14,7 @@
 pub mod backend;
 pub mod clock;
 pub mod context;
+mod event_fields;
 pub mod host_api;
 mod json;
 pub mod operation;

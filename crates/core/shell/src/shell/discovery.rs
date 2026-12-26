@@ -3,8 +3,6 @@ use super::*;
 use mesh_core_frontend_runtime::FrontendSurfaceComponent;
 use mesh_core_frontend_runtime::catalog::{FrontendCatalog, FrontendCatalogHandle};
 use mesh_core_module::{ModuleHealthRecord, ModuleHealthState};
-#[cfg(test)]
-use rayon::prelude::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub(in crate::shell) fn installed_module_graph_path() -> PathBuf {
@@ -1391,13 +1389,6 @@ fn log_locale_catalog_diagnostics(diagnostics: &[mesh_core_locale::CatalogSource
 pub(in crate::shell) use mesh_core_module::package::effective_profile_settings;
 
 #[cfg(test)]
-#[derive(Debug)]
-pub(super) struct DiscoveredModuleManifest {
-    pub(super) loaded:
-        Result<mesh_core_module::LoadedManifest, mesh_core_module::manifest::ManifestError>,
-}
-
-#[cfg(test)]
 pub(super) fn discover_shell_module_manifest_dirs(module_dirs: &[PathBuf]) -> Vec<PathBuf> {
     let mut discovered = Vec::new();
     for dir in module_dirs {
@@ -1469,18 +1460,6 @@ fn discover_shell_module_manifest_dirs_under(
 #[cfg(test)]
 fn shell_module_manifest_exists(dir: &Path) -> bool {
     dir.join("module.json").exists()
-}
-
-#[cfg(test)]
-pub(super) fn load_shell_module_manifests(
-    module_dirs: &[PathBuf],
-) -> Vec<DiscoveredModuleManifest> {
-    module_dirs
-        .par_iter()
-        .map(|dir| DiscoveredModuleManifest {
-            loaded: mesh_core_module::manifest::load_canonical_manifest(dir),
-        })
-        .collect()
 }
 
 /// Translate the graph's owner declarations into one complete schema snapshot
@@ -1698,18 +1677,6 @@ mod tests {
         }
         assert!(properties.contains_key("fonts"));
     }
-}
-
-#[cfg(test)]
-pub(super) fn load_shell_module_manifests_serial(
-    module_dirs: &[PathBuf],
-) -> Vec<DiscoveredModuleManifest> {
-    module_dirs
-        .iter()
-        .map(|dir| DiscoveredModuleManifest {
-            loaded: mesh_core_module::manifest::load_canonical_manifest(dir),
-        })
-        .collect()
 }
 
 pub(in crate::shell) fn load_configured_profile(
@@ -1962,6 +1929,7 @@ impl Shell {
             ),
             session_lock_published: None,
             auth_agent: auth_agent::AuthAgent::system(),
+            capture: capture::Capture::default(),
             auth_agent_host: auth_agent::AuthAgentHost::default(),
             secret_lengths_shown: HashMap::new(),
             pending_lock_acks: Vec::new(),
@@ -1995,6 +1963,7 @@ impl Shell {
             accessibility: None,
             keybind_help_context: None,
             last_keybind_payload: None,
+            package_jobs: Default::default(),
             packages_state_inputs: None,
             profile_summaries: Default::default(),
             hidden_effects_pending: false,
@@ -2029,6 +1998,7 @@ impl Shell {
             interaction_trace: super::timeline::InteractionTracer::from_env(),
             pending_graph_reconciliation: false,
             pending_profile_file_reconciliation: false,
+            composition_editor: Default::default(),
             active_profile_authoring: load_configured_profile(&graph_path)
                 .ok()
                 .flatten()
@@ -2309,13 +2279,7 @@ impl Shell {
         let locale = self.prepare_locale_for_graph(&graph)?;
         let interface_catalog =
             super::profile::interface_catalog_for_graph(&self.builtin_interface_catalog, &graph);
-        let mut theme = match prepare_theme_state_for_graph(&self.settings, &graph)? {
-            Some(theme) => theme,
-            None => {
-                let (engine, watch) = default_theme_state(&self.settings);
-                PreparedThemeState { engine, watch }
-            }
-        };
+        let mut theme = prepare_theme_state_for_graph(&self.settings, &graph)?;
         theme.engine.update_active(|active| {
             apply_font_registry_tokens(active, &self.font_registry);
         });
@@ -2721,16 +2685,8 @@ impl Shell {
         let mut requests = VecDeque::new();
         for (component, component_requests) in mounted {
             let module_id = component.id().to_string();
-            self.register_component(Box::new(component));
-            let origin = self.components.last().map(ComponentRuntime::effect_origin);
-            requests.extend(
-                component_requests
-                    .into_iter()
-                    .map(|request| SourcedRequest {
-                        request,
-                        origin: origin.clone(),
-                    }),
-            );
+            let runtime = self.register_mounted_component(Box::new(component));
+            requests.extend(runtime.effect_origin().attribute(component_requests));
             if let Some(module) = self.modules.get_mut(&module_id) {
                 let _ = module.mark_initialized();
                 if let Err(error) = module.mark_running() {
@@ -2974,6 +2930,19 @@ impl Shell {
         self.component_by_surface
             .insert(surface_id, component_index);
         self.service_delivery_index.mark_dirty();
+    }
+
+    /// Adopt a component that completed its mount before activation. Only
+    /// startup components pass through the bulk mount loop.
+    pub(super) fn register_mounted_component(
+        &mut self,
+        component: Box<dyn ShellComponent>,
+    ) -> &mut ComponentRuntime {
+        let index = self.components.len();
+        self.register_component(component);
+        let runtime = &mut self.components[index];
+        runtime.mounted = true;
+        runtime
     }
 
     pub(super) fn mount_components(&mut self) -> Result<VecDeque<SourcedRequest>, ShellRunError> {

@@ -11,6 +11,47 @@ use mesh_core_theme::default_theme;
 use std::path::PathBuf;
 
 #[test]
+fn signed_origins_keep_text_and_input_aligned_when_clipped_at_surface_edges() {
+    use mesh_core_elements::Prop;
+    let engine = FrontendRenderEngine::new();
+    for (tag, prop) in [("text", Prop::Content), ("input", Prop::Value)] {
+        let render = |x, y| {
+            let mut root = node(
+                "box",
+                LayoutRect { x: 0.0, y: 0.0, width: 120.0, height: 32.0 },
+                Color::TRANSPARENT,
+            );
+            root.id = 1;
+            let mut child = node(
+                tag,
+                LayoutRect { x, y, width: 100.0, height: 24.0 },
+                Color::TRANSPARENT,
+            );
+            child.id = 2;
+            child.attributes.insert(prop, "signed origins".into());
+            child.computed_style.color = Color::WHITE;
+            child.computed_style.font_size = 14.0;
+            child.computed_style.line_height = 1.4;
+            root.children.push(child);
+            let mut buffer = PixelBuffer::new(120, 32);
+            engine.render_tree(&root, &mut buffer, 1.0);
+            buffer
+        };
+        let full = render(0.0, 0.0);
+        let clipped = render(-13.0, -7.0);
+        let mut visible = 0;
+        for y in 0..17 {
+            for x in 0..87 {
+                let actual = pixel(&clipped, x, y);
+                assert_eq!(actual, pixel(&full, x + 13, y + 7), "{tag} at {x},{y}");
+                visible += usize::from(actual.a > 0);
+            }
+        }
+        assert!(visible > 0, "{tag} must leave visible glyphs");
+    }
+}
+
+#[test]
 fn selection_paint_uses_selection_colors() {
     let mut root = node(
         "box",

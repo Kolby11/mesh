@@ -73,9 +73,25 @@ and compositor display latency are asynchronous and excluded from this total.
 `display_latency` is the time from `wl_surface.commit` to the compositor's
 `wp_presentation_feedback` verdict, so it includes the GPU and compositor time
 `total_surface_render` excludes. Samples tagged `discarded` were never shown.
-It is absent when the compositor lacks `wp_presentation`, and it is measured on
-the shell's monotonic clock at event arrival rather than from the compositor's
-presentation timestamp.
+The shell measures it on the monotonic clock at event arrival. It is absent
+when the compositor lacks `wp_presentation`.
+
+When profiling is active, each painted surface carries its latest routed input
+and latest delivered service change through submission. A newly promoted child
+inherits the dispatches of the frame that opened it. Deferred and asynchronous
+frames retain their own dispatches while waiting for presentation. Each stage
+is a correlation with the next painted frame. An event may have coincided
+with a repaint for another reason.
+
+- `input_to_presentation` starts at input dispatch and records the event kind.
+- `service_to_presentation` starts at service dispatch and records the interface.
+  Updates that only warmed a cache are excluded.
+
+Both end at the compositor's actual presentation timestamp. A sample requires
+a comparable monotonic compositor clock, a frame submitted within two seconds
+of the event and a valid presented verdict. Discarded frames and unknown clocks
+still provide `display_latency`. Presentation feedback preserves the compositor
+clock ID and raw timestamp for consumers that understand another clock.
 The `paint` samples tagged `deferred_raster` report individual CPU replays;
 `present_commit` reports the presentation call.
 
@@ -250,9 +266,10 @@ claiming production latency or an optimization speedup.
 
 `MESH_INPUT_LATENCY=1` turns on built-in profiling and traces every pointer
 press, scroll, pointer motion and key press under the `mesh_timeline` target.
-Each input starts an interaction; for two seconds the trace logs the profiling
-stages that follow it and each surface's first committed frame with its
-`wp_presentation` verdict, all relative to the input's dispatch:
+Each input starts an interaction. For two seconds the trace logs the profiling
+stages and the first visible frame submitted on each surface since dispatch.
+The trace records discarded attempts separately. `presented` uses compositor
+display time, while `feedback` means only event arrival could be timed.
 
 ```text
 interaction #12 press on @mesh/glass-dock#default
@@ -468,8 +485,17 @@ budgets locally:
 nix develop -c ./tools/check-performance --workloads-only
 ```
 
-The ceilings live in `config/performance-baseline.tsv`. Missing, duplicate or
-invalid measurements fail the command. The runner builds the release test
+The ceilings live in `config/performance-baseline.tsv`. Each metric has a
+single row containing its name, direction, baseline and percentage tolerance.
+The last two fields must be finite nonnegative decimals. D9 uses `upper`
+bounds. A relative `lower` bound requires tolerance below 100 percent.
+Every required workload must run at least one test successfully, even when
+its output includes metrics. Each budget needs exactly one
+`MESH_PERF metric=<name> value=<decimal>` measurement. Additional fields
+after the value are informational. Missing, duplicate or invalid budgets
+and measurements fail the command.
+
+The runner builds the release test
 binaries once, with the same features in both modes, then runs each workload
 serially in a fresh process to isolate resource workers and caches. The shell's
 test binary counts allocations, which the allocation-profiler gate needs; the

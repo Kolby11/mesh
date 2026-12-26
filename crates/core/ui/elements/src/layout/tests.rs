@@ -3326,3 +3326,27 @@ fn retained_layout_rehoists_a_component_root_changed_alone() {
         assert_layout_maps_eq(&keyed_layouts(&retained), &keyed_layouts(&fresh));
     }
 }
+
+#[test]
+fn even_spacing_distributes_free_space_at_both_ends_of_each_axis() {
+    use crate::style::{AlignContent, FlexWrap, JustifyContent};
+    let mut root = make_node("row", Dimension::Px(100.0), Dimension::Px(100.0));
+    root.computed_style.direction = FlexDirection::Row;
+    root.computed_style.flex_wrap = FlexWrap::Wrap;
+    root.computed_style.align_content = AlignContent::SpaceEvenly;
+    root.computed_style.justify_content = JustifyContent::SpaceEvenly;
+    root.children = vec![
+        make_node("a", Dimension::Px(60.0), Dimension::Px(20.0)),
+        make_node("b", Dimension::Px(60.0), Dimension::Px(20.0)),
+    ]
+    .into();
+    LayoutEngine::compute(&mut root, 100.0, 100.0);
+    assert_eq!(
+        (root.children[0].layout.x, root.children[0].layout.y),
+        (20.0, 20.0)
+    );
+    assert_eq!(
+        (root.children[1].layout.x, root.children[1].layout.y),
+        (20.0, 60.0)
+    );
+}

@@ -146,6 +146,10 @@ props! {
     Destructive = "destructive": Bool, STYLE;
     End = "end": Number, PAINT | HIT;
     Disabled = "disabled": Bool, STYLE | PAINT | A11Y | HIT;
+    DragIcon = "drag-icon": Text, HIT;
+    DragText = "drag-text": Text, HIT;
+    DragUris = "drag-uris": Text, HIT;
+    DropType = "drop-type": Token, HIT;
     Expanded = "expanded": Bool, STYLE | A11Y;
     FillRule = "fill-rule": Token, PAINT | HIT;
     FocusScope = "focus-scope": Bool, HIT;

@@ -67,7 +67,7 @@ impl ScriptContext {
         let index_parent_budget = self.budget.clone();
         let index_realm_budget = self.realm_policy.budget();
         let index_channel_wrappers = event_channel_wrappers;
-        let index_computeds = child.computeds.clone();
+        let index_computeds = child.computeds.as_ref().map(Arc::downgrade);
         meta.set(
             "__index",
             lua.create_function(move |lua, (_proxy, key): (Table, String)| {
@@ -81,7 +81,7 @@ impl ScriptContext {
                     raw = index_scalars.raw_get::<LuaValue>(key.as_str())?;
                 }
                 if matches!(raw, LuaValue::Nil)
-                    && let Some(computeds) = &index_computeds
+                    && let Some(computeds) = index_computeds.as_ref().and_then(std::sync::Weak::upgrade)
                     && let Some(id) = computeds.global(&key)
                 {
                     raw = computeds.read(lua, id)?;

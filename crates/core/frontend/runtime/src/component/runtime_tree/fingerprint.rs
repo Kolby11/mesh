@@ -128,6 +128,7 @@ pub(super) fn layout_fingerprint(node: &WidgetNode) -> LayoutFingerprint {
         layout.y.to_bits(),
         layout.width.to_bits(),
         layout.height.to_bits(),
+        u32::from(node.translate_paint_children),
         scroll.x.to_bits(),
         scroll.y.to_bits(),
         scroll.max_x.to_bits(),
@@ -144,7 +145,7 @@ pub(super) fn layout_fingerprint(node: &WidgetNode) -> LayoutFingerprint {
 /// Whether two fingerprints differ in the painted box alone: the final
 /// layout and the scroll state, which element metrics report, are equal.
 pub(super) fn only_painted_box_differs(previous: &LayoutFingerprint, next: &LayoutFingerprint) -> bool {
-    const PAINTED_BOX: usize = 4;
+    const PAINTED_BOX: usize = 5;
     previous[..PAINTED_BOX] != next[..PAINTED_BOX] && previous[PAINTED_BOX..] == next[PAINTED_BOX..]
 }
 

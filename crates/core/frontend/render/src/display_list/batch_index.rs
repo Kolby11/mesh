@@ -13,12 +13,10 @@
 //! [`compute_batch_metrics`](super::signature::compute_batch_metrics) computes
 //! by scanning.
 //!
-//! The index is only valid while node identity, order, transforms and geometry
-//! are unchanged — exactly the conditions
-//! [`can_patch_sparse_entries`](super::RetainedDisplayList::can_patch_sparse_entries)
-//! already requires for sparse entry patching. Transform changes alone re-record
-//! the moved subtrees through [`BatchIndex::move_subtrees`]. Anything broader
-//! rebuilds it.
+//! Sparse changes repair the affected leaves. A broad layout animation can
+//! keep the entire segment tree if every slot emits the same material and
+//! the preorder is unchanged. Its path and viewport metadata still need the
+//! new coordinate spaces for subsequent sparse frames.
 
 use std::collections::{HashMap, HashSet};
 
@@ -171,6 +169,8 @@ pub(super) struct BatchIndex {
     summaries: Vec<Summary>,
     base: usize,
     root_id: Option<NodeId>,
+    #[cfg(test)]
+    pub(super) rebuilds: usize,
 }
 
 impl BatchIndex {
@@ -198,14 +198,19 @@ impl BatchIndex {
         offset_y: f32,
         entries: &HashMap<DisplayListKey, DisplayListEntry>,
     ) {
+        #[cfg(test)]
+        {
+            self.rebuilds += 1;
+        }
         self.nodes.clear();
         let mut path = Vec::new();
-        self.record(
+        self.record::<false>(
             root,
             root_transform(offset_x, offset_y),
             &mut path,
             true,
             None,
+            &mut 0,
         );
         self.root_id = Some(root.id);
         self.base = (self.nodes.len() * SLOTS.len()).max(1).next_power_of_two();
@@ -223,33 +228,64 @@ impl BatchIndex {
         }
     }
 
-    fn record(
+    /// Refresh the coordinate spaces of a stable material stream. A failed
+    /// check can leave a partial update, so the caller must rebuild on false.
+    pub(super) fn refresh_geometry(
+        &mut self,
+        root: &WidgetNode,
+        offset_x: f32,
+        offset_y: f32,
+    ) -> bool {
+        let mut count = 0;
+        self.matches_root(root)
+            && self.record::<true>(
+                root,
+                root_transform(offset_x, offset_y),
+                &mut Vec::new(),
+                true,
+                None,
+                &mut count,
+            )
+            && count == self.nodes.len()
+    }
+
+    fn record<const REFRESH: bool>(
         &mut self,
         node: &WidgetNode,
         parent_transform: AffineTransform,
         path: &mut Vec<usize>,
         visible: bool,
         viewport: Option<DamageRect>,
-    ) {
+        count: &mut usize,
+    ) -> bool {
         let hidden = node_is_explicitly_hidden(node);
         let visible = visible && !hidden;
         let world = paint_node_transform(parent_transform, node);
         let retained = viewport.is_none() && super::scroll::can_retain_scroll_content(node, world);
-        let start = self.nodes.len() * SLOTS.len();
-        self.nodes.insert(
-            node.id,
-            NodeLocation {
-                path: path.as_slice().into(),
-                parent_transform,
-                start,
-                visible,
-                hidden,
-                viewport,
-                retains_content: retained,
-                plain: hidden || super::scroll::is_plain(node),
-                border_bounds: mesh_core_elements::paint_node_layout_bounds(node, world),
-            },
-        );
+        let start = *count * SLOTS.len();
+        *count += 1;
+        let location = |path| NodeLocation {
+            path,
+            parent_transform,
+            start,
+            visible,
+            hidden,
+            viewport,
+            retains_content: retained,
+            plain: hidden || super::scroll::is_plain(node),
+            border_bounds: mesh_core_elements::paint_node_layout_bounds(node, world),
+        };
+        if REFRESH {
+            let Some(old) = self.nodes.get_mut(&node.id) else {
+                return false;
+            };
+            if old.start != start || old.path.as_ref() != path.as_slice() {
+                return false;
+            }
+            *old = location(std::mem::take(&mut old.path));
+        } else {
+            self.nodes.insert(node.id, location(path.as_slice().into()));
+        }
         let scroll = node.resolved_scroll_metrics();
         let child_transform = paint_child_transform(
             world,
@@ -268,9 +304,12 @@ impl BatchIndex {
         for (index, child) in node.children.iter().enumerate() {
             path.push(index);
             let (space, viewport) = child_paint_space(child, child_transform, viewport, None);
-            self.record(child, space, path, visible, viewport);
+            if !self.record::<REFRESH>(child, space, path, visible, viewport, count) {
+                return false;
+            }
             path.pop();
         }
+        true
     }
 
     /// Resolve `ids` through retained paths in path order, stepping through

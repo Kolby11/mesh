@@ -82,14 +82,18 @@ pub fn run_module_tests(
 }
 
 fn collect_test_files(dir: &Path, files: &mut Vec<PathBuf>) {
+    if dir.is_symlink() {
+        return;
+    }
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.is_dir() {
+        let Ok(kind) = entry.file_type() else { continue };
+        if kind.is_dir() {
             collect_test_files(&path, files);
-        } else if path
+        } else if kind.is_file() && path
             .file_name()
             .and_then(|name| name.to_str())
             .is_some_and(|name| name.ends_with(".test.luau"))
@@ -182,7 +186,8 @@ fn load_library(lua: &Lua) -> mlua::Result<Table> {
 fn module_library_source(name: &str) -> Option<String> {
     let (_, module_dir, _) = TARGET.with_borrow(Clone::clone)?;
     let manifest: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(module_dir.join("module.json")).ok()?).ok()?;
+        serde_json::from_str(&mesh_core_files::ContainedFile::new(&module_dir, "module.json")
+            .ok()?.read_utf8_bounded(1024 * 1024).ok()?).ok()?;
     let libraries = manifest.pointer("/mesh/provides/libraries")?.as_array()?;
     libraries.iter().find_map(|library| {
         let namespace = library.get("namespace")?.as_str()?;
@@ -191,7 +196,8 @@ fn module_library_source(name: &str) -> Option<String> {
         if file.is_empty() || file.contains("..") {
             return None;
         }
-        std::fs::read_to_string(module_dir.join(path).join(format!("{file}.luau"))).ok()
+        mesh_core_files::ContainedFile::new(&module_dir, Path::new(path).join(format!("{file}.luau")))
+            .ok()?.read_utf8_bounded(4 * 1024 * 1024).ok()
     })
 }
 
@@ -408,12 +414,22 @@ fn surface_table(lua: &Lua) -> mlua::Result<Table> {
                 Some(options) => options.get::<Option<f64>>("max_diff_ratio")?.unwrap_or(0.0),
                 None => 0.0,
             };
+            validate_diff_ratio(max_ratio)?;
+            let strict = match &options {
+                Some(options) => options.get::<Option<bool>>("require_reference")?.unwrap_or(false),
+                None => false,
+            };
             let surface = match &options {
                 Some(options) => options.get::<Option<String>>("surface")?,
                 None => None,
             };
             let actual = with_harness(|harness| harness.screenshot(surface.as_deref()))?;
-            if !reference.exists() || std::env::var_os(UPDATE_IMAGES_ENV).is_some() {
+            let update = std::env::var_os(UPDATE_IMAGES_ENV).is_some();
+            let missing = !reference.try_exists().map_err(mlua::Error::external)?;
+            if strict && missing && !update {
+                return Err(mlua::Error::runtime(format!("missing image reference {path}")));
+            }
+            if missing || update {
                 return actual.write_png(&reference).map_err(runtime);
             }
             let expected = Image::read_png(&reference).map_err(runtime)?;
@@ -725,13 +741,60 @@ fn module_path(path: &str) -> mlua::Result<PathBuf> {
             "{path:?} must be a path inside the module, such as \"tests/images/idle.png\""
         )));
     }
-    TARGET
-        .with_borrow(|target| {
-            target
-                .as_ref()
-                .map(|(_, module_dir, _)| module_dir.join(relative))
-        })
-        .ok_or_else(|| mlua::Error::runtime("no module under test"))
+    let mut resolved = TARGET
+        .with_borrow(|target| target.as_ref().map(|(_, dir, _)| dir.clone()))
+        .ok_or_else(|| mlua::Error::runtime("no module under test"))?;
+    if relative.file_name().is_none() {
+        return Err(mlua::Error::runtime("expected an image filename"));
+    }
+    for part in relative.components() {
+        resolved.push(part);
+        match resolved.symlink_metadata() {
+            Ok(meta) if meta.is_symlink() || (!meta.is_file() && !meta.is_dir()) => {
+                return Err(mlua::Error::runtime("expected an ordinary module image path"));
+            }
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return Err(mlua::Error::external(error));
+            }
+            _ => {}
+        }
+    }
+    Ok(resolved)
+}
+
+fn validate_diff_ratio(ratio: f64) -> mlua::Result<()> {
+    if !(0.0..=1.0).contains(&ratio) {
+        return Err(mlua::Error::runtime("max_diff_ratio must be between 0 and 1"));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod regression_tests {
+    use super::*;
+
+    #[test]
+    fn visual_regression_limits_and_module_paths_are_enforced() {
+        for ratio in [f64::NAN, f64::INFINITY, -0.01, 1.01] {
+            assert!(validate_diff_ratio(ratio).is_err());
+        }
+        for ratio in [0.0, 0.5, 1.0] {
+            validate_diff_ratio(ratio).unwrap();
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let tests = dir.path().join("tests");
+        std::fs::create_dir(&tests).unwrap();
+        std::os::unix::fs::symlink(&tests, tests.join("loop")).unwrap();
+        std::fs::write(tests.join("file.test.luau"), "").unwrap();
+        let mut files = Vec::new();
+        collect_test_files(&tests, &mut files);
+        assert_eq!(files, vec![tests.join("file.test.luau")]);
+        TARGET.set(Some((PathBuf::new(), dir.path().into(), "fixture".into())));
+        assert!(module_path("tests/loop/file.png").is_err());
+        assert!(module_path("tests/../file.png").is_err());
+        assert_eq!(module_path("tests/new/file.png").unwrap(), tests.join("new/file.png"));
+        TARGET.set(None);
+    }
 }
 
 fn key_mods(mods: Option<Table>) -> mlua::Result<mesh_core_presentation::KeyMods> {

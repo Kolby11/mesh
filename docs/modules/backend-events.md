@@ -13,6 +13,7 @@ registration; `failed` followed by `exited` reports a connection or source error
 | `mesh.netlink_subscribe(groups)` | `net.netlink` | `changed` per route datagram |
 | `mesh.wayland_subscribe("foreign-toplevel")` | `wayland.observe` | JSON wlr foreign-toplevel records |
 | `mesh.wayland_subscribe("workspace")` | `wayland.observe` | JSON ext-workspace records |
+| `mesh.watch_process(name, pid)` | `process.observe:<name>` | `exited` line when the observed process ends |
 | `mesh.watch_path(absolute_path)` | `fs.watch:<pattern>` matching the path | `modified` per inotify wakeup |
 | `mesh.socket_stream(absolute_path)` | `net.socket` | Newline-delimited socket records |
 
@@ -23,6 +24,53 @@ still fails at once.
 
 These APIs observe protocols. Providers keep domain interpretation, state reads,
 commands, and fallback policy in Luau. They do not grant domain control access.
+
+## Observing processes
+
+Declare an exact executable basename such as `process.observe:wf-recorder`.
+Inside a yieldable callback, `mesh.processes("wf-recorder")` returns
+`{ pids = {...}, truncated = boolean }` or `false` without the grant.
+The host worker checks the same effective user and the basename of the Linux
+`/proc/<pid>/exe` symlink. Results are sorted by PID. Scanning stops after
+65,536 directory entries or 1,024 matches. Treat a truncated result as partial.
+No command line, environment, executable path or control operation is exposed.
+
+```luau
+local watch
+function start(self)
+    local found = mesh.processes("wf-recorder")
+    if found and found.pids[1] then
+        watch = mesh.watch_process("wf-recorder", found.pids[1])
+    end
+end
+
+function on_stream_event(self, event)
+    if not watch or event.stream.id ~= watch.id then return end
+    if event.type == "line" and event.line == "exited" then
+        state.recording = false
+    elseif event.type == "exited" then
+        watch = nil
+    end
+end
+```
+
+Registration rechecks identity and returns `false` if the PID is missing,
+mismatched or denied. The pidfd follows that process across PID reuse.
+Closing the stream leaves the process running. The terminal stream event
+describes the watch itself. Use the line record for an observed exit.
+Call `mesh.processes` again to discover new processes. The bundled recorder
+does this every 30 seconds and falls back to its existing `pgrep` grant
+when the optional observation grant or a complete snapshot is unavailable.
+
+## Cancellable work
+
+After `start(self)` begins, providers can use
+[`task.job` and task handles](../frontend/mesh-syntax.md#timers-and-tasks).
+A job runs on the next dispatch and can yield for host operations. Poll its
+latest progress and result from another callback. Cancellation discards future
+resumptions and buffered publications. Already issued host operations can
+still finish. Each provider owns how progress is projected into its service
+state and declared interface events.
 
 ## Delivery and lifetime
 
@@ -392,6 +440,32 @@ state. `mesh.frame.close(name)` retires a channel and wakes current viewers,
 which show no frame until they receive a new handle. Stopping the provider
 retires all its channels. This API accepts owned CPU pixels. Capturing windows,
 camera streams, or compositor textures requires a separately authorized source.
+
+### Window previews
+
+For a window chosen by the user, a frontend root can require
+[`mesh.capture`](../spec/01-module-system.md#window-capture) version 1.0.
+Declare `service.capture.read`, `service.capture.control` and
+`service.capture.stop`. Call `start()` from a button handler and observe
+the phase for completion, cancellation or failure. Keep the image on
+the same root and expose a stop button during selection as well as playback.
+
+```mesh
+<template>
+    <column>
+        <button onclick={start} disabled={capture.active}><text>Choose window</text></button>
+        <button onclick={stop} disabled={not capture.active}><text>Stop preview</text></button>
+        {#if capture.frame}
+            <image src={capture.frame} alt="Selected window" />
+        {/if}
+    </column>
+</template>
+<script lang="luau">
+capture = require("mesh.capture")
+function start() capture.start() end
+function stop() capture.stop() end
+</script>
+```
 
 ## Other protocol records
 

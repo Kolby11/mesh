@@ -122,6 +122,15 @@ impl CoreServiceRegistry {
                     commands: &SESSION_LOCK_COMMANDS,
                 },
                 CoreServiceProvider {
+                    interface: "mesh.capture",
+                    version: "1.0",
+                    base_module: "@mesh/capture-interface",
+                    provider_module: "@mesh/shell",
+                    backend_name: "Shell Window Capture",
+                    priority: 200,
+                    commands: &[],
+                },
+                CoreServiceProvider {
                     interface: mesh_core_frontend_shell_adapter::AUTH_AGENT_INTERFACE,
                     version: "1.0",
                     base_module: "@mesh/auth-agent-interface",
@@ -411,7 +420,8 @@ mod tests {
         assert_eq!(registry.provider_id("mesh.locale"), Some("@mesh/shell"));
         assert!(registry.is_provider("mesh.settings", "@mesh/shell"));
         assert!(registry.is_provider("mesh.diagnostics", "@mesh/shell"));
-        assert_eq!(registry.providers().count(), 11);
+        assert!(registry.is_provider("mesh.capture", "@mesh/shell"));
+        assert_eq!(registry.providers().count(), 12);
     }
 
     #[test]

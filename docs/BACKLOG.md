@@ -19,18 +19,16 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 
 ---
 
+- [ ] Continue manual review outside the source sample in the [16-section audit](../.planning/codebase/audits/2026-12-26-whole-codebase/FINAL.md). Automated coverage alone cannot establish correctness.
 - [ ] The module library's public site is off: the repository owner has to enable GitHub Pages and set `MESH_LIBRARY` ([guide](guides/publishing-modules.md#turn-on-the-public-site)). Until then `mesh-shell search`, `info` and `install @scope/name` need `MESH_REGISTRY`.
-- [ ] `mesh.packages.install` refuses module ids because reading the library's index and fetching would block the shell thread; stage on a worker, then offer the library in Settings.
-- [ ] `mesh-shell update` does not fetch modules a new version of a library module starts to need; the candidate graph refuses the update until they are installed by hand.
 - [ ] The library lists no author signing keys, so its modules stay in the `community` tier (02 §6.4).
 - [ ] Authentication agent: verify on live Hyprland with the real polkitd and helper (`pkexec`, `systemctl`, a wrong password, locking during a request), and polkit 127's helper socket. Only a fake polkitd and helper have run it.
 - [ ] `mesh-shell askpass` (`SUDO_ASKPASS`, `SSH_ASKPASS`) needs a design that shows that an arbitrary program, not the system, receives the text.
 - [ ] Window title bars (`tools/hyprland-titlebars`) and the Windows XP desktop are unverified on a physical Hyprland session: multi-monitor drag, XWayland and fullscreen windows, and coexistence with `hyprglass`. They were checked only in a nested Hyprland 0.57.2.
 - [ ] Text without an authored `color` is white: the surface root starts from the core default instead of the theme's `node` colour, and inheritance then overrides `node { color }` everywhere (04 §1). Every shipped component sets its own colour.
 - [ ] Runtime-revision restart (`mesh.minRuntime`, 2026-12-25 log) is unverified on live Hyprland: `mesh.packages.restart_shell` executing the rebuilt binary under the compositor's session, and the held-module toast and Settings → Diagnostics Restart button on screen.
-- [ ] Regression test for `validate_service_state_shape_in`: a candidate provider snapshot carrying an optional feature the running profile lacks (`mesh.wm` `windows`) must pass against the candidate catalog. Forest to Windows XP on live Hyprland is also unconfirmed.
+- [ ] Verify switching from Forest to Windows XP on live Hyprland with the window-list provider active.
 - [ ] Map `InstalledModuleGraph::runtime_incompatibilities()` to the module health record when [02 §5](spec/02-installation.md#5-health) health lands; today it reaches users only through `mesh.packages.runtime` and `mesh.diagnostics` issues.
-- [ ] `mesh-shell test` cannot stand in `mesh.diagnostics` or `mesh.packages` ("provided by the shell itself"), so the Diagnostics page rows, its Restart button and the diagnostics toasts have no module tests; let the harness seed core service state.
 - [ ] Nothing checks that a commit adding module-facing runtime surface raises `RUNTIME_REVISION` (01 §3.5); decide whether a CI check over the manifest schema, host API table and built-in contracts is worth it.
 - [ ] Settings → Display arrangement: unverified on live Hyprland (harness `ui:drag` tests and `shell.outputs` config/settings plumbing landed 2026-12-20).
 - [ ] Settings → Display orientation needs hardware verification of session restoration and timed reversion on multiple physical displays.
@@ -39,12 +37,11 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] `shell.fonts.ui_family` replaces every typography token, so a theme cannot keep a separate display face; decide whether the user's family should apply to body text only.
 - [ ] Re-check after the 2026-12-16 overflow-copy placement fix (copies were drawn one box size up-left of their node); if these are gone, delete this item. Content-changing children of absolutely positioned boxes leave stale copies on screen (kiln shelf plank painted twice, a sorbet bubble that grew past its box), sometimes outside the surface's own area; the damage apparently misses their old bounds. Not reproduced on 2026-12-14 (see that day's log): CPU parity tests and headless sway sessions (GPU, scale 1 and 1.5) show no stale pixels; reproduce on Hyprland before changing damage.
 - [ ] Full-screen background/bottom-layer surfaces sometimes take over 7 s to appear after a profile switch; the 1px-strip variant was fixed on 2026-12-15 (configure answered within the first frame), but the slow variant was not reproduced. Check on live Hyprland.
-- [ ] Provider settings cannot be written while their backend is outside the active graph (`apply_provider_setting`, `shell/profile.rs`); `mesh.packages` does not list the modules used by each composition, so Settings hard-codes which modules draw a wallpaper.
 - [ ] Decide whether a root surface may ask for the keyboard once when the shell starts. Today none does, so Tab and keybinds need a pointer press or a compositor bind to `mesh-shell focus` (spec 10 §3); taking it at start would pull it from the window the user is typing in.
-- [ ] Provider settings cannot be written while their backend is outside the active graph (`apply_provider_setting`, `shell/profile.rs`); Settings hard-codes which modules draw a wallpaper.
+- [ ] Settings hard-codes which modules draw wallpaper. Expose a declaration that the scripted page can query.
 - [ ] Memory next: Luau per-VM size-class pages (~15 MB over 17 VMs at Desk) and mlua's default `require` in every VM (1.15 MB, needs an mlua option); mesh-shell `.text` 37.8 MiB private.
-- [ ] `wf-recorder` runs `pgrep -x wf-recorder` every 30 s to notice recordings started outside MESH. No host API observes processes or lists `/proc` (`mesh.read_file` needs a known path and `fs.watch` cannot see a process appear), so it stays a poll until one exists.
-- [ ] Desktop preset previews show the theme palette. Publish resolved roots and surface anchors in `mesh.packages.profile_details` to preview bar and dock positions too.
+- [ ] Detect newly started external recordings without polling. A scoped process watch sees exits, but a new external process still needs periodic discovery.
+- [ ] Use the placed roots from `mesh.packages.profile_details` to draw bar and dock positions in the scripted preset previews.
 - [ ] Confirm on Hyprland that the launcher title no longer reads "Applicatio…" and that typed search text appears at once: stale text widths after a font change and popups painted with another module's font aliases were fixed on 2026-12-22 from tests, without a live reproduction.
 - [ ] Text inside a `row` never becomes narrower than its unwrapped width, even in a row of definite width, because its min-content is measured unwrapped; siblings shrink to nothing instead. Wrapping it there needs a visual pass over the shipped modules (109 `min-width: 0`, 28 `nowrap` uses).
 - [ ] Overlay-layer surfaces (Settings, dashboard, launcher popups) cannot frost what lies beneath them: `backdrop_frame` (`shell/src/shell/runtime/render/backdrop.rs`) samples the wallpaper only for background layers and reserved bar extents, so without compositor blur (headless sway) a translucent fill shows other surfaces sharp. Liquid Glass fills are now 97–100% opaque; a translucent theme needs compositor blur. Lock surfaces could sample the wallpaper directly (nothing else is visible), which would let the lock screen drop its `<image>` copy.
@@ -60,10 +57,8 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] Validate independent text size and shell scale in a running shell, including controls, profile switching, popup geometry and accessibility. [Design](../.planning/todos/pending/2026-11-06-shell-scaling.md).
 - [ ] Measure end-to-end theme, font-family and size changes across visible surfaces and resource readiness, including compositor presentation feedback; preserve valid retained work and final-value correctness.
 - [ ] Isolate hyprglass/compositor GPU cost during widget resize; native-namespace replay confirms plugin draws and removes parent rebuilds, but plugin stage timers remain disabled and display latency is unmeasured.
-- [ ] **Component test harness, remaining:** a width for a fit-content widget (`width` only affects surfaces that span; a bar mounts correctly); a screenshot that composes popups onto the parent; `mesh.packages` and other shell services cannot be given test state (one `test` profile). Later mounts still spend ~200 ms (debug) on resource and theme preparation a run could share. [Design](../.planning/todos/pending/2026-12-17-component-test-harness.md).
+- [ ] **Component test harness, remaining:** a width for a fit-content widget (`width` only affects surfaces that span; a bar mounts correctly); a screenshot that composes popups onto the parent. Later mounts still spend ~200 ms (debug) on resource and theme preparation a run could share. [Design](../.planning/todos/pending/2026-12-17-component-test-harness.md).
 - [ ] **An inner key change in a nested keyed list rebuilds the surface**, as does a changed item whose inner loop iterates a call or a script member. Reconcile the inner loop's keyed children in place (insert, remove, move) instead. Deferred until a shipped surface does this per frame: the saving is about half a millisecond on rare events (2026-12-18 performance log).
-- [ ] Correlate input and service changes with `display_latency` (commit to presentation feedback is recorded); still missing is the link from the originating input or service event to that commit, and the compositor presentation timestamp. [Audit](../.planning/codebase/audits/2026-10-27-whole-codebase/INTERIM.md).
-- [ ] Retire profile-inferred dependencies that only an interface-blocked root needed; the profile closure enables them as roots before graph resolution blocks the frontend, so they stay active. [Audit](../.planning/codebase/audits/2026-10-27-whole-codebase/INTERIM.md).
 
 - [ ] Build interchangeable shell compositions, configurable `.mesh` components and independently switchable themes that can realize the diverse [shell references](reference/shells/); the full range is not yet available.
       Support live shell and theme switching and hot reload with a polished transition effect, respecting reduced-motion preferences.
@@ -73,7 +68,7 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] Finish the keybind system: "reassign all" in the help window; `mesh-shell keys hints` for compositor binds (`keys help` and `surface` commands ship); ordinal keys for repeated items; verify key hints on a live GPU surface and in promoted popups. The Settings keyboard page (`key_priority`, hint mode, corner) and inline remap in the help window ship. Design and status: [keybind system](../.planning/todos/pending/2026-10-28-keybind-system.md).
 - [ ] Verify `@mesh/hyprland-config` on a live Hyprland session: `hyprctl eval` of the generated binds, `hl.unbind` replacing earlier binds, the guarded include across `hyprctl reload`, and theme switches regenerating it. Also verify the window looks every shell now applies: square windows in Amber CRT/Paper/Tapedeck, `decoration.shadow.sharp` accepted by `hl.config`, shadow/blur turning off and back on across a shell switch, and Settings → Appearance → Windows writing the `window` overrides. Also the typed window rules on XWayland, fullscreen and multi-monitor windows. Checked only in nested Hyprland 0.57.2.
 - [ ] Verify the `glass` part on live Hyprland: `hyprctl plugin load`/`unload` of hyprglass (unload was never run), `hl.plugin.load` from the include at startup, `MESH_GLASS_APPLY()` with Glass-bar strength, and switching Glass → another shell → Glass. Then drop `~/.config/hypr/custom/hyprglass.lua` from the owner's dotfiles.
-- [ ] Implement `hyprland_global_shortcuts_v1` so compositor binds can name declared module actions (spec 11 §4.4) instead of starting `mesh-shell` per press. A duplicate id is a protocol error that ends the connection, so register on a separate connection and re-register on profile, reload and locale changes.
+- [ ] Verify keyed layer motion on live Hyprland and shortcut re-registration across a real compositor reconnect.
 
 
 - [ ] Investigate intermittent fractional retained-layout parity: the full shell matrix can disagree
@@ -91,13 +86,11 @@ Scope and source evidence: [capability assessment](../.planning/todos/pending/20
 - [ ] Design bounded widow avoidance/balanced UI wrapping; ordinary wrapping does not establish last-line quality or locale-safe balancing.
 - [ ] Define layout-shift prevention for delayed resources and font replacement, with intrinsic-size reservation and stable counter/placeholder examples; verify existing sizing mechanisms before adding APIs.
 - [ ] Define touch-target sizing/hit expansion and theme affordance checks; cover overlaps, transforms, clipping, semantic bounds and actual touch delivery rather than relying on scrollbar hit slop.
-- [ ] Investigate an intermittent default-parallel renderer test hang. Four GPU scene workers stalled together in a futex wait and pass in isolation.
 - [ ] Three shell tests (`child_surface`: `a_change_made_while_a_popup_waits…`, `popup_animation_waits_for_its_target…`, `popup_frame_painted_before_its_configure…`) fail at random in a parallel run and pass serially, probably because other tests advance the process-wide `resource_revision()`.
 - [ ] Safe-area insets from compositor-side occlusion: components read MESH-owned per-output insets and the work area as `surface.safe_area` / `surface.work_area` (2026-12-20); still open are insets from foreign layer surfaces and windows, and a defined fallback on compositors that do not report them.
 - [ ] Combobox follow-ups ([10 §1.1](spec/10-keyboard.md#11-editable-combobox)): ship a themed combobox component in `@mesh/overlay-kit`; move the other launchers (`app-launcher`, `launchpad`, `pocket-workspace`, `dynamic-island` search) from hand-written Enter/arrow handling to `listbox`; inline completion and multiple selection are unbuilt.
 - [ ] Decide whether a component in an `{#if}` stops when the block goes false. Today it keeps its state, effects and service subscriptions until the surface unloads; only items leaving a keyed `{#for}` unmount. Stopping them saves work but loses state that shipped pages may rely on.
-- [ ] Design scoped shared-element transitions with ready destinations, geometry/clip mapping, cancellation, focus and reduced motion; start within one surface before proving cross-surface support.
-- [ ] Layout animation stage 4, rest: moved nodes already replay their scene recordings, but every moved node is still a dirty display entry (full `collect_display_entries` past the sparse threshold) and a full-surface repaint (`surface_pixels_invalid`). Express painted rects relative to the parent so a moved subtree is one dirty root, then restore partial damage; first confirm the frame-time win of the recording change on a quiet machine (2026-12-14 performance log). [Design](../.planning/todos/pending/2026-12-09-layout-animation.md).
+- [ ] Reduce broad display-list collection for translated subtree descendants whose absolute bounds change. Check release timings on a quiet machine and keep conservative damage for clips and compositing.
 
 ## Change-proportional frame pipeline — next implementation priority
 
@@ -154,8 +147,6 @@ October log.
 
 ## Glass shell core gaps (found 2026-10-17)
 
-- [ ] **Parallel GPU tests deadlock in Mesa:** `mesh-core-render` GPU scene-worker tests intermittently hang in
-      `eglDestroyContext` on radeonsi. Serialize EGL context creation and teardown, or run those tests one at a time.
 - [ ] **Windows under reserved glass:** a bar or dock that samples the wallpaper does not see a floating window
       or a workspace animation beneath it. The geometry provider would need window rectangles that follow drags.
       Multi-output source sampling remains untested.
@@ -165,7 +156,7 @@ October log.
 
 ## Performance gate repair
 
-`finalized_memo_and_selector_dependency_profile` is fixed (recovered from 0.68–0.70× to 59–62×; 2026-12-20 performance log); run the full `tools/check-performance` gate on a quiet machine to check and record all later metrics (including the Lane 1 context overhead).
+- [ ] Repeat `tools/check-performance` on a quiet machine to check ICU formatter and shared theme defaults variability and Lane 1 context overhead.
 
 ## Adaptive component ecosystem
 
@@ -229,8 +220,7 @@ experiences, adds out-of-process native providers, and adds typed bulk channels.
 - [ ] Out-of-process native provider protocol and `mesh-provider` Rust SDK,
       proven on `backlight-brightness`; contract-generated Rust bindings exist, but no
       wire protocol, SDK runtime or native tier does.
-- [ ] Connect live frame textures to compositor-portable window capture with
-      core-owned consent, DMA-BUF buffers and fences, and a shared-memory fallback. [Design](../.planning/todos/pending/2026-11-25-native-window-capture.md)
+- [ ] Verify consent, cancellation, buffer negotiation and retirement with a real portal-selected window. Test both a DMA-BUF source and fallback to shared memory on an incompatible layout.
 
 
 ## 2026-09-01 whole-codebase audit — new open tasks
@@ -567,7 +557,6 @@ of payoff.
 - [ ] Publish `mesh.keybinds` to any consumer, not only while `@mesh/keybind-help` is visible (`sync_keybind_service_state`), so the island can list shell keybinds.
 - [ ] Frontend `self.storage` flushes only on unmount, so notes written since then are lost if the shell is killed; flush dirty storage on an idle turn.
 - [ ] Backend host API has no scoped file write or directory listing; `xdg-autostart` writes through a fixed `sh` script.
-- [ ] `settings` `appearance-accent` image tests depend on the host's fallback font (body text falls back to another sans here) and predate the two new pages. Give the test a bundled font, then regenerate both images.
 - [ ] Eleven profiles name wallpapers missing from `~/Pictures/Wallpapers/`; ship them or drop the paths. Profiles are owner state.
 - [ ] Scripting test that a `.mesh` script sees global `t` without importing it; only component tests cover it.
 
@@ -585,24 +574,20 @@ From source review only; nothing here was reproduced.
 - [ ] Owner approval: optional grants in `config/module.json` for `bluetoothctl-bluetooth` (read-only BlueZ properties) and `wallpaper-directory` (its cache check script). Without them both fall back to one process per device or image.
 - [ ] Verify the 2026-12-24 provider fixes on hardware: non-UTF-8 SSIDs, a real Bluetooth scan, `cm` presets on live Hyprland, volume limits. They ran only against a mocked host.
 - [ ] The backend host polls immediately after `start`, so providers that read in `start` read twice (hyprland-apps, -input, -display, -surface-geometry, power-profiles-daemon). Let core skip the first tick; existing tests rely on an immediate poll.
-- [ ] `wallpaper-directory` scans and makes previews at start even with no consumer; its Rust tests mock no `has_consumers`.
 - [ ] `sysfs-hardware` spawns `cat` for files `mesh.read_file` could read; it needs `fs.read` grants (owner decision).
 - [ ] Before S11-DEAD-21, S11-PERF-25 and S11-PERF-26 can land: backends need library `require` or a host-resolved Hyprland socket directory; launchers must read state from `apps.apps` before `installed` loses its flags (`mesh.apps` 2.0); themes need a `wallpapers` manifest entry that core passes to the provider.
 - [ ] **S11-PERF-25 (rest):** `mesh.apps` resends the whole `installed` list on focus changes, because running and focus flags sit on each row; move them out of the rows and update the launchers. [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/11-luau-runtime-and-sandbox.md)
 - [ ] **S11-PERF-26 (rest):** `wallpaper-directory` hard-codes Prism's ribbon image and its English name; move it to a theme contribution. [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/11-luau-runtime-and-sandbox.md)
-- [ ] **S11-DEAD-21 / S11-DEAD-22:** Six Hyprland providers each carry their own session-probe, socket and `eval` helpers (two `sh` spawns per start each); the doc comment in `scripting/src/lib.rs` still describes `mesh.state.set` and `mesh.service.bind`, which do not exist. [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/11-luau-runtime-and-sandbox.md)
-- [ ] **S10-DEAD-02 / -03 / -04:** Five `UiTag` variants have no constructor; `RuntimeGenerationIndex::register` and `sync` are identical; the compiler's `props_settings_schema` wrapper is test-only. [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/10-frontend-compiler-and-host.md)
+- [ ] **S11-DEAD-21:** Six Hyprland providers each carry their own session-probe, socket and `eval` helpers (two `sh` spawns per start each). [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/11-luau-runtime-and-sandbox.md)
+- [ ] **S10-DEAD-02:** Decide whether to retain the five public `UiTag` variants with no constructor. [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/10-frontend-compiler-and-host.md)
 - [ ] Tooltip popups derive extent and window geometry three ways and only creation honours constraint_margin; a configure sets a larger extent than the shell paints, so the tooltip may present stretched and offset. Not reproduced. [Audit S14-LOGIC-33](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/14-wayland-platform-and-presentation.md)
 - [ ] A hidden on-demand root with output: "every" (@mesh/monitor-identify) retires one output instance and mounts another each time the active output changes, because its home follows the active output. Keep the home stable. [Audit S13-LOGIC-31](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/13-surface-policy-and-configuration.md)
 - [ ] Scroll-only frames leave the scroll owner's scrollbar-salted display entry stale (next full reconcile damages its whole box), and non-test debug builds empty the entry map on such frames. [Audit S12-LOGIC-36](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/12-rendering-and-paint.md)
-- [ ] Text and input paint origins are clamped to zero, so text in a box translated past the left or top edge detaches from its box. [Audit S12-LOGIC-37](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/12-rendering-and-paint.md)
-- [ ] GPU fault strikes are forgiven 60 s after resume rather than after a presented frame, so a worker that fails late on an idle desktop restarts forever. [Audit S14-LOGIC-36](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/14-wayland-platform-and-presentation.md)
 - [ ] A material or primitive change on a surface with a scroll viewport is excluded from the sparse display-list path and rebuilds the batch index; find out why the guard exists and measure. [Audit S12-PERF-31](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/12-rendering-and-paint.md)
 - [ ] Decide whether an explicit MESH_BACKEND=layer-shell should fail instead of falling back to the dev window. [Audit S14-LOGIC-32](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/14-wayland-platform-and-presentation.md)
 - [ ] Surface transition plans, policy provenance and the per-resolution SurfacePolicyCompiler have no production reader, and the policy crate's role-change predicate lacks the lock rule the config crate enforces. Adopt them or delete them. [Audit S13-DEAD-31/32](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/13-surface-policy-and-configuration.md)
 - [ ] Remove unused presentation and platform items (CompositorCapabilities, StubCompositor, StubClipboard, take_dismissed_popups, tests of local closures in backend/tests/scale.rs) and rename StubSurface, which is the shell's live surface record. [Audit S14-DEAD-31..33](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/14-wayland-platform-and-presentation.md)
 - [ ] Decide the fate of the optional renderer adapters, RenderObjectTree and other test-only public API. [Audit S12-DEAD-31..33](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/12-rendering-and-paint.md)
-- [ ] A selected provider that publishes another snapshot while its selection is being saved appears to start a second write, which is refused and fails the switch (`capture_pending_backend_update_at_identity`). Found by reading; needs a test.
 - [ ] An input bound to a script value keeps its typed text when the script sets and resets the value within one frame, because the reset is detected by comparing painted values. Modules must call `set_value`; fix it in the input projection.
 - [ ] `hovered_absolute_bubbles_damage_every_frame_they_leave` failed once in two full runs (`music/1`, 10 stale pixels at x=142). Hold its wall clock and find out whether the damage is really missing.
 - [ ] Sounds: listen to the six packs on real speakers, and check battery, Bluetooth, recorder and lock cues against real services. `screen-capture` never plays because no shipped service takes screenshots, and failed administrator authentication has no cue because reading `mesh.auth-agent` would need its elevated grant.
@@ -611,13 +596,8 @@ From source review only; nothing here was reproduced.
 - [ ] `play_sound` in the PipeWire and PulseAudio audio providers has no shell caller left; remove it or give it one.
 - [ ] **S15-LOGIC-38:** Decide whether a provider that fails while starting is retried or failed over; only supervised restarts re-enter supervision, so a transient startup error leaves the interface down for the session (`backend/lifecycle.rs:1381-1398`). Spec 01 §5 covers only "active" providers. [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/15-shell-core-and-orchestration.md)
 - [ ] **S16-PERF-25 / S16-PERF-22:** Every LSP save rescans host fonts and icon themes for one list of pack ids (`module_registry.rs:162`, `313`); the CLI re-stages unchanged Git modules because `is_unchanged` runs before the candidate version is known (`update.rs:521`, `552`). Both unmeasured. [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/16-developer-and-authoring-tools.md)
-- [ ] **S15-LOGIC-39 / S15-LOGIC-40 / S15-LOGIC-41:** Low: the session can lock with an empty user name when `getpwuid` fails; `discover_modules` resets every module's lifecycle record on package operations; `module_config::atomic_write` skips the directory sync. [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/15-shell-core-and-orchestration.md)
-- [ ] **S16-LOGIC-34 / S16-LOGIC-35:** Low: style hover returns the previous `prop()` call's documentation for anything after it; the CLI lacks the `superseded` profile-switch status and has no IPC read timeout. [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/16-developer-and-authoring-tools.md)
 - [ ] **S15-DEAD-23:** Stop naming shipped modules in core's debug benchmark targets and attributing `mesh.packages` diagnostics to `@mesh/settings`. [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/15-shell-core-and-orchestration.md)
-- [ ] **S11-LOGIC-38 (rest):** a storage write of a value that cannot be converted should raise, and backend storage diagnostics (`drain_storage_diagnostics`) have no production caller. The unsafe title cut that triggered it is fixed. [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/11-luau-runtime-and-sandbox.md)
 - [ ] **S11-LOGIC-37:** A state snapshot that fails after a callback awaited a host operation is reported as a task error: the failure streak never advances and a suspended command reports completed, so the provider runs on stale state and warns on every poll, while a handler that never yields is stopped after three. Attribute the snapshot result to the settled callback. [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/11-luau-runtime-and-sandbox.md)
-- [ ] **S14-LOGIC-38:** Masked inputs keep text-input-v3 enabled with no content type, and no input sends its caret rectangle, so an input method can compose and learn password text (lock screen included) and candidate windows have no anchor; a text-input leave does not clear a visible preedit. Effect depends on the input method; not reproduced. [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/14-wayland-platform-and-presentation.md)
-- [ ] **S14-LOGIC-39:** Removing the keyboard capability or seat while a focus grab is pending releases the grab without reapplying the surface config, leaving the layer surface keyboard-exclusive until its next render. Rare; not reproduced. [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/14-wayland-platform-and-presentation.md)
 - [ ] **S14-LOGIC-40:** The dev-window fallback emits minifb key names (Left, LeftShift) instead of the shell's, never emits PointerLeave, and sleeps up to a frame per window in pump; fix or keep it out of non-development builds (see S14-LOGIC-32). [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/14-wayland-platform-and-presentation.md)
 - [ ] **S14-PERF-32 / S12-PERF-34 / S11-PERF-28:** Unmeasured: every xdg_toplevel configure forces a full redraw, including activation-only ones; zero-byte first-sight markers in the lens and rim caches evict real tiles on the CPU path; every backend command batch is cloned before coalescing. Measure before changing. [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/)
 - [ ] **S14-DEAD-34 / S12-DEAD-34:** Possibly unused: the legacy CompositorHandler::frame path and complete_legacy_frame_callback; SceneRenderThread::wait_completed and shutdown (test callers only); an empty mod tests in dev_window.rs. [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/)
@@ -636,7 +616,6 @@ From source review only; nothing here was reproduced.
 - [ ] Automation IPC: surface and widget promote/demote, `shell.publish` and a `mesh tree` command are still target ([11](spec/11-automation-ipc.md)).
 - [ ] Give the consent and authentication prompts a presentation other surfaces cannot imitate.
 - [ ] The Settings privacy page can exceed the script time budget on first open in a loaded debug build; measure it in release.
-- [ ] Regenerate the Settings accent reference images: the page is 876 px high, the references 880.
 - [ ] `text_shadow_paints_alike_on_gpu_and_recorded_scenes` differs by up to three colour levels in 112 pixels; find out why.
 - [ ] `mesh-shell surface focus` says nothing for an unknown surface id.
 - [ ] `@mesh/debug-inspector` logged an `effect` handler failure in the `anserin` profile; reproduce it.
@@ -649,7 +628,7 @@ From source review only; nothing here was reproduced.
 - [ ] Component tests cannot press keys in a surface whose root is `height: 100%` unless `h.mount` gets `width` and `output`: it measures 1 px tall, so an input clipped by `overflow: hidden` never gets `onkeydown`.
 - [ ] Draftboard `ruler-top`: with service stand-ins mounted, the day scale (`.dt-day`) is not found by queries, while it is found without services. Cause unknown (harness or core).
 - [ ] `@mesh/navigation-bar` needs a `locale.read` grant in `config/module.json` for its translated settings page (owner decision).
-- [ ] **Island gaps left:** live window images in the Workspaces miniatures (needs native window capture), screenshot/OCR flows, a shader reveal, one island per output, and the file shelf, which is blocked: components have no drop target or file source.
+- [ ] **Island gaps left:** consented window previews in Workspaces, screenshot/OCR flows, a shader reveal, one island per output, and a scripted file shelf using native file drag and drop.
 - [ ] A new component's effects run before props without a `<props>` declaration are applied, and do not rerun (`ensure_runtime_for_compiled`, `component/runtime.rs`), so other modules may open with default values.
 - [ ] Test harness: `class` queries miss elements in some swapped-in components, sometimes intermittently.
 - [ ] Add a short-output Dynamic Island test once the harness keeps `surface.work_area`; its panels scroll there, checked by hand on the Clock panel only.

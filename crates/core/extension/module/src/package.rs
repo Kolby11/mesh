@@ -3,6 +3,7 @@ mod composition;
 mod compositor;
 mod content_store;
 mod error;
+mod fetch;
 mod fork;
 mod grain;
 mod install_review;

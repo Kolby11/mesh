@@ -881,6 +881,58 @@ fn blur_metadata_reuse_rejects_every_sensitive_dirty_category() {
     }
 }
 
+#[test]
+fn broad_motion_preserves_material_runs_and_refreshes_the_next_sparse_viewport() {
+    let mut root = display_entry_benchmark_tree(10, 4);
+    root.children[3].computed_style.overflow_y = Overflow::Hidden;
+    root.children[3].scroll_metrics = Some(mesh_core_elements::WidgetScrollMetrics {
+        max_y: 30.0,
+        ..Default::default()
+    });
+    let mut list = RetainedDisplayList::default();
+    list.update(&root, 100, 120, false, true);
+    let mut dirty = HashSet::new();
+    for row in &mut root.children {
+        row.layout.y += 12.0;
+        dirty.insert(row.id);
+        for child in &mut row.children {
+            child.layout.y += 12.0;
+            dirty.insert(child.id);
+        }
+    }
+    let summary = RenderObjectDirtySummary {
+        geometry: dirty.len(),
+        clip: dirty.len(),
+        ..Default::default()
+    };
+    list.update_with_dirty_nodes(&root, summary, &dirty, 100, 120, false, true);
+    assert_eq!(list.batch_index.rebuilds, 1);
+    let mut fresh = RetainedDisplayList::default();
+    fresh.update(&root, 100, 120, false, true);
+    assert_eq!(list.entries, fresh.entries);
+    let below = HashSet::from([root.children[3].children[2].id]);
+    let mut next = HashMap::new();
+    assert!(
+        list.batch_index
+            .collect_dirty_entries(&root, &below, &mut next)
+    );
+    assert!(!next.is_empty());
+    for (key, entry) in next {
+        assert_eq!(fresh.entries.get(&key), Some(&entry));
+    }
+
+    root.children[1].computed_style.background_color.r += 1;
+    list.update_with_dirty_nodes(&root, summary, &dirty, 100, 120, false, true);
+    assert_eq!(list.batch_index.rebuilds, 2);
+    root.children.swap(0, 1);
+    list.update_with_dirty_nodes(&root, summary, &dirty, 100, 120, false, true);
+    assert_eq!(list.batch_index.rebuilds, 3);
+    assert_eq!(
+        list.batch_index.node_path(root.children[0].id),
+        Some(&[0][..])
+    );
+}
+
 /// Batch metrics are a property of the whole ordered primitive stream, so the
 /// retained segment-tree index has to agree with a straight scan of that stream
 /// on every frame — including the sparse frames where the index is patched

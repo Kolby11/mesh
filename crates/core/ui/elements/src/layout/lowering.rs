@@ -356,6 +356,7 @@ pub(super) fn own_taffy_style(
             AlignContent::Center => taffy_style::AlignContent::Center,
             AlignContent::SpaceBetween => taffy_style::AlignContent::SpaceBetween,
             AlignContent::SpaceAround => taffy_style::AlignContent::SpaceAround,
+            AlignContent::SpaceEvenly => taffy_style::AlignContent::SpaceEvenly,
             AlignContent::Stretch => taffy_style::AlignContent::Stretch,
         }),
         align_self: match style.align_self {
@@ -372,6 +373,7 @@ pub(super) fn own_taffy_style(
             JustifyContent::Center => taffy_style::JustifyContent::Center,
             JustifyContent::SpaceBetween => taffy_style::JustifyContent::SpaceBetween,
             JustifyContent::SpaceAround => taffy_style::JustifyContent::SpaceAround,
+            JustifyContent::SpaceEvenly => taffy_style::JustifyContent::SpaceEvenly,
         }),
         gap: TaffySize {
             width: taffy_length(style.column_gap.unwrap_or(style.gap)),
@@ -475,20 +477,6 @@ pub(super) fn retained_taffy_id(
     state: &PerSurfaceLayoutState,
 ) -> Option<TaffyNodeId> {
     state.node_map.get(&node.id).copied()
-}
-
-#[cfg(test)]
-pub(super) fn collect_taffy_node_map(
-    node: &WidgetNode,
-    state: &PerSurfaceLayoutState,
-    node_map: &mut HashMap<NodeId, TaffyNodeId>,
-) {
-    if let Some(taffy_id) = retained_taffy_id(node, state) {
-        node_map.insert(node.id, taffy_id);
-    }
-    for child in &node.children {
-        collect_taffy_node_map(child, state, node_map);
-    }
 }
 
 pub(super) fn taffy_available_space(width: f32, height: f32) -> TaffySize<TaffyAvailableSpace> {

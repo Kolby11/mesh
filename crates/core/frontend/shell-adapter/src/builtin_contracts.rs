@@ -357,8 +357,12 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
             ("profile_details", "object"),
             ("active_profile", "string"),
             ("runtime", "object"),
+            ("operations", "object[]"),
         ],
         &[
+            ("search", &[("query", "string"), ("offset", "int?"), ("limit", "int?")]),
+            ("info", &[("module_id", "string")]),
+            ("plan_install", &[("source", "string")]),
             (
                 "set_module_enabled",
                 &[("module_id", "string"), ("enabled", "boolean")],
@@ -376,6 +380,7 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
                     ("available_only", "boolean?"),
                     ("allow_elevated", "boolean?"),
                     ("allow_high", "boolean?"),
+                    ("review_id", "string?"),
                 ],
             ),
             (
@@ -389,9 +394,7 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
         mesh_core_service::parse_contract_version(PACKAGES_INTERFACE_VERSION)
             .expect("built-in interface version must be valid");
     register_builtin_contract(&mut builtin_interface_catalog, packages_contract);
-    register_builtin_contract(
-        &mut builtin_interface_catalog,
-        builtin_contract(
+    let mut composition = builtin_contract(
             "mesh.composition",
             &[
                 ("mode", "string"),
@@ -401,6 +404,9 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
                 ("roots", "object[]"),
                 ("slots", "object[]"),
                 ("palette", "object[]"),
+                ("previewing", "boolean"),
+                ("can_undo", "boolean"),
+                ("can_redo", "boolean"),
             ],
             &[
                 (
@@ -410,6 +416,23 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
                         ("root_instance", "string"),
                         ("slot", "string"),
                         ("nodes", "object[]"),
+                        ("expected_generation", "string"),
+                    ],
+                ),
+                (
+                    "edit",
+                    &[
+                        ("profile_id", "string"),
+                        ("action", "string"),
+                        ("expected_generation", "string"),
+                        ("edits", "object[]?"),
+                    ],
+                ),
+                (
+                    "apply_roots",
+                    &[
+                        ("profile_id", "string"),
+                        ("roots", "object[]"),
                         ("expected_generation", "string"),
                     ],
                 ),
@@ -431,8 +454,13 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
                     ],
                 ),
             ],
-        ),
-    );
+        );
+    composition.capabilities.methods.insert("edit".into(), vec![
+        "service.composition.control".into(),
+        "service.settings.control".into(),
+        "service.theme.control".into(),
+    ]);
+    register_builtin_contract(&mut builtin_interface_catalog, composition);
     let mut session_lock_contract = builtin_contract(
         SESSION_LOCK_INTERFACE,
         &[
@@ -479,6 +507,28 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
     }
     register_builtin_contract(&mut builtin_interface_catalog, automation_contract);
 
+    let mut capture = builtin_contract(
+        "mesh.capture",
+        &[
+            ("phase", "string"),
+            ("active", "boolean"),
+            ("owner", "string?"),
+            ("frame", "frame?"),
+            ("error", "string?"),
+        ],
+        &[("start", &[]), ("stop", &[])],
+    );
+    for (method, grant) in [
+        ("start", "service.capture.control"),
+        ("stop", "service.capture.stop"),
+    ] {
+        capture
+            .capabilities
+            .methods
+            .insert(method.into(), vec![grant.into()]);
+    }
+    register_builtin_contract(&mut builtin_interface_catalog, capture);
+
     let mut auth_agent_contract = builtin_contract(
         AUTH_AGENT_INTERFACE,
         &[
@@ -523,8 +573,9 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
 pub const PACKAGES_INTERFACE: &str = "mesh.packages";
 /// 1.1 added each module's dependencies, contributions, prop schema,
 /// diagnostics and health to `modules`. 1.3 added `runtime` and
-/// `restart_shell`.
-pub const PACKAGES_INTERFACE_VERSION: &str = "1.3";
+/// `restart_shell`. 1.4 adds placed roots to each resolved profile summary.
+/// 1.5 adds registry queries, staged install reviews and operation progress.
+pub const PACKAGES_INTERFACE_VERSION: &str = "1.5";
 
 /// Who may use the automation socket, and who is asking. See
 /// `docs/spec/11-automation-ipc.md` §2.

@@ -12,6 +12,9 @@ use smallvec::SmallVec;
 
 use super::*;
 use crate::surface::{PaintCommandAttribution, PaintCommandClass};
+use crate::surface::resource_broker::{
+    SurfaceExport, frame_reads, parent_picture, publish_surface_exports,
+};
 
 impl FrontendRenderEngine {
     fn prepare_named_render_sources(
@@ -22,7 +25,8 @@ impl FrontendRenderEngine {
         module_id: Option<&str>,
     ) {
         session.render_sources.clear();
-        if commands.render_sources.is_empty() || commands.is_empty() {
+        if commands.render_sources.is_empty() {
+            publish_surface_exports(Default::default());
             return;
         }
         let available: HashSet<_> = commands
@@ -39,9 +43,19 @@ impl FrontendRenderEngine {
             .filter_map(|cmd| cmd.node.style.material.as_ref()?.input_source.as_ref())
             .filter(|key| available.contains(key))
             .collect();
-        if wanted.is_empty() {
+        let shared: HashSet<_> = commands.render_sources.iter().filter_map(|source| {
+            let NamedRenderSource::Capture { node, viewport: Some(_), .. } = source else {
+                return None;
+            };
+            let key = node.render_source.as_ref()?;
+            (node.render_export && key.name.starts_with("shared:") && key.name.len() > 7)
+                .then_some(key)
+        }).collect();
+        if wanted.is_empty() && shared.is_empty() {
+            publish_surface_exports(Default::default());
             return;
         }
+        let mut producers = Vec::new();
         let imports: HashSet<_> = commands
             .render_sources
             .iter()
@@ -111,7 +125,8 @@ impl FrontendRenderEngine {
                     command_budget -= commands.len();
                     // Budget and collision handling are independent of damage. Only
                     // recording the admitted picture depends on this pass's consumers.
-                    if !(wanted.contains(key) || node.render_export && imports.contains(key)) {
+                    if !(shared.contains(key) || wanted.contains(key)
+                        || node.render_export && imports.contains(key)) {
                         slot.insert(None);
                         continue;
                     }
@@ -135,6 +150,7 @@ impl FrontendRenderEngine {
                         Default::default(),
                     );
                     let mut node_commands = Vec::new();
+                    let before = frame_reads();
                     for command in commands.iter() {
                         self.render_display_command(
                             command,
@@ -150,6 +166,9 @@ impl FrontendRenderEngine {
                     }
                     self.close_painter_layers(&mut capture);
                     drop(capture);
+                    if shared.contains(key) && frame_reads() == before {
+                        producers.push((key, std::sync::Arc::downgrade(node)));
+                    }
                     slot.insert(recorder.finish_recording_as_picture(None).map(|picture| {
                         super::material::NamedRenderPicture {
                             picture,
@@ -193,6 +212,10 @@ impl FrontendRenderEngine {
                 }
             }
         }
+        publish_surface_exports(producers.into_iter().filter_map(|(key, producer)| {
+            let picture = session.render_sources.get(key)?.clone()?;
+            Some((key.clone(), SurfaceExport { producer, picture }))
+        }).collect());
     }
 
     pub fn render_tree(&self, root: &WidgetNode, buffer: &mut PixelBuffer, scale: f32) {
@@ -1142,7 +1165,8 @@ impl FrontendRenderEngine {
                         bounds: scaled_display_node_bounds(&command.node, scale),
                         tint: command.node.style.color,
                         named_source: material.input_source.as_ref().and_then(|key| {
-                            session.render_sources.get(key).cloned().flatten()
+                            session.render_sources.get(key).cloned()
+                                .unwrap_or_else(|| parent_picture(key))
                         }),
                     });
                 }

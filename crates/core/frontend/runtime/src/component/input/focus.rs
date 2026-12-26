@@ -201,13 +201,9 @@ impl FrontendSurfaceComponent {
     }
 
     pub(super) fn pointer_focus_visible_for_key(&self, tree: &WidgetNode, key: &str) -> bool {
-        // A click shows the ring only where the next step is keyboard work:
-        // typing into an input, or arrow keys on a slider. Controls a click
-        // has already operated (buttons, tabs, options, checkboxes, list and
-        // menu items) stay ringless, as in browsers; any key pressed on them
-        // afterwards lights the ring.
-        find_node_by_key(tree, key)
-            .is_some_and(|node| matches!(node.tag.as_str(), "input" | "slider"))
+        // A pointer press on a text field starts keyboard entry. Other
+        // controls keep focus silently until the keyboard is used.
+        find_node_by_key(tree, key).is_some_and(|node| node.tag == "input")
     }
 
     /// Tab handling that knows about cross-surface focus transfer:

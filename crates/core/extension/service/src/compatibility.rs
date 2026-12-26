@@ -9,7 +9,9 @@
 //! still work against `candidate`?"*. Additions are safe; removals, renames,
 //! and type changes are not.
 
-use crate::contract::{ContractStateField, InterfaceArgument, InterfaceContract};
+use crate::contract::{
+    BaseType, ContractStateField, InterfaceArgument, InterfaceContract, TypeExpr, integer_bound,
+};
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -226,26 +228,31 @@ fn diff_state_constraints(
     candidate: &ContractStateField,
     changes: &mut Vec<ContractChange>,
 ) {
-    let bound = |value: &Option<serde_json::Number>| value.as_ref().and_then(|n| n.as_f64());
-    let widened =
-        |locked: Option<f64>, candidate: Option<f64>, below: bool| match (locked, candidate) {
-            (Some(_), None) => Some(true),
-            (None, Some(_)) => Some(false),
-            (Some(locked), Some(candidate)) if locked != candidate => Some(if below {
-                candidate < locked
+    let integer =
+        TypeExpr::parse(&locked.field_type).is_ok_and(|ty| ty.base == BaseType::Int && !ty.array);
+    let widened = |locked: &Option<serde_json::Number>,
+                   candidate: &Option<serde_json::Number>,
+                   below: bool| match (locked, candidate) {
+        (Some(_), None) => Some(true),
+        (None, Some(_)) => Some(false),
+        (Some(locked), Some(candidate)) => {
+            let order = if integer {
+                integer_bound(candidate, below).cmp(&integer_bound(locked, below))
             } else {
-                candidate > locked
-            }),
-            _ => None,
-        };
+                candidate.as_f64()?.partial_cmp(&locked.as_f64()?)?
+            };
+            (!order.is_eq()).then_some(if below { order.is_lt() } else { order.is_gt() })
+        }
+        _ => None,
+    };
     for (name, change) in [
         (
             "minimum",
-            widened(bound(&locked.minimum), bound(&candidate.minimum), true),
+            widened(&locked.minimum, &candidate.minimum, true),
         ),
         (
             "maximum",
-            widened(bound(&locked.maximum), bound(&candidate.maximum), false),
+            widened(&locked.maximum, &candidate.maximum, false),
         ),
     ] {
         if let Some(widened) = change {
@@ -652,6 +659,30 @@ fn diff_capabilities(
     candidate: &InterfaceContract,
     changes: &mut Vec<ContractChange>,
 ) {
+    // Approvals are keyed by id, so comparing the operation lists alone
+    // misses an increased privilege under the very same approved name.
+    let permissions = &candidate.capabilities.permissions;
+    for (name, level) in &locked.capabilities.permissions {
+        let detail = match permissions.get(name) {
+            Some(next) if next == level => continue,
+            Some(next) => format!("permission '{name}' changed from {level} to {next}"),
+            None => format!("permission '{name}' is no longer declared"),
+        };
+        changes.push(ContractChange {
+            class: CompatibilityClass::Breaking,
+            path: format!("capabilities.permissions.{name}"),
+            detail,
+        });
+    }
+    for (name, level) in permissions {
+        if !locked.capabilities.permissions.contains_key(name) {
+            changes.push(ContractChange {
+                class: CompatibilityClass::Additive,
+                path: format!("capabilities.permissions.{name}"),
+                detail: format!("new {level} permission '{name}'"),
+            });
+        }
+    }
     for capability in &candidate.capabilities.required {
         if !locked.capabilities.required.contains(capability) {
             changes.push(ContractChange {
@@ -766,6 +797,39 @@ mod tests {
     }
 
     #[test]
+    fn permission_reclassification_requires_review_even_with_unchanged_policies() {
+        let mut locked = base();
+        let name = "service.audio.inspect";
+        locked
+            .capabilities
+            .permissions
+            .insert(name.into(), "standard".into());
+        locked.capabilities.read = vec![name.into()];
+        let mut candidate = locked.clone();
+        assert_eq!(
+            diff_contracts(&locked, &candidate).class(),
+            CompatibilityClass::Compatible
+        );
+        candidate
+            .capabilities
+            .permissions
+            .insert(name.into(), "high".into());
+        let diff = diff_contracts(&locked, &candidate);
+        assert!(diff.is_breaking());
+        assert_eq!(
+            diff.changes[0].path,
+            "capabilities.permissions.service.audio.inspect"
+        );
+        assert!(diff.changes[0].detail.contains("standard to high"));
+        candidate.capabilities.permissions.clear();
+        assert!(diff_contracts(&locked, &candidate).is_breaking());
+        assert_eq!(
+            diff_contracts(&candidate, &locked).class(),
+            CompatibilityClass::Additive
+        );
+    }
+
+    #[test]
     fn operation_policy_changes_are_breaking() {
         let candidate = contract(
             r#"{
@@ -826,6 +890,16 @@ mod tests {
             diff.breaking_changes()
                 .any(|change| change.path == "state.muted")
         );
+    }
+
+    #[test]
+    fn integer_state_bounds_detect_single_step_widening_above_f64_precision() {
+        let with = |minimum| {
+            contract(&format!(
+                r#"{{"state":{{"n":{{"type":"int","minimum":{minimum}}}}}}}"#
+            ))
+        };
+        assert!(diff_contracts(&with(u64::MAX), &with(u64::MAX - 1)).is_breaking());
     }
 
     #[test]

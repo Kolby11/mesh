@@ -1,10 +1,37 @@
-use mesh_core_frontend_runtime::catalog::FrontendCatalog;
+mod jobs;
 use super::profile::PackageRuntimeRollback;
 use super::*;
-use mesh_core_module::package::{
-    InstallApproval, ModuleId, PackageOperation, PackageOwner, PackageTransaction,
-};
+pub(in crate::shell) use jobs::PackageJobs;
+use mesh_core_frontend_runtime::catalog::FrontendCatalog;
+use mesh_core_module::package::{InstallApproval, ModuleId, PackageOperation, PackageTransaction};
 use std::collections::VecDeque;
+
+/// The journal stays open until live activation accepts the candidate.
+/// Dropping a late completion rolls back its changes.
+pub(super) enum PreparedPackage {
+    Install(
+        PackageTransaction,
+        Box<mesh_core_module::package::InstalledPackage>,
+        bool,
+    ),
+    Uninstall(
+        PackageTransaction,
+        Box<mesh_core_module::package::UninstalledPackage>,
+        String,
+    ),
+}
+
+impl std::fmt::Debug for PreparedPackage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Install(_, package, _) => f
+                .debug_tuple("Install")
+                .field(&package.manifest.name)
+                .finish(),
+            Self::Uninstall(_, _, id) => f.debug_tuple("Uninstall").field(id).finish(),
+        }
+    }
+}
 
 /// The package service starts the on-disk transaction, while the activation
 /// coordinator owns it until the candidate is live. The CLI uses the same
@@ -48,6 +75,7 @@ impl Shell {
             "profiles": profiles,
             "active_profile": self.active_profile_id.as_deref().unwrap_or_default(),
             "providers": providers,
+            "operations": self.package_jobs.snapshot(),
             "runtime": self.runtime_compatibility_json(inputs.2),
         });
         // `json!` would copy these.
@@ -68,11 +96,11 @@ impl Shell {
         let Some(graph) = self.installed_module_graph.as_ref() else {
             return serde_json::json!({});
         };
-        let shared = SettingsStore::load_from(self.settings_store.path())
-            .map(|store| store.namespace(mesh_core_config::SHELL_NAMESPACE))
-            .unwrap_or_default();
+        let shared = SettingsStore::load_from(self.settings_store.path()).unwrap_or_default();
+        let shell_settings = shared.namespace(mesh_core_config::SHELL_NAMESPACE);
         let mut details = serde_json::Map::new();
-        self.profile_summaries.refresh(paths, profiles, graph);
+        self.profile_summaries
+            .refresh(paths, profiles, graph, &shared);
         for id in profiles {
             // Keep broken presets selectable so switching can explain the failure.
             let Some(profile) = self.profile_summaries.get(id) else {
@@ -81,7 +109,7 @@ impl Shell {
             let theme = profile
                 .theme
                 .as_deref()
-                .or_else(|| shared["theme"]["active"].as_str())
+                .or_else(|| shell_settings["theme"]["active"].as_str())
                 .or(profile.recommended_theme.as_deref());
             let theme = if self.active_profile_id.as_ref() == Some(id) {
                 Some(self.theme.active().id.as_str())
@@ -93,6 +121,7 @@ impl Shell {
                 id.clone(),
                 serde_json::json!({
                     "composition": profile.composition,
+                    "roots": profile.roots,
                     "theme": descriptor.map(|item| item.id.as_str()).or(theme),
                     "theme_label": descriptor.and_then(|item| item.label.as_deref()),
                 }),
@@ -107,7 +136,7 @@ impl Shell {
         &mut self,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
         let inputs = self.packages_state_inputs();
-        if self.packages_state_inputs == Some(inputs) {
+        if self.packages_state_inputs == Some(inputs) && !self.package_jobs.changed() {
             return Ok(VecDeque::new());
         }
         self.sync_packages_service_state()
@@ -130,39 +159,96 @@ impl Shell {
         available_only: bool,
         allow_elevated: bool,
         allow_high: bool,
+        review_id: Option<String>,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
         if source.trim().is_empty() {
             return Err(package_error("module source cannot be empty"));
         }
         if source.starts_with('@') {
-            // Reading the registry waits on the network, which the shell
-            // thread must not.
-            return Err(package_error(format!(
-                "install {source} from the module library with `mesh-shell install {source}`"
-            )));
+            mesh_core_module::package::parse_registry_request(source)?;
+            if self.file_watcher_tx.is_none() {
+                return Err(package_error("the library needs the shell package worker"));
+            }
         }
-        self.require_settled_activation()?;
-
-        let graph_path = self.installed_module_graph_path();
-        let config_dir = graph_path
-            .parent()
-            .ok_or_else(|| package_error("root module graph has no parent directory"))?;
-        let mut transaction =
-            PackageTransaction::begin(config_dir, PackageOwner::Shell, PackageOperation::Install)
-                .map_err(|error| package_error(error.to_string()))?;
-        let package_rollback = PackageRuntimeRollback::capture(self);
-        let installed = transaction
-            .install_package(
-                &graph_path,
-                source,
-                profile_id,
+        let source = source.to_owned();
+        let profile_id = profile_id.map(str::to_owned);
+        self.stage_package("install", move |path, job| {
+            let (mut transaction, staged, _) = jobs::stage_sources(path, &source, job)?;
+            if let Some(expected) = review_id {
+                let (_, actual) = jobs::reviewed_steps(&transaction, path, &staged)?;
+                if expected != actual {
+                    return Err("package plan changed; review it again before installing".into());
+                }
+            }
+            job.check()?;
+            let installed = transaction
+                .install_staged(
+                    path,
+                    staged,
+                    profile_id.as_deref(),
+                    available_only,
+                    InstallApproval {
+                        allow_elevated,
+                        allow_high,
+                    },
+                )
+                .map_err(|error| error.to_string())?;
+            Ok(PreparedPackage::Install(
+                transaction,
+                Box::new(installed),
                 available_only,
-                InstallApproval {
-                    allow_elevated,
-                    allow_high,
-                },
-            )
-            .map_err(|error| package_error(error.to_string()))?;
+            ))
+        })
+    }
+
+    fn stage_package(
+        &mut self,
+        operation: &'static str,
+        prepare: impl FnOnce(&std::path::Path, &jobs::Progress) -> Result<PreparedPackage, String>
+        + Send
+        + 'static,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        self.require_settled_activation()?;
+        let path = self.installed_module_graph_path();
+        let job = Arc::new(jobs::Progress::new(operation, self.wake_handle.clone()));
+        if self.file_watcher_tx.is_none() {
+            return self.publish_package(prepare(&path, &job).map_err(package_error)?);
+        }
+        let worker = Arc::clone(&job);
+        self.start_profile_write(super::types::ProfileWriteOperation::Package, move || {
+            worker.check()?;
+            let result = prepare(&path, &worker)?;
+            worker.check()?;
+            Ok(super::types::DurableProfileWriteResult::Package(Box::new(
+                result,
+            )))
+        })?;
+        self.package_jobs.write = Some(job);
+        Ok(VecDeque::new())
+    }
+
+    pub(in crate::shell) fn publish_package(
+        &mut self,
+        change: PreparedPackage,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        self.require_settled_activation()?;
+        match change {
+            PreparedPackage::Install(transaction, installed, available_only) => {
+                self.publish_install(transaction, *installed, available_only)
+            }
+            PreparedPackage::Uninstall(transaction, removed, module_id) => {
+                self.publish_uninstall(transaction, *removed, &module_id)
+            }
+        }
+    }
+
+    fn publish_install(
+        &mut self,
+        transaction: PackageTransaction,
+        installed: mesh_core_module::package::InstalledPackage,
+        available_only: bool,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        let package_rollback = PackageRuntimeRollback::capture(self);
         let mesh_core_module::package::InstalledPackage {
             manifest,
             modules_dir,
@@ -241,19 +327,27 @@ impl Shell {
         force: bool,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
         ModuleId::parse(module_id).map_err(|error| package_error(error.to_string()))?;
-        self.require_settled_activation()?;
+        let module_id = module_id.to_owned();
+        self.stage_package("uninstall", move |path, job| {
+            let mut transaction = job.begin_package(path, PackageOperation::Uninstall)?;
+            let removed = transaction
+                .uninstall_package(path, &module_id, force)
+                .map_err(|error| error.to_string())?;
+            Ok(PreparedPackage::Uninstall(
+                transaction,
+                Box::new(removed),
+                module_id,
+            ))
+        })
+    }
 
-        let graph_path = self.installed_module_graph_path();
-        let config_dir = graph_path
-            .parent()
-            .ok_or_else(|| package_error("root module graph has no parent directory"))?;
-        let mut transaction =
-            PackageTransaction::begin(config_dir, PackageOwner::Shell, PackageOperation::Uninstall)
-                .map_err(|error| package_error(error.to_string()))?;
+    fn publish_uninstall(
+        &mut self,
+        transaction: PackageTransaction,
+        removed: mesh_core_module::package::UninstalledPackage,
+        module_id: &str,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
         let package_rollback = PackageRuntimeRollback::capture(self);
-        let removed = transaction
-            .uninstall_package(&graph_path, module_id, force)
-            .map_err(|error| package_error(error.to_string()))?;
         let active_profile = removed.active_profile_id;
         let active_profile_changed = removed.active_profile_changed;
         let new_graph = removed.graph;

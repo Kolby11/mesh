@@ -24,21 +24,25 @@ fn frames(shell: &mut crate::shell::Shell, count: usize) {
 
 /// A bar whose first 80 px open a panel that fills the output.
 fn bar_and_panel(panel_style: &str) -> crate::shell::Shell {
+    named_bar_and_panel(panel_style, "")
+}
+
+fn named_bar_and_panel(panel_style: &str, key: &str) -> crate::shell::Shell {
     let bar = component(
         BAR,
-        r#"<template><box class="bar"><button class="trigger" onclick={open}>Open</button></box></template>
+        &r#"<template><box class="bar"><button class="trigger" data-motion-key="KEY" onclick={open}>Open</button></box></template>
 <script lang="luau">function open() mesh.shell.toggle_surface("@test/panel") end</script>
-<style>.bar { width: 1000px; height: 40px; } .trigger { width: 80px; height: 40px; }</style>"#,
+<style>.bar { width: 1000px; height: 40px; } .trigger { width: 80px; height: 40px; }</style>"#.replace("KEY", key),
     );
     let panel = component(
         PANEL,
-        &r#"<template><box class="overlay"><button class="scrim" /><box class="card" /></box></template>
+        &r#"<template><box class="overlay"><button class="scrim" /><box class="card" data-motion-key="KEY" /></box></template>
 <style>
     .overlay { position: relative; width: 100%; height: 100%; exclusive-zone: ignore; PANEL }
     .scrim { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
     .card { position: absolute; top: 100px; left: 200px; width: 400px; height: 300px; background: #204060; }
 </style>"#
-            .replace("PANEL", panel_style),
+            .replace("PANEL", panel_style).replace("KEY", key),
     );
     let mut shell = crate::shell::Shell::new();
     shell.presentation_engine =
@@ -118,4 +122,19 @@ fn open_origin_none_leaves_the_motion_to_the_module() {
     frames(&mut shell, 3);
     assert!(visible(&shell));
     assert_eq!(card(&shell).0, None);
+}
+
+#[test]
+fn matching_trigger_maps_the_card_from_the_source_rectangle() {
+    let mut shell = named_bar_and_panel("", "cover");
+    click(&mut shell, BAR);
+    frames(&mut shell, 2);
+    let (pose, layout) = card(&shell);
+    let pose = pose.unwrap();
+    let (x, y) = pose.offset();
+    assert!(x < 0.0 && y < 0.0, "{pose:?}");
+    assert!(pose.scale() > pose.scale_y(), "{pose:?}");
+    assert_eq!((layout.x, layout.y), (200.0, 100.0));
+    frames(&mut shell, 60);
+    assert!(card(&shell).0.is_none());
 }

@@ -22,6 +22,7 @@ impl PreparedSurfaceState {
 }
 
 impl WaylandSurfaceBackend {
+    #[cfg(test)]
     pub fn present_with_damage(
         &mut self,
         surface_id: &str,
@@ -29,6 +30,18 @@ impl WaylandSurfaceBackend {
         visible: bool,
         canvas: &mut SurfaceCanvas,
         damage_rects: &[DamageRect],
+    ) -> Result<PresentStatus, PresentationError> {
+        self.present_with_origins(surface_id, _title, visible, canvas, damage_rects, Default::default())
+    }
+
+    pub fn present_with_origins(
+        &mut self,
+        surface_id: &str,
+        _title: &str,
+        visible: bool,
+        canvas: &mut SurfaceCanvas,
+        damage_rects: &[DamageRect],
+        origins: crate::PresentationOrigins,
     ) -> Result<PresentStatus, PresentationError> {
         if let Some(error) = self.state.connection_lost_error() {
             return Err(error);
@@ -63,9 +76,10 @@ impl WaylandSurfaceBackend {
         if !self.surface_ready_to_present(surface_id) {
             return Ok(PresentStatus::NotReady);
         }
+        let submitted_at = std::time::Instant::now();
         #[cfg(feature = "gpu")]
         if let SurfaceCanvas::Scene(scene) = canvas {
-            return Ok(self.submit_scene(surface_id, scene, damage_rects));
+            return Ok(self.submit_scene(surface_id, scene, damage_rects, submitted_at, origins));
         }
 
         // A spanning layer surface may receive a zero configure dimension.
@@ -175,6 +189,8 @@ impl WaylandSurfaceBackend {
             (physical_w, physical_h),
             scale,
             &physical_damage,
+            submitted_at,
+            origins,
         )
     }
 
@@ -188,6 +204,8 @@ impl WaylandSurfaceBackend {
         (physical_w, physical_h): (u32, u32),
         scale: f32,
         physical_damage: &[DamageRect],
+        submitted_at: std::time::Instant,
+        origins: crate::PresentationOrigins,
     ) -> Result<PresentStatus, PresentationError> {
         let qh = self.state.qh.clone();
         // Stage compositor state only after a reusable buffer has been
@@ -213,6 +231,8 @@ impl WaylandSurfaceBackend {
             physical_damage,
             copy_damage,
             scale,
+            submitted_at,
+            origins,
         ) {
             // Preparing the buffer consumed the slot's accumulated damage
             // before copying it. Put it back when activation/attach fails,

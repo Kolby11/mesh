@@ -29,10 +29,8 @@ pub(crate) use elements::parse_attributes;
 pub(crate) use elements::template_has_dynamic_structure;
 pub(crate) use expr_eval::collect_component_tags;
 pub(crate) use style_context::BuildStyleContext;
-pub use style_context::{
-    PreparedComponentStyleRules, declare_instance_css_props, props_settings_schema,
-    resolve_css_props,
-};
+pub use mesh_core_component::props_settings_schema;
+pub use style_context::{PreparedComponentStyleRules, declare_instance_css_props, resolve_css_props};
 
 thread_local! {
     static CURRENT_COMPONENT_SOURCE_PATH: std::cell::RefCell<Option<PathBuf>> =

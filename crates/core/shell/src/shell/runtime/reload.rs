@@ -49,6 +49,8 @@ impl Shell {
                             runtime.component.id(),
                             trigger_display
                         );
+                        let root = runtime.surface_id.clone();
+                        self.retire_capture_for(&root);
                         self.clear_component_failure(component_index);
                         self.sync_frontend_catalog_components();
                     }

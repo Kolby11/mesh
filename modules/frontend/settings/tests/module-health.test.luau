@@ -2,6 +2,17 @@ local test = require("mesh.test")
 
 local PROVIDER = "@mesh/pipewire-audio"
 
+-- Other providers can report their own missing system dependencies.
+local function audioRow(text)
+    local first = assert(table.find(text, "Pipewire audio"))
+    for i = first + 1, #text do
+        if string.find(text[i], PROVIDER, 1, true) then
+            return { table.unpack(text, first, i) }
+        end
+    end
+    error("Missing audio provider metadata")
+end
+
 local function open(h, tab, settings)
     local ui = h.mount({ width = 1200, settings = settings, output = { width = 1320, height = 900 } })
     h.advance(200)
@@ -20,8 +31,8 @@ test("the diagnostics page shows an unavailable module with its reason and fix",
         fix_suggestion = "Start PipeWire and WirePlumber",
     })
     h.advance(100)
-    local text = ui:text()
-    h.expect(text).contains("Module health")
+    h.expect(ui:text()).contains("Module health")
+    local text = audioRow(ui:text())
     h.expect(text).contains("Pipewire audio")
     h.expect(text).contains("UNAVAILABLE")
     h.expect(text).contains("PipeWire did not answer wpctl")
@@ -35,7 +46,7 @@ test("the diagnostics page shows an unavailable module with its reason and fix",
         degraded_features = { "live-updates" },
     })
     h.advance(100)
-    text = ui:text()
+    text = audioRow(ui:text())
     h.expect(text).contains("LIMITED")
     h.expect(text).contains("No live PipeWire monitor")
     h.expect(text).contains("Not working: live-updates")
@@ -62,4 +73,30 @@ test("module health is labelled in Slovak", function(h)
     h.expect(text).contains("Ako to opraviť")
     h.expect(text).contains("PipeWire did not answer wpctl")
     h.expect(ui:diagnostics()).count(0)
+end)
+
+test("a held module offers restart through the package service", function(h)
+    local ui = open(h, "Diagnostics")
+    h.service("mesh.packages", { runtime = { revision = 3 } })
+    h.service("mesh.diagnostics", {
+        issues = {{
+            id = "test-runtime",
+            module_id = "@test/panel",
+            module_name = "Test Panel",
+            category = "compatibility",
+            severity = "warning",
+            summary = "A rebuild is ready",
+            detail = "The running version is older",
+            remedy = "restart",
+            first_seen = 0,
+        }},
+        total = 1,
+        warning_count = 1,
+    })
+    h.advance(100)
+    h.expect(ui:text()).contains("A rebuild is ready")
+    ui:find({ role = "button", name = "Restart MESH" }):click()
+    local calls = ui:calls("mesh.packages")
+    h.expect(calls[#calls].method).equals("restart_shell")
+    h.expect(calls[#calls].status).equals("completed")
 end)

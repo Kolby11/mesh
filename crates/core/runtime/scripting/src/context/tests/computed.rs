@@ -346,3 +346,76 @@ function apply(n, r, back, deep) needle, renamed, reversed, nested = n, r, back,
         previous = published;
     }
 }
+
+#[test]
+fn collection_edits_publish_atomic_immutable_snapshots_and_invalidate_computed_readers() {
+    let mut ctx = context(
+        "@test/collection",
+        r#"
+local seed = { { id = "a", amount = 2 } }
+local list = mesh.collection(seed)
+seed[1].amount = 999
+local runs = 0
+rows = computed(function() return list:values() end)
+sum = computed(function()
+    runs += 1
+    local total = 0
+    for _, row in list:values() do total += row.amount end
+    return total
+end)
+function change()
+    local before = list:values()
+    list:append({id = "b", amount = 3})
+    assert(sum == 5)
+    list:move(2, 1)
+    local saved
+    list:edit(function(draft)
+        saved = draft
+        draft[1].amount = 8
+    end)
+    saved[1].amount = 10
+    assert(before[1].amount == 2 and #before == 1)
+    assert(not pcall(function() list:values()[1].amount = -1 end))
+    assert(sum == 10)
+end
+function reset()
+    assert(list:remove(1).id == "b")
+    list:replace({{id = "c", amount = 4}})
+    assert(sum == 4)
+    local previous = runs
+    list:edit(function() end)
+    assert(sum == 4 and runs == previous)
+end
+"#,
+    );
+    assert_eq!(ctx.state().get("sum"), Some(json!(2)));
+    ctx.call_handler("change", &[]).unwrap();
+    assert_eq!(ctx.state().get("sum"), Some(json!(10)));
+    assert_eq!(
+        ctx.state().get("rows"),
+        Some(json!([{"id":"b","amount":8},{"id":"a","amount":2}]))
+    );
+    ctx.call_handler("reset", &[]).unwrap();
+    assert_eq!(ctx.state().get("rows"), Some(json!([{"id":"c","amount":4}])));
+}
+
+#[test]
+fn collection_rejects_bad_data_failed_edits_and_stale_drafts() {
+    let mut ctx = context(
+        "@test/collection-errors",
+        r#"
+local list = mesh.collection({1, 2})
+function check()
+    assert(not pcall(function() list:replace({[2] = 4}) end))
+    assert(not pcall(function() list:append(function() end) end))
+    assert(not pcall(function() list:move(1, 3) end))
+    assert(not pcall(function() list:edit(function(draft) draft[1] = draft end) end))
+    assert(not pcall(function() list:edit(function(draft) draft[1] = 3; error("abort") end) end))
+    assert(list:values()[1] == 1)
+    assert(not pcall(function() list:edit(function(draft) list:append(3) end) end))
+    assert(list:values()[3] == 3)
+end
+"#,
+    );
+    ctx.call_handler("check", &[]).unwrap();
+}

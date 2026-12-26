@@ -52,6 +52,7 @@ pub enum StyleContext {
 #[derive(Debug, Clone)]
 pub enum ScriptContext {
     FunctionName { prefix: String },
+    ScriptLibrary { path: String },
     /// Cursor is after `mesh.` — prefix is what was typed after the dot.
     MeshApi {
         prefix: String,
@@ -585,6 +586,9 @@ pub fn script_context_at(block_content: &str, offset: usize) -> ScriptContext {
             return ScriptContext::Props {
                 prefix: prefix.to_string(),
             };
+        }
+        if path.starts_with("task.") || path.starts_with("module.") {
+            return ScriptContext::ScriptLibrary { path };
         }
         if let Some(prefix) = path.strip_prefix("mesh.") {
             return ScriptContext::MeshApi {

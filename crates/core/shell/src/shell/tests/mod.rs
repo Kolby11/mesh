@@ -4,6 +4,7 @@ mod auth_agent;
 mod automation;
 mod backend_lifecycle;
 mod benchmarks;
+pub(super) mod bus;
 mod child_surface;
 mod commands;
 mod common;
@@ -37,8 +38,7 @@ use super::{
     TabFocusTarget, backend_launch_candidates_from_graph, blur_quality_from_settings,
     component_key_pressed_input, component_key_released_input,
     discovery::{
-        discover_shell_module_manifest_dirs, load_shell_module_manifests,
-        load_shell_module_manifests_serial, startup_composition,
+        discover_shell_module_manifest_dirs, startup_composition,
     },
     ipc::parse_ipc_command,
     service::{
@@ -88,4 +88,8 @@ fn empty_xdg_runtime_directory_is_absent() {
         super::non_empty_env_path(Some(std::ffi::OsString::from("/run/user/1000"))),
         Some(PathBuf::from("/run/user/1000"))
     );
+}
+
+pub(super) fn named_component(id: &str) -> Box<dyn types::ShellComponent> {
+    Box::new(common::NamedComponent::new(id))
 }

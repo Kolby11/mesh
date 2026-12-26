@@ -5,7 +5,8 @@ readonly ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly BASELINE="${MESH_PERF_BASELINE:-$ROOT/config/performance-baseline.tsv}"
 readonly RESULTS="$(mktemp)"
 readonly ARTIFACTS="$(mktemp)"
-trap 'rm -f "$RESULTS" "$ARTIFACTS"' EXIT
+readonly ARTIFACT_INDEX="$(mktemp)"
+trap 'rm -f "$RESULTS" "$ARTIFACTS" "$ARTIFACT_INDEX"' EXIT
 # Both modes build with these, so --workloads-only measures what the full run
 # does. The allocation counter reaches only the shell's own test binary.
 readonly FEATURES=mesh-core-frontend-runtime/test-support,mesh-core-shell/allocation-profiling
@@ -54,10 +55,8 @@ build_test_binaries() {
   local status=0 key directory executable
   cargo test "$@" --features "$FEATURES" --release --lib --no-run \
     --message-format=json-render-diagnostics >"$ARTIFACTS" || status=$?
-  while IFS=$'\t' read -r key directory executable; do
-    BINARIES["$key"]="$executable"
-    PACKAGE_DIRS["${key%%/*}"]="$directory"
-  done < <(python3 -c '
+  # A process substitution would hide parser failures after the last artifact.
+  python3 -c '
 import json
 from pathlib import Path
 import sys
@@ -72,7 +71,11 @@ for line in open(sys.argv[1]):
     package = tomllib.loads(manifest.read_text())["package"]["name"]
     target = item["target"]["name"] if "test" in item["target"]["kind"] else "lib"
     print(f"{package}/{target}", manifest.parent, item["executable"], sep="\t")
-' "$ARTIFACTS")
+' "$ARTIFACTS" >"$ARTIFACT_INDEX" || status=$?
+  while IFS=$'\t' read -r key directory executable; do
+    BINARIES["$key"]="$executable"
+    PACKAGE_DIRS["${key%%/*}"]="$directory"
+  done <"$ARTIFACT_INDEX"
   return "$status"
 }
 
@@ -160,6 +163,10 @@ run_live_replay() {
   local binary run output
   local runs="${MESH_LIVE_RUNS:-3}"
   local -a pin=()
+  if [[ ! "$runs" =~ ^[1-9][0-9]*$ ]]; then
+    printf 'performance gate: MESH_LIVE_RUNS must be a positive whole number\n' >&2
+    return 2
+  fi
   if [[ -n "${MESH_LIVE_CPU:-}" ]]; then
     pin=(taskset -c "$MESH_LIVE_CPU")
   fi
@@ -171,6 +178,7 @@ run_live_replay() {
       return 1
     fi
     printf '%s\n' "$output" | grep -E '^(MESH_PERF|raster path|skipping|cpu envelope|live dock frames|dock outlier)' || true
+    require_executed_tests live_glass_replay "$output"
   done
 }
 
@@ -183,7 +191,8 @@ run_d9_workloads() {
     if [[ "$test_name" == d9_coalesced_reload_wakeup_profile ]]; then
       package=mesh-core-shell
     fi
-    if ! output="$(run_binary "$package/lib" "$test_name" --ignored --nocapture --test-threads=1)"; then
+    if ! output="$(run_binary "$package/lib" "$test_name" --ignored --nocapture --test-threads=1)" ||
+       ! require_executed_tests "$test_name" "$output"; then
       FAILURES+=("$test_name")
     fi
     printf '%s\n' "$output"
@@ -289,55 +298,87 @@ if ((${#FAILURES[@]} > 0)); then
   printf 'performance gate: failed: %s\n' "${FAILURES[@]}" >&2
 fi
 
-awk -v check_failures="${#FAILURES[@]}" -v workloads_only="$workloads_only" '
-  BEGIN {
-    failed = check_failures > 0
-    split("d9_idle_wakeups_per_minute d9_hover_p90_ms d9_service_update_p90_ms d9_scroll_p90_ms d9_popover_open_p90_ms d9_theme_switch_p90_ms d9_glass_dashboard_open_p90_ms d9_glass_dock_frame_p90_ms d9_glass_clock_tick_p90_ms", required, " ")
-    for (i in required) expected[required[i]] = 1
-  }
-  FNR == NR {
-    if ($0 ~ /^#/ || NF == 0) next
-    if (workloads_only == "true" && $1 !~ /^d9_/) next
-    direction[$1] = $2
-    baseline[$1] = $3 + 0
-    tolerance[$1] = $4 + 0
-    expected[$1] = 1
-    next
-  }
-  /^MESH_PERF metric=/ {
-    split($2, metric_part, "=")
-    split($3, value_part, "=")
-    metric = metric_part[2]
-    if (value_part[2] !~ /^[0-9]+([.][0-9]+)?$/) {
-      printf "performance gate: invalid value for %s: %s\n", metric, value_part[2] > "/dev/stderr"
-      failed = 1
-    }
-    value[metric] = value_part[2] + 0
-    seen[metric]++
-  }
-  END {
-    for (metric in expected) {
-      if (seen[metric] != 1) {
-        printf "performance gate: expected one result for %s, saw %d\n", metric, seen[metric] > "/dev/stderr"
-        failed = 1
+python3 - "$BASELINE" "$RESULTS" "$workloads_only" "${#FAILURES[@]}" <<'PY'
+from collections import defaultdict
+import math
+import re
+import sys
+
+_, baseline_path, results_path, workloads_only, failures = sys.argv
+errors = []
+budgets = {}
+samples = defaultdict(list)
+required = {
+    "d9_idle_wakeups_per_minute", "d9_hover_p90_ms", "d9_service_update_p90_ms",
+    "d9_scroll_p90_ms", "d9_popover_open_p90_ms", "d9_theme_switch_p90_ms",
+    "d9_glass_dashboard_open_p90_ms", "d9_glass_dock_frame_p90_ms", "d9_glass_clock_tick_p90_ms",
+}
+
+
+def number(text):
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", text) or not math.isfinite(float(text)):
+        raise ValueError(f"expected a finite nonnegative decimal, got {text!r}")
+    return float(text)
+
+
+with open(baseline_path) as baseline_file:
+    for line_number, line in enumerate(baseline_file, 1):
+        fields = line.partition("#")[0].split()
+        if not fields or (workloads_only == "true" and not fields[0].startswith("d9_")):
+            continue
+        metric = fields[0]
+        try:
+            if metric in budgets:
+                raise ValueError("duplicate budget")
+            if len(fields) != 4:
+                raise ValueError("expected metric, direction, baseline and tolerance")
+            direction = fields[1]
+            baseline, tolerance = map(number, fields[2:])
+            if metric.startswith("d9_") and direction != "upper":
+                raise ValueError("D9 budgets must be upper bounds")
+            if direction not in ("upper", "lower"):
+                raise ValueError("expected upper or lower")
+            if direction == "lower" and tolerance >= 100:
+                raise ValueError("a lower bound needs tolerance below 100%")
+            margin = tolerance / 100 if direction == "upper" else -tolerance / 100
+            threshold = baseline * (1 + margin)
+            if not math.isfinite(threshold):
+                raise ValueError("threshold overflow")
+            budgets[metric] = direction, baseline, tolerance, threshold
+        except ValueError as error:
+            errors.append(f"{baseline_path}:{line_number}: invalid budget for {metric}: {error}")
+
+for metric in sorted(required - budgets.keys()):
+    errors.append(f"missing budget for {metric}")
+
+with open(results_path) as results:
+    for line in results:
+        fields = line.split()
+        metric = fields[1].removeprefix("metric=")
+        if metric not in budgets:
+            continue
+        key, _, text = fields[2].partition("=") if len(fields) >= 3 else ("", "", "")
+        try:
+            if key != "value":
+                raise ValueError("expected value=<number>")
+            samples[metric].append(number(text))
+        except ValueError as error:
+            errors.append(f"invalid value for {metric}: {error}")
+
+for metric, (direction, baseline, tolerance, threshold) in budgets.items():
+    values = samples[metric]
+    if len(values) != 1:
+        errors.append(f"expected one result for {metric}, saw {len(values)}")
         continue
-      }
-      if (direction[metric] == "lower") {
-        threshold = baseline[metric] * (1 - tolerance[metric] / 100)
-        pass = value[metric] >= threshold
-        comparator = ">="
-      } else if (direction[metric] == "upper") {
-        threshold = baseline[metric] * (1 + tolerance[metric] / 100)
-        pass = value[metric] <= threshold
-        comparator = "<="
-      } else {
-        printf "performance gate: invalid direction %s for %s\n", direction[metric], metric > "/dev/stderr"
-        failed = 1
-        continue
-      }
-      printf "performance gate: %-40s %.3f %s %.3f (baseline %.3f, tolerance %.0f%%) %s\n", metric, value[metric], comparator, threshold, baseline[metric], tolerance[metric], pass ? "PASS" : "FAIL"
-      if (!pass) failed = 1
-    }
-    exit failed
-  }
-' "$BASELINE" "$RESULTS"
+    value = values[0]
+    passed = value <= threshold if direction == "upper" else value >= threshold
+    comparator = "<=" if direction == "upper" else ">="
+    print(f"performance gate: {metric:40s} {value:.3f} {comparator} {threshold:.3f} "
+          f"(baseline {baseline:.3f}, tolerance {tolerance:g}%) {'PASS' if passed else 'FAIL'}")
+    if not passed:
+        errors.append(f"{metric} outside its tolerance band")
+
+for message in errors:
+    print(f"performance gate: {message}", file=sys.stderr)
+sys.exit(bool(int(failures) or errors))
+PY

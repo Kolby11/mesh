@@ -26,11 +26,16 @@ pub trait FrameObserver: Send + Sync {
     fn frame_changed(&self);
 }
 
-/// An immutable snapshot of tightly packed straight-alpha RGBA8 pixels.
+enum FrameContent {
+    Rgba(Vec<u8>),
+    External(Box<dyn std::any::Any + Send + Sync>),
+}
+
+/// An immutable snapshot charged at four bytes per pixel.
 pub struct LiveFrame {
     width: u32,
     height: u32,
-    rgba: Vec<u8>,
+    content: FrameContent,
     _owner_budget: ResourceByteReservation,
     _total_budget: ResourceByteReservation,
 }
@@ -40,12 +45,25 @@ impl LiveFrame {
         (self.width, self.height)
     }
 
-    pub fn rgba(&self) -> &[u8] {
-        &self.rgba
+    /// Tightly packed straight-alpha RGBA8, when backed by CPU pixels.
+    pub fn rgba(&self) -> Option<&[u8]> {
+        match &self.content {
+            FrameContent::Rgba(bytes) => Some(bytes),
+            FrameContent::External(_) => None,
+        }
+    }
+
+    /// Access an immutable renderer-owned payload by its concrete type.
+    pub fn external<T: 'static>(&self) -> Option<&T> {
+        match &self.content {
+            FrameContent::External(snapshot) => snapshot.downcast_ref(),
+            FrameContent::Rgba(_) => None,
+        }
     }
 }
 
 struct FrameSlot {
+    audience: Option<Weak<dyn FrameObserver>>,
     latest: Arc<LiveFrame>,
     observers: Vec<Weak<dyn FrameObserver>>,
 }
@@ -68,6 +86,13 @@ pub fn latest_frame(
 ) -> Option<Arc<LiveFrame>> {
     let mut slots = slots();
     let slot = slots.get_mut(handle)?;
+    if let Some(audience) = &slot.audience
+        && !observer
+            .as_ref()
+            .is_some_and(|consumer| consumer.strong_count() > 0 && consumer.ptr_eq(audience))
+    {
+        return None;
+    }
     if let Some(observer) = observer {
         slot.observers.retain(|entry| entry.strong_count() > 0);
         if !slot.observers.iter().any(|entry| entry.ptr_eq(&observer)) {
@@ -83,6 +108,8 @@ pub enum FrameError {
         "frame channel names must contain 1 to 64 ASCII letters, digits, dashes, or underscores"
     )]
     InvalidName,
+    #[error("external frames require a private paint consumer")]
+    PrivateOnly,
     #[error("frame dimensions {0}x{1} must fit within 1..={MAX_FRAME_DIMENSION}")]
     InvalidSize(u32, u32),
     #[error("frame needs exactly {expected} RGBA8 bytes but has {actual}")]
@@ -102,6 +129,7 @@ pub enum FrameError {
 /// One producer generation's registered frame streams.
 #[derive(Debug)]
 pub struct FrameOwner {
+    audience: Option<Weak<dyn FrameObserver>>,
     channels: Mutex<HashMap<String, Arc<str>>>,
     budget: ResourceByteBudget,
 }
@@ -109,6 +137,7 @@ pub struct FrameOwner {
 impl Default for FrameOwner {
     fn default() -> Self {
         Self {
+            audience: None,
             channels: Mutex::default(),
             budget: ResourceByteBudget::new(MAX_OWNER_BYTES),
         }
@@ -116,6 +145,13 @@ impl Default for FrameOwner {
 }
 
 impl FrameOwner {
+    /// Restrict every channel to the given paint consumer's lifetime and identity.
+    pub fn for_consumer(audience: Weak<dyn FrameObserver>) -> Self {
+        let mut owner = Self::default();
+        owner.audience = Some(audience);
+        owner
+    }
+
     /// Publish one frame, replacing the previous frame of the named channel.
     /// The first publication creates its handle. A rejected frame leaves the
     /// previous contents and handle available.
@@ -125,6 +161,36 @@ impl FrameOwner {
         width: u32,
         height: u32,
         rgba: Vec<u8>,
+    ) -> Result<Arc<str>, FrameError> {
+        self.publish_content(name, width, height, FrameContent::Rgba(rgba))
+    }
+
+    /// Publish an immutable renderer snapshot to a private paint consumer.
+    /// The same channel, dimension and byte limits apply as for CPU pixels.
+    pub fn publish_external(
+        &self,
+        name: &str,
+        width: u32,
+        height: u32,
+        snapshot: impl std::any::Any + Send + Sync,
+    ) -> Result<Arc<str>, FrameError> {
+        if self.audience.is_none() {
+            return Err(FrameError::PrivateOnly);
+        }
+        self.publish_content(
+            name,
+            width,
+            height,
+            FrameContent::External(Box::new(snapshot)),
+        )
+    }
+
+    fn publish_content(
+        &self,
+        name: &str,
+        width: u32,
+        height: u32,
+        content: FrameContent,
     ) -> Result<Arc<str>, FrameError> {
         static TOTAL: OnceLock<ResourceByteBudget> = OnceLock::new();
         if name.is_empty()
@@ -143,13 +209,15 @@ impl FrameOwner {
         if expected > MAX_FRAME_BYTES {
             return Err(FrameError::TooLarge);
         }
-        if rgba.len() != expected {
+        if let FrameContent::Rgba(rgba) = &content
+            && rgba.len() != expected
+        {
             return Err(FrameError::InvalidLength {
                 expected,
                 actual: rgba.len(),
             });
         }
-        let (handle, observers) = {
+        let (handle, observers, previous) = {
             let mut channels = self
                 .channels
                 .lock()
@@ -161,7 +229,7 @@ impl FrameOwner {
             let latest = Arc::new(LiveFrame {
                 width,
                 height,
-                rgba,
+                content,
                 _owner_budget: self
                     .budget
                     .try_reserve(expected)
@@ -176,8 +244,8 @@ impl FrameOwner {
                 let slot = slots
                     .get_mut(&handle)
                     .expect("channel owns a registered slot");
-                slot.latest = latest;
-                (handle, std::mem::take(&mut slot.observers))
+                let previous = std::mem::replace(&mut slot.latest, latest);
+                (handle, std::mem::take(&mut slot.observers), Some(previous))
             } else {
                 let handle = new_handle()?;
                 if slots.contains_key(&handle) {
@@ -186,14 +254,17 @@ impl FrameOwner {
                 slots.insert(
                     Arc::clone(&handle),
                     FrameSlot {
+                        audience: self.audience.clone(),
                         latest,
                         observers: Vec::new(),
                     },
                 );
                 channels.insert(name.to_string(), Arc::clone(&handle));
-                (handle, Vec::new())
+                (handle, Vec::new(), None)
             }
         };
+        // Renderer resources can run destructors. Drop them outside both registry locks.
+        drop(previous);
         notify(observers);
         Ok(handle)
     }
@@ -304,7 +375,7 @@ mod tests {
             owner.publish("test", 4096, 4096, Vec::new()),
             Err(FrameError::TooLarge)
         ));
-        assert_eq!(latest_frame(&handle, None).unwrap().rgba(), pixels);
+        assert_eq!(latest_frame(&handle, None).unwrap().rgba().unwrap(), pixels);
 
         let other = FrameOwner::default();
         assert!(other.validate([handle.as_ref()]).is_err());
@@ -312,6 +383,40 @@ mod tests {
         assert!(owner.close("test"));
         assert_ne!(owner.publish("test", 1, 1, pixels).unwrap(), handle);
         assert!(latest_frame(&handle, None).is_none());
+    }
+
+    #[test]
+    fn restricted_frames_require_the_same_live_consumer_on_every_read() {
+        struct Consumer;
+        impl FrameObserver for Consumer {
+            fn frame_changed(&self) {}
+        }
+        let granted: Arc<dyn FrameObserver> = Arc::new(Consumer);
+        let other: Arc<dyn FrameObserver> = Arc::new(Consumer);
+        let subscriber = Arc::downgrade(&granted);
+        let owner = FrameOwner::for_consumer(subscriber.clone());
+        let handle = owner.publish("window", 1, 1, vec![1; 4]).unwrap();
+        assert!(latest_frame(&handle, None).is_none());
+        assert!(latest_frame(&handle, Some(Arc::downgrade(&other))).is_none());
+        assert!(latest_frame(&handle, Some(subscriber.clone())).is_some());
+        assert!(matches!(
+            FrameOwner::default().publish_external("window", 1, 1, 42u32),
+            Err(FrameError::PrivateOnly)
+        ));
+        assert!(matches!(
+            owner.publish_external("window", 4096, 4096, 42u32),
+            Err(FrameError::TooLarge)
+        ));
+        let external = owner.publish_external("window", 1, 1, 42u32).unwrap();
+        assert_eq!(external, handle);
+        let snapshot = latest_frame(&handle, Some(subscriber.clone())).unwrap();
+        assert_eq!(snapshot.external::<u32>(), Some(&42));
+        assert!(snapshot.rgba().is_none());
+        assert!(latest_frame(&handle, Some(Arc::downgrade(&other))).is_none());
+        owner.publish("window", 1, 1, vec![2; 4]).unwrap();
+        assert!(latest_frame(&handle, Some(Arc::downgrade(&other))).is_none());
+        drop(granted);
+        assert!(latest_frame(&handle, Some(subscriber)).is_none());
     }
 
     #[test]

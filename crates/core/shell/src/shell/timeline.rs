@@ -150,7 +150,7 @@ impl super::Shell {
 
 /// How long after its input an interaction's stages and first commits are
 /// still attributed to it.
-const INTERACTION_WINDOW: Duration = Duration::from_secs(2);
+pub(in crate::shell) const INTERACTION_WINDOW: Duration = Duration::from_secs(2);
 
 /// Input-to-commit trace of pointer presses, scrolls, motion and key
 /// presses, enabled by `MESH_INPUT_LATENCY`. Each input starts a new
@@ -229,12 +229,23 @@ impl InteractionTracer {
         let Some(interaction) = self.live() else {
             return;
         };
+        if sample.submitted_at < interaction.origin {
+            return;
+        }
         let Some(commit) = sample.committed_at.checked_duration_since(interaction.origin) else {
             return;
         };
-        if !interaction.committed.insert(sample.surface_id.clone()) {
+        if interaction.committed.contains(&sample.surface_id) {
             return;
         }
+        if !sample.discarded {
+            interaction.committed.insert(sample.surface_id.clone());
+        }
+        let (verdict, elapsed) = if let Some(displayed) = sample.presented_at {
+            ("presented", displayed.saturating_duration_since(interaction.origin))
+        } else {
+            (if sample.discarded { "discarded" } else { "feedback" }, commit + sample.commit_to_event)
+        };
         tracing::info!(
             target: "mesh_timeline",
             "interaction #{} {}: first commit {} at {:.2} ms, {} at {:.2} ms",
@@ -242,8 +253,8 @@ impl InteractionTracer {
             interaction.kind,
             sample.surface_id,
             commit.as_secs_f64() * 1e3,
-            if sample.discarded { "discarded" } else { "presented" },
-            (commit + sample.commit_to_event).as_secs_f64() * 1e3,
+            verdict,
+            elapsed.as_secs_f64() * 1e3,
         );
     }
 }

@@ -14554,3 +14554,100 @@ index are now `computed` of their own.
 Release build, headless sway, Forest, `os.clock()` around the page build,
 toggling "Ask for administrator access" three times: 15.5–15.8 → 0.4–0.5 ms.
 The first build is unchanged at 15.1–16.6 ms.
+
+## 2026-12-26 — Retained batches and translated layout subtrees
+
+The broad geometry path now checks slot identity, order, barriers, material
+signature and node paths before retaining batch summaries and path storage.
+Transforms and viewports refresh. Rigid subtrees whose snapped displacement
+matches exactly carry one inherited paint translation. Fixed, mixed or
+resizing descendants keep independent samples. Old and new command bounds
+suffice under plain ancestors. Clips and compositing retain conservative
+damage. Layout, input and accessibility stay at final coordinates.
+
+Both comparisons used the debug test profile with debug info off and
+`layout_animation_profile` on a 400 × 900 SceneCanvas. A header toggled
+between 20 and 120 px six times over 40 keyed rows with a dot and label
+each. Timings below are ranges of run means in µs per sampled frame on a
+machine shared with compilers.
+
+| Change | Pairs | Frames per run | Retained display list update | CPU | Wall |
+| --- | --- | --- | --- | --- | --- |
+| Batch retention | 3 interleaved | 99–109 → 106–113 | 2599.2–3074.9 → 2305.4–2565.4 | 5265.8–6596.7 → 4954.0–5579.2 | 5819.1–7171.9 → 5456.0–6124.5 |
+| Rigid translation on top of batch retention | 6 interleaved, order reversed for last 3 | 98–112 → 111–118 | 2356.9–2592.4 → 2520.1–2873.6 | 4966.6–5600.6 → 4144.1–4901.2 | 5539.5–7335.1 → 4709.7–5430.7 |
+
+With rigid translation, animation lookups went from 644 to 122 visits per
+frame, retained sync from 119.9–121.1 to 43.8–45.4 visits and render object
+sync from 710.5–776.3 to 275.3–299.7 µs. Display-list updates alone became
+more expensive because the inherited transform still changes descendants'
+absolute entries. Batch-only total times overlap. No release timing gate or
+compositor presentation measurement was run. Retained verification covered
+both the inherited offset and old/new damage.
+
+## 2026-12-26 — Timing attribution and workload gate reliability
+
+Submission metadata preserves the originating input or service time across
+later updates. Compositor clock validation rejects unsupported feedback.
+The selected script context reports exclusive callback CPU time when profiling
+is enabled and approximate attributed heap usage. Tests cover nested
+execution, the session reset and receipt of feedback after newer input.
+
+The Python workload gate fixtures reproduced 12 false successes with the
+previous parser. The suite now rejects missing workloads, invalid or duplicate
+limits, malformed samples and decoder failures. All 20 fixture tests passed.
+The debug renderer suite with renderer-gpu and MESH_REQUIRE_GPU=1 passed
+603 tests with four test threads after competing headless EGL tests were
+isolated. The previous parallel attempts stalled in backdrop and filter tests.
+Release workloads and live compositor timing were not measured. No inference
+about throughput or frame cost follows from these checks.
+
+## 2026-12-26 — Required-GPU release verification
+
+Two runs of `tools/check-gpu-performance` on AMD Radeon RX 6800, radeonsi
+LLVM 21.1.7, DRM 3.61 and Linux 6.12.93. Cargo release, 920 × 900 logical
+at scale 2 (1840 × 1800 pixels), four warmups and three samples of 20
+presented frames per case per run. Both visual and frame-cost tests passed.
+No warm GLES bitmap transfers were observed in the six measured cases.
+The first command wrapper expired, but both tests printed passing results.
+The second invocation also returned zero. Measurements verify the existing
+gate. There was no pre-change comparison or change to its budgets.
+
+| Workload and logical damage | First run ms/frame, range of means | Second run ms/frame, range of means | p90 ms, first / second | Budget ms |
+| --- | ---: | ---: | ---: | ---: |
+| Settings 920 × 900 | 1.714–2.393 | 1.684–1.737 | 2.510 / 2.041 | 16.67 |
+| Frosted panel 840 × 260 | 1.211–1.498 | 1.122–1.259 | 1.634 / 1.406 | 12 |
+| Widget 138 × 76 | 0.576–0.692 | 0.501–0.606 | 0.758 / 0.678 | 12 |
+| Text 920 × 900 | 0.569–0.608 | 0.506–0.514 | 0.672 / 0.580 | 16.67 |
+| Text line 880 × 20 | 0.324–0.354 | 0.221–0.239 | 0.376 / 0.299 | 12 |
+| Assets 920 × 900 | 0.700–0.820 | 0.667–0.855 | 0.962 / 0.750 | 16.67 |
+
+## 2026-12-26 — Release gate verification during the desktop and capture work
+
+Three complete metric tables from `tools/check-performance`, Cargo release
+on the development desktop with concurrent builds and tests. The first
+table passed all 35 thresholds, but the wrapper ended before its status
+was recorded. The next two runs each exited 1 with a different miss. A
+further interrupted attempt stopped in the glass raster workload before
+producing a table. Early compilation failures included the shell test
+dependency on harness feature unification and edits during the build.
+The final release binaries predate the last profile dependency fix.
+These are verification results, with no change to the budgets and no
+before/after performance claim.
+
+| Workload | First | Second | Last | Gate |
+| --- | ---: | ---: | ---: | ---: |
+| Shared defaults, 400,000 node resolutions across a repeated ten-tag sequence, ratio to hashed lookup and deep clone | 1.723× | 1.415× | 1.706× | ≥1.440× |
+| Cached ICU formatters, 50 frames of 200 Slovak plural and number pairs, ratio to per-call construction | 4.123× | 5.957× | 0.768× | ≥2× |
+| D9 hover, 64 samples, p90 ms | 0.504 | 0.454 | 0.479 | ≤16.667 |
+| D9 service update, 64 samples, p90 ms | 1.684 | 1.757 | 1.443 | ≤16.667 |
+| D9 Settings scroll, 90 frames, p90 ms | 1.257 | 1.779 | 1.183 | ≤16.667 |
+| D9 popover open, 12 samples, p90 ms | 1.254 | 1.417 | 1.198 | ≤100 |
+| D9 theme switch, 24 samples, p90 ms | 7.166 | 8.787 | 6.027 | ≤100 |
+| D9 Glass dashboard open, 12 samples, p90 ms | 12.179 | 13.223 | 12.090 | ≤100 |
+| D9 Glass dock animation, 180 frames, p90 ms | 2.307 | 2.543 | 2.200 | ≤16.667 |
+| D9 Glass bar clock, 60 ticks, p90 ms | 0.723 | 0.880 | 0.899 | ≤16.667 |
+| D9 idle reload, three 120 s runs, wakeups/min | 30 | 30 | 30 | ≤30 |
+
+Seven isolated repeats of the shared defaults case returned 1.588–1.927×.
+Nine isolated repeats of the ICU case returned 4.830–5.632×. The isolated
+passes do not establish reliable full-suite results on a quiet machine.

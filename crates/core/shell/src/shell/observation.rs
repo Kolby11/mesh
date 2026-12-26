@@ -185,7 +185,7 @@ mod tests {
         assert!(observer.observes_event("mesh.power", "Changed"));
         assert!(!observer.observes_event("mesh.power", "Other"));
 
-        let mut baseline = |source: StateSource| {
+        let baseline = |source: StateSource| {
             observer.push_state("mesh.power", Arc::new(serde_json::json!({})), source);
             match observer.inbox().try_next() {
                 Some(ServiceObservation::State { baseline, .. }) => baseline,

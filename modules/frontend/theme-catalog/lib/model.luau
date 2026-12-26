@@ -58,10 +58,12 @@ end
 -- then runs once they are here. Details are read again only when the set of
 -- installed themes or the active one changes, not with every token edit.
 function catalog.themes(theme, onready)
-    if theme.themes ~= nil then return theme.themes end
+    local inline = theme.themes
+    if inline ~= nil then return inline end
     local revision = theme.details and theme.details.revision
     if revision == nil then return nil end
-    local installed = type(theme.available) == "table" and table.concat(theme.available, "\n") or revision
+    local available = theme.available
+    local installed = type(available) == "table" and table.concat(available, "\n") or revision
     local key = tostring(theme.theme_id) .. "\n" .. tostring(theme.mode) .. "\n" .. installed
     if key ~= themes_key then
         themes_key = key

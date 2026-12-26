@@ -131,12 +131,17 @@ impl Drop for TaskQueue {
 }
 
 impl TaskQueue {
-    fn allocate_id(&mut self) -> mlua::Result<u64> {
+    fn ensure_capacity(&self) -> mlua::Result<()> {
         if self.len() >= MAX_PENDING_TASKS {
             return Err(mlua::Error::external(format!(
                 "too many pending tasks (limit {MAX_PENDING_TASKS})"
             )));
         }
+        Ok(())
+    }
+
+    fn allocate_id(&mut self) -> mlua::Result<u64> {
+        self.ensure_capacity()?;
         self.next_id += 1;
         Ok(self.next_id)
     }
@@ -158,7 +163,10 @@ impl TaskQueue {
             )));
         }
         let id = match id {
-            Some(id) => id,
+            Some(id) => {
+                self.ensure_capacity()?;
+                id
+            }
             None => self.allocate_id()?,
         };
         self.awaiting.insert(call_id, (id, thread));
@@ -210,19 +218,26 @@ impl TaskQueue {
         self.reinsert(id, repeating.due, TaskBody::Every(repeating));
     }
 
-    pub(crate) fn pop_due(&mut self, now: Instant) -> Option<(u64, TaskBody)> {
-        let (&(deadline, id), _) = self.by_deadline.first_key_value()?;
-        if deadline > now {
-            return None;
-        }
-        let body = self.by_deadline.remove(&(deadline, id))?;
+    // Snapshot keys only. Earlier callbacks may cancel later ones, and a
+    // fresh zero-delay wakeup belongs to the next dispatch even on a frozen clock.
+    pub(crate) fn due(&self, now: Instant) -> Vec<(Instant, u64)> {
+        self.by_deadline
+            .range(..=(now, u64::MAX))
+            .map(|(key, _)| *key)
+            .collect()
+    }
+
+    pub(crate) fn take_due(&mut self, key: (Instant, u64)) -> Option<TaskBody> {
+        let body = self.by_deadline.remove(&key)?;
         schedule_changed();
-        self.deadlines.remove(&id);
-        Some((id, body))
+        self.deadlines.remove(&key.1);
+        Some(body)
     }
 
     pub(crate) fn clear(&mut self) {
-        schedule_changed();
+        if !self.by_deadline.is_empty() {
+            schedule_changed();
+        }
         self.by_deadline.clear();
         self.deadlines.clear();
         self.awaiting.clear();
@@ -270,13 +285,51 @@ fn delay_ms(value: LuaValue, what: &str) -> mlua::Result<Duration> {
 const SLEEP_TOKEN_KEY: &str = "__mesh_task_sleep";
 const AWAIT_TOKEN_KEY: &str = "__mesh_task_await";
 
+struct TaskLease {
+    id: u64,
+    queue: SharedTaskQueue,
+    cancelled: std::sync::atomic::AtomicBool,
+}
+
+impl mlua::UserData for TaskLease {}
+
+impl TaskLease {
+    fn cancel(&self) -> bool {
+        if self.queue.lock().unwrap().cancel(self.id) {
+            self.cancelled.store(true, std::sync::atomic::Ordering::Release);
+            return true;
+        }
+        false
+    }
+}
+
 fn task_handle(lua: &mlua::Lua, queue: &SharedTaskQueue, id: u64) -> mlua::Result<Table> {
     let handle = lua.create_table()?;
     handle.raw_set("id", id)?;
-    let queue = Arc::clone(queue);
+    let lease = lua.create_userdata(TaskLease {
+        id,
+        queue: Arc::clone(queue),
+        cancelled: false.into(),
+    })?;
+    handle.raw_set("__mesh_task", lease.clone())?;
+    let pending = lease.clone();
+    handle.raw_set(
+        "pending",
+        lua.create_function(move |_, ()| {
+            let lease = pending.borrow::<TaskLease>()?;
+            Ok(lease.queue.lock().unwrap().contains(lease.id))
+        })?,
+    )?;
+    let cancelled = lease.clone();
+    handle.raw_set(
+        "cancelled",
+        lua.create_function(move |_, ()| {
+            Ok(cancelled.borrow::<TaskLease>()?.cancelled.load(std::sync::atomic::Ordering::Acquire))
+        })?,
+    )?;
     handle.raw_set(
         "cancel",
-        lua.create_function(move |_lua, _self: LuaValue| Ok(queue.lock().unwrap().cancel(id)))?,
+        lua.create_function(move |_, ()| Ok(lease.borrow::<TaskLease>()?.cancel()))?,
     )?;
     Ok(handle)
 }
@@ -332,6 +385,7 @@ pub(crate) fn drive(
     let deadline = crate::clock::now() + wait;
     match id {
         Some(id) => {
+            queue.ensure_capacity()?;
             queue.reinsert(id, deadline, TaskBody::Resume(key));
             Ok(Driven::Suspended(id))
         }
@@ -492,20 +546,29 @@ pub(crate) fn create_task_library(
     task.set(
         "cancel",
         lua.create_function(move |_lua, handle: LuaValue| {
-            let id = match handle {
-                LuaValue::Table(handle) => handle.raw_get::<Option<u64>>("id")?,
-                LuaValue::Nil => None,
-                _ => {
-                    return Err(mlua::Error::external(
-                        "task.cancel expects a handle from task.delay or task.spawn",
-                    ));
-                }
+            let lease = match handle {
+                LuaValue::Table(handle) => handle.raw_get::<LuaValue>("__mesh_task")?,
+                LuaValue::Nil => return Ok(false),
+                _ => return Err(mlua::Error::external("task.cancel expects a task handle")),
             };
-            Ok(id.is_some_and(|id| queue.lock().unwrap().cancel(id)))
+            let LuaValue::UserData(lease) = lease else {
+                return Ok(false);
+            };
+            let Ok(lease) = lease.borrow::<TaskLease>() else {
+                return Ok(false);
+            };
+            Ok(Arc::ptr_eq(&lease.queue, &queue) && lease.cancel())
         })?,
     )?;
 
     Ok(task)
+}
+
+pub(crate) fn install_job(lua: &mlua::Lua, task: &Table) -> mlua::Result<()> {
+    let job = crate::policy::load_cached(lua, include_str!("job.luau"))
+        .set_name("=task.job")
+        .call::<Function>(task.get::<Function>("delay")?)?;
+    task.set("job", job)
 }
 
 fn every_options(options: Option<Table>) -> mlua::Result<Option<u64>> {
@@ -537,19 +600,14 @@ fn install_every(lua: &mlua::Lua, task: &Table, shared_queue: &SharedTaskQueue) 
                     )));
                 }
                 let now = crate::clock::now();
-                let align = every_options(options)?.map(|unit_ms| {
-                    let wall = wall_ms(crate::clock::wall_now());
-                    Alignment {
-                        unit_ms,
-                        boundary_ms: next_boundary(wall, unit_ms),
-                    }
-                });
-                let due = match align {
-                    Some(align) => {
+                let (align, due) = match every_options(options)? {
+                    Some(unit_ms) => {
                         let wall = wall_ms(crate::clock::wall_now());
-                        now + Duration::from_millis(align.boundary_ms - wall)
+                        let boundary_ms = next_boundary(wall, unit_ms);
+                        let due = now + Duration::from_millis(boundary_ms - wall);
+                        (Some(Alignment { unit_ms, boundary_ms }), due)
                     }
-                    None => now + interval,
+                    None => (None, now + interval),
                 };
                 let repeating = Repeating {
                     callback: lua.create_registry_value(callback)?,
@@ -572,6 +630,7 @@ impl ScriptContext {
         let lua = self.lua().clone();
         let task = create_task_library(&lua, &self.tasks).map_err(lua_err)?;
         install_every(&lua, &task, &self.tasks).map_err(lua_err)?;
+        install_job(&lua, &task).map_err(lua_err)?;
         globals.set("task", task).map_err(lua_err)
     }
 
@@ -607,9 +666,10 @@ impl ScriptContext {
             return errors;
         }
         let lua = self.lua().clone();
-        loop {
-            let Some((id, body)) = self.tasks.lock().unwrap().pop_due(now) else {
-                break;
+        let due = self.tasks.lock().unwrap().due(now);
+        for key @ (_, id) in due {
+            let Some(body) = self.tasks.lock().unwrap().take_due(key) else {
+                continue;
             };
             let guard = self.begin_callback();
             let result = match body {

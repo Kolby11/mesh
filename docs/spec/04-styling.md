@@ -597,7 +597,8 @@ properties are resolved before ordinary properties across the full cascade.
 A part name never matches another module or an unmarked element.
 
 Profile activation, theme selection and settings reload prepare the stylesheet
-with the candidate theme. Invalid CSS retains the last-known-good live settings
+with the candidate theme. When no theme packs are installed, the built-in
+theme applies the same part rules. Invalid CSS retains the last-known-good live settings
 and theme; removing the string's contents clears its effects. The stylesheet
 limit is 256 KiB. Interaction dependencies include user rules, including layout
 invalidation for geometry or custom-property changes.
@@ -1401,6 +1402,17 @@ final from the first frame. Modules author nothing for this, and their own
 - Reduced motion, floating windows, the lock screen, tooltips, a trigger on
   another output and profile switches skip it.
 
+At runtime revision 3, `data-motion-key="art"` on two mutually exclusive
+elements links their painted boxes across a structural replacement. Use
+a unique key (1–128 bytes) per surface, including a stable item ID when
+repeating a component. An activated button can also share the key with a
+destination on the layer surface it opens on the same output. The destination
+scales and translates from the source rectangle. Its layout, focus and input
+use the final rect throughout. A reversal starts at the last sampled pose.
+Only outermost visible participants match. Duplicate keys, unavailable
+origins and promoted popups fall back to ordinary motion. The destination
+remains clipped to its surface. Reduced motion skips the transition.
+
 `open-origin: none` on the root of a surface or on a `<popover>` turns it off,
 for a panel with a motion of its own. The default is `open-origin: trigger`.
 
@@ -1840,6 +1852,31 @@ unavailable exports use the usual missing-source fallback. Targets and aliases
 share the surface's capture and command budgets. The renderer also limits
 imports to 16 and standalone layout to 16,384 authored nodes per pass.
 
+**Shipped:** a component can share a dedicated render target from its primary
+surface with one of its promoted child surfaces. Give the target a
+`shared:`-prefixed name and set `render-export="true"`. A material in the
+child uses the same full name. Both nodes must belong to the same component
+instance. The primary surface supplies only its explicit target pictures.
+A child cannot sample another root, its siblings or the surface framebuffer.
+A local declaration takes precedence, including a rejected local declaration.
+Changing or withdrawing an export invalidates subscribed children. A picture
+that reads a live frame cannot be exported across surfaces.
+
+```xml
+<box render-target="120 80" render-source="shared:swatch" render-export="true">
+  <box class="swatch" />
+</box>
+<!-- Inside a promoted child surface of this component -->
+<box material={shade} material-source="shared:swatch" />
+```
+
+**Shipped:** `material-source={frameHandle}` samples a [live frame](../modules/backend-events.md#live-frames)
+stretched to the material box. A replacement or retirement wakes the paint
+consumer. Every lookup checks the current audience before consulting cached
+pixels. A portal capture is restricted to the requesting primary surface,
+including when a child has the same handle. An unavailable or unauthorized
+frame uses the ordinary missing-source fallback.
+
 ## 12.3 Authored vector geometry and masks
 
 **Shipped:** a path shape uses SVG path data and an optional view box. Its
@@ -1856,8 +1893,13 @@ attributes](../frontend/elements.md#vector-paths).
 
 ## 12.4 Alpha masks (`mask-image`, `scroll-fade`)
 
-**Shipped:** `mask-image` takes `none` or one `linear-gradient(...)` with a
-direction or angle and two or more stops. A stop's position may be a
+**Shipped:** `mask-image` takes `none` or a single linear or radial gradient
+with at least two stops. Linear masks accept a direction or angle.
+Radial masks use the same circle or ellipse, extent and `at` position as a
+radial background. Lengths along an ellipse resolve against its horizontal
+radius. For example, `radial-gradient(circle at center, black 24px, transparent 24px)`
+clips the painted group to a 24px circle without changing pointer targets.
+A stop's position may be a
 percentage, a `px` length, or `calc(<percentage> ± <length>)`; lengths resolve
 against the gradient line when the element paints, so a fixed-width fade keeps
 its width at any box size:

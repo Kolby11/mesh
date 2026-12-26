@@ -713,6 +713,7 @@ fn drain_icon_raster_jobs() {
     }
 }
 
+#[cfg(not(test))]
 fn take_ready_variant(key: &RasterCacheKey) -> Option<RasterVariant> {
     let (variant, _budget) = ICON_RASTER_QUEUE.get()?.lock().ok()?.ready.remove(key)?;
     if !variant.links_are_current() {
@@ -1263,6 +1264,7 @@ thread_local! {
         RefCell::new(ByteLruCache::new(32, 32 * 1024 * 1024));
 }
 
+#[cfg(test)]
 fn blit_variant_on_canvas(canvas: &Canvas, variant: &RasterVariant, dest_x: i32, dest_y: i32) {
     let dest = Rect::from_xywh(
         dest_x as f32,
@@ -1821,18 +1823,30 @@ fn draw_file_icon_on_canvas(
     true
 }
 
+/// Resolve the paint audience before looking in the image cache. A previous
+/// draw with a valid audience never grants the next target access.
+pub(crate) fn live_frame_image(handle: &str) -> Option<skia_safe::Image> {
+    let Some(frame) = frame_for_paint(handle) else {
+        FRAME_SKIA_CACHE.with(|cache| cache.borrow_mut().remove(handle));
+        return None;
+    };
+    #[cfg(feature = "renderer-gpu")]
+    if let Some(snapshot) = frame.external::<crate::gpu::capture::ImportedFrame>() {
+        return snapshot.image();
+    }
+    let image = frame_image(handle, &frame)?;
+    crate::prepared_scene::retain_image(&image);
+    Some(image)
+}
+
 fn draw_live_frame(canvas: &Canvas, handle: &str, x: i32, y: i32, w: i32, h: i32) -> bool {
     if w <= 0 || h <= 0 {
         return false;
     }
-    let Some(frame) = frame_for_paint(handle) else {
-        FRAME_SKIA_CACHE.with(|cache| cache.borrow_mut().remove(handle));
+    let Some(image) = live_frame_image(handle) else {
         return false;
     };
-    let (width, height) = frame.size();
-    let Some(image) = frame_image(handle, &frame) else {
-        return false;
-    };
+    let (width, height) = (image.width(), image.height());
     let scale = (w as f32 / width as f32).min(h as f32 / height as f32);
     let content_width = width as f32 * scale;
     let content_height = height as f32 * scale;
@@ -1842,7 +1856,6 @@ fn draw_live_frame(canvas: &Canvas, handle: &str, x: i32, y: i32, w: i32, h: i32
         content_width,
         content_height,
     );
-    crate::prepared_scene::retain_image(&image);
     canvas.draw_image_rect_with_sampling_options(
         &image,
         None,
@@ -1869,14 +1882,14 @@ fn frame_image(handle: &str, frame: &Arc<LiveFrame>) -> Option<skia_safe::Image>
             None,
         );
         let image =
-            images::raster_from_data(&info, Data::new_copy(frame.rgba()), width as usize * 4)?;
+            images::raster_from_data(&info, Data::new_copy(frame.rgba()?), width as usize * 4)?;
         cache.insert(
             Arc::from(handle),
             CachedFrameImage {
                 identity: Arc::downgrade(frame),
                 image: image.clone(),
             },
-            frame.rgba().len(),
+            frame.rgba()?.len(),
         );
         Some(image)
     })
@@ -2214,6 +2227,35 @@ pub fn draw_named_icon_in_session(
     draw_named_icon_keeping_last_paint(
         session, "", name, size, dest_x, dest_y, dest_w, dest_h, tint, axes,
     );
+}
+
+/// Paint a single named icon using the owner's active resource chain.
+/// A cold or missing resource leaves the caller free to omit its preview.
+pub fn rasterize_semantic_icon(
+    module_id: &str,
+    name: &str,
+    size: u32,
+    [r, g, b, a]: [u8; 4],
+) -> Option<super::PixelBuffer> {
+    #[cfg(not(test))]
+    let resolution = resolve_icon_for_render(module_id, name, size)?;
+    #[cfg(test)]
+    let resolution = mesh_core_icon::resolve_icon_for_module(module_id, name, size);
+    if !matches!(resolution, IconResolution::Found { .. }) {
+        return None;
+    }
+    let mut buffer = super::PixelBuffer::try_new(size, size)?;
+    let painted = draw_icon_resolution_with_axes_in_session(
+        &mut PixelCanvasSession::new(&mut buffer),
+        resolution,
+        0,
+        0,
+        size as i32,
+        size as i32,
+        Color { r, g, b, a },
+        GlyphAxes::default(),
+    );
+    painted.then_some(buffer)
 }
 
 pub fn draw_named_icon_for_module_in_session(

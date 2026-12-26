@@ -36,7 +36,49 @@ Common attributes include `id`, `class`, `part`, `style`, `ref`, `label`, `aria-
 Any painted subtree can serve as a named `render-source` for a material. Give
 it a `render-target` viewport to keep the subtree out of surface layout and
 input. Use `render-export="true"` to let the embedding component import it.
+An exported target named `shared:name` is available to child surfaces of
+the same component instance. Materials can also sample a live frame handle.
 See [programmable materials](mesh-syntax.md#programmable-materials).
+
+### Desktop drag and drop
+
+On Wayland, a module with `shell.drag.send` can offer UTF-8 text with
+`drag-text` or local file references with `drag-uris`. Set exactly one.
+A module with `shell.drag.receive` can accept a matching payload by setting
+`drop-type="text"` or `drop-type="files"` and declaring `ondrop`. For example
+
+```xml
+<button drag-text={message} drag-icon={previewIcon} onclick={copyMessage}>Copy message</button>
+<box drop-type="files" ondrop={receiveFiles}>
+    <text>Drop files here</text>
+</box>
+```
+
+```lua
+previewIcon = "document-send"
+
+function receiveFiles(event)
+    for _, uri in event.uris do
+        table.insert(references, uri)
+    end
+end
+```
+
+A real primary pointer press followed by six logical pixels of motion
+starts a copy drag. The source data and optional `drag-icon` are the values
+at press time. The icon accepts an unqualified semantic name, resolved through
+the source module's icon chain and tinted with the element's text color.
+MESH omits the preview if the name is absent, invalid or unavailable when
+the drag starts. It never uses a screenshot or a supplied file path. The drop handler receives `event.text`
+for text or `event.uris` for files, plus `event.pointer.x`,
+`event.pointer.y` and `event.current.key`. A file source supplies
+newline-separated percent-encoded `file:///` URIs. The receiver gets the
+original URI strings. Treat all dropped data as untrusted. A reference grants
+no access to the file. The transfer limit is 256 KiB and 256 URIs. Empty,
+invalid or oversized data is rejected as a whole.
+
+Offer a keyboard-accessible action for the same task. The developer window
+has no native drag protocol. See [module permissions](../spec/01-module-system.md#7-capabilities--security).
 
 ## Layout And Display Elements
 
@@ -187,6 +229,8 @@ text comparison semantics. A slider's `onchange` runs as its value changes;
 can commit changes without writing on every pointer movement. The fill and
 thumb glide to a value a press, key or binding sets and follow a drag exactly
 ([control parts](../spec/04-styling.md#62-control-parts-hostpart)).
+Use `slider:focus-visible` or `slider:focus-visible::thumb` for the keyboard
+outline. A mouse drag keeps the slider focused without showing that outline.
 `scroll` containers take `::track`/`::thumb` and `input` takes
 `::placeholder`/`::selection`/`::caret` as style-only parts the painter reads.
 

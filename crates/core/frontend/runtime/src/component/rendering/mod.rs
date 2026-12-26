@@ -1529,10 +1529,9 @@ impl FrontendSurfaceComponent {
         let painted_geometry =
             self.advance_layout_animation(tree, theme, style_geometry_sampled, now);
         if !painted_geometry.is_empty() {
-            // The display-list diff is not exact for boxes moving under clips
-            // and layers, so the paint repaints everything the nearest
-            // unmoved ancestor of each moving box paints, or the surface
-            // when that ancestor cannot be found.
+            // Display entries alone miss descendants moving under clips
+            // and layers. Include the relevant command bounds on both sides
+            // of each move.
             match self.layout_motion_anchor_chains(tree, &painted_geometry) {
                 Some(chains) => self.layout_motion_anchors.extend(chains),
                 None => self.surface_pixels_invalid = true,
@@ -1540,6 +1539,9 @@ impl FrontendSurfaceComponent {
         }
         self.painted_geometry_nodes.clear();
         self.painted_geometry_nodes.extend(painted_geometry);
+        if trigger_kind == "rebuild" || self.open_motions.needs_motion_keys(layout_work_required) {
+            self.reconcile_motion_keys(tree);
+        }
         annotation_dirty.extend(self.advance_open_motions(tree, theme, now));
         let mut overflow_current = self.overflow_bounds.is_current(tree.id);
         if overflow_current && layout_work_required {

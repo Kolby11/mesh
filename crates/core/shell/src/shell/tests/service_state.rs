@@ -3,6 +3,42 @@ use super::*;
 use mesh_core_backend::BackendIdentity;
 
 #[test]
+fn candidate_snapshot_uses_the_prepared_profiles_window_list_feature() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let mut shell = Shell::new();
+    let graph = graph_from_json(
+        r#"{"modulesDir":"modules","modules":{
+            "@mesh/wm-interface":{"kind":"interface","path":"wm","enabled":true},
+            "@mesh/hyprland-wm":{"kind":"backend","path":"hyprland","enabled":true}
+        },"providers":{"mesh.wm":"@mesh/hyprland-wm"}}"#,
+        vec![
+            include_str!("../../../../../../modules/interfaces/wm/module.json"),
+            include_str!("../../../../../../modules/backend/hyprland-wm/module.json"),
+        ],
+    );
+    let candidate = crate::shell::profile::interface_catalog_for_graph(
+        &shell.builtin_interface_catalog,
+        &graph,
+    )
+    .unwrap();
+    let mut live = candidate.to_builder();
+    let provider = "@mesh/hyprland-wm";
+    live.register_provider_features("mesh.wm", provider, std::iter::empty::<String>());
+    shell.interfaces.publish(live.build());
+
+    let mut snapshot = serde_json::json!({
+        "available": true, "active_workspace": 1, "workspaces": []
+    });
+    assert!(shell.validate_service_state_shape("mesh.wm", provider, &snapshot));
+    snapshot["windows"] = serde_json::json!([]);
+    assert!(!shell.validate_service_state_shape("mesh.wm", provider, &snapshot));
+    assert!(shell.validate_service_state_shape_in(&candidate, "mesh.wm", provider, &snapshot));
+    snapshot["windows"] = serde_json::json!("malformed");
+    assert!(!shell.validate_service_state_shape_in(&candidate, "mesh.wm", provider, &snapshot));
+}
+
+#[test]
 fn latest_service_state_tracks_provider_metadata_separately() {
     let mut shell = Shell::new();
 
@@ -724,7 +760,7 @@ fn a_reserved_layer_samples_the_wallpaper_only_when_geometry_proves_it_is_beneat
             row(bar, own, Some("top"), 8, 40),
         ]
     };
-    let mut publish = |shell: &mut Shell, rows: Vec<serde_json::Value>, glass: bool| {
+    let publish = |shell: &mut Shell, rows: Vec<serde_json::Value>, glass: bool| {
         let state = serde_json::json!({
             "available":true, "surfaces":rows, "compositor_refraction":glass
         });

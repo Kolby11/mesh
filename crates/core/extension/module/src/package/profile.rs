@@ -16,6 +16,27 @@ pub const DEFAULT_PROFILE_ID: &str = "default";
 
 static PROFILE_TEMP_FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
+/// Keep profile choices distinct from inferred modules. A provider can become
+/// ineligible after profile validation, when the graph checks provenance.
+#[derive(Default)]
+pub(super) struct ProfileActivation {
+    roots: Vec<String>,
+    dependencies: HashMap<String, Vec<String>>,
+}
+
+impl ProfileActivation {
+    pub(super) fn retain_reachable(&self, active: &mut BTreeSet<String>) {
+        let mut pending = self.roots.iter().collect::<Vec<_>>();
+        let mut reachable = HashSet::new();
+        while let Some(module) = pending.pop() {
+            if active.contains(module) && reachable.insert(module.as_str()) {
+                pending.extend(self.dependencies.get(module).into_iter().flatten());
+            }
+        }
+        active.retain(|module| reachable.contains(module.as_str()));
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ShellProfile {
@@ -650,6 +671,14 @@ impl ShellProfile {
         &self,
         manifests: impl IntoIterator<Item = &'a ModuleManifest>,
     ) -> Result<HashSet<String>, ModuleManifestError> {
+        self.resolve_activation(manifests, None)
+    }
+
+    fn resolve_activation<'a>(
+        &self,
+        manifests: impl IntoIterator<Item = &'a ModuleManifest>,
+        mut activation: Option<&mut ProfileActivation>,
+    ) -> Result<HashSet<String>, ModuleManifestError> {
         self.validate()?;
         let manifest_list = manifests.into_iter().collect::<Vec<_>>();
         let mut manifests = HashMap::new();
@@ -796,19 +825,6 @@ impl ShellProfile {
         queue.extend(activation_spec.resources.fonts().iter().cloned());
         queue.extend(activation_spec.resources.languages().iter().cloned());
         queue.extend(activation_spec.resources.sounds().iter().cloned());
-        for (instance_id, slots) in &activation_spec.node_slots {
-            if !is_active_host(instance_id) {
-                continue;
-            }
-            for slot in slots.values() {
-                for node in &slot.nodes {
-                    if let Some((module_id, _)) = node.contribution.rsplit_once(':') {
-                        queue.push_back(module_id.to_string());
-                    }
-                }
-            }
-        }
-
         if let Some(from) = &self.from {
             let compositions = manifest_list
                 .iter()
@@ -818,6 +834,29 @@ impl ShellProfile {
                 .collect::<HashMap<_, _>>();
             for composition_id in super::composition_chain(&from.module, &compositions)? {
                 queue.push_back(composition_id);
+            }
+        }
+
+        if let Some(plan) = &mut activation {
+            plan.roots.extend(queue.iter().cloned());
+        }
+        for (instance_id, slots) in &activation_spec.node_slots {
+            if !is_active_host(instance_id) {
+                continue;
+            }
+            for slot in slots.values() {
+                for node in &slot.nodes {
+                    if let Some(module_id) = placement_module(&node.contribution) {
+                        if let Some(plan) = &mut activation {
+                            let host = &activation_spec.roots[instance_id].module;
+                            plan.dependencies
+                                .entry(host.clone())
+                                .or_default()
+                                .push(module_id.to_owned());
+                        }
+                        queue.push_back(module_id.to_string());
+                    }
+                }
             }
         }
 
@@ -831,6 +870,7 @@ impl ShellProfile {
                 ))
             })?;
 
+            let previous_len = queue.len();
             queue.extend(
                 manifest
                     .mesh
@@ -950,6 +990,14 @@ impl ShellProfile {
                     }
                 }
             }
+            if let Some(plan) = &mut activation
+                && queue.len() > previous_len
+            {
+                plan.dependencies
+                    .entry(module_id)
+                    .or_default()
+                    .extend(queue.range(previous_len..).cloned());
+            }
         }
         if !self.dependency_forks.is_empty() {
             fn visit<'a>(
@@ -1028,8 +1076,16 @@ impl ShellProfile {
         root: &mut RootModuleGraphManifest,
         manifests: &[&ModuleManifest],
     ) -> Result<(), ModuleManifestError> {
-        self.validate()?;
-        let active = self.active_module_ids(manifests.iter().copied())?;
+        self.apply_activation(root, manifests, None)
+    }
+
+    pub(super) fn apply_activation(
+        &self,
+        root: &mut RootModuleGraphManifest,
+        manifests: &[&ModuleManifest],
+        activation: Option<&mut ProfileActivation>,
+    ) -> Result<(), ModuleManifestError> {
+        let active = self.resolve_activation(manifests.iter().copied(), activation)?;
         for (module_id, entry) in &mut root.modules {
             entry.enabled = active.contains(module_id);
         }

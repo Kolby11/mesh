@@ -11,7 +11,7 @@
 
 -- Prints each file as a record: `\036<scope>\t<id>\n<contents>`, the user's
 -- directory first, then the system ones in precedence order.
-local LIST_ENTRIES = [==[emit() { [ -d "$2" ] || return 0; find -L "$2" -maxdepth 1 -type f -regex '.+\.desktop' | sort | while IFS= read -r f; do printf '\036%s\t%s\n' "$1" "$(basename -- "$f" .desktop)"; cat -- "$f"; printf '\n'; done; }
+local LIST_ENTRIES = [==[emit() { [ -d "$2" ] || return 0; find -L "$2" -maxdepth 1 -type f -regex '.+\.desktop' | sort | while IFS= read -r f; do printf '\036%s\t%s\n' "$1" "$(basename -- "$f" .desktop)"; grep -E '^(\[|(Type|Name|Exec|Icon|Hidden|X-GNOME-Autostart-enabled)([[:space:]]|=))' -- "$f"; printf '\n'; done; }
 emit user "${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 old=$IFS; IFS=:; set -f; set -- ${XDG_CONFIG_DIRS:-/etc/xdg}; set +f; IFS=$old
 for d in "$@"; do emit system "$d/autostart"; done
@@ -86,8 +86,9 @@ local function parse_desktop(contents)
 end
 
 local function load()
-    local result = mesh.exec("sh", { "-c", LIST_ENTRIES })
-    if not result.success then
+    local ok, result = pcall(mesh.exec, "sh", { "-c", LIST_ENTRIES })
+    if not ok or not result.success then
+        log_warn("cannot list startup apps: " .. tostring(if ok then result.stderr else result))
         state = { available = false, entries = {} }
         return false
     end

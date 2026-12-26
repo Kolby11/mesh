@@ -502,16 +502,12 @@ impl Shell {
         if let Some(check) = component.take_deferred_mount_check() {
             self.pending_mount_checks.push(check);
         }
-        self.register_component(Box::new(component));
-        let index = self.components.len() - 1;
-        let runtime = &mut self.components[index];
-        runtime.mounted = true;
+        let runtime = self.register_mounted_component(Box::new(component));
         runtime.output = Some(output.to_string());
         runtime.output_root = Some(root.to_string());
         tracing::info!(surface_id, output, "mounted output instance");
         let mut requests = origin.attribute(component_requests).collect::<VecDeque<_>>();
-        let is_lock = self.components[index].component.surface_role()
-            == mesh_core_wayland::SurfaceRole::Lock;
+        let is_lock = runtime.component.surface_role() == mesh_core_wayland::SurfaceRole::Lock;
         let root_visible = self.surface_visible(root);
         if !is_lock && self.surface_visible(surface_id) != root_visible {
             match self.set_surface_visibility(surface_id.to_string(), root_visible) {

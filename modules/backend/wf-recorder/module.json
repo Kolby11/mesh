@@ -17,6 +17,9 @@
         "exec.argv:sh:[\"-c\",\"d=\\\"${XDG_VIDEOS_DIR:-$HOME/Videos}/Recordings\\\"; mkdir -p -- \\\"$d\\\" && printf '%s' \\\"$d\\\"\",\"sh\"]",
         "exec.argv:sh:[\"-c\",\"command -v setsid >/dev/null 2>&1 && exec setsid -f xdg-open \\\"$1\\\" </dev/null >/dev/null 2>&1; xdg-open \\\"$1\\\" </dev/null >/dev/null 2>&1 &\",\"sh\",\"*\"]"
       ],
+      "optionalCapabilities": [
+        "process.observe:wf-recorder"
+      ],
       "binaries": [
         {
           "name": "wf-recorder",

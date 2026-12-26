@@ -151,7 +151,8 @@ frontend presents them together.
 
 The shipped `mesh.settings.set_provider_setting(module_id, field, value)`
 method writes a scalar or object field declared in a backend’s own settings
-schema. It requires `service.settings.control`, validates the field against
+schema. Installed, disabled providers can be configured from their manifest
+without starting them. It requires `service.settings.control`, validates the field against
 that schema, and persists the value in the provider namespace of the active
 profile, or shared settings when there is no profile. The field is replaced
 whole: an object value drops keys the stored object had and the new one lacks. The committed snapshot
@@ -258,6 +259,12 @@ a `null` value removes that layer's entry. The `mesh.settings` state publishes
 `profile`) and `global`/`profile` hold what each user layer stores. Each
 `mesh.composition` root carries its `role`, placed `anchor` and
 `designed_anchor`.
+
+The [composition editor contract](01-module-system.md) groups exposed
+instance props, public part CSS, roots and slot placements in a single
+preview or saved revision. The editor uses the same prop normalization
+and public part parser as the host. A script override retains precedence
+over a saved user preference.
 
 ### 1.3 Outputs
 

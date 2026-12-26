@@ -293,6 +293,62 @@ fn unattended_small_changes_land_without_animating() {
 }
 
 #[test]
+fn rigid_motion_damages_old_and_new_subtree_bounds() {
+    let mut component = test_frontend_component(
+        r#"
+<template>
+  <column class="stage">
+    <row class="card" class:down={down} onclick={move_card}>
+      <box class="dot"/>
+    </row>
+  </column>
+</template>
+<script lang="luau">
+down = false
+function move_card() down = true end
+</script>
+<style>
+.stage { width: 400px; height: 200px; background: #182028; }
+.card { width: 60px; height: 24px; background: #304050; transition: margin 300ms linear; }
+.down { margin-top: 100px; }
+.dot { width: 12px; height: 12px; background: #e0a040; }
+</style>
+"#,
+    );
+    let mut buffer = PixelBuffer::new(WIDTH, HEIGHT);
+    paint_into(&mut component, &mut buffer);
+    paint_into(&mut component, &mut buffer);
+    call(&mut component, "card", "click");
+    paint_into(&mut component, &mut buffer);
+    component.take_present_damage();
+    let mut frames = 0;
+    while !component.layout_animator.is_idle() {
+        let before = node(&component, "card").paint_layout();
+        std::thread::sleep(Duration::from_millis(16));
+        paint_into(&mut component, &mut buffer);
+        let damage = component.take_present_damage();
+        let card = node(&component, "card");
+        let after = card.paint_layout();
+        if !card.translate_paint_children || before == after {
+            continue;
+        }
+        frames += 1;
+        for rect in &damage {
+            assert!(rect.width < WIDTH / 2, "{damage:?}");
+        }
+        for y in [before.y, after.y + after.height - 1.0] {
+            assert!(
+                damage
+                    .iter()
+                    .any(|rect| rect.y <= y as u32 && rect.y + rect.height > y as u32),
+                "missing damage at {y}: {damage:?}"
+            );
+        }
+    }
+    assert!(frames > 0);
+}
+
+#[test]
 fn moving_boxes_damage_their_parent_not_the_surface() {
     let mut component = test_frontend_component(METER_SOURCE);
     let mut buffer = PixelBuffer::new(WIDTH, HEIGHT);
@@ -480,6 +536,27 @@ fn painted_rect_frames_skip_semantic_projection() {
         component.retained_tree.assert_complete(tree);
         if node(&component, "item").paint_geometry.is_some() {
             moving_frames += 1;
+            let item = node(&component, "item");
+            assert!(item.translate_paint_children);
+            for child in &item.children {
+                assert_eq!(child.paint_geometry, None);
+                assert!(
+                    !component
+                        .retained_tree
+                        .render_dirty_node_ids()
+                        .contains(&child.id)
+                );
+                let painted = component
+                    .retained_display_list
+                    .paint_commands()
+                    .iter()
+                    .find(|cmd| cmd.node.id == child.id)
+                    .expect("painted child");
+                assert_eq!(
+                    painted.node.layout.y,
+                    child.layout.y + item.child_paint_offset().1
+                );
+            }
             assert_eq!(visits["accessibility_project"], 0, "{visits:?}");
         }
     }
@@ -739,4 +816,41 @@ function toggle() tall = not tall end
     assert_eq!(*shrink_heights.last().unwrap(), 60.0);
     assert_eq!(current_content, (120, 60));
     assert_eq!(current_overflow, PaintOverflow::default());
+}
+
+#[test]
+fn shared_motion_across_a_branch_replacement_keeps_final_layout() {
+    let mut component = test_frontend_component(
+        r#"
+<template>
+  <column>
+    {#if detail}
+      <row><box class="detail" data-motion-key="art" /></row>
+    {:else}
+      <button class="small" data-motion-key="art" onclick={expand} />
+    {/if}
+  </column>
+</template>
+<script lang="luau">
+detail = false
+function expand() detail = true end
+</script>
+<style>
+.small { width: 60px; height: 40px; }
+.detail { width: 240px; height: 80px; }
+</style>"#,
+    );
+    paint(&mut component);
+    call(&mut component, "small", "click");
+    paint(&mut component);
+    let detail = node(&component, "detail");
+    assert_eq!(detail.layout.width, 240.0);
+    let pose = detail
+        .open_motion()
+        .expect("a new node with the same motion key");
+    assert_eq!((pose.scale(), pose.scale_y()), (0.25, 0.5));
+    std::sync::Arc::make_mut(&mut component.settings)
+        .set_namespace("shell", serde_json::json!({"motion":{"reduced":true}}));
+    paint(&mut component);
+    assert!(node(&component, "detail").open_motion().is_none());
 }

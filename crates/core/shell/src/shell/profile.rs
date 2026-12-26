@@ -1,3 +1,5 @@
+pub(super) mod editor;
+
 use super::backend::{
     BackendLaunchCandidate, BackendRuntimeStatus,
     backend_launch_candidates_from_graph_with_capabilities,
@@ -269,7 +271,6 @@ pub(super) struct ActivationPlan {
     pub(super) desired_surfaces: HashSet<String>,
     pub(super) root_modules: HashMap<String, String>,
     pub(super) desired_providers: HashMap<String, String>,
-    pub(super) provider_candidates: Vec<BackendLaunchCandidate>,
 }
 
 /// A frontend surface prepared for an activation candidate. Candidate
@@ -1147,6 +1148,11 @@ impl Shell {
 
     pub(in crate::shell) fn configured_profile_matches_authoring(&self) -> bool {
         match super::discovery::load_configured_profile(&self.installed_module_graph_path()) {
+            // The active authoring snapshot describes the visible draft. A
+            // watcher must compare disk against the draft's saved base instead.
+            Ok(Some((id, profile))) if self.composition_editor.previewing() => {
+                self.composition_editor.matches_preview_base(&id, &profile)
+            }
             Ok(Some((id, profile))) => serde_json::to_value(profile)
                 .ok()
                 .is_some_and(|value| self.active_profile_authoring.as_ref() == Some(&(id, value))),
@@ -1408,6 +1414,7 @@ impl Shell {
                 return VecDeque::new();
             }
         };
+        let profile = self.composition_editor.candidate(profile_id).unwrap_or(profile);
         let profile_authoring = serde_json::to_value(&profile).ok();
         let (graph, profile) = match self
             .load_profile_graph_candidate(&graph_path, &profile)
@@ -1576,14 +1583,8 @@ impl Shell {
         // Theme state is part of every activation candidate, not only when a
         // settings field changed. A graph can replace a descriptor's source,
         // modes, label, or catalog while the selected id stays the same.
-        let prepared_theme = match prepare_theme_state_for_graph(settings.shell(), graph) {
-            Ok(Some(prepared)) => prepared,
-            Ok(None) => {
-                let (engine, watch) = default_theme_state(settings.shell());
-                PreparedThemeState { engine, watch }
-            }
-            Err(error) => return Err(format!("candidate theme is invalid: {error}")),
-        };
+        let prepared_theme = prepare_theme_state_for_graph(settings.shell(), graph)
+            .map_err(|error| format!("candidate theme is invalid: {error}"))?;
         let current_configs = self
             .installed_module_graph
             .as_ref()
@@ -1750,9 +1751,37 @@ impl Shell {
         edits: Vec<(String, String, Option<serde_json::Value>)>,
         expected_generation: &str,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
-        if self.profile_transition_pending() {
+        self.edit_composition(profile_id, expected_generation, |profile| {
+            apply_slot_changes(profile, edits)
+        })
+    }
+
+    pub(in crate::shell) fn apply_root_edits(
+        &mut self,
+        profile_id: &str,
+        roots: serde_json::Value,
+        expected_generation: &str,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        let changes: Vec<RootEdit> = serde_json::from_value(roots)
+            .map_err(|error| ShellRunError::Package(format!("invalid_roots: {error}")))?;
+        let graph = self
+            .installed_module_graph
+            .clone()
+            .ok_or_else(|| ShellRunError::Package("no installed module graph".into()))?;
+        self.edit_composition(profile_id, expected_generation, |profile| {
+            apply_root_changes(profile, &graph, changes)
+        })
+    }
+
+    fn edit_composition(
+        &mut self,
+        profile_id: &str,
+        expected_generation: &str,
+        edit: impl FnOnce(&mut ShellProfile) -> Result<(), ShellRunError>,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        if self.graph_reconciliation_blocked() || self.composition_editor.previewing() {
             return Err(ShellRunError::Package(
-                "node edit rejected while a profile switch is pending".into(),
+                "composition edit during activation or preview".into(),
             ));
         }
         let graph_path = self.installed_module_graph_path();
@@ -1766,38 +1795,7 @@ impl Shell {
             )));
         }
 
-        if edits.is_empty() {
-            return Err(ShellRunError::Package("invalid_node_slots: no slot edits".into()));
-        }
-        let mut edited = HashSet::new();
-        for (root_instance, slot, nodes) in edits {
-            if !edited.insert((root_instance.clone(), slot.clone())) {
-                return Err(ShellRunError::Package(format!(
-                    "invalid_node_slots: {root_instance}:{slot} is edited twice"
-                )));
-            }
-            match nodes {
-                Some(nodes) => {
-                    let nodes: Vec<ComponentPlacement> =
-                        serde_json::from_value(nodes).map_err(|error| {
-                            ShellRunError::Package(format!("invalid_node_props: {error}"))
-                        })?;
-                    profile
-                        .node_slots
-                        .entry(root_instance)
-                        .or_default()
-                        .insert(slot, NodeSlotOverride { nodes });
-                }
-                None => {
-                    if let Some(slots) = profile.node_slots.get_mut(&root_instance) {
-                        slots.remove(&slot);
-                        if slots.is_empty() {
-                            profile.node_slots.remove(&root_instance);
-                        }
-                    }
-                }
-            }
-        }
+        edit(&mut profile)?;
         profile.validate()?;
         let candidate = self.load_profile_graph_candidate(&graph_path, &profile)?;
         let previous_catalog = self.frontend_catalog.snapshot().catalog;
@@ -1845,6 +1843,9 @@ impl Shell {
                     "recovery_reason": recovery_reason,
                     "profile_id": "",
                     "generation": "",
+                    "previewing": false,
+                    "can_undo": false,
+                    "can_redo": false,
                     "roots": [],
                     "slots": [],
                     "palette": [],
@@ -1852,7 +1853,10 @@ impl Shell {
             });
         };
         let paths = ProfilePaths::from_root_graph(&self.installed_module_graph_path())?;
-        let profile_delta = paths.load(&profile_id)?;
+        let profile_delta = match self.composition_editor.visible(&profile_id) {
+            Some(draft) => draft.clone(),
+            None => paths.load(&profile_id)?,
+        };
         let generation = profile_generation(&profile_delta)?;
         let graph = self.load_installed_module_graph_cached()?.clone();
         let manifests = graph
@@ -1868,32 +1872,13 @@ impl Shell {
         let mut palette = Vec::new();
 
         for (root_instance, root) in &profile.roots {
-            let designed = profile
-                .layout
-                .roots
-                .iter()
-                .find(|designed| designed.id == *root_instance);
-            // The placed anchor: what the settings store resolved after
-            // layout preferences and the user's own placement.
-            let anchor = designed.and_then(|designed| {
-                designed.anchor.map(|anchor| {
-                    self.settings_store
-                        .namespace(root_instance)
-                        .get("surface")
-                        .and_then(|surface| surface.get("anchor"))
-                        .and_then(serde_json::Value::as_str)
-                        .and_then(mesh_core_module::manifest::canonical_surface_edge)
-                        .unwrap_or(anchor)
-                })
-            });
-            roots.push(serde_json::json!({
-                "instance": root_instance,
-                "module": root.module,
-                "active": root.active,
-                "role": designed.and_then(|designed| designed.role).map(|role| role.as_str()),
-                "anchor": anchor,
-                "designed_anchor": designed.and_then(|designed| designed.anchor),
-            }));
+            roots.push(super::profile_summaries::describe_root(
+                &profile,
+                &self.settings_store,
+                &graph,
+                root_instance,
+                root,
+            ));
             if !root.is_active() {
                 continue;
             }
@@ -1980,6 +1965,7 @@ impl Shell {
         }
         palette.sort_by(|left, right| left["use"].as_str().cmp(&right["use"].as_str()));
         palette.dedup_by(|left, right| left["use"] == right["use"]);
+        let (can_undo, can_redo) = self.composition_editor.availability(&profile_id, &generation);
 
         self.broadcast_service_event(ServiceEvent::Updated {
             service: "mesh.composition".into(),
@@ -1989,6 +1975,9 @@ impl Shell {
                 "recovery_reason": recovery_reason,
                 "profile_id": profile_id,
                 "generation": generation,
+                "previewing": self.composition_editor.previewing(),
+                "can_undo": can_undo,
+                "can_redo": can_redo,
                 "roots": roots,
                 "slots": slots,
                 "palette": palette,
@@ -2003,14 +1992,12 @@ impl Shell {
         value: serde_json::Value,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
         let graph = self.load_installed_module_graph_cached()?;
-        let schema = graph
-            .settings_schemas()
-            .iter()
-            .find(|schema| {
-                schema.module_id == module_id
-                    && schema.namespace == module_id
-                    && schema.source.module_kind == mesh_core_module::package::ModuleKind::Backend
-            })
+        // Contribution indexes contain only enabled modules. Inactive providers
+        // still own their settings, but cannot publish or execute by being edited.
+        let schema = graph.module(module_id)
+            .filter(|node| node.kind == mesh_core_module::package::ModuleKind::Backend)
+            .and_then(|node| node.manifest.mesh.contributes.settings.as_ref())
+            .filter(|settings| settings.namespace == module_id)
             .and_then(|owner| {
                 let schema = &owner.schema;
                 let fields = if schema.get("type").and_then(|kind| kind.as_str()) == Some("object")
@@ -2408,6 +2395,7 @@ impl Shell {
         superseded_by: &str,
         response: Option<super::types::IpcProfileSwitchResponseSender>,
     ) {
+        self.composition_editor.rejected(profile_id);
         tracing::info!(profile_id, superseded_by, "profile switch superseded");
         if let Some(response) = response {
             let _ = response.send(super::types::IpcProfileSwitchResponse::Superseded {
@@ -2724,7 +2712,6 @@ impl Shell {
             desired_surfaces,
             root_modules,
             desired_providers,
-            provider_candidates: candidates,
         });
         let mut candidate_preview = CandidatePreview::from_plan(&plan, required_backends);
         if let Some(backends) = self.profile_candidates.as_ref() {
@@ -3114,7 +3101,7 @@ impl Shell {
                     "failed to deliver service updates published during the profile switch: {error}"
                 ),
             }
-            self.register_component(Box::new(prepared.component));
+            self.register_mounted_component(Box::new(prepared.component));
         }
         let mut prepared_states = Vec::new();
 
@@ -3179,18 +3166,10 @@ impl Shell {
         // even when the selected id is unchanged: graph replacement can alter
         // descriptor modes, source content, ownership, or the catalog itself.
         let theme_changed = plan.prepared_theme.is_some();
-        let prepared_theme = if let Some(prepared) = plan.prepared_theme.clone() {
-            Some((prepared.engine, prepared.watch))
-        } else if theme_changed {
-            let (mut theme, mut watch) = default_theme_state(&settings);
-            theme.update_active(|active| {
-                super::discovery::apply_font_registry_tokens(active, &self.font_registry);
-            });
-            watch.revision = theme.active_snapshot().revision;
-            Some((theme, watch))
-        } else {
-            None
-        };
+        let prepared_theme = plan
+            .prepared_theme
+            .clone()
+            .map(|prepared| (prepared.engine, prepared.watch));
         let locale_changed = old_locale.locale != settings.i18n.locale
             || old_locale.fallback_locale != settings.i18n.fallback_locale
             || old_locale.policy != settings.i18n.policy
@@ -3207,6 +3186,7 @@ impl Shell {
         // graph and profile being committed.
         self.installed_module_graph = Some(plan.graph.clone());
         self.graph_epoch += 1;
+        self.composition_editor.activated(&plan.profile_id, pending.profile_authoring.as_ref());
         self.active_profile_authoring = pending
             .profile_authoring
             .take()
@@ -3495,6 +3475,7 @@ impl Shell {
     }
 
     fn reject_profile_switch(&mut self, profile_id: &str, message: String) {
+        self.composition_editor.rejected(profile_id);
         tracing::warn!(profile_id, "profile switch rejected: {message}");
         self.diagnostics.record_lifecycle_error(
             "@mesh/shell",
@@ -3530,6 +3511,121 @@ fn same_authored_settings(left: &serde_json::Value, right: &serde_json::Value) -
             .filter(|(name, _)| *name != "__shell")
     };
     fields(left).eq(fields(right))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RootEdit {
+    instance: String,
+    active: bool,
+    anchor: Option<String>,
+}
+
+fn apply_root_changes(
+    profile: &mut ShellProfile,
+    graph: &InstalledModuleGraph,
+    changes: Vec<RootEdit>,
+) -> Result<(), ShellRunError> {
+    if changes.is_empty() || changes.len() > 128 {
+        return Err(ShellRunError::Package(
+            "expected 1 to 128 root edits".into(),
+        ));
+    }
+    let inherited = mesh_core_module::package::inherited_roots(
+        profile,
+        graph.modules().into_iter().map(|node| &*node.manifest),
+    )?;
+    let mut seen = HashSet::new();
+    for RootEdit {
+        instance,
+        active,
+        anchor,
+    } in changes
+    {
+        let (module, _) = instance
+            .rsplit_once('#')
+            .ok_or_else(|| ShellRunError::Package(format!("invalid instance {instance}")))?;
+        if !seen.insert(instance.clone())
+            || !graph
+                .module(module)
+                .is_some_and(|m| m.kind.is_mountable_root())
+        {
+            return Err(ShellRunError::Package(format!(
+                "invalid or duplicate UI root {instance}"
+            )));
+        }
+        if !active {
+            if anchor.is_some() {
+                return Err(ShellRunError::Package("cannot place a removed root".into()));
+            }
+            if inherited.contains_key(&instance) {
+                profile.set_root_active(&instance, false, &inherited)?;
+            } else if profile.roots.remove(&instance).is_none() {
+                return Err(ShellRunError::Package(format!("unknown root {instance}")));
+            } else {
+                profile.node_slots.remove(&instance);
+            }
+            continue;
+        }
+        let root = profile
+            .roots
+            .entry(instance.clone())
+            .or_insert_with(|| ProfileRootInstance {
+                module: module.to_owned(),
+                entrypoint: "main".into(),
+                active: None,
+                surface: None,
+                role: None,
+            });
+        root.active = Some(true);
+        if let Some(edge) = anchor {
+            let edge = mesh_core_module::manifest::canonical_surface_edge(&edge)
+                .ok_or_else(|| ShellRunError::Package(format!("invalid anchor for {instance}")))?;
+            root.surface.get_or_insert_default().anchor = Some(edge.to_owned());
+        }
+    }
+    Ok(())
+}
+
+fn apply_slot_changes(
+    profile: &mut ShellProfile,
+    edits: Vec<(String, String, Option<serde_json::Value>)>,
+) -> Result<(), ShellRunError> {
+    if edits.is_empty() {
+        return Err(ShellRunError::Package(
+            "invalid_node_slots: no slot edits".into(),
+        ));
+    }
+    let mut edited = HashSet::new();
+    for (root_instance, slot, nodes) in edits {
+        if !edited.insert((root_instance.clone(), slot.clone())) {
+            return Err(ShellRunError::Package(format!(
+                "invalid_node_slots: {root_instance}:{slot} is edited twice"
+            )));
+        }
+        match nodes {
+            Some(nodes) => {
+                let nodes: Vec<ComponentPlacement> =
+                    serde_json::from_value(nodes).map_err(|error| {
+                        ShellRunError::Package(format!("invalid_node_props: {error}"))
+                    })?;
+                profile
+                    .node_slots
+                    .entry(root_instance)
+                    .or_default()
+                    .insert(slot, NodeSlotOverride { nodes });
+            }
+            None => {
+                if let Some(slots) = profile.node_slots.get_mut(&root_instance) {
+                    slots.remove(&slot);
+                    if slots.is_empty() {
+                        profile.node_slots.remove(&root_instance);
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn profile_generation(

@@ -33,7 +33,12 @@ The display list, render objects and retained fingerprints read each node's
 painted box (`WidgetNode::paint_layout`), which a layout animation moves away
 from its final layout; content keeps the final size, and the extent it covers
 is part of the node's damage. Interaction, focus and semantics read the final
-layout.
+layout. When a subtree's snapped boxes all translate equally without
+resizing, only its root carries a paint override. Descendant paint transforms
+inherit the displacement. A fixed-position child or a differing sample
+breaks the group. With no clipping or compositing ancestor, both the old
+and new subtree extents bound the repaint. Other moves keep the conservative
+parent or scroll-owner bounds.
 Rounded clipping coverage and complete gradient/shadow rasters are prepared
 independently of destination damage. The painter retains their bounded geometry caches;
 scroll and partial-repaint paths use the same coverage as a full paint.
@@ -44,6 +49,25 @@ Wayland attaches descriptor-only outputs. Partial damage and full replay share
 the same recorded scene. Small scene images and icon bitmaps share immutable
 atlas pages; the worker retains image identities within a bounded cache and
 allows GPU cache headroom beside retained targets. CPU scroll shifts remain a raster fallback mechanism.
+
+The GPU scene worker reads `MESH_GPU_BUDGET_MIB` at startup. The default
+608 MiB includes 512 MiB for retained and exported targets and 96 MiB for
+image residency. Integers from 64 through 2048 scale that split, rounding
+residency down to whole MiB. The idle target pool can use up to one sixteenth
+of the target allowance and yields to active allocations. Invalid values log a
+warning and use the default. This accounts for target pixels and resident
+image estimates. Driver overhead and temporary Skia allocations are outside
+that accounting. When a scene changes, images its surface no longer uses
+leave residency unless another surface still references them.
+
+The EGL renderer can copy an implicit-sync, premultiplied ABGR8888 DMA-BUF
+into its own texture. It checks read availability on every plane, declines
+busy inputs and attaches read fences before producer reuse, waiting for GPU
+completion if fencing fails. Exported targets carry write fences on every
+plane with the same completion fallback. This primitive requires the GPU
+context's owning thread. PipeWire portal sessions still negotiate packed
+shared memory. Deferred sampling of a producer lease by a recorded scene
+and explicit PipeWire timeline synchronization remain targets.
 
 These are implementation choices, not module dependencies. A future backend
 must implement the same backend-neutral painter contract and preserve visible

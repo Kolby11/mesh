@@ -82,6 +82,40 @@ pub fn review_install(
     installed: &CapabilityCatalog,
     approval: InstallApproval,
 ) -> Result<InstallReview, InstallReviewError> {
+    let review = inspect_install(trust_policy, staged, manifest, from_git, installed)?;
+    review.require_approval(&manifest.name, approval)?;
+    Ok(review)
+}
+
+impl InstallReview {
+    pub(super) fn require_approval(
+        &self,
+        module_id: &str,
+        approval: InstallApproval,
+    ) -> Result<(), InstallReviewError> {
+        if let Some(needs) = self
+            .capabilities
+            .iter()
+            .find(|capability| !approval.permits(capability.level))
+        {
+            return Err(InstallReviewError::NeedsApproval {
+                module_id: module_id.to_owned(),
+                capability: needs.id.clone(),
+                level: needs.level,
+            });
+        }
+        Ok(())
+    }
+}
+
+/// Check the staged source and classify permissions without granting any.
+pub(super) fn inspect_install(
+    trust_policy: &TrustPolicy,
+    staged: &Path,
+    manifest: &ModuleManifest,
+    from_git: bool,
+    installed: &CapabilityCatalog,
+) -> Result<InstallReview, InstallReviewError> {
     check_installable_module_id(&manifest.name).map_err(|reason| {
         InstallReviewError::Provenance {
             module_id: manifest.name.clone(),
@@ -110,16 +144,6 @@ pub fn review_install(
 
     let catalog = candidate_catalog(installed, manifest);
     let capabilities = review_capabilities(&catalog, manifest)?;
-    if let Some(needs) = capabilities
-        .iter()
-        .find(|capability| !approval.permits(capability.level))
-    {
-        return Err(InstallReviewError::NeedsApproval {
-            module_id: manifest.name.clone(),
-            capability: needs.id.clone(),
-            level: needs.level,
-        });
-    }
     Ok(InstallReview {
         trust,
         digest,

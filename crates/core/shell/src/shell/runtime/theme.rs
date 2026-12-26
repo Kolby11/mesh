@@ -469,6 +469,9 @@ impl Shell {
             Option<&mut mesh_core_module::package::ShellProfile>,
         ) -> Result<(), ShellRunError>,
     {
+        if self.composition_editor.previewing() {
+            return Err(ShellRunError::Package("confirm or cancel the live composition preview first".into()));
+        }
         let shared_path = self.settings_watch.path.clone();
         let mut shared = SettingsStore::load_from(&shared_path)
             .map_err(|error| ShellRunError::Package(format!("failed to load settings: {error}")))?;
@@ -820,7 +823,8 @@ impl Shell {
         profile_commit_phase!("component_settings");
         requests.extend(self.sync_settings_service_state()?);
         if layout_changed {
-            // Placed anchors are part of the composition snapshot.
+            // Placed anchors appear in both the active composition and preset previews.
+            self.packages_state_inputs = None;
             requests.extend(self.sync_composition_service_state()?);
         }
         #[cfg(test)]
@@ -957,8 +961,7 @@ impl Shell {
             return Ok(VecDeque::new());
         };
         let mut candidate = match prepare_theme_state_for_graph(&self.settings, graph) {
-            Ok(Some(candidate)) => candidate,
-            Ok(None) => return Ok(VecDeque::new()),
+            Ok(candidate) => candidate,
             Err(error) => {
                 self.record_theme_reload_failure(&error);
                 return Ok(VecDeque::new());
@@ -1084,8 +1087,7 @@ impl Shell {
         let settings = mesh_core_config::resolve_shell_locale_settings(candidate.store.shell());
         let Some(tx) = self.file_watcher_tx.clone() else {
             let prepared = match prepare_theme_state_for_graph(&settings, &graph) {
-                Ok(Some(prepared)) => prepared,
-                Ok(None) => return Ok(VecDeque::new()),
+                Ok(prepared) => prepared,
                 Err(error) => {
                     tracing::warn!("cannot compose theme: {error}");
                     return Ok(VecDeque::new());
@@ -1116,8 +1118,7 @@ impl Shell {
                 let before = theme_source_fingerprint_for(&settings, &graph)
                     .map_err(|error| error.to_string())?;
                 let prepared = prepare_theme_state_for_graph(&settings, &graph)
-                    .map_err(|error| error.to_string())
-                    .and_then(|prepared| prepared.ok_or_else(|| "theme catalog is empty".to_string()))?;
+                    .map_err(|error| error.to_string())?;
                 if prepared.watch.fingerprint != Some(before) {
                     return Err("theme source changed during preparation".to_string());
                 }
@@ -1857,6 +1858,9 @@ impl Shell {
             .map_err(|error| error.to_string())
             .and_then(|shared| {
                 let profile = self.active_profile_id.as_ref().and_then(|profile_id| {
+                    if let Some(draft) = self.composition_editor.visible(profile_id) {
+                        return Some(draft.clone());
+                    }
                     mesh_core_module::package::ProfilePaths::from_root_graph(
                         &self.installed_module_graph_path(),
                     )
@@ -1946,17 +1950,16 @@ impl Shell {
             && self.theme.active().id == new_settings.theme.active;
         let prepared_theme = if theme_changed {
             let Some(graph) = self.installed_module_graph.as_ref().filter(|graph| {
-                graph
-                    .theme_catalog()
-                    .get(&new_settings.theme.active)
-                    .is_some()
+                let catalog = graph.theme_catalog();
+                catalog.get(&new_settings.theme.active).is_some()
+                    || (catalog.is_empty() && old_theme.active == new_settings.theme.active)
             }) else {
                 self.record_theme_reload_failure(&mesh_core_theme::ThemeError::NotFound(
                     new_settings.theme.active.clone(),
                 ));
                 return Ok(requests);
             };
-            if context_only_change {
+            if context_only_change && !graph.theme_catalog().is_empty() {
                 let descriptor = graph
                     .theme_catalog()
                     .get(&new_settings.theme.active)
@@ -1977,13 +1980,7 @@ impl Shell {
             } else {
                 let (theme, theme_watch) = match prepare_theme_state_for_graph(&new_settings, graph)
                 {
-                    Ok(Some(candidate)) => (candidate.engine, candidate.watch),
-                    Ok(None) => {
-                        self.record_theme_reload_failure(&mesh_core_theme::ThemeError::NotFound(
-                            new_settings.theme.active.clone(),
-                        ));
-                        return Ok(requests);
-                    }
+                    Ok(candidate) => (candidate.engine, candidate.watch),
                     Err(error) => {
                         self.record_theme_reload_failure(&error);
                         return Ok(requests);

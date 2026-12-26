@@ -884,8 +884,8 @@ contract-less binding.
   of state changes. Closing the channel or stopping its owner retires the
   handle. Rust bindings use `FrameHandle`, Luau uses `string`, and the
   descriptor uses kind `frame`. See [live frames](../modules/backend-events.md#live-frames).
-  **Target:** compositor and PipeWire capture with core-owned consent and
-  shared-buffer transport.
+  Core-owned window previews use the same element with a restricted audience.
+  See [window capture](#window-capture).
 - Do not put provider identity (`source_module`) in contract state — that is
   runtime metadata.
 
@@ -1454,8 +1454,10 @@ its consumers:
   ambiguous without a binding, or no valid typed contract): the consumer is
   blocked with `interface_dependency_blocked`.
 
-Unrelated modules activate either way. [02 §3](02-installation.md) applies the
-same rule at install time.
+When a profile root is blocked, the graph also drops inferred modules
+reachable only through that root. Shared dependencies and independent
+profile selections remain active if eligible. [02 §3](02-installation.md)
+describes the install-time checks.
 
 Startup and live switching resolve the complete `extends` chain and profile
 before mounting frontend roots or computing effective settings. Inherited roots,
@@ -1517,22 +1519,79 @@ the authoritative settings engine or transaction machinery. See
 
 | Interface | Methods | Capability |
 | --- | --- | --- |
-| mesh.composition | apply_node_slot, apply_node_slots, reset_node_slot | service.composition.control |
+| mesh.composition | apply_roots, apply_node_slot, apply_node_slots, reset_node_slot | service.composition.control |
+| mesh.composition | edit | service.composition.control + service.theme.control + service.settings.control |
 | `mesh.packages` | `install`, `uninstall`, `set_module_enabled`, `set_provider`, `switch_profile`, `restart_shell` | `service.packages.control` |
 | `mesh.settings` | `set_prop`, `unset_prop`, `set_provider_setting`, `set_layout_preference`, `set_output_preference`, `set_reduced_motion`, `set_auth_agent_enabled` | `service.settings.control` |
 | `mesh.theme` | `set_theme`, `set_icon_theme`, `set_sound_theme`, `set_font_family`, `set_font_size`, `set_shell_scale`, `set_backdrop_image` | `service.theme.control` |
 | `mesh.locale` | — (state projection; host read/write APIs) | `locale.read` / `locale.write` |
 | `mesh.automation` | `approve(id, scope)`, `deny(id)`, `revoke(client)`, `make_read_only(client)` | `service.automation.consent` / `service.automation.control` ([11 §2.2](11-automation-ipc.md#22-consent)) |
+| `mesh.capture` | `start()`, `stop()` | `service.capture.control` (high) / `service.capture.stop` (elevated) |
 | `mesh.session-lock` | `lock`, `authenticate` | `service.session-lock.control` / `service.session-lock.authenticate` |
 | `mesh.auth-agent` | `submit`, `respond(text)`, `choose_identity(uid)`, `cancel` | `service.auth-agent.respond` |
 | `mesh.diagnostics` | `dismiss`, `reveal` | `service.diagnostics.read` / `service.diagnostics.control` |
+
+Runtime revision 3 exposes `mesh.composition.apply_roots(profile_id, roots, expected_generation)`.
+A batch of 1–128 distinct edits uses `{instance, active, anchor?}`. The
+instance ID names the installed UI module and a stable suffix. A true
+`active` mounts or reactivates the instance. An optional layer edge
+(`top`, `bottom`, `left`, `right`) changes its placement. A false value
+deactivates an inherited root or removes a profile-added root and its slot
+placements. Activation uses existing grants. The service validates the
+batch and generation before writing the profile. A running profile goes
+through normal live activation. Use `mesh.settings.set_prop` for exposed
+instance preferences and `apply_node_slots` for ordered children.
+
+```luau
+local composition = require("mesh.composition")
+function add_panel()
+    return composition.apply_roots(composition.profile_id, {
+        { instance = "@example/panel#secondary", active = true, anchor = "bottom" },
+    }, composition.generation)
+end
+```
+
+Runtime revision 4 adds `mesh.composition.edit(profile_id, action, expected_generation, edits?)`.
+The active profile accepts `preview` and `apply` with 1–128 edits. Each
+successful preview becomes the base for the next preview. Pass the current
+published generation on every call. Wait for the tracked call to complete
+before sending the next one. Check `previewing`, `can_undo` and `can_redo`.
+The methods require all three grants in the table because a single action
+can replay an entire profile edit, including settings and style changes.
+
+| Operation | Fields and effect |
+| --- | --- |
+| `root` | `instance, active, anchor?` as in `apply_roots` |
+| `duplicate` | Copy an active `source` to an unused `instance` in the same module, including slot placements and instance prop overrides |
+| `replace` | Deactivate `source` and activate a new `instance`. The placement edge carries over. Slot and prop overrides only transfer within a module. |
+| `slot` | `root_instance, slot, nodes?` for an author-declared slot. Omit nodes to reset it. |
+| `prop` | `instance, name, value?` for an exposed prop on the final active root. Omit value to clear the override. |
+| `stylesheet` | `css` with scoped public part rules. `append = true` extends the effective stylesheet. The default replaces the profile stylesheet. |
+
+Each edit uses the operation name in `op`. Roots are resolved before slot
+and prop validation. A preview mounts the candidate without saving it.
+`confirm` persists the current preview, and `cancel` returns to the saved
+profile. `apply` commits any preview together with the supplied changes.
+The shell journals persistent changes until activation succeeds. Background
+writes recheck the profile revision under the transaction lock. Validation
+or activation failures retain the previous layout. A conflicting external
+write prevents confirmation. Cancel reloads the latest saved profile.
+During a preview, separate control-plane settings and placement writes
+are refused. A normal profile activation ends preview and history.
+
+`undo` and `redo` operate on up to 24 committed snapshots in this shell
+session. Confirm, cancel, undo and redo take no edit list. The history
+belongs to the current saved generation. Saving a new edit clears redo.
 
 At startup and after a profile switch commits, `mesh.packages.profiles` lists
 the installed profile IDs and `mesh.packages.active_profile` identifies the
 running profile. Version 1.2 adds `profile_details`, an object keyed by profile
 ID. Each entry contains the source composition ID (`composition`), selected
 theme ID (`theme`) and catalog label (`theme_label`). Fields can be null.
-The active preset reports the running theme. Other presets prefer a saved
+Version 1.4 adds `roots` to each resolved profile. Active roots
+report `instance`, `module`, `active`, `role`, `designed_anchor` and the
+placed `anchor`. Use the latter to draw a preview in script. Placement
+can be null for surfaces without an edge. The active preset reports the running theme. Other presets prefer a saved
 theme over the shared selection and then the composition recommendation.
 An unreadable profile stays listed without details. Desktop preset pickers
 use these fields to label layouts and themes, keeping IDs stable for switching. A newly mounted frontend can read the latest
@@ -1570,6 +1629,11 @@ required_revision, hold, remedy}` per module that needs a newer runtime, with
 otherwise `update`, and null when nothing waits. `restart_shell()` shuts the
 shell down and starts the binary on disk in its place; core never calls it on
 its own.
+
+`mesh.packages` 1.5 adds asynchronous registry search, package details,
+staged install previews, approval binding and operation progress. See
+[02 §6.3](02-installation.md#63-installing-by-module-id) for the ticket,
+cancellation and review contracts.
 
 The fifth core interface, mesh.composition, publishes the active profile
 generation, roots, named slots, effective/default placements, and compatible
@@ -1616,6 +1680,52 @@ direction, selection revision, policy, and durable control-plane revision.
 A command whose payload does not match the declared arguments is reported as
 unsupported and applied nowhere — core-provided methods never substitute a
 default for a malformed argument.
+
+#### Window capture
+
+**Shipped.** The `mesh.capture` 1.0 service
+allows one visible frontend root to ask the [ScreenCast portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html)
+for a single window. The caller needs an explicit high grant and a primary
+press, key press or touch on its surface within the last second. Starting
+consumes that activation. Automation, IPC and backend calls cannot start a
+preview. Invoking a module action over IPC clears the target's previous
+gesture even if the action declines keyboard focus. A second request while
+one is pending or streaming is refused.
+The portal owns selection. There is no window ID argument, monitor fallback
+or persistent consent.
+
+`service.capture.read` lets a privacy indicator observe `active` (including
+selection), `owner` (requesting module ID), `phase` (`idle`, `selecting`,
+`streaming` or `failed`), optional `error` and optional `frame`. The start
+result acknowledges the request only. For example, an unavailable portal
+can subsequently report `portal_unavailable`, a monitor-only portal
+`windows_unavailable`, and a cancelled picker `cancelled`. The frame handle
+resolves only while painting the requesting root's own primary target.
+Another instance, a promoted popup, or an inspector cannot use the handle
+to render those pixels. The pixels never enter script state.
+
+Any shell UI granted `service.capture.stop` can stop the pending or active
+session. Closing the portal session, hiding or replacing the root, source
+reload, quarantine, session locking and loss of the control grant also
+retire the preview. The shell clears its recorded canvas, appearance fade
+and uncommitted scene before repainting. Pixels the compositor already
+displayed are replaced on the next present.
+
+PipeWire connects only through the portal remote. The worker keeps one
+pending image. With GPU presentation it first offers premultiplied RGBA
+(DRM ABGR8888) DMA-BUF up to 1440 pixels per axis with an EGL-supported
+modifier. The scene worker copies the leased buffer into a private GPU
+image. Skia records that image in normal draw order, including clipping
+and compositing. Reuse waits on an implicit read fence or, with PipeWire
+1.6 headers and driver support, an explicit DRM timeline release point.
+If fence export fails the worker completes the copy before release.
+Pending acquires skip a frame. Unsupported imports request shared memory.
+Loss of the presenting GPU worker retires an active GPU preview.
+
+Shared memory accepts packed RGB, BGR, BGRx, RGBx, BGRA and RGBA up to
+8192 pixels per axis. The worker subsamples large windows to at most 1440
+pixels on the longer side before publishing RGBA. A source must support
+at least one of the offered format and memory combinations.
 
 #### Session lock
 
@@ -1809,7 +1919,7 @@ The shipped dialog is `@mesh/auth-prompt`, part of every shipped composition.
   depth limit of 64 and a traversal budget of 65,536 values per type check;
   runtime JSON boundaries may impose stricter limits.
 - **Shipped — backend tasks.** Backends have the frontend `task` library
-  (`task.spawn`, `task.delay`, `task.sleep`, `task.cancel`) once `start(self)`
+  (`task.spawn`, `task.delay`, `task.job`, `task.sleep`, `task.cancel`) once `start(self)`
   runs. The frontend's repeating `task.every` is not installed; a backend
   repeats work through `on_poll`. `start`, `on_poll`, `on_demand`, `on_command_<method>`, stream hooks and `stop` run as coroutines, as do
   tasks: inside them `mesh.exec`, `mesh.socket_request` and `mesh.read_file`
@@ -1892,6 +2002,15 @@ without the grant.
   needs (`exec.argv:wpctl:["status"]`, `dbus.read:…`, `net.http`). A provider declaring a
   consumer capability for an interface it implements gets
   `provider_declares_consumer_capability` with a removal action.
+- Desktop transfers require separate elevated grants, `shell.drag.send` and
+  `shell.drag.receive`. The author of the source or drop node needs the
+  corresponding grant. A receiver must also own its handler. On Wayland data
+  device v3, a pointer drag offers a copy of text or local file URI references.
+  Neither grant allows reading the clipboard, opening a file or synthesizing a
+  drag. The runtime checks the hit target, owning module, grant and script
+  generation again before delivering dropped data. Removing the surface or
+  seat, locking the session and showing the authentication prompt cancel
+  pending transfers. See [desktop drag and drop](../frontend/elements.md#desktop-drag-and-drop).
 - Executable provider access uses `exec.argv:<program>:<json-args>` grants.
   The host resolves `<program>` through `PATH` or an explicit path, stores its
   canonical target, and matches the complete argument vector. A `*` argument
@@ -1927,6 +2046,12 @@ without the grant.
   dynamic signal sources use `dbus.subscribe:<bus>:*:<interface>` and require
   that exact `filter.interface`. Neither form permits another interface or bus;
   an unqualified `dbus.subscribe:<bus>:*` remains invalid.
+- **Shipped — scoped processes.** Elevated `process.observe:<basename>`
+  permits a backend to list matching same-user PIDs through `mesh.processes`
+  and watch one for exit through `mesh.watch_process`. Basenames accept ASCII
+  letters, digits and `+.-_`, up to 255 bytes, excluding `.` and `..`.
+  The grant exposes no arguments, paths or control. See
+  [process observation](../modules/backend-events.md#observing-processes).
 - **Shipped — scoped files.** `fs.read:<pattern>` and `fs.watch:<pattern>`
   permit `mesh.read_file` and `mesh.watch_path` on matching paths. Patterns
   are absolute or start with `~/` (home); `*` matches within a segment and a
@@ -1999,7 +2124,10 @@ without the grant.
   and the runtime enforces them through the contract's read, event, and method
   policies. They authorize access to that service only and never grant a host
   power, so new service contracts need no Rust changes to authorize their
-  operations.
+  operations. Contract compatibility checks report a removed permission or
+  changed privilege level as breaking even if the operation still names
+  the same permission. A newly declared permission is additive for existing
+  consumers.
 
 **Shipped — what one module can see of another.** Contexts share a Luau realm,
 each with its own environment. The realm's libraries and metatables are

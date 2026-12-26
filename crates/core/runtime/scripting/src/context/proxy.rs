@@ -487,6 +487,53 @@ pub(super) fn create_events_proxy(
     Ok(events)
 }
 
+pub(super) fn existing_interface_event(
+    scope: &Table,
+    service: &str,
+    name: &str,
+) -> mlua::Result<Option<Table>> {
+    let Some(registry) = scope.raw_get::<Option<Table>>("__mesh_interface_event_channels")? else {
+        return Ok(None);
+    };
+    let Some(channels) = registry.raw_get::<Option<Table>>(service)? else {
+        return Ok(None);
+    };
+    channels.raw_get(name)
+}
+
+// A subscriber can capture the channel or its own unsubscribe function. The
+// native closure holds an mlua reference to the subscriber table, so the VM
+// alone cannot collect that cycle after the owning script is gone.
+pub(super) fn clear_event_channels(scope: &Table) {
+    fn clear(channels: Table) {
+        let keys = channels.pairs::<LuaValue, Table>()
+            .flatten()
+            .filter_map(|(key, channel)| {
+                let subscribers = channel_subscribers(&channel).ok()?;
+                let _ = subscribers.clear();
+                Some(key)
+            })
+            .collect::<Vec<_>>();
+        for key in keys {
+            let _ = channels.raw_set(key, LuaValue::Nil);
+        }
+    }
+
+    if let Ok(Some(module)) = scope.raw_get::<Option<Table>>("module")
+        && let Ok(channels) = module.raw_get::<Table>("events")
+    {
+        clear(channels);
+    }
+    if let Ok(Some(channels)) = scope.raw_get::<Option<Table>>("__mesh_self_event_channels") {
+        clear(channels);
+    }
+    if let Ok(Some(registry)) = scope.raw_get::<Option<Table>>("__mesh_interface_event_channels") {
+        for (_, channels) in registry.pairs::<LuaValue, Table>().flatten() {
+            clear(channels);
+        }
+    }
+}
+
 /// Resolve (or lazily create) the interface-event channel for `(service, event)`.
 ///
 /// The channel registry lives on the per-instance `_ENV` table (`scope`), not on
@@ -543,6 +590,69 @@ pub(super) fn channel_subscribers(channel: &Table) -> mlua::Result<Table> {
         .metatable()
         .ok_or_else(|| mlua::Error::runtime("event channel has no subscriber set"))?
         .raw_get(CHANNEL_SUBSCRIBERS_KEY)
+}
+
+pub(super) fn create_module_event_declaration(
+    lua: &Lua,
+    channels: Table,
+    budget: ResourceBudget,
+) -> mlua::Result<Function> {
+    lua.create_function(move |lua, (name, schema): (String, Table)| {
+        if !crate::util::is_named_event_channel(&name) {
+            return Err(mlua::Error::runtime("module.event requires a PascalCase name"));
+        }
+        if !channels.raw_get::<LuaValue>(name.as_str())?.is_nil() {
+            return Err(mlua::Error::runtime(format!("event '{name}' is already in use")));
+        }
+        let mut fields = Vec::new();
+        for pair in schema.pairs::<LuaValue, LuaValue>() {
+            let (LuaValue::String(key), LuaValue::String(value)) = pair? else {
+                return Err(mlua::Error::runtime("module.event expects field names and types"));
+            };
+            let key = key.to_str()?.to_owned();
+            if key.is_empty() || fields.len() >= 128 {
+                return Err(mlua::Error::runtime("module.event allows up to 128 named fields"));
+            }
+            fields.push((key, value.to_str()?.to_owned()));
+        }
+        let fields = crate::event_fields::EventFields::parse(&fields).map_err(mlua::Error::runtime)?;
+        for field in fields.0.values() {
+            if let mesh_core_service::BaseType::Named(ty) = &field.base
+                && ty != mesh_core_service::contract::BUILTIN_RESULT_TYPE
+            {
+                return Err(mlua::Error::runtime(format!("unknown module event type '{ty}'")));
+            }
+        }
+
+        let channel = create_event_channel_with_policy(lua, None, None, true, None, false)?;
+        let subscribers = channel_subscribers(&channel)?;
+        let event_name = name.clone();
+        let budget = budget.clone();
+        let emit = lua.create_function(move |lua, (_channel, payload): (Table, Table)| {
+            let value = lua.from_value::<Value>(LuaValue::Table(payload))?;
+            budget.validate_json(&value, "module event").map_err(mlua::Error::external)?;
+            fields.validate(&event_name, &value, &HashMap::new()).map_err(mlua::Error::runtime)?;
+            let snapshot = lua.to_value(&value)?;
+            freeze_event(&snapshot)?;
+            dispatch_event_subscribers(&subscribers, snapshot, &event_name)
+        })?;
+        channel.raw_set("emit", emit.clone())?;
+        channel.raw_set("fire", emit)?;
+        channel.set_readonly(true);
+        channels.raw_set(name, channel.clone())?;
+        Ok(channel)
+    })
+}
+
+// Only called on a fresh conversion of bounded JSON, so there are no cycles.
+fn freeze_event(value: &LuaValue) -> mlua::Result<()> {
+    if let LuaValue::Table(table) = value {
+        for pair in table.pairs::<LuaValue, LuaValue>() {
+            freeze_event(&pair?.1)?;
+        }
+        table.set_readonly(true);
+    }
+    Ok(())
 }
 
 pub(super) fn create_event_channel(

@@ -194,82 +194,97 @@ fn build_gradient_shader(
             extent,
             center,
         } => {
-            let (width, height) = (rect.width(), rect.height());
-            let center_x = center.0 * width;
-            let center_y = center.1 * height;
-            // Per-axis side distances from the centre to the box edges.
-            let sides = (
-                center_x.min(width - center_x),
-                center_y.min(height - center_y),
-            );
-            let farthest_sides = (center_x.max(width - center_x), center_y.max(height - center_y));
-            let corner_distances = [
-                center_x.hypot(center_y),
-                (width - center_x).hypot(center_y),
-                center_x.hypot(height - center_y),
-                (width - center_x).hypot(height - center_y),
-            ];
-            let closest_corner = corner_distances.into_iter().fold(f32::INFINITY, f32::min);
-            let farthest_corner = corner_distances.into_iter().fold(0.0, f32::max);
-            let (radius_x, radius_y) = match (shape, extent) {
-                (RadialShape::Circle, RadialExtent::ClosestSide) => {
-                    let radius = sides.0.min(sides.1);
-                    (radius, radius)
-                }
-                (RadialShape::Circle, RadialExtent::FarthestSide) => {
-                    let radius = farthest_sides.0.max(farthest_sides.1);
-                    (radius, radius)
-                }
-                (RadialShape::Circle, RadialExtent::ClosestCorner) => {
-                    (closest_corner, closest_corner)
-                }
-                (RadialShape::Circle, RadialExtent::FarthestCorner) => {
-                    (farthest_corner, farthest_corner)
-                }
-                // An ellipse through a corner scales both side radii by the
-                // factor that puts that corner on the ellipse's edge.
-                (RadialShape::Ellipse, RadialExtent::ClosestSide) => sides,
-                (RadialShape::Ellipse, RadialExtent::FarthestSide) => farthest_sides,
-                (RadialShape::Ellipse, RadialExtent::ClosestCorner)
-                | (RadialShape::Ellipse, RadialExtent::FarthestCorner) => {
-                    let (base, distance) = if extent == RadialExtent::ClosestCorner {
-                        (sides, closest_corner)
-                    } else {
-                        (farthest_sides, farthest_corner)
-                    };
-                    let denominator = base.0.hypot(base.1);
-                    let factor = if denominator > 0.0 {
-                        distance / denominator
-                    } else {
-                        1.0
-                    };
-                    (base.0 * factor, base.1 * factor)
-                }
-            };
-            match shape {
-                RadialShape::Circle => skia_gradient::shaders::radial_gradient(
-                    (Point::new(center_x, center_y), radius_x.max(0.0)),
-                    &shader_gradient,
+            RadialProjection::new(shape, extent, center, rect).shader(&shader_gradient)
+        }
+    }
+}
+
+struct RadialProjection {
+    shape: RadialShape,
+    center_x: f32,
+    center_y: f32,
+    radius_x: f32,
+    radius_y: f32,
+}
+
+impl RadialProjection {
+    fn new(shape: RadialShape, extent: RadialExtent, center: (f32, f32), rect: Rect) -> Self {
+        let (width, height) = (rect.width(), rect.height());
+        let center_x = center.0 * width;
+        let center_y = center.1 * height;
+        // Per-axis side distances from the centre to the box edges.
+        let sides = (
+            center_x.min(width - center_x),
+            center_y.min(height - center_y),
+        );
+        let farthest_sides = (center_x.max(width - center_x), center_y.max(height - center_y));
+        let corner_distances = [
+            center_x.hypot(center_y),
+            (width - center_x).hypot(center_y),
+            center_x.hypot(height - center_y),
+            (width - center_x).hypot(height - center_y),
+        ];
+        let closest_corner = corner_distances.into_iter().fold(f32::INFINITY, f32::min);
+        let farthest_corner = corner_distances.into_iter().fold(0.0, f32::max);
+        let (radius_x, radius_y) = match (shape, extent) {
+            (RadialShape::Circle, RadialExtent::ClosestSide) => {
+                let radius = sides.0.min(sides.1);
+                (radius, radius)
+            }
+            (RadialShape::Circle, RadialExtent::FarthestSide) => {
+                let radius = farthest_sides.0.max(farthest_sides.1);
+                (radius, radius)
+            }
+            (RadialShape::Circle, RadialExtent::ClosestCorner) => {
+                (closest_corner, closest_corner)
+            }
+            (RadialShape::Circle, RadialExtent::FarthestCorner) => {
+                (farthest_corner, farthest_corner)
+            }
+            // An ellipse through a corner scales both side radii by the
+            // factor that puts that corner on the ellipse's edge.
+            (RadialShape::Ellipse, RadialExtent::ClosestSide) => sides,
+            (RadialShape::Ellipse, RadialExtent::FarthestSide) => farthest_sides,
+            (RadialShape::Ellipse, RadialExtent::ClosestCorner)
+            | (RadialShape::Ellipse, RadialExtent::FarthestCorner) => {
+                let base = if extent == RadialExtent::ClosestCorner {
+                    sides
+                } else {
+                    farthest_sides
+                };
+                // In the side ellipse's unit coordinates the corner is (1, 1).
+                let factor = std::f32::consts::SQRT_2;
+                (base.0 * factor, base.1 * factor)
+            }
+        };
+        Self { shape, center_x, center_y, radius_x, radius_y }
+    }
+
+    fn shader(&self, shader_gradient: &skia_gradient::Gradient<'_>) -> Option<skia_safe::Shader> {
+        let Self { shape, center_x, center_y, radius_x, radius_y } = *self;
+        match shape {
+            RadialShape::Circle => skia_gradient::shaders::radial_gradient(
+                (Point::new(center_x, center_y), radius_x.max(0.0)),
+                shader_gradient,
+                None,
+            ),
+            RadialShape::Ellipse => {
+                // Skia's radial shader is circular; an ellipse is the same
+                // shader scaled per axis around its centre.
+                let radius = radius_x.max(radius_y.max(1.0));
+                let shader = skia_gradient::shaders::radial_gradient(
+                    (Point::new(center_x, center_y), radius),
+                    shader_gradient,
                     None,
-                ),
-                RadialShape::Ellipse => {
-                    // Skia's radial shader is circular; an ellipse is the same
-                    // shader scaled per axis around its centre.
-                    let radius = radius_x.max(radius_y.max(1.0));
-                    let shader = skia_gradient::shaders::radial_gradient(
-                        (Point::new(center_x, center_y), radius),
-                        &shader_gradient,
-                        None,
-                    )?;
-                    let scale = Matrix::scale((
-                        radius_x.max(0.0) / radius,
-                        radius_y.max(0.0) / radius,
-                    ));
-                    let local = Matrix::translate((center_x, center_y))
-                        * scale
-                        * Matrix::translate((-center_x, -center_y));
-                    Some(shader.with_local_matrix(&local))
-                }
+                )?;
+                let scale = Matrix::scale((
+                    radius_x.max(0.0) / radius,
+                    radius_y.max(0.0) / radius,
+                ));
+                let local = Matrix::translate((center_x, center_y))
+                    * scale
+                    * Matrix::translate((-center_x, -center_y));
+                Some(shader.with_local_matrix(&local))
             }
         }
     }
@@ -3068,7 +3083,10 @@ fn apply_layer_mask(canvas: &Canvas, mask: &PainterMask) {
     let mut paint = skia_safe::Paint::default();
     paint.set_blend_mode(skia_safe::BlendMode::DstIn);
     let axis_image = mask.image.as_deref().and_then(|image| {
-        let angle = image.angle_degrees.rem_euclid(360.0);
+        let GradientGeometry::Linear { angle_degrees } = image.geometry else {
+            return None;
+        };
+        let angle = angle_degrees.rem_euclid(360.0);
         [0.0, 90.0, 180.0, 270.0]
             .contains(&angle)
             .then_some((image, angle))
@@ -3190,7 +3208,40 @@ fn mask_image_shader(
     height: f32,
     scale: f32,
 ) -> Option<skia_safe::Shader> {
-    let theta = image.angle_degrees.to_radians();
+    let angle_degrees = match image.geometry {
+        GradientGeometry::Linear { angle_degrees } => angle_degrees,
+        GradientGeometry::Radial { shape, extent, center } => {
+            let mut radial = RadialProjection::new(shape, extent, center, Rect::from_wh(width, height));
+            let mut stops = image.resolved_stops(radial.radius_x / scale.max(f32::EPSILON));
+            if stops.len() < 2 {
+                return None;
+            }
+            if radial.radius_x <= 0.0 || radial.radius_y <= 0.0 {
+                let alpha = (stops.last()?.0 * 255.0).round() as u8;
+                return Some(skia_safe::shaders::color(skia_safe::Color::from_argb(alpha, 0, 0, 0)));
+            }
+            // Radii have no negative half-axis. Sample the gradient at the origin
+            // before dropping stops behind it, and extend both axes for overrun.
+            if stops[0].1 < 0.0 {
+                let alpha = mask_stop_alpha(&stops, 0.0);
+                stops.retain(|(_, position)| *position > 0.0);
+                stops.insert(0, (alpha, 0.0));
+                if stops.len() == 1 {
+                    stops.push((alpha, 1.0));
+                }
+            }
+            let end = stops.last()?.1.max(1.0);
+            radial.radius_x *= end;
+            radial.radius_y *= end;
+            let (colors, positions): (Vec<_>, Vec<_>) = stops.into_iter()
+                .map(|(alpha, pos)| (Color4f::new(0.0, 0.0, 0.0, alpha), pos / end))
+                .unzip();
+            let gradient_colors = skia_gradient::Colors::new(&colors, Some(&positions), TileMode::Clamp, None);
+            let gradient = skia_gradient::Gradient::new(gradient_colors, skia_gradient::Interpolation::default());
+            return radial.shader(&gradient);
+        }
+    };
+    let theta = angle_degrees.to_radians();
     let (sin, cos) = (theta.sin(), theta.cos());
     let length = (width * sin).abs() + (height * cos).abs();
     let direction = (sin, -cos);

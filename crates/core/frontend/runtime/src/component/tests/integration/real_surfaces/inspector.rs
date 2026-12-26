@@ -219,7 +219,10 @@ fn debug_inspector_element_details_follow_selection_and_clear() {
 
     for selected in [
         serde_json::Value::Null,
-        serde_json::json!({ "tag": "button", "id": "selected" }),
+        serde_json::json!({
+            "tag": "button", "id": "selected", "ancestors": ["box", "button"],
+            "script": component.inspect_script(None).expect("mounted inspector script"),
+        }),
         serde_json::Value::Null,
     ] {
         component
@@ -247,6 +250,8 @@ fn debug_inspector_element_details_follow_selection_and_clear() {
             !selected.is_object()
         );
         if selected.is_object() {
+            let labels = rendered_text(&component);
+            assert!(labels.iter().any(|text| text == "Luau heap estimate"), "{labels:?}");
             assert!(
                 rendered_text(&component)
                     .iter()

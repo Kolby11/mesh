@@ -190,14 +190,24 @@ pub(super) const MAX_PRESENTATION_SAMPLES: usize = 256;
 pub(super) struct PresentationFeedbackData {
     pub(super) surface_id: Arc<str>,
     pub(super) committed_at: Instant,
+    pub(super) submitted_at: Instant,
+    pub(super) origins: crate::PresentationOrigins,
 }
 
 /// Outcome of one committed buffer as reported by the compositor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PresentationSample {
     pub surface_id: Arc<str>,
+    /// When the CPU or GPU frame was handed to presentation.
+    pub submitted_at: Instant,
+    /// Dispatch metadata captured at submission, before asynchronous work.
+    pub origins: crate::PresentationOrigins,
     /// When `wl_surface.commit` was issued.
     pub committed_at: Instant,
+    /// Compositor clock identifier and absolute display timestamp, when available.
+    pub presentation_timestamp: Option<(u32, std::time::Duration)>,
+    /// Display time converted to the local monotonic clock, when comparable.
+    pub presented_at: Option<Instant>,
     /// Time from `wl_surface.commit` to the compositor's verdict event.
     pub commit_to_event: std::time::Duration,
     /// Output refresh interval in nanoseconds; zero when unknown or discarded.
@@ -327,6 +337,7 @@ impl KeyboardRepeatState {
 }
 
 pub(super) struct State {
+    pub(super) transfers: transfer::Transfers,
     pub(super) registry_state: RegistryState,
     pub(super) output_state: OutputState,
     /// Logical sizes read from `output_state`, whose `info` copies the whole
@@ -347,6 +358,7 @@ pub(super) struct State {
     pub(super) focus_grab_manager: Option<HyprlandFocusGrabManagerV1>,
     pub(super) viewporter: Option<WpViewporter>,
     pub(super) presentation: Option<WpPresentation>,
+    pub(super) presentation_clock: Option<u32>,
     pub(super) idle_notifier: Option<ExtIdleNotifierV1>,
     /// One notification per seat, with whether that seat is idle.
     pub(super) idle_notifications: HashMap<SeatId, (ExtIdleNotificationV1, bool)>,
@@ -986,6 +998,7 @@ impl State {
 
     pub(super) fn remove_surface(&mut self, surface_id: &str) -> Option<SurfaceEntry> {
         let entry = self.surfaces.remove(surface_id)?;
+        self.transfers.cancel(Some(surface_id));
         #[cfg(feature = "gpu")]
         let entry = {
             let mut entry = entry;

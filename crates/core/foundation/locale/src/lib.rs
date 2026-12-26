@@ -2384,10 +2384,11 @@ fn canonicalize_locale_tag(raw: &str) -> Result<String, LocaleError> {
 
 fn locale_parents(locale: &str) -> Vec<String> {
     let mut parts = locale.split('-').collect::<Vec<_>>();
+    let mut parents = Vec::new();
     if let Some(extension_index) = parts.iter().position(|part| part.len() == 1) {
         parts.truncate(extension_index);
+        parents.push(parts.join("-"));
     }
-    let mut parents = Vec::new();
     while parts.len() > 1 {
         parts.pop();
         parents.push(parts.join("-"));
@@ -2915,6 +2916,15 @@ mod tests {
 
         let rtl = LocaleSelection::try_new("ar-EG", "en", 1).unwrap();
         assert_eq!(rtl.direction(), LocaleDirection::Rtl);
+    }
+
+    #[test]
+    fn locale_extensions_keep_the_base_catalog_in_both_fallback_chains() {
+        let selection = LocaleSelection::try_new("en-GB-u-hc-h12", "sk-u-nu-latn", 1).unwrap();
+        assert_eq!(
+            selection.chain(),
+            &["en-GB-u-hc-h12", "en-GB", "en", "sk-u-nu-latn", "sk"]
+        );
     }
 
     #[test]

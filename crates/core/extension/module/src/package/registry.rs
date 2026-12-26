@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const REGISTRY_SCHEMA_VERSION: u32 = 1;
 pub const DEFAULT_REGISTRY: &str = "https://kolby11.github.io/mesh/index.json";
@@ -180,7 +181,10 @@ pub struct RegistryPlan {
 pub fn parse_registry_request(
     request: &str,
 ) -> Result<(String, Option<String>), ModuleManifestError> {
-    let (id, range) = match request.get(1..).and_then(|rest| rest.split_once('@')) {
+    let (id, range) = match request
+        .strip_prefix('@')
+        .and_then(|rest| rest.split_once('@'))
+    {
         Some((rest, range)) => (format!("@{rest}"), Some(range.to_string())),
         None => (request.to_string(), None),
     };
@@ -346,17 +350,58 @@ impl RegistryIndex {
             }));
         }
 
+        self.resolve_requests(
+            location,
+            &BTreeMap::from([(root, range.unwrap_or_else(|| "*".to_string()))]),
+            &installed,
+        )
+    }
+
+    /// Resolve all pinned updates from one index together, so shared new
+    /// dependencies satisfy every request. Other installed versions stay fixed.
+    pub fn plan_update_dependencies(
+        &self,
+        location: &str,
+        pins: &BTreeMap<String, String>,
+        installed: &[ModuleManifest],
+    ) -> Result<Vec<RegistryStep>, ModuleManifestError> {
+        if pins.is_empty() {
+            return Ok(Vec::new());
+        }
+        let installed = installed
+            .iter()
+            .filter(|manifest| !pins.contains_key(&manifest.name))
+            .map(|manifest| (manifest.name.as_str(), manifest))
+            .collect();
+        let plan = self.resolve_requests(location, pins, &installed)?;
+        Ok(plan
+            .steps
+            .into_iter()
+            .filter(|step| !pins.contains_key(&step.module_id))
+            .collect())
+    }
+
+    fn resolve_requests(
+        &self,
+        location: &str,
+        requests: &BTreeMap<String, String>,
+        installed: &BTreeMap<&str, &ModuleManifest>,
+    ) -> Result<RegistryPlan, ModuleManifestError> {
+        let fail = |message: String| ModuleManifestError::Validation(message);
+        let root = requests
+            .keys()
+            .next()
+            .ok_or_else(|| fail("empty registry request".into()))?;
         // Choosing a version can add requirements that rule out an earlier
         // choice, so choose again from all of them until nothing changes.
         let mut chosen: BTreeMap<String, (&str, &RegistryVersion)> = BTreeMap::new();
         for _ in 0..64 {
             let mut ranges: BTreeMap<&str, BTreeMap<&str, &str>> = BTreeMap::new();
-            ranges
-                .entry(&root)
-                .or_default()
-                .insert("you", range.as_deref().unwrap_or("*"));
-            let mut queue = vec![root.as_str()];
-            let mut seen = BTreeSet::from([root.as_str()]);
+            for (id, range) in requests {
+                ranges.entry(id).or_default().insert("you", range);
+            }
+            let mut queue = requests.keys().map(String::as_str).collect::<Vec<_>>();
+            let mut seen = queue.iter().copied().collect::<BTreeSet<_>>();
             while let Some(id) = queue.pop() {
                 let Some((_, version)) = chosen.get(id) else {
                     continue;
@@ -402,7 +447,7 @@ impl RegistryIndex {
                     )));
                 }
                 let package = self.packages.get(*id).ok_or_else(|| {
-                    fail(if *id == root {
+                    fail(if *id == root.as_str() {
                         format!("{id} is not in the registry")
                     } else {
                         format!("{id} is not in the registry ({})", demands())
@@ -428,7 +473,7 @@ impl RegistryIndex {
                     .all(|(id, (version, _))| chosen.get(id).is_some_and(|old| old.0 == *version));
             chosen = next;
             if settled {
-                return self.finish_plan(location, &root, &chosen, &installed);
+                return self.finish_plan(location, root, &chosen, installed);
             }
         }
         Err(fail(format!(
@@ -514,6 +559,7 @@ pub(super) fn is_core_interface(interface: &str) -> bool {
         interface,
         "mesh.auth-agent"
             | "mesh.automation"
+            | "mesh.capture"
             | "mesh.composition"
             | "mesh.debug"
             | "mesh.diagnostics"
@@ -570,7 +616,25 @@ impl Registry {
     /// that fails falls back to the last good copy under `cache_dir`: its
     /// versions are pinned, so an old index is incomplete but not wrong.
     pub fn load(location: &str, cache_dir: Option<&Path>) -> Result<Self, ModuleManifestError> {
+        Self::load_with_cancellation(location, cache_dir, None)
+    }
+
+    /// Like [`Self::load`], but a cancelled download interrupts curl and
+    /// returns an error even when a stale index is available.
+    pub fn load_with_cancellation(
+        location: &str,
+        cache_dir: Option<&Path>,
+        cancelled: Option<&AtomicBool>,
+    ) -> Result<Self, ModuleManifestError> {
         let fail = |message: String| ModuleManifestError::Validation(message);
+        let check = || {
+            if cancelled.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+                Err(fail("package operation cancelled".into()))
+            } else {
+                Ok(())
+            }
+        };
+        check()?;
         let local = location
             .strip_prefix("http://")
             .and_then(|rest| rest.split(['/', ':']).next())
@@ -582,7 +646,7 @@ impl Registry {
                 )));
             }
             let input =
-                std::fs::read_to_string(location).map_err(|source| ModuleManifestError::Io {
+                read_index(Path::new(location)).map_err(|source| ModuleManifestError::Io {
                     path: PathBuf::from(location),
                     source,
                 })?;
@@ -595,17 +659,14 @@ impl Registry {
         let cached = cache_dir.map(|directory| {
             directory.join(format!("{:x}.json", Sha256::digest(location.as_bytes())))
         });
-        let downloaded = download(location, if local { "=http" } else { "=https" })
+        let downloaded = download(location, if local { "=http" } else { "=https" }, cancelled)
             .and_then(|input| Ok((RegistryIndex::from_json(&input)?, input)));
+        check()?;
         match downloaded {
             Ok((index, input)) => {
                 if let Some(path) = cached
-                    && let Some(parent) = path.parent()
-                    && let Err(error) = std::fs::create_dir_all(parent).and_then(|()| {
-                        let pending = path.with_extension(format!("{}.new", std::process::id()));
-                        std::fs::write(&pending, input)?;
-                        std::fs::rename(&pending, &path)
-                    })
+                    && let Err(error) =
+                        super::profile::atomic_write_unlocked(&path, input.as_bytes())
                 {
                     tracing::warn!("could not cache the registry index: {error}");
                 }
@@ -617,7 +678,7 @@ impl Registry {
             }
             Err(error) => {
                 let copy = cached
-                    .and_then(|path| std::fs::read_to_string(path).ok())
+                    .and_then(|path| read_index(&path).ok())
                     .and_then(|input| RegistryIndex::from_json(&input).ok())
                     .ok_or_else(|| fail(error.to_string()))?;
                 Ok(Self {
@@ -639,21 +700,57 @@ pub fn registry_cache_dir() -> Option<PathBuf> {
     Some(cache.join("mesh/registry"))
 }
 
-fn download(url: &str, protocols: &str) -> Result<String, ModuleManifestError> {
+fn read_index(path: &Path) -> std::io::Result<String> {
+    use std::io::{Error, ErrorKind, Read};
+    let metadata = std::fs::metadata(path)?;
+    if !metadata.is_file() || metadata.len() > MAX_INDEX_BYTES {
+        return Err(Error::new(
+            ErrorKind::InvalidData,
+            "registry must be a regular file of at most 64 MiB",
+        ));
+    }
+    let mut input = String::new();
+    std::fs::File::open(path)?
+        .take(MAX_INDEX_BYTES + 1)
+        .read_to_string(&mut input)?;
+    if input.len() as u64 > MAX_INDEX_BYTES {
+        return Err(Error::new(
+            ErrorKind::InvalidData,
+            "registry exceeds 64 MiB",
+        ));
+    }
+    Ok(input)
+}
+
+fn download(
+    url: &str,
+    protocols: &str,
+    cancelled: Option<&AtomicBool>,
+) -> Result<String, ModuleManifestError> {
     let fail = |message: String| ModuleManifestError::Validation(message);
-    let output = std::process::Command::new("curl")
-        .args(["--fail", "--silent", "--show-error", "--location"])
-        .args(["--proto", protocols, "--proto-redir", protocols])
-        .args(["--connect-timeout", "10", "--max-time", "60"])
-        .args(["--max-filesize", &MAX_INDEX_BYTES.to_string()])
-        .args(["--compressed", "--url", url])
-        .output()
+    let mut curl = std::process::Command::new("curl");
+    curl.args([
+        "--disable",
+        "--globoff",
+        "--fail",
+        "--silent",
+        "--show-error",
+    ])
+    .args((protocols == "=https").then_some("--location"))
+    .args(["--proto", protocols, "--proto-redir", protocols])
+    .args(["--connect-timeout", "10", "--max-time", "60"])
+    .args(["--max-filesize", &MAX_INDEX_BYTES.to_string()])
+    .args(["--compressed", "--url", url]);
+    let output = super::fetch::output(&mut curl, cancelled, MAX_INDEX_BYTES as usize)
         .map_err(|error| fail(format!("cannot run curl to read the registry: {error}")))?;
     if !output.status.success() {
         return Err(fail(format!(
             "cannot read the registry {url}: {}",
             String::from_utf8_lossy(&output.stderr).trim()
         )));
+    }
+    if output.stdout.len() as u64 > MAX_INDEX_BYTES {
+        return Err(fail("registry exceeds 64 MiB".into()));
     }
     String::from_utf8(output.stdout)
         .map_err(|_| fail(format!("the registry {url} is not UTF-8 text")))
@@ -662,6 +759,37 @@ fn download(url: &str, protocols: &str) -> Result<String, ModuleManifestError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn updated_roots_resolve_one_shared_dependency_or_refuse() {
+        let mut registry = index(serde_json::json!({
+            "@me/a":{"versions":{"2.0.0":{"dependencies":{"@me/common":"^1"}}}},
+            "@me/b":{"versions":{"2.0.0":{"dependencies":{"@me/common":"<1.5"}}}},
+            "@me/common":{"versions":{"1.0.0":{},"1.6.0":{}}}
+        }));
+        let pins = BTreeMap::from([
+            ("@me/a".to_string(), "2.0.0".to_string()),
+            ("@me/b".to_string(), "2.0.0".to_string()),
+        ]);
+        let steps = registry
+            .plan_update_dependencies("index", &pins, &[])
+            .unwrap();
+        assert_eq!(steps.len(), 1);
+        assert_eq!(steps[0].module_id, "@me/common");
+        assert_eq!(steps[0].version, "1.0.0");
+        registry
+            .packages
+            .get_mut("@me/common")
+            .unwrap()
+            .versions
+            .remove("1.0.0");
+        assert!(
+            registry
+                .plan_update_dependencies("index", &pins, &[])
+                .is_err()
+        );
+        assert!(parse_registry_request("xme/a@1").is_err());
+    }
 
     fn index(packages: serde_json::Value) -> RegistryIndex {
         let mut packages = packages;

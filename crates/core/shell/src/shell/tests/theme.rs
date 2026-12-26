@@ -1437,6 +1437,15 @@ fn publishing_a_theme_service_method_names_the_proxy_call() {
 
 #[test]
 fn user_part_stylesheet_reloads_atomically_from_profile_preferences() {
+    check_part_stylesheet_reload(true);
+}
+
+#[test]
+fn user_part_stylesheet_reloads_atomically_without_installed_themes() {
+    check_part_stylesheet_reload(false);
+}
+
+fn check_part_stylesheet_reload(with_pack: bool) {
     let _env_lock = settings_env_lock();
     let dir = tempfile::tempdir().unwrap();
     let settings_path = dir.path().join("settings.json");
@@ -1462,9 +1471,15 @@ fn user_part_stylesheet_reloads_atomically_from_profile_preferences() {
     let _settings_path = EnvGuard::set("MESH_SETTINGS_PATH", &settings_path);
     let _graph_path = EnvGuard::set("MESH_MODULE_GRAPH_PATH", &graph_path);
     let mut shell = Shell::new();
-    let graph = graph_with_theme_source(dir.path(), "parts", "theme.css");
+    let graph = if with_pack {
+        graph_with_theme_source(dir.path(), "parts", "theme.css")
+    } else {
+        graph_from_json(
+            r#"{"schemaVersion":1,"modulesDir":"modules","modules":{}}"#,
+            Vec::new(),
+        )
+    };
     let prepared = crate::shell::prepare_theme_state_for_graph(&shell.settings, &graph)
-        .unwrap()
         .unwrap();
     assert_eq!(prepared.engine.active().user_stylesheet().len(), 1);
     shell.theme = prepared.engine;
@@ -1747,7 +1762,6 @@ fn theme_context_setting_writes_the_root_set_and_folds_token_layers() {
     let prepare = |settings: &mesh_core_config::ShellSettings| {
         crate::shell::prepare_theme_state_for_graph(settings, &graph)
             .unwrap()
-            .unwrap()
             .engine
             .active()
             .clone()
@@ -1774,11 +1788,9 @@ fn theme_candidate_can_be_prepared_on_a_worker() {
     let mut settings = mesh_core_config::ShellSettings::default();
     settings.theme.active = "@mesh/test-theme:worker".into();
     let expected = crate::shell::prepare_theme_state_for_graph(&settings, &graph)
-        .unwrap()
         .unwrap();
     let actual = std::thread::spawn(move || {
         crate::shell::prepare_theme_state_for_graph(&settings, &graph)
-            .unwrap()
             .unwrap()
     })
     .join()

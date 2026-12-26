@@ -35,6 +35,8 @@ if program.name == "cargo":
     for manifest in root.glob("crates/**/Cargo.toml"):
         names[next(line.split('"')[1] for line in manifest.read_text().splitlines() if line.startswith("name = "))] = manifest
     packages = [argument.split("=", 1)[1] for argument in arguments if argument.startswith("--package=")]
+    if "-p" in arguments:
+        packages.append(arguments[arguments.index("-p") + 1])
     targets = [(package, "lib", package.replace("-", "_")) for package in packages]
     targets += [("mesh-core-render", "test", arguments[index + 1])
                 for index, argument in enumerate(arguments) if argument == "--test"]
@@ -48,6 +50,8 @@ if program.name == "cargo":
         print(json.dumps(artifact))
         print(json.dumps({**artifact, "profile": {"test": False}, "executable": None}))
     print(json.dumps({"reason": "build-finished", "success": case != "build-failure"}))
+    if case == "invalid-cargo-output":
+        print("{broken")
     sys.exit(case == "build-failure")
 
 names = {
@@ -62,6 +66,8 @@ names = {
 }
 if case == "test-failure":
     sys.exit(1)
+if "watcher_idle_wait_profile" in arguments:
+    print("MESH_PERF metric=sample_speedup value=1.5 median_ns=312")
 for argument in arguments:
     for metric, value in names.get(argument, []):
         if metric == "hover_p90_ms":
@@ -72,10 +78,15 @@ for argument in arguments:
             if case == "invalid":
                 value = "NaN"
         line = f"MESH_PERF metric=d9_{metric} value={value}"
+        if metric == "hover_p90_ms" and case == "wrong-key":
+            line = line.replace("value=", "samples=")
+        if metric == "hover_p90_ms" and case == "invalid-suffix":
+            line += "=junk"
         print(("test workload ... " if case == "harness-prefix" else "") + line)
         if case == "duplicate" and metric == "hover_p90_ms":
             print(line)
-missing = {"missing-benchmark": "watcher_idle_wait_profile", "missing-test": "scene_cache_"}.get(case)
+missing = {"missing-live": "live_glass_replay", "missing-benchmark": "watcher_idle_wait_profile", "missing-test": "scene_cache_",
+           "missing-workload": "d9_navigation_updates"}.get(case)
 print(f"test result: ok. {0 if missing in arguments else 1} passed; 0 failed;")
 '''
 
@@ -124,10 +135,55 @@ class WorkloadGates(unittest.TestCase):
     def test_missing_budget_fails(self):
         self.assertNotEqual(self.run_gate(baseline="# no budgets\n").returncode, 0)
 
+    def test_invalid_budget_rows_cannot_weaken_a_gate(self):
+        baseline = (ROOT / "config/performance-baseline.tsv").read_text()
+        row = next(line for line in baseline.splitlines() if line.startswith("d9_hover_p90_ms "))
+        for bad in ["upper 16.667 NaN", "upper 16.667", "upper 16.667 0 extra",
+                    "upper 16.667 0\nd9_hover_p90_ms upper 9000 0", "upper 1x 0",
+                    "upper " + "9" * 320 + " 0", "lower 5 0", "upper 10 -1"]:
+            with self.subTest(row=bad):
+                result = self.run_gate(baseline=baseline.replace(row, "d9_hover_p90_ms " + bad))
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn("d9_hover_p90_ms", result.stderr)
+
+    def test_value_must_be_named_and_well_formed(self):
+        for case in ["wrong-key", "invalid-suffix"]:
+            with self.subTest(case=case):
+                result = self.run_gate(case)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn("invalid value for d9_hover_p90_ms", result.stderr)
+
+    def test_measurements_do_not_replace_a_successful_workload_run(self):
+        result = self.run_gate("missing-workload")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no test ran for: d9_navigation_updates", result.stderr)
+
+    def test_malformed_cargo_output_is_a_build_failure(self):
+        result = self.run_gate("invalid-cargo-output")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("failed: build_test_binaries", result.stderr)
+
 
 class FullGate(unittest.TestCase):
     def run_gate(self, case):
         return run_performance_gate(case=case)[0]
+
+    def test_lower_tolerance_boundary_includes_the_limit(self):
+        baseline = "\n".join(line for line in (ROOT / "config/performance-baseline.tsv").read_text().splitlines()
+                             if line.startswith("d9_"))
+        for tolerance, status in [(25, 0), (24, 1)]:
+            with self.subTest(tolerance=tolerance):
+                result, _ = run_performance_gate(baseline=baseline + f"\nsample_speedup lower 2 {tolerance}\n")
+                self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+                self.assertIn("1.500 >=", result.stdout)
+
+    def test_live_replay_checks_count_and_filter(self):
+        result, calls = run_performance_gate("--live", MESH_LIVE_RUNS="0")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(calls, [])
+        result, _ = run_performance_gate("--live", case="missing-live", MESH_LIVE_RUNS="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no test ran for: live_glass_replay", result.stderr)
 
     def test_one_build_serves_every_gate(self):
         for arguments in [(), ("--workloads-only",)]:

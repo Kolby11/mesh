@@ -531,6 +531,8 @@ pub struct WidgetCompositionMetadata {
 pub struct OpenMotion {
     origin: [u32; 2],
     scale: u32,
+    scale_y: u32,
+    offset: [u32; 2],
     opacity: u32,
 }
 
@@ -540,8 +542,42 @@ impl OpenMotion {
         Self {
             origin: [origin.0.to_bits(), origin.1.to_bits()],
             scale: scale.to_bits(),
+            scale_y: scale.to_bits(),
+            offset: [0; 2],
             opacity: opacity.clamp(0.0, 1.0).to_bits(),
         }
+    }
+
+    /// Map the destination box to the interpolated source rectangle. Its
+    /// contents follow the same transform without another layout pass.
+    pub fn between(source: LayoutRect, destination: LayoutRect, progress: f32) -> Self {
+        let remaining = 1.0 - progress.clamp(0.0, 1.0);
+        let ratio = |a: f32, b: f32| {
+            if b > 0.0 {
+                1.0 + (a / b - 1.0) * remaining
+            } else {
+                1.0
+            }
+        };
+        Self {
+            scale_y: ratio(source.height, destination.height).to_bits(),
+            offset: [
+                ((source.x - destination.x) * remaining).to_bits(),
+                ((source.y - destination.y) * remaining).to_bits(),
+            ],
+            ..Self::new((0.0, 0.0), ratio(source.width, destination.width), 1.0)
+        }
+    }
+
+    pub fn offset(&self) -> (f32, f32) {
+        (
+            f32::from_bits(self.offset[0]),
+            f32::from_bits(self.offset[1]),
+        )
+    }
+
+    pub fn scale_y(&self) -> f32 {
+        f32::from_bits(self.scale_y)
     }
 
     pub fn origin(&self) -> (f32, f32) {
@@ -578,6 +614,9 @@ pub struct WidgetNode {
     /// same coordinates as `layout`. `None` paints `layout`. Hit testing,
     /// focus and semantics always use `layout`.
     pub paint_geometry: Option<LayoutRect>,
+    /// A rigidly moving subtree keeps its descendants in final coordinates
+    /// and applies this node's animated displacement to their paint space.
+    pub translate_paint_children: bool,
     pub children: SharedWidgetChildren,
     pub accessibility: AccessibilityInfo,
     pub state: NodeState,
@@ -723,6 +762,17 @@ impl WidgetNode {
         self.paint_geometry.unwrap_or(self.layout)
     }
 
+    /// Offset inherited by children in the painted coordinate space only.
+    pub fn child_paint_offset(&self) -> (f32, f32) {
+        if self.translate_paint_children
+            && let Some(rect) = self.paint_geometry
+        {
+            (rect.x - self.layout.x, rect.y - self.layout.y)
+        } else {
+            (0.0, 0.0)
+        }
+    }
+
     /// Resolve the authored trigger reference of an inline or lowered popover.
     pub fn popover_anchor_reference(&self) -> Option<&str> {
         let source = self
@@ -779,6 +829,7 @@ impl WidgetNode {
             computed_style: ComputedStyle::default(),
             layout: LayoutRect::default(),
             paint_geometry: None,
+            translate_paint_children: false,
             children: SharedWidgetChildren::new(),
             accessibility: AccessibilityInfo::default(),
             state: NodeState::default(),
@@ -1283,6 +1334,7 @@ mod tests {
             computed_style: node.computed_style.clone(),
             layout: node.layout,
             paint_geometry: node.paint_geometry,
+            translate_paint_children: node.translate_paint_children,
             children: node.children.iter().map(legacy_deep_clone).collect(),
             accessibility: node.accessibility.clone(),
             state: node.state,

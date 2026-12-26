@@ -133,6 +133,48 @@ fn mask_image_fades_the_subtree_and_masks_out_paint_past_the_box() {
             let across = full_paint(&scene, factor, gpu);
             assert!(at(&across, 11.0, 60.0).r < 32);
             assert!(at(&across, 49.0, 60.0).r > 220);
+
+            scene.children[0].computed_style.mask_image =
+                mask("radial-gradient(circle at 50% 50%, black 6px, transparent 12px)");
+            let radial = full_paint(&scene, factor, gpu);
+            assert_eq!(at(&radial, 30.0, 60.0), Color::WHITE);
+            assert_eq!(at(&radial, 45.0, 60.0), blue);
+
+            scene.children[0].computed_style.mask_image =
+                mask("radial-gradient(ellipse farthest-corner, black, transparent)");
+            let ellipse = full_paint(&scene, factor, gpu);
+            let edge = at(&ellipse, 49.0, 60.0);
+            assert!((68..=92).contains(&edge.r), "gpu={gpu}: {edge:?}");
+            assert!(at(&ellipse, 49.0, 109.0).r < 16);
+        }
+    }
+}
+
+#[test]
+fn mask_image_sparse_repaint_keeps_the_gradient_origin_and_clean_gap() {
+    let mut scene = masked_scene();
+    scene.children[0].computed_style.mask_image =
+        mask("radial-gradient(ellipse at 30% 60%, black -15%, transparent 120%)");
+    let expected = full_paint(&scene, 1.0, false);
+    let clips = [(10, 10, 11, 12), (31, 84, 16, 16)];
+    let damages = clips.map(|(x, y, width, height)| DamageRect { x, y, width, height });
+    let mut list = RetainedDisplayList::default();
+    list.update(&scene, 60, 120, true, true);
+    let selected = list.select_paint_commands_for_rects(
+        &damages, DisplayListRepaintPolicy::MinimalDamage,
+    );
+    let mut repeated = PixelBuffer::new(60, 120);
+    let mut batched = PixelBuffer::new(60, 120);
+    paint_regions_repeated(&selected, &mut repeated, &clips);
+    paint_regions_batched(&selected, &mut batched, &clips);
+    assert_eq!(pixel(&batched, 30, 60), Color::TRANSPARENT);
+    for (x, y, width, height) in clips {
+        for row in y..y + height {
+            for col in x..x + width {
+                let full = pixel(&expected, col, row);
+                assert_eq!(pixel(&batched, col, row), full);
+                assert_eq!(pixel(&repeated, col, row), full);
+            }
         }
     }
 }

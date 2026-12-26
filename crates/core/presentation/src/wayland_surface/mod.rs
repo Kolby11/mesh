@@ -11,6 +11,8 @@ mod outside_dismissal;
 mod popup;
 mod session_lock;
 mod state;
+mod transfer;
+pub use transfer::{DragAction, DragEvent};
 
 pub use backend::{
     ContentExtent, LayerSurfaceSizePolicy, LayerWireExtent, LayerWireSize, SurfaceConfig,

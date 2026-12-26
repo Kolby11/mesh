@@ -701,3 +701,68 @@ end
         "refs report CSS px"
     );
 }
+
+#[test]
+fn desktop_transfer_checks_the_owner_again_at_delivery() {
+    use mesh_core_capability::CapabilityPolicy;
+    use mesh_core_frontend_shell_adapter::TransferPoint;
+    use mesh_core_wayland::Transfer;
+    use std::sync::Arc;
+
+    let mut component = super::primitives::host(
+        r#"<button drag-text="send" drag-icon={icon} drop-type="text" ondrop={receive}>Test</button>"#,
+        "icon = 'document-send'\nmessage = ''\nfunction receive(event) message = event.text end",
+    );
+    let point = TransferPoint {
+        child: None,
+        x: 12.,
+        y: 12.,
+    };
+    assert!(component.drag_source(point).is_none());
+    assert!(component.drop_target(point).is_none());
+    let owner = "@test/reactive-surface";
+    let permissions = vec![
+        "shell.drag.send".to_owned(),
+        "shell.drag.receive".to_owned(),
+    ];
+    let grants = CapabilityPolicy::from_approvals([(owner.to_owned(), permissions.clone())])
+        .resolve(owner, &permissions, &[])
+        .unwrap();
+    component = component
+        .with_effective_capabilities(Arc::new(HashMap::from([(owner.to_owned(), grants)])));
+    let source = component.drag_source(point).unwrap();
+    assert_eq!(source.data, Transfer::Text("send".into()));
+    let icon = source.icon.unwrap();
+    assert_eq!(icon.name, "document-send");
+    assert_eq!(icon.module_id, owner);
+    let target = component.drop_target(point).unwrap();
+    let mut stale = target.clone();
+    stale.generation += 1;
+    assert!(
+        component
+            .handle_drop(point, &stale, Transfer::Text("old".into()))
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        component
+            .handle_drop(point, &target, Transfer::Files(vec!["file:///a".into()]))
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        component
+            .handle_drop(point, &target, Transfer::Text("first".into()))
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(runtime_value(&component, "message"), Some("first".into()));
+    component = component.with_effective_capabilities(Arc::new(HashMap::new()));
+    assert!(
+        component
+            .handle_drop(point, &target, Transfer::Text("stale".into()))
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(runtime_value(&component, "message"), Some("first".into()));
+}

@@ -13,6 +13,7 @@ pub(super) struct ProfileSummaries {
     /// stands for content.
     manifests: Vec<Arc<ModuleManifest>>,
     entries: HashMap<String, Entry>,
+    shared_placement: serde_json::Value,
     #[cfg(test)]
     pub(super) resolved: usize,
 }
@@ -24,6 +25,7 @@ struct Entry {
 }
 
 pub(super) struct ProfileSummary {
+    pub(super) roots: Vec<serde_json::Value>,
     pub(super) composition: Option<String>,
     /// The theme the profile's own settings pin.
     pub(super) theme: Option<String>,
@@ -57,7 +59,21 @@ impl ProfileSummaries {
         paths: &ProfilePaths,
         profiles: &[String],
         graph: &InstalledModuleGraph,
+        shared: &mesh_core_config::SettingsStore,
     ) {
+        // Only placement can invalidate a preview. Changes to fonts or other
+        // settings should not require resolving every profile again.
+        let mut placement =
+            serde_json::json!({"shell": {"layout": shared.namespace("shell")["layout"]}});
+        for id in shared.namespace_names().filter(|key| key.starts_with('@')) {
+            if let Some(surface) = shared.namespace(id).get("surface") {
+                placement[id] = serde_json::json!({"surface": surface});
+            }
+        }
+        if self.shared_placement != placement {
+            self.entries.clear();
+            self.shared_placement = placement;
+        }
         let modules = graph.modules();
         let unchanged = self.manifests.len() == modules.len()
             && self
@@ -94,7 +110,7 @@ impl ProfileSummaries {
                 .load(id)
                 .and_then(|profile| super::discovery::resolve_profile(&profile, graph))
                 .ok()
-                .map(ProfileSummary::of);
+                .map(|profile| ProfileSummary::of(profile, shared, graph));
             self.entries.insert(id.clone(), Entry { file, summary });
         }
     }
@@ -105,8 +121,22 @@ impl ProfileSummaries {
 }
 
 impl ProfileSummary {
-    fn of(profile: ShellProfile) -> Self {
+    fn of(
+        profile: ShellProfile,
+        shared: &mesh_core_config::SettingsStore,
+        graph: &InstalledModuleGraph,
+    ) -> Self {
+        let settings =
+            mesh_core_module::package::effective_profile_settings(shared.clone(), Some(&profile))
+                .unwrap_or_else(|_| shared.clone());
+        let roots = profile
+            .roots
+            .iter()
+            .filter(|(_, root)| root.is_active())
+            .map(|(id, root)| describe_root(&profile, &settings, graph, id, root))
+            .collect();
         Self {
+            roots,
             theme: profile
                 .settings
                 .get(mesh_core_config::SHELL_NAMESPACE)
@@ -116,4 +146,56 @@ impl ProfileSummary {
             recommended_theme: profile.resources.theme,
         }
     }
+}
+
+pub(super) fn describe_root(
+    profile: &ShellProfile,
+    settings: &mesh_core_config::SettingsStore,
+    graph: &InstalledModuleGraph,
+    root_instance: &str,
+    root: &mesh_core_module::package::ProfileRootInstance,
+) -> serde_json::Value {
+    let designed = profile
+        .layout
+        .roots
+        .iter()
+        .find(|designed| designed.id == root_instance);
+    // A hand-built profile has no composition design. Resolve its own
+    // placement against the module defaults without applying a layout preset.
+    let module = graph.module(&root.module).map(|node| &node.manifest.mesh);
+    let surface = module.and_then(|mesh| mesh.surface_layout.as_ref().or(mesh.surface.as_ref()));
+    let defaults = root.surface.as_ref();
+    let namespace = settings.namespace(root_instance);
+    let placed = &namespace["surface"];
+    let role = root
+        .role
+        .or_else(|| surface.and_then(|surface| surface.shell_role));
+    let protocol_role = placed["role"]
+        .as_str()
+        .or_else(|| defaults.and_then(|surface| surface.role.as_deref()))
+        .or_else(|| surface.and_then(|surface| surface.role.as_deref()))
+        .and_then(mesh_core_module::manifest::canonical_surface_role)
+        .unwrap_or("layer");
+    let designed_anchor = designed.and_then(|root| root.anchor);
+    let anchor = (root.is_active() && protocol_role == "layer").then(|| {
+        placed["anchor"]
+            .as_str()
+            .or_else(|| defaults.and_then(|surface| surface.anchor.as_deref()))
+            .and_then(mesh_core_module::manifest::canonical_surface_edge)
+            .or(designed_anchor)
+            .or_else(|| {
+                surface
+                    .and_then(|surface| surface.anchor.as_deref())
+                    .and_then(mesh_core_module::manifest::canonical_surface_edge)
+            })
+            .unwrap_or("top")
+    });
+    serde_json::json!({
+        "instance": root_instance,
+        "module": root.module,
+        "active": root.is_active(),
+        "role": role.map(|role| role.as_str()),
+        "anchor": anchor,
+        "designed_anchor": designed_anchor,
+    })
 }

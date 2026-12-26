@@ -1675,6 +1675,43 @@ fn move_slider_pointer(component: &mut FrontendSurfaceComponent, x: f32) {
 }
 
 #[test]
+fn slider_focus_ring_follows_keyboard_and_clears_on_pointer_drag() {
+    let mut component = settled_slider(40, "slider:focus-visible::thumb { outline: 2px solid red; }");
+    let key = |component: &mut FrontendSurfaceComponent, key: &str| {
+        component
+            .handle_input(
+                &default_theme(),
+                240,
+                80,
+                ComponentInput::KeyPressed {
+                    key: key.into(),
+                    modifiers: KeyModifiers::default(),
+                },
+            )
+            .unwrap();
+    };
+    let check = |component: &mut FrontendSurfaceComponent, visible: bool| {
+        paint_slider(component);
+        let slider = first_node_by_tag(component.last_tree.as_ref().unwrap(), "slider").unwrap();
+        assert!(slider.state.contains(NodeState::FOCUSED));
+        assert_eq!(slider.state.contains(NodeState::FOCUS_VISIBLE), visible);
+        let thumb = slider_part(component, mesh_core_elements::ControlPart::SliderThumb);
+        assert_eq!(thumb.computed_style.outline.extent() > 0.0, visible);
+    };
+
+    key(&mut component, "Tab");
+    check(&mut component, true);
+    press_slider(&mut component, 80.0, true);
+    check(&mut component, false);
+    move_slider_pointer(&mut component, 140.0);
+    check(&mut component, false);
+    press_slider(&mut component, 140.0, false);
+    check(&mut component, false);
+    key(&mut component, "ArrowRight");
+    check(&mut component, true);
+}
+
+#[test]
 fn slider_keyboard_value_changes_glide_then_settle() {
     let mut component = settled_slider(40, "");
     assert_eq!(slider_anchor_x(&component), (80.0, 80.0));

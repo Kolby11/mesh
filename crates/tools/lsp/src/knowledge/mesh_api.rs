@@ -30,7 +30,76 @@ pub const REACTIVE_GLOBALS: &[(&str, &str, &str)] = &[
 
 pub const DEMAND_DESCRIPTION: &str = "For providers declaring `demand: \"consumers\"`, close sources when active becomes false. When active becomes true, core requests an immediate poll. Check `mesh.service.has_consumers()` in `start(self)` for the initial value.";
 
+pub static SCRIPT_LIBRARY_ENTRIES: &[MeshApiEntry] = &[
+    MeshApiEntry {
+        path: "task.job",
+        signature: "task.job(fn: (report, ...) -> T, ...): Job<T>",
+        description: "Start on the next dispatch. Call report(fraction, message?) with progress from 0 to 1. job:poll() returns status, done, progress, message, result and error. job:cancel() drops future resumptions.",
+        backend_only: false,
+    },
+    MeshApiEntry {
+        path: "task.delay",
+        signature: "task.delay(ms: number, fn: () -> ()): Task",
+        description: "Run once after the delay. A task handle exposes :pending(), :cancelled() and :cancel().",
+        backend_only: false,
+    },
+    MeshApiEntry {
+        path: "task.spawn",
+        signature: "task.spawn(fn, ...): Task?",
+        description: "Run immediately until return or suspension. Returns a task handle only while suspended.",
+        backend_only: false,
+    },
+    MeshApiEntry {
+        path: "task.sleep",
+        signature: "task.sleep(ms: number)",
+        description: "Suspend the current coroutine. Even a zero delay resumes on a later dispatch.",
+        backend_only: false,
+    },
+    MeshApiEntry {
+        path: "task.cancel",
+        signature: "task.cancel(handle: Task?): boolean",
+        description: "Cancel future resumptions of a pending task owned by this script.",
+        backend_only: false,
+    },
+    MeshApiEntry {
+        path: "task.every",
+        signature: "task.every(ms: number, fn, options?): Task",
+        description: "Repeat a synchronous callback every 16 ms or longer. The optional align field accepts second or minute.",
+        backend_only: false,
+    },
+    MeshApiEntry {
+        path: "module.event",
+        signature: "module.event(name: string, schema: {[string]: string}): Event",
+        description: "Declare a typed local module.events.Name channel before first use. Subscribe with :on(fn) and publish with :fire(payload).",
+        backend_only: false,
+    },
+];
+
+pub fn script_library_entries(provider: bool) -> impl Iterator<Item = &'static MeshApiEntry> {
+    SCRIPT_LIBRARY_ENTRIES.iter().filter(move |entry| {
+        !provider || (entry.path.starts_with("task.") && entry.path != "task.every")
+    })
+}
+
 pub static MESH_API_ENTRIES: &[MeshApiEntry] = &[
+    MeshApiEntry {
+        path: "collection",
+        signature: "mesh.collection(initial: {T}?): Collection<T>",
+        description: "Reactive list. Read immutable snapshots with :values() inside computed or effect. Update with :append(item), :remove(index), :move(from, to), :replace(items) or :edit(fn).",
+        backend_only: false,
+    },
+    MeshApiEntry {
+        path: "processes",
+        signature: "mesh.processes(name: string): {pids: {number}, truncated: boolean} | false",
+        description: "Asynchronously list same-user PIDs for an exact executable basename. Requires process.observe:<name>.",
+        backend_only: true,
+    },
+    MeshApiEntry {
+        path: "watch_process",
+        signature: "mesh.watch_process(name: string, pid: number): Stream | false",
+        description: "Watch one same-user process by pidfd. The stream emits an exited line when the process ends. Requires process.observe:<name>.",
+        backend_only: true,
+    },
     MeshApiEntry {
         path: "json.decode",
         signature: "mesh.json.decode(source: string) -> any",

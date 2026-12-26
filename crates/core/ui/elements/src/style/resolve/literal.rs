@@ -125,6 +125,7 @@ literal_properties! { raw, style, value;
         "end" | "flex-end" => JustifyContent::End,
         "space-between" => JustifyContent::SpaceBetween,
         "space-around" => JustifyContent::SpaceAround,
+        "space-evenly" => JustifyContent::SpaceEvenly,
         _ => JustifyContent::Start,
     }) => style.justify_content = value;
     AlignItemsValue(AlignItems): "align-items" => Some(match raw {
@@ -179,13 +180,6 @@ impl LiteralCache {
     #[cfg(test)]
     pub(super) fn is_static(&self) -> bool {
         matches!(self, Self::Static(_))
-    }
-
-    #[cfg(test)]
-    pub(super) fn clear_theme(&self) {
-        if let Self::Dynamic(cache) = self {
-            *cache.lock().unwrap() = None;
-        }
     }
 }
 

@@ -36,6 +36,24 @@ pub fn complete(
             }]
         }
         ScriptContext::MeshApi { prefix } => complete_mesh_api(&prefix, doc, registry),
+        ScriptContext::ScriptLibrary { path } => {
+            crate::knowledge::mesh_api::script_library_entries(doc.is_provider())
+                .filter(|entry| entry.path.starts_with(&path))
+                .map(|entry| {
+                    let label = entry.path.rsplit('.').next().unwrap();
+                    let (snippet, format) = call_snippet(entry.path, label);
+                    CompletionItem {
+                        label: label.to_owned(),
+                        kind: Some(CompletionItemKind::FUNCTION),
+                        detail: Some(entry.signature.to_owned()),
+                        documentation: Some(Documentation::String(entry.description.to_owned())),
+                        insert_text: Some(snippet),
+                        insert_text_format: Some(format),
+                        ..Default::default()
+                    }
+                })
+                .collect()
+        }
         _ if doc.is_provider() => vec![],
         ScriptContext::Refs { prefix } => complete_refs(&prefix, doc),
         ScriptContext::RefMember { ref_name, prefix } => {
@@ -107,6 +125,16 @@ fn complete_mesh_api(
 /// The snippet is appended after `remaining` (the part the user hasn't typed yet).
 /// e.g. path="state.set", params=`("$1", $2)` → insert "state.set(\"$1\", $2)"
 static CALL_PARAMS: &[(&str, &str)] = &[
+    ("collection", "({$1})"),
+    ("processes", "(\"$1\")"),
+    ("watch_process", "(\"$1\", $2)"),
+    ("task.job", "(function(report)\n    $0\nend)"),
+    ("task.delay", "($1, function()\n    $0\nend)"),
+    ("task.every", "($1, function()\n    $0\nend)"),
+    ("task.spawn", "(function()\n    $0\nend)"),
+    ("task.sleep", "($1)"),
+    ("task.cancel", "($1)"),
+    ("module.event", "(\"$1\", {$2})"),
     ("state.set", "(\"$1\", $2)"),
     ("state.get", "(\"$1\")"),
     ("service.bind", "(\"$1\", \"$2\")"),
@@ -1065,6 +1093,27 @@ pub(crate) fn element_ref_markdown(doc: &Document, ref_name: &str) -> Option<Str
 #[cfg(test)]
 mod contract_completion_tests {
     use super::*;
+
+    #[test]
+    fn script_libraries_respect_frontend_and_provider_scope() {
+        let registry = ModuleRegistry::empty();
+        for (file, provider) in [("main.luau", true), ("test.mesh", false)] {
+            let doc = Document::new(
+                tower_lsp::lsp_types::Url::parse(&format!("file:///{file}")).unwrap(),
+                String::new(),
+            );
+            let offers = |path: &str, label: &str| {
+                let context = crate::util::script_context_at(path, path.len());
+                complete(context, &doc, &registry).iter().any(|item| item.label == label)
+            };
+            assert!(offers("task.j", "job"));
+            assert_eq!(offers("task.", "every"), !provider);
+            assert_eq!(offers("module.", "event"), !provider);
+            assert_eq!(offers("mesh.", "collection"), !provider);
+            assert_eq!(offers("mesh.", "watch_process"), provider);
+            assert_eq!(offers("mesh.", "processes"), provider);
+        }
+    }
 
     #[test]
     fn absent_contract_does_not_offer_service_members() {

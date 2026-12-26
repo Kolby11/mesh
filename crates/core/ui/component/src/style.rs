@@ -253,7 +253,7 @@ fn parse_cubic_bezier(value: &str) -> Option<TransitionEasing> {
         .map(|part| part.trim().parse::<f32>())
         .collect::<Result<Vec<_>, _>>()
         .ok()?;
-    if parts.len() != 4 {
+    if parts.len() != 4 || parts.iter().any(|part| !part.is_finite()) {
         return None;
     }
     Some(TransitionEasing::CubicBezier(
@@ -365,8 +365,24 @@ pub fn is_transition_safe_keyframe_property(property: &str) -> bool {
 }
 
 #[cfg(test)]
-mod spring_easing_tests {
+mod easing_tests {
     use super::*;
+
+    #[test]
+    fn cubic_bezier_rejects_nonfinite_coordinates_and_allows_overshoot() {
+        for invalid in [
+            "cubic-bezier(NaN, 0, 1, 1)",
+            "cubic-bezier(0, 1e99, 1, 1)",
+            "cubic-bezier(0, 0, -inf, 1)",
+            "cubic-bezier(0, 0, 1, NaN)",
+        ] {
+            assert_eq!(parse_easing(invalid), None, "{invalid}");
+        }
+        assert_eq!(
+            parse_easing("cubic-bezier(0, -1, 1, 2)"),
+            Some(TransitionEasing::CubicBezier(0.0, -1.0, 1.0, 2.0))
+        );
+    }
 
     #[test]
     fn spring_parses_with_an_optional_mass_and_rejects_non_positive_terms() {

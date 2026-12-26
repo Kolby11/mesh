@@ -881,6 +881,7 @@ pub struct FrontendSurfaceComponent {
     /// components use their own entry rather than inheriting the host's
     /// capabilities.
     effective_capabilities: Arc<HashMap<String, EffectiveCapabilities>>,
+    has_drag_source: bool,
     #[cfg(any(test, feature = "test-support"))]
     /// Direct component fixtures opt into this compatibility adapter because
     /// they do not run through shell graph resolution. Production instances
@@ -1584,7 +1585,7 @@ struct EmbeddedFrontendRuntime {
     /// component inside it.
     package_id: String,
     unpatchable_template_expressions: HashSet<String>,
-    component_prop_binding_counts: HashMap<String, usize>,
+    structural_readers: HashMap<String, mesh_core_frontend::StructuralReaders>,
     /// Source ownership for diagnostics emitted after the component has been
     /// compiled. Embedded runtimes may belong to a different file than the
     /// surface's primary module.
@@ -1682,6 +1683,7 @@ impl FrontendSurfaceComponent {
             frontend_catalog_handle,
             frontend_catalog_version: frontend_catalog_state.version,
             effective_capabilities: Arc::new(HashMap::new()),
+            has_drag_source: false,
             #[cfg(any(test, feature = "test-support"))]
             test_capability_fallback: false,
             #[cfg(any(test, feature = "test-support"))]
@@ -2032,6 +2034,9 @@ impl FrontendSurfaceComponent {
         mut self,
         effective_capabilities: Arc<HashMap<String, EffectiveCapabilities>>,
     ) -> Self {
+        self.has_drag_source = effective_capabilities
+            .values()
+            .any(|grants| grants.granted_ids().any(|id| id == "shell.drag.send"));
         self.effective_capabilities = effective_capabilities;
         #[cfg(any(test, feature = "test-support"))]
         {

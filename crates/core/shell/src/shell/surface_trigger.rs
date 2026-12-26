@@ -12,6 +12,7 @@ pub(in crate::shell) struct SurfaceTrigger {
     output_size: (f32, f32),
     /// Bounds on that output, in logical pixels.
     bounds: LayoutRect,
+    motion_key: Option<String>,
 }
 
 impl Shell {
@@ -46,6 +47,9 @@ impl Shell {
     pub(in crate::shell) fn place_surface_trigger(&mut self, surface_id: &str) {
         let trigger = self.trigger_in_surface(surface_id);
         if let Some(index) = self.component_index_for_surface(surface_id) {
+            let key =
+                trigger.and_then(|_| self.surface_triggers.get(surface_id)?.motion_key.as_deref());
+            self.components[index].component.set_trigger_motion_key(key);
             self.components[index].component.set_open_trigger(trigger);
         }
     }
@@ -60,6 +64,10 @@ impl Shell {
         Some(SurfaceTrigger {
             output,
             output_size,
+            motion_key: self.components[index]
+                .component
+                .activated_motion_key()
+                .map(str::to_owned),
             bounds: LayoutRect {
                 x: bounds.x + x,
                 y: bounds.y + y,

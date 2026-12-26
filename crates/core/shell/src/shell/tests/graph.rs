@@ -1770,6 +1770,11 @@ fn live_reconcile_reads_the_graph_on_a_worker_and_activates_the_result() {
     assert_eq!(details["first"]["composition"], "@test/first-shell");
     assert_eq!(details["second"]["composition"], "@test/second-shell");
     assert_eq!(details["first"]["theme"], shell.theme.active().id);
+    assert_eq!(
+        details["second"]["roots"][0]["instance"],
+        "@test/second#default"
+    );
+    assert_eq!(details["second"]["roots"][0]["anchor"], "top");
 
     // Only an edited profile is resolved again.
     let resolved = shell.profile_summaries.resolved;
@@ -1783,6 +1788,22 @@ fn live_reconcile_reads_the_graph_on_a_worker_and_activates_the_result() {
     let packages = &shell.latest_service_state["mesh.packages"].state;
     assert!(packages["profile_details"].get("second").is_none());
     assert_eq!(packages["profiles"], serde_json::json!(["first", "second"]));
+    fs::write(
+        &second,
+        serde_json::json!({
+            "schemaVersion": mesh_core_module::package::PROFILE_SCHEMA_VERSION,
+            "roots":{"@test/second#extra":{"module":"@test/second","surface":{"anchor":"right"}}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    shell.sync_packages_service_state().unwrap();
+    let details = &shell.latest_service_state["mesh.packages"].state["profile_details"];
+    assert_eq!(
+        details["second"]["roots"][0]["anchor"], "right",
+        "{details}"
+    );
+    assert!(details["second"]["roots"][0]["designed_anchor"].is_null());
     fs::write(&second, original).unwrap();
     shell.sync_packages_service_state().unwrap();
     let details = &shell.latest_service_state["mesh.packages"].state["profile_details"];
@@ -1986,6 +2007,7 @@ fn package_changes_are_refused_while_an_activation_is_prepared() {
         false,
         false,
         false,
+        None,
     );
     let uninstall = shell.apply_uninstall_module("@test/first", true);
     for refused in [install, uninstall] {
@@ -2116,7 +2138,9 @@ fn the_previous_profile_stays_on_screen_until_the_new_one_paints() {
         std::thread::sleep(Duration::from_millis(1));
     }
     shell.drain_requests(&mut requests).unwrap();
-    let mounted = |shell: &Shell, id: &str| shell.components.iter().any(|r| r.surface_id == id);
+    let mounted = |shell: &Shell, id: &str| {
+        shell.components.iter().any(|r| r.surface_id == id && r.mounted)
+    };
     assert!(mounted(&shell, old) && mounted(&shell, new));
     let mut shown = shell
         .set_surface_visibility_now(new.to_string(), true)
@@ -2817,4 +2841,353 @@ fn live_switch_uses_candidate_approvals_and_keeps_the_desktop_on_denial() {
     assert!(shell.effective_capabilities["@test/second"]
         .granted_ids()
         .any(|id| id == "locale.read"));
+}
+
+fn run_edit(shell: &mut Shell, action: &str, edits: serde_json::Value) {
+    let payload = serde_json::json!({
+        "action": action, "profile_id":"first", "edits": edits,
+        "expected_generation": shell.latest_service_state["mesh.composition"].state["generation"],
+    });
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    shell.file_watcher_tx = Some(tx);
+    let mut requests = shell.start_composition_edit(&payload, None).unwrap();
+    if matches!(action, "preview" | "cancel") {
+        assert!(shell.pending_profile_write.is_none());
+    } else {
+        assert!(shell.pending_profile_write.is_some());
+        let message = rx.blocking_recv().unwrap();
+        shell.file_watcher_tx = None;
+        shell.handle_shell_message(&mut requests, message).unwrap();
+    }
+    shell.file_watcher_tx = None;
+    shell.drain_requests(&mut requests).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while shell.profile_transition_pending() {
+        requests.extend(shell.poll_pending_resource_preparation());
+        shell.drain_requests(&mut requests).unwrap();
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let mut handoff = shell.finish_profile_handoff();
+    shell.drain_requests(&mut handoff).unwrap();
+}
+
+#[test]
+fn composition_preview_survives_shared_settings_but_yields_to_external_profile_changes() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let mut shell = mounted_composition_shell(dir.path());
+    let shared = dir.path().join("settings.json");
+    let profile = dir.path().join("profiles/first.json");
+    let original = fs::read(&profile).unwrap();
+    let css = "@test/first::part(frame) { opacity: 0.6; }";
+    let edits = json!([{"op":"stylesheet","css":css}]);
+    let changed = |shell: &mut Shell, path: &Path| {
+        let mut requests = VecDeque::new();
+        shell
+            .handle_shell_message(
+                &mut requests,
+                super::types::ShellMessage::FilesystemChanged {
+                    generation: shell.file_watch_set.generation,
+                    paths: Some(vec![path.to_owned()]),
+                },
+            )
+            .unwrap();
+        shell.drain_requests(&mut requests).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while shell.profile_transition_pending() || shell.pending_graph_reconciliation {
+            requests.extend(shell.poll_pending_resource_preparation());
+            requests.extend(shell.retry_pending_graph_reconciliation());
+            shell.drain_requests(&mut requests).unwrap();
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let mut handoff = shell.finish_profile_handoff();
+        shell.drain_requests(&mut handoff).unwrap();
+    };
+
+    run_edit(&mut shell, "preview", edits.clone());
+    assert!(shell.configured_profile_matches_authoring());
+    let epoch = shell.graph_epoch;
+    fs::write(&shared, r#"{"shell":{"fonts":{"base_size":19}}}"#).unwrap();
+    changed(&mut shell, &shared);
+    shell.settings_watch.modified_at = None;
+    shell.next_shell_settings_reload_check = Instant::now();
+    let mut requests = shell.reload_locale_if_settings_changed().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    assert_eq!(shell.graph_epoch, epoch);
+    assert_eq!(shell.settings.fonts.base_size, Some(19));
+    assert_eq!(shell.settings.theme.stylesheet, css);
+    assert!(shell.composition_editor.previewing());
+    run_edit(&mut shell, "cancel", json!([]));
+    assert_eq!(fs::read(&profile).unwrap(), original);
+
+    run_edit(&mut shell, "preview", edits);
+    let mut external: serde_json::Value = serde_json::from_slice(&original).unwrap();
+    external["settings"] = json!({"shell":{"fonts":{"base_size":22}}});
+    fs::write(&profile, external.to_string()).unwrap();
+    assert!(!shell.configured_profile_matches_authoring());
+    changed(&mut shell, &profile);
+    assert!(!shell.composition_editor.previewing());
+    assert_eq!(shell.settings.fonts.base_size, Some(22));
+    assert!(shell.settings.theme.stylesheet.is_empty());
+    assert!(shell.configured_profile_matches_authoring());
+}
+
+#[test]
+fn composition_edit_previews_cancel_confirm_and_replay_across_mounts() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let mut shell = mounted_composition_shell(dir.path());
+    let path = dir.path().join("profiles/first.json");
+    let before = fs::read(&path).unwrap();
+    let generation = shell.latest_service_state["mesh.composition"].state["generation"].clone();
+    let copy = json!({"op":"duplicate","source":"@test/first#default","instance":"@test/first#copy"});
+    let mounted = |shell: &Shell| shell.components.iter().any(|c| c.surface_id == "@test/first#copy");
+    for invalid in [
+        json!({"op":"prop","instance":"@test/first#copy","name":"private","value":2}),
+        json!({"op":"stylesheet","css":"* { broken"}),
+    ] {
+        let request = json!({"profile_id":"first","action":"apply","edits":[copy,invalid],"expected_generation":generation});
+        assert!(shell.start_composition_edit(&request, None).is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert!(!mounted(&shell));
+    }
+    let css = "@test/first::part(frame) { opacity: 0.6; }";
+    run_edit(&mut shell, "preview", json!([copy,{"op":"stylesheet","css":css,"append":true}]));
+    assert!(mounted(&shell));
+    assert_eq!(shell.settings_store.shell().theme.stylesheet.trim(), css);
+    assert_eq!(shell.latest_service_state["mesh.composition"].state["previewing"], true);
+    assert_eq!(fs::read(&path).unwrap(), before);
+    run_edit(&mut shell, "cancel", json!([]));
+    assert!(shell.settings_store.shell().theme.stylesheet.is_empty());
+    assert!(!mounted(&shell));
+    assert_eq!(fs::read(&path).unwrap(), before);
+    run_edit(&mut shell, "preview", json!([copy]));
+    run_edit(&mut shell, "confirm", json!([]));
+    assert!(mounted(&shell));
+    assert_ne!(fs::read(&path).unwrap(), before);
+    assert_eq!(shell.latest_service_state["mesh.composition"].state["can_undo"], true);
+    let stale = json!({"profile_id":"first","action":"undo","expected_generation":generation});
+    assert!(shell.start_composition_edit(&stale, None).is_err());
+    run_edit(&mut shell, "undo", json!([]));
+    assert!(!mounted(&shell));
+    assert_eq!(shell.latest_service_state["mesh.composition"].state["can_redo"], true);
+    run_edit(&mut shell, "redo", json!([]));
+    assert!(mounted(&shell));
+    run_edit(&mut shell, "apply", json!([{
+        "op":"replace","source":"@test/first#copy","instance":"@test/second#extra"
+    }]));
+    assert!(!mounted(&shell));
+    assert!(shell.components.iter().any(|c| c.surface_id == "@test/second#extra"));
+}
+
+#[test]
+fn root_edits_are_atomic_and_revision_checked() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let mut shell = mounted_composition_shell(dir.path());
+    let path = dir.path().join("profiles/first.json");
+    let before = fs::read(&path).unwrap();
+    let generation = shell.latest_service_state["mesh.composition"].state["generation"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mount = serde_json::json!({"instance":"@test/second#extra","anchor":"left","active":true});
+    for invalid in [
+        mount.clone(),
+        serde_json::json!({"instance":"@test/theme#oops","active":true}),
+        serde_json::json!({"instance":"@test/first#bad","active":true,"anchor":"outside"}),
+        serde_json::json!({"instance":"@test/first#bad","active":true,"grants":["exec"]}),
+    ] {
+        assert!(
+            shell
+                .apply_root_edits("first", serde_json::json!([mount, invalid]), &generation)
+                .is_err()
+        );
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+    let changes = serde_json::json!([mount,{"instance":"@test/first#default","active":false}]);
+    let mut requests = shell
+        .apply_root_edits("first", changes.clone(), &generation)
+        .unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while shell.profile_transition_pending() {
+        requests.extend(shell.poll_pending_resource_preparation());
+        shell.drain_requests(&mut requests).unwrap();
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let mut handoff = shell.finish_profile_handoff();
+    shell.drain_requests(&mut handoff).unwrap();
+    assert!(
+        shell
+            .components
+            .iter()
+            .any(|c| c.surface_id == "@test/second#extra")
+    );
+    let profile = &shell.latest_service_state["mesh.packages"].state["profile_details"]["first"];
+    assert_eq!(profile["roots"].as_array().unwrap().len(), 1);
+    assert_eq!(profile["roots"][0]["anchor"], "left");
+    assert!(
+        shell
+            .apply_root_edits("first", changes, &generation)
+            .unwrap_err()
+            .to_string()
+            .contains("generation_conflict")
+    );
+}
+
+#[test]
+fn profile_details_follow_shared_module_and_instance_placement() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let mut shell = mounted_composition_shell(dir.path());
+    let path = dir.path().join("settings.json");
+    for (owner, edge) in [("@test/second", "bottom"), ("@test/second#default", "left")] {
+        fs::write(&path, serde_json::json!({
+            (owner): {"surface": {"anchor": edge}}
+        }).to_string()).unwrap();
+        shell.sync_packages_service_state().unwrap();
+        let details = &shell.latest_service_state["mesh.packages"].state["profile_details"];
+        assert_eq!(details["second"]["roots"][0]["anchor"], edge, "{details}");
+        assert_eq!(details["second"]["roots"][0]["designed_anchor"], "top");
+    }
+}
+
+#[test]
+fn live_package_worker_reports_a_local_registry_refusal_without_publishing() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let mut shell = mounted_composition_shell(dir.path());
+    let registry = dir.path().join("index.json");
+    fs::write(&registry, r#"{"schemaVersion":1,"packages":{}}"#).unwrap();
+    let _registry = EnvGuard::set("MESH_REGISTRY", &registry);
+    let path = dir.path().join("module.json");
+    let before = fs::read(&path).unwrap();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    shell.file_watcher_tx = Some(tx);
+    let mut requests = shell
+        .apply_install_module("@test/missing@^1", None, true, false, false, None)
+        .unwrap();
+    assert!(shell.pending_profile_write.is_some());
+    let message = rx.blocking_recv().unwrap();
+    let crate::shell::ShellMessage::ProfileWriteFinished { result: Err(error), .. } = &message else {
+        panic!("missing registry entry must be refused");
+    };
+    assert!(error.contains("not in the registry"), "{error}");
+    shell.handle_shell_message(&mut requests, message).unwrap();
+    assert!(shell.pending_profile_write.is_none());
+    assert_eq!(fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn live_package_worker_publishes_only_on_completion_and_can_remove_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let mut shell = mounted_composition_shell(dir.path());
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    shell.file_watcher_tx = Some(tx);
+    assert!(
+        shell
+            .apply_install_module("@invalid", None, true, false, false, None)
+            .is_err()
+    );
+    assert!(shell.pending_profile_write.is_none());
+    let source = tempfile::tempdir().unwrap();
+    fs::write(
+        source.path().join("module.json"),
+        serde_json::json!({
+            "name":"@test/extra","version":"1.0.0",
+            "mesh":{"apiVersion":"0.1","kind":"ui","entry":"main.mesh"}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(
+        source.path().join("main.mesh"),
+        "<template><box/></template>",
+    )
+    .unwrap();
+    for installing in [true, false] {
+        let mut requests = if installing {
+            shell.apply_install_module(source.path().to_str().unwrap(), None, true, false, false, None)
+        } else {
+            shell.apply_uninstall_module("@test/extra", false)
+        }
+        .unwrap();
+        assert!(shell.pending_profile_write.is_some());
+        assert_eq!(
+            shell
+                .installed_module_graph
+                .as_ref()
+                .unwrap()
+                .module("@test/extra")
+                .is_some(),
+            !installing
+        );
+        assert!(shell.apply_uninstall_module("@test/extra", false).is_err());
+        let message = rx.blocking_recv().unwrap();
+        if let crate::shell::ShellMessage::ProfileWriteFinished {
+            result: Err(error), ..
+        } = &message
+        {
+            panic!("{error}");
+        }
+        shell.handle_shell_message(&mut requests, message).unwrap();
+        shell.drain_requests(&mut requests).unwrap();
+        assert!(shell.pending_profile_write.is_none());
+        assert_eq!(
+            shell
+                .installed_module_graph
+                .as_ref()
+                .unwrap()
+                .module("@test/extra")
+                .is_some(),
+            installing
+        );
+    }
+}
+
+#[test]
+fn live_package_preview_rejects_stale_approval_and_cancellation_rolls_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let mut shell = mounted_composition_shell(dir.path());
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    shell.file_watcher_tx = Some(tx);
+    let source = tempfile::tempdir().unwrap();
+    let path = source.path().to_str().unwrap();
+    let root = dir.path().join("module.json");
+    let before = fs::read(&root).unwrap();
+    fs::write(source.path().join("module.json"), r#"{"name":"@test/extra","version":"1.0.0","mesh":{"apiVersion":"0.1","kind":"library"}}"#).unwrap();
+    let response = shell.query_packages("plan_install", &serde_json::json!({"source":path}), 50);
+    assert_eq!(response["queued"], true);
+    let preview = rx.blocking_recv().unwrap();
+    let crate::shell::ShellMessage::PackageQueryFinished { result: Ok(plan), .. } = &preview else {
+        panic!("preview failed: {preview:?}");
+    };
+    assert_eq!(plan["steps"][0]["module_id"], "@test/extra");
+    let review_id = plan["review_id"].as_str().unwrap().to_string();
+    let mut requests = Default::default();
+    shell.handle_shell_message(&mut requests, preview).unwrap();
+    assert_eq!(fs::read(&root).unwrap(), before);
+    fs::write(source.path().join("changed"),"new source").unwrap();
+    let mut requests = shell.apply_install_module(path,None,true,false,false,Some(review_id)).unwrap();
+    let stale = rx.blocking_recv().unwrap();
+    assert!(matches!(&stale, crate::shell::ShellMessage::ProfileWriteFinished { result: Err(error), .. } if error.contains("plan changed")));
+    shell.handle_shell_message(&mut requests, stale).unwrap();
+    assert_eq!(fs::read(&root).unwrap(), before);
+
+    let mut requests = shell.apply_install_module(path,None,true,false,false,None).unwrap();
+    shell.pending_profile_write.as_mut().unwrap().call_ids.push(51);
+    let completed = rx.blocking_recv().unwrap();
+    assert!(matches!(&completed, crate::shell::ShellMessage::ProfileWriteFinished { result: Ok(_), .. }));
+    shell.cancel_package_job(51);
+    shell.handle_shell_message(&mut requests, completed).unwrap();
+    assert_eq!(fs::read(&root).unwrap(), before);
+    assert!(shell.installed_module_graph.as_ref().unwrap().module("@test/extra").is_none());
 }

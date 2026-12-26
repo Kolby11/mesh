@@ -953,21 +953,18 @@ impl PackageTransaction {
         self.install_staged(root_path, staged, profile_id, available_only, approval)
     }
 
-    /// Review and place `staged`. The last module is the requested one.
-    fn install_staged(
-        &mut self,
+    /// Inspect an entire staged install, including permissions supplied by
+    /// other modules in the same plan. Nothing is placed or approved.
+    pub fn preview_install(
+        &self,
         root_path: &Path,
-        staged: Vec<StagedModuleSource>,
-        profile_id: Option<&str>,
-        available_only: bool,
-        approval: InstallApproval,
-    ) -> Result<InstalledPackage, PackageInstallError> {
-        let mut root = RootModuleGraphManifest::from_path(root_path)?;
+        staged: &[StagedModuleSource],
+    ) -> Result<Vec<(ModuleManifest, InstallReview)>, PackageInstallError> {
+        let root = RootModuleGraphManifest::from_path(root_path)?;
         let config_dir = root_path.parent().ok_or_else(|| {
             ModuleManifestError::Validation("root module graph has no parent directory".into())
         })?;
         let modules_dir = config_dir.join(&root.modules_dir);
-        self.protect_package_state(root_path, &modules_dir)?;
         let mut packages = Vec::with_capacity(staged.len());
         let mut catalog = load_authoring_snapshot(root_path)
             .map(|graph| graph.capability_catalog().clone())
@@ -984,18 +981,44 @@ impl PackageTransaction {
                 ))
                 .into());
             }
-            packages.push((staged, manifest, destination));
+            packages.push((staged, manifest));
         }
-        // Everything is reviewed before anything is placed.
-        for (staged, manifest, _) in &packages {
-            review_install(
-                &root.trust_policy,
-                staged.path(),
-                manifest,
-                staged.source().is_remote(),
-                &catalog,
-                approval,
-            )?;
+        packages
+            .into_iter()
+            .map(|(source, manifest)| {
+                let review = super::install_review::inspect_install(
+                    &root.trust_policy,
+                    source.path(),
+                    &manifest,
+                    source.source().is_remote(),
+                    &catalog,
+                )?;
+                Ok((manifest, review))
+            })
+            .collect()
+    }
+
+    /// Review and place `staged`. The last module is the requested one.
+    pub fn install_staged(
+        &mut self,
+        root_path: &Path,
+        staged: Vec<StagedModuleSource>,
+        profile_id: Option<&str>,
+        available_only: bool,
+        approval: InstallApproval,
+    ) -> Result<InstalledPackage, PackageInstallError> {
+        let mut root = RootModuleGraphManifest::from_path(root_path)?;
+        let config_dir = root_path.parent().ok_or_else(|| {
+            ModuleManifestError::Validation("root module graph has no parent directory".into())
+        })?;
+        let modules_dir = config_dir.join(&root.modules_dir);
+        self.protect_package_state(root_path, &modules_dir)?;
+        let reviewed = self.preview_install(root_path, &staged)?;
+        let mut packages = Vec::with_capacity(staged.len());
+        for (source, (manifest, review)) in staged.into_iter().zip(reviewed) {
+            review.require_approval(&manifest.name, approval)?;
+            let destination = root.installed_module_path(&modules_dir, &manifest.name)?;
+            packages.push((source, manifest, destination));
         }
         for (staged, manifest, destination) in &packages {
             self.place_staged_module(staged, destination)?;

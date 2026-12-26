@@ -32,7 +32,11 @@ test as the only root. Nothing touches the running desktop or your settings:
   does not provide itself is served by a stand-in whose state you set with
   `h.service` and whose calls you read with `ui:calls`. Interfaces the shell
   provides (`mesh.settings`, `mesh.theme`, `mesh.packages`, …) are the real
-  ones over a private settings file. `mesh.auth-agent` and `mesh.automation`
+  ones over a private settings file. Supplying state for a shell service
+  explicitly in `h.mount({ services = ... })` or `h.service` switches that
+  interface to a recording stand-in for the mount. For example, seed
+  `mesh.packages` before testing a restart button. The stand-in records
+  the authorized call without restarting the shell. `mesh.auth-agent` and `mesh.automation`
   are stand-ins all the same, so a test can give their dialogs a request; typing
   a password shows nothing there, because no real request holds it.
   `service:supports(feature)` answers for the provider the graph selects; an
@@ -192,7 +196,9 @@ when a count changes.
 frame with the reference image at `path`:
 
 - When the reference does not exist yet, it is written and the check passes;
-  commit it with the test.
+  commit it with the test. Use `require_reference = true` in CI to fail
+  when a reference is missing. An explicit `--update-images` can still
+  create it. `max_diff_ratio` must be finite and between 0 and 1 inclusive.
 - A pixel differs when any channel (straight-alpha RGBA) differs by more
   than `tolerance`; the check fails when more than `max_diff_ratio` of the
   pixels differ, or the size changed. The failing frame is written next to
@@ -200,9 +206,14 @@ frame with the reference image at `path`:
   pixels differ.
 - `mesh-shell test --update-images` rewrites every reference it reaches.
 
-Paths are relative to the module directory and must stay inside it, e.g.
+References are limited to 32 megapixels. The harness skips symbolic links
+when collecting tests and rejects them in image paths. It writes complete
+PNGs by atomic replacement. Paths are relative to the module directory, e.g.
 `tests/images/muted.png`. Frames are rendered on the CPU (at the mount's `scale`, 1 by default), so they
-are stable on one machine; text depends on the installed fonts, so prefer
+are stable on one machine. In the Nix dev shell, `mesh-shell test` uses
+`MESH_TEST_FONTCONFIG_FILE` to include DejaVu Sans for the Settings accent
+fixtures. Unset the variable to use the host font inventory. Text still
+depends on font and rasterizer versions, so prefer
 images of icons, shapes and colors, and assert text with `ui:text()`.
 
 ### Expectations

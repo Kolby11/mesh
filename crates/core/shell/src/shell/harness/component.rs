@@ -269,9 +269,7 @@ impl ComponentHarness {
             let prepared =
                 crate::shell::surface_layout::prepare_theme_state_for_graph(&shell.settings, graph)
                     .map_err(|error| HarnessError::Setup(format!("theme: {error}")))?;
-            if let Some(prepared) = prepared {
-                shell.install_prepared_theme(prepared);
-            }
+            shell.install_prepared_theme(prepared);
         }
         shell.resolve_modules()?;
         shell.load_frontend_components()?;
@@ -404,12 +402,23 @@ impl ComponentHarness {
         state: serde_json::Map<String, serde_json::Value>,
     ) -> Result<(), HarnessError> {
         let interface = mesh_core_service::canonical_interface_name(interface);
-        if !self.shell.stands_in_for(&interface) {
-            return Err(HarnessError::Setup(format!(
-                "{interface} is provided by the shell itself and cannot be stood in"
-            )));
-        }
-        let defaults = self.contract_default_state(&interface);
+        let defaults = if self
+            .shell
+            .builtin_interface_catalog
+            .resolve(&interface, None)
+            .contract
+            .is_some()
+        {
+            self.stand_ins().seeded.insert(interface.clone());
+            self.shell
+                .latest_service_state
+                .get(&interface)
+                .and_then(|event| event.state.as_object())
+                .cloned()
+                .unwrap_or_default()
+        } else {
+            self.contract_default_state(&interface)
+        };
         let merged = self.states.entry(interface.clone()).or_insert(defaults);
         for (field, value) in state {
             if value.is_null() {

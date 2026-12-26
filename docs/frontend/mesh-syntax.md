@@ -11,6 +11,26 @@ primitives.
 Renderer migration rules for plugin-authored UI live in [the .mesh renderer contract](renderer-contract.md).
 The broader [Native element model](elements.md) defines built-in element families, common attributes, state, events, diagnostics, accessibility expectations, and the relationship to HTML, Qt, and Flutter.
 
+## Previewing public styles
+
+A layout editor can use the [composition service](../spec/01-module-system.md)
+to try a scoped rule. Declare the interface and all three edit grants.
+After the preview call completes, the editor can use the new generation to
+confirm or cancel the change.
+
+```luau
+local layout = require("mesh.composition")
+function previewFrame()
+    return layout.edit(layout.profile_id, "preview", layout.generation, {
+        { op = "stylesheet", css = "@example/panel::part(frame) { opacity: .8; }", append = true },
+    })
+end
+
+function discardPreview()
+    return layout.edit(layout.profile_id, "cancel", layout.generation)
+end
+```
+
 ## File structure
 
 ```xml
@@ -471,6 +491,11 @@ calculate the window along the scroll axis, including gaps:
   {/for}
 </scroll>
 ```
+
+Use `justify-content: space-evenly` to give the leading, interior and
+trailing spaces equal shares of free space. On a wrapping container,
+`align-content: space-evenly` does the same between lines on the cross axis.
+Both values require runtime revision 3.
 
 A wrapping row of same-sized items (`flex-direction: row` with `flex-wrap`)
 inside a vertical scroller is windowed by whole lines: the shell measures how
@@ -1212,6 +1237,32 @@ change. A computed that reads itself, directly or through others, fails with
 right tool for cheap formatting; use `computed` for lists and anything read more
 than once. A component may create up to 256 computeds; create them at setup.
 
+For a list that changes in handlers, create a local `mesh.collection` at
+setup. Its `:values()` returns a deeply frozen snapshot. Reading it in a
+computed or effect registers a dependency. Each collection uses one of
+the component's 256 computed slots.
+
+```luau
+local queue = mesh.collection({{ id = "a", done = false }})
+rows = computed(function() return queue:values() end)
+function add(id)
+    queue:append({ id = id, done = false })
+end
+function completeFirst()
+    queue:edit(function(draft)
+        draft[1].done = true
+    end)
+end
+```
+
+`:remove(index)` returns the removed item, `:move(from, to)` moves it to the
+given final position and `:replace(items)` replaces the array. Indices start at
+1. An edit commits a copy only after the callback returns successfully and
+the collection is unchanged since the draft was made. A retained draft cannot
+mutate the published snapshot. Use dense arrays, string-keyed records, finite
+numbers, booleans and strings, up to 16,384 values including tables and 32
+levels below the root. Writing a collection inside a computed raises an error.
+
 Use `effect(fn)` for reactive side effects. Effects run after setup and when
 an input they observed changes: a global they read by name, a service field,
 `props`, `settings`, or a storage key. A table global counts as changed when it
@@ -1301,6 +1352,22 @@ at the call, which raises an error on failure.
 | `mesh.shell.promote_widget(id, node_key)` / `demote_widget(id, node_key)` / `set_widget_role(id, node_key, role)` | Promote an embedded widget to its own window, or dock it back. |
 | `mesh.shell.position_surface(id, margin_top, margin_left)` | Move a surface; margins are whole pixels. |
 
+For a local event, declare a schema before the first use of the channel.
+
+```luau
+local selected = module.event("Selected", { id = "int", tags = "string[]?" })
+local off = selected:on(function(event) selectedId = event.id end)
+module.events.Selected:fire({ id = 42 })
+off()
+```
+
+`module.event` accepts a PascalCase name and up to 128 fields using the
+interface primitive types or `Result`, with optional `[]` and `?` suffixes.
+`:fire` and `:emit` validate every field and reject unknown keys before
+delivering a frozen copy. The channel belongs to this component instance.
+Existing `module.events.Name` channels created without a schema remain
+untyped. Use a declared interface event for communication across modules.
+
 `mesh.events.publish` is for broadcasting to other modules. Publishing a
 retired `shell.*` channel such as `shell.show-surface` raises an error that
 names the `mesh.shell` replacement, and publishing a service method such as
@@ -1326,9 +1393,40 @@ milliseconds.
 | `task.delay(ms, fn)` | Run `fn` once, `ms` from now. Returns a handle. |
 | `task.every(ms, fn, { align = "second" \| "minute" }?)` | Run `fn` every `ms`, first `ms` from now. With `align`, the first run is at the next wall-clock second or minute and later runs land on boundaries at least `ms` apart. Returns a handle. |
 | `task.spawn(fn, ...)` | Run `fn(...)` as a task now, until it finishes, sleeps or awaits. Returns a handle while it is suspended, otherwise `nil`. |
-| `task.sleep(ms)` | Suspend the current task. Only valid inside `task.spawn`. |
-| `ticket:await()` | Inside `task.spawn`, suspend the task until the service call completes, then return its snapshot (`done`, `status`, `result`). Elsewhere it returns the current snapshot without waiting, like `ticket:poll()`. |
+| `task.job(fn, ...)` | Queue `fn(report, ...)` for the next dispatch and return a handle with `:poll()`. |
+| `task.sleep(ms)` | Suspend a coroutine started by `task.spawn`, `task.job` or `task.delay`. Even a zero delay waits for the next dispatch. |
+| `ticket:await()` | Inside a task coroutine, suspend the task until the service call completes, then return its snapshot (`done`, `status`, `result`). Elsewhere it returns the current snapshot without waiting, like `ticket:poll()`. |
 | `handle:cancel()` / `task.cancel(handle)` | Drop a pending task. Returns whether it was still pending. |
+
+`handle:pending()` reports whether a task is queued or parked on a call.
+`handle:cancelled()` records a successful explicit cancellation. Reload and
+unmount drop pending tasks and subscriptions. Cancelling an awaiter leaves
+any already submitted operation to finish.
+
+```luau
+local job = task.job(function(report, items)
+    local count = 0
+    for i, item in items do
+        if item.done then count += 1 end
+        if i % 100 == 0 then
+            report(i / #items, "Counting")
+            task.sleep(0)
+        end
+    end
+    return count
+end, rows)
+function refresh()
+    local snapshot = job:poll()
+    progress = snapshot.progress
+    if snapshot.status == "completed" then total = snapshot.result end
+end
+```
+
+A job retains only the latest progress fraction (0 to 1) and optional message
+(up to 256 bytes). Its status is `queued`, `running`, `completed`, `failed` or
+`cancelled`. A terminal snapshot has `done = true`. Success records the first
+return value as `result`, and failure reports `error` alongside the ordinary
+task diagnostic. Polling reads a snapshot without scheduling a redraw.
 
 A repeating task replaces a hand-written `while true do task.sleep(...)` loop.
 A run that raises is reported as a handler error and the next run still
@@ -1634,6 +1732,14 @@ available to its parent with `render-export`.
 
 The material scales the texture into its own box. The parent chooses the alias
 on each mount, so two instances of `<Preview>` can supply different textures.
+
+To share a dedicated target with a promoted child surface of the same
+component instance, use `render-source="shared:thumbnail"` with
+`render-export="true"` on the primary surface and
+`material-source="shared:thumbnail"` in the child. Live frames stay separate.
+Use `material-source={frameHandle}` directly on a surface allowed to view
+the frame. A portal capture can only be viewed by the requesting primary
+surface.
 
 ## Complete example
 

@@ -5,7 +5,9 @@ use mesh_core_resources::frame::{FrameObserver, LiveFrame, latest_frame};
 use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use crate::display_list::{DisplayPaintNode, RenderSourceKey};
+use super::painter::NamedRenderPicture;
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::Weak;
@@ -13,6 +15,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 thread_local! {
     static PAINT_CONSUMER: RefCell<Option<Weak<ResourceConsumerState>>> = const { RefCell::new(None) };
+    static PAINT_PARENT: RefCell<Option<Weak<ResourceConsumerState>>> = const { RefCell::new(None) };
+    static FRAME_READS: Cell<u64> = const { Cell::new(0) };
 }
 
 /// Tracks completed resources requested while painting one component's targets.
@@ -22,6 +26,7 @@ struct ResourceConsumerState {
     ready: AtomicBool,
     pending: Option<AtomicUsize>,
     generation: AtomicU64,
+    exports: OnceLock<Mutex<SurfaceExports>>,
 }
 
 static COMPLETION_GENERATION: AtomicU64 = AtomicU64::new(0);
@@ -38,6 +43,7 @@ impl FrameObserver for ResourceConsumerState {
 
 /// Subscribe the painting component to one live frame replacement.
 pub(crate) fn frame_for_paint(handle: &str) -> Option<Arc<LiveFrame>> {
+    FRAME_READS.set(FRAME_READS.get().wrapping_add(1));
     let observer = PAINT_CONSUMER.with(|active| {
         active
             .borrow()
@@ -45,6 +51,75 @@ pub(crate) fn frame_for_paint(handle: &str) -> Option<Arc<LiveFrame>> {
             .map(|consumer| -> Weak<dyn FrameObserver> { consumer })
     });
     latest_frame(handle, observer)
+}
+
+// A parent may sample a private live frame locally. Even an exported
+// picture must never turn that frame into an unguarded child input.
+pub(crate) fn frame_reads() -> u64 {
+    FRAME_READS.get()
+}
+
+pub(crate) struct SurfaceExport {
+    pub(crate) producer: Weak<DisplayPaintNode>,
+    pub(crate) picture: NamedRenderPicture,
+}
+
+#[derive(Default)]
+struct SurfaceExports {
+    pictures: HashMap<RenderSourceKey, SurfaceExport>,
+    revision: u64,
+    generation: u64,
+    children: Vec<Weak<ResourceConsumerState>>,
+}
+
+pub(crate) fn publish_surface_exports(pictures: HashMap<RenderSourceKey, SurfaceExport>) {
+    let Some(owner) = PAINT_CONSUMER.with(|active| active.borrow().as_ref()?.upgrade()) else {
+        return;
+    };
+    if pictures.is_empty() && owner.exports.get().is_none() {
+        return;
+    }
+    let mut exports = owner.exports.get_or_init(Default::default)
+        .lock().unwrap_or_else(|error| error.into_inner());
+    let revision = resource_revision();
+    let generation = owner.generation.load(Ordering::Acquire);
+    if exports.pictures.len() == pictures.len()
+        && (pictures.is_empty() || (exports.revision, exports.generation) == (revision, generation)
+            && pictures.iter().all(|(key, current)| {
+                exports.pictures.get(key).is_some_and(|previous| {
+                    previous.producer.ptr_eq(&current.producer)
+                        && previous.picture.bounds == current.picture.bounds
+                })
+            }))
+    {
+        return;
+    }
+    exports.revision = revision;
+    exports.generation = generation;
+    exports.pictures = pictures;
+    let children = std::mem::take(&mut exports.children);
+    drop(exports);
+    for child in children.iter().filter_map(Weak::upgrade) {
+        child.frame_changed();
+    }
+}
+
+pub(crate) fn parent_picture(key: &RenderSourceKey) -> Option<NamedRenderPicture> {
+    if !key.name.starts_with("shared:") {
+        return None;
+    }
+    let parent = PAINT_PARENT.with(|active| active.borrow().as_ref()?.upgrade())?;
+    let child = PAINT_CONSUMER.with(|active| active.borrow().clone())?;
+    let mut exports = parent.exports.get_or_init(Default::default)
+        .lock().unwrap_or_else(|error| error.into_inner());
+    exports.children.retain(|entry| entry.strong_count() > 0);
+    if !exports.children.iter().any(|entry| entry.ptr_eq(&child)) {
+        exports.children.push(child);
+    }
+    if exports.revision != resource_revision() {
+        return None;
+    }
+    Some(exports.pictures.get(key)?.picture.clone())
 }
 
 #[derive(Clone)]
@@ -88,12 +163,19 @@ pub(crate) fn completion_snapshot() -> ResourceCompletionSnapshot {
 pub struct ResourcePaintConsumer(Arc<ResourceConsumerState>);
 
 impl ResourcePaintConsumer {
+    /// An instance-scoped audience for restricted frame channels. Cloning the
+    /// handle string never transfers permission to another paint target.
+    pub fn frame_audience(&self) -> Weak<dyn FrameObserver> {
+        Arc::downgrade(&self.0) as Weak<dyn FrameObserver>
+    }
+
     /// Create a consumer that counts outstanding distinct resource requests.
     pub fn with_pending_tracking() -> Self {
         Self(Arc::new(ResourceConsumerState {
             ready: AtomicBool::new(false),
             pending: Some(AtomicUsize::new(0)),
             generation: AtomicU64::new(0),
+            exports: OnceLock::new(),
         }))
     }
 
@@ -111,8 +193,17 @@ impl ResourcePaintConsumer {
     pub fn enter(&self) -> ResourcePaintScope {
         ResourcePaintScope(
             PAINT_CONSUMER.with(|active| active.replace(Some(Arc::downgrade(&self.0)))),
+            PAINT_PARENT.with(|active| active.take()),
             std::marker::PhantomData,
         )
+    }
+
+    /// Allow a child of this component to read its parent's explicit shared
+    /// render targets. Frame subscriptions and capture audiences stay separate.
+    pub fn enter_child_of(&self, parent: &Self) -> ResourcePaintScope {
+        let scope = self.enter();
+        PAINT_PARENT.with(|active| active.replace(Some(Arc::downgrade(&parent.0))));
+        scope
     }
 
     pub fn is_ready(&self) -> bool {
@@ -128,12 +219,14 @@ impl ResourcePaintConsumer {
 #[must_use = "keep the resource paint scope alive while painting"]
 pub struct ResourcePaintScope(
     Option<Weak<ResourceConsumerState>>,
+    Option<Weak<ResourceConsumerState>>,
     std::marker::PhantomData<std::rc::Rc<()>>,
 );
 
 impl Drop for ResourcePaintScope {
     fn drop(&mut self) {
         PAINT_CONSUMER.with(|active| active.replace(self.0.take()));
+        PAINT_PARENT.with(|active| active.replace(self.1.take()));
     }
 }
 

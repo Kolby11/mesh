@@ -570,14 +570,6 @@ pub(super) fn command_has_effect_overflow(command: &DisplayPaintCommand) -> bool
         && visual_clip_for(&command.node) != node_clip_for(&command.node)
 }
 
-#[cfg(test)]
-pub(super) fn count_effect_overflow_commands(commands: &PaintSequence<DisplayPaintCommand>) -> u64 {
-    commands
-        .iter()
-        .filter(|command| command_has_effect_overflow(command))
-        .count() as u64
-}
-
 pub(super) fn changed_layout_count(dirty_summary: RenderObjectDirtySummary) -> u64 {
     [
         dirty_summary.inserted,

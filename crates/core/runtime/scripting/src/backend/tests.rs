@@ -4481,6 +4481,7 @@ fn backend_task_registration_requires_startup() {
     for source in [
         "task.spawn(function() end); function start(self) end",
         "task.delay(0, function() end); function start(self) end",
+        "task.job(function() end); function start(self) end",
     ] {
         let mut ctx = BackendScriptContext::new("@test/backend-task-staging");
         assert!(
@@ -5754,16 +5755,24 @@ fn wallpaper_listing_survives_a_failed_run_and_clears_for_a_missing_folder() {
     .unwrap();
     lua.load(r##"
 task = { spawn = function() end }
-mesh = { service = {} }
+local demand = false
+local calls = 0
+mesh = { service = { has_consumers = function() return demand end } }
 local listing = { success = true, code = 0, stdout = "/library\0r\t/library/a.png\0" }
 local interval
 mesh.config = function() return { directory = "/library" } end
 mesh.service.set_poll_interval = function(ms) interval = ms end
 mesh.exec = function(_, argv)
+    calls += 1
     if #argv == 4 then return listing end
     return { success = false }
 end
 start({})
+on_poll({})
+assert(calls == 0 and not state.available)
+demand = true
+on_demand({}, true)
+on_poll({})
 assert(state.available and #state.wallpapers == 1)
 listing = { success = false, code = -1, stdout = "" }
 on_poll({})
@@ -5794,7 +5803,7 @@ fn wallpaper_previews_follow_replacements_and_retry_failed_conversions() {
     .unwrap();
     lua.load(r##"
 task = {}
-mesh = { service = {} }
+mesh = { service = { has_consumers = function() return true end } }
 local path = "/library/a\nb.png"
 local revision = "a"
 local available = true
@@ -5819,6 +5828,11 @@ mesh.exec = function(_, argv)
 end
 start({})
 assert(state.wallpapers[1].thumbnail == path)
+on_demand({}, false)
+pending()
+assert(jobs == 0, "falling demand must stop queued previews")
+on_demand({}, true)
+on_poll({})
 pending()
 local function check(rev, color)
     local item = state.wallpapers[1]
@@ -8490,4 +8504,104 @@ fn clipboard_history_expires_and_copies_back_through_a_pipe() {
     };
     assert_eq!(entries(&mut ctx, 1299), 1);
     assert_eq!(entries(&mut ctx, 1300), 0);
+}
+
+#[tokio::test]
+async fn process_observation_requires_an_exact_grant_and_returns_only_pid_data() {
+    let exe = std::env::current_exe().unwrap();
+    let name = exe.file_name().unwrap().to_str().unwrap();
+    let pid = std::process::id();
+    let mut ctx = BackendScriptContext::new_with_capabilities(
+        "@test/process-observation",
+        [format!("process.observe:{name}")],
+    );
+    ctx.load_script(&format!(
+        r#"
+state = {{}}
+function start(self)
+    assert(mesh.processes("another-program") == false)
+    assert(mesh.watch_process("another-program", {pid}) == false)
+    local result = mesh.processes("{name}")
+    assert(table.find(result.pids, {pid}))
+    assert(type(result.truncated) == "boolean")
+    state.ok = true
+end
+"#
+    )).unwrap();
+    let mut state = ctx.call_init().unwrap();
+    if ctx.start_pending() {
+        let run = settle(&mut ctx).await;
+        assert!(matches!(run.start, Some(Ok(()))), "{run:?}");
+        state = run.state;
+    }
+    assert_eq!(state.unwrap()["ok"], true);
+}
+
+#[test]
+fn bundled_recorder_observes_external_exits_without_helper_processes() {
+    let mut ctx = BackendScriptContext::new("@mesh/wf-recorder");
+    ctx.load_script(&bundled_backend_script(
+        "../../../../modules/backend/wf-recorder/src/main.luau",
+    ))
+    .unwrap();
+    let lua = ctx.ensure_lua().unwrap().clone();
+    lua.load(
+        r#"
+local current = 73
+mesh.processes = function(name)
+    assert(name == "wf-recorder")
+    return { pids = {current}, truncated = false }
+end
+mesh.watch_process = function(name, pid)
+    assert(name == "wf-recorder" and pid == 73)
+    return { id = 6 }
+end
+mesh.exec = function(program)
+    assert(program == "sh", "unexpected process lookup")
+    return { success = true, stdout = "" }
+end
+function external_exit()
+    current = nil
+    on_stream_event({}, { type = "exited", stream = { id = 6 }, success = true })
+end
+"#,
+    )
+    .exec()
+    .unwrap();
+    let state = ctx.call_init().unwrap().unwrap();
+    assert_eq!(state["recording"], true);
+    lua.globals().get::<Function>("external_exit").unwrap().call::<()>(()).unwrap();
+    let state = ctx.take_service_state_snapshot().unwrap().unwrap();
+    assert_eq!(state["recording"], false);
+    assert_eq!(state["started_at"], 0);
+}
+
+#[test]
+fn backend_job_cancellation_discards_suspended_publications() {
+    let mut ctx = BackendScriptContext::new("@test/job-cancellation");
+    ctx.load_script(
+        r#"
+local job
+function start(self)
+    job = task.job(function(report)
+        mesh.service.emit({ unpublished = true })
+        report(0.5, "waiting")
+        task.sleep(0)
+        error("cancelled job resumed")
+    end)
+    task.delay(0, function()
+        local snapshot = job:poll()
+        assert(snapshot.status == "running" and snapshot.progress == 0.5)
+        assert(job:cancel())
+        assert(job:poll().status == "cancelled")
+    end)
+end
+"#,
+    )
+    .unwrap();
+    ctx.call_init().unwrap();
+    let run = ctx.run_due_tasks(std::time::Instant::now() + std::time::Duration::from_secs(1));
+    assert!(run.errors.is_empty(), "{run:?}");
+    assert!(run.state.is_none());
+    assert_eq!(ctx.pending_task_count(), 0);
 }

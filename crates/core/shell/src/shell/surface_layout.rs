@@ -1,8 +1,6 @@
 #[cfg(test)]
 pub(super) use mesh_core_surface_config::resolve_frontend_module_settings;
-pub(super) use mesh_core_surface_config::{
-    SurfaceLayoutSettings, default_surface_visibility, resolve_frontend_module_settings_with_props,
-};
+pub(super) use mesh_core_surface_config::default_surface_visibility;
 
 use mesh_core_config::ShellSettings;
 use mesh_core_module::package::{InstalledModuleGraph, ModuleKind};
@@ -26,12 +24,19 @@ pub(super) struct PreparedThemeState {
 }
 
 pub(super) fn default_theme_state(settings: &ShellSettings) -> (ThemeEngine, ThemeWatchState) {
+    built_in_theme_state(built_in_theme(settings))
+}
+
+fn built_in_theme(settings: &ShellSettings) -> Theme {
     let mut theme = default_theme();
     apply_font_family(&mut theme, settings.fonts.ui_family.as_deref());
     theme.set_text_scale(settings.fonts.base_size.unwrap_or(14) as f32 / 14.0);
     theme.set_ui_scale(settings.fonts.shell_scale.unwrap_or(100) as f32 / 100.0);
-    let revision = theme.revision();
+    theme
+}
 
+fn built_in_theme_state(theme: Theme) -> (ThemeEngine, ThemeWatchState) {
+    let revision = theme.revision();
     (
         ThemeEngine::new(theme),
         ThemeWatchState {
@@ -194,6 +199,7 @@ pub fn compose_theme_for_inspection(
 }
 
 /// Prepare the graph-authorized theme catalog and selected snapshot together.
+/// With no installed themes, the same user stylesheet targets the built-in theme.
 ///
 /// A descriptor is enough to advertise a theme in the catalog even when an
 /// inactive mode is currently malformed: its source is opened and parsed only
@@ -203,9 +209,14 @@ pub fn compose_theme_for_inspection(
 pub(super) fn prepare_theme_state_for_graph(
     settings: &ShellSettings,
     graph: &InstalledModuleGraph,
-) -> Result<Option<PreparedThemeState>, ThemeError> {
+) -> Result<PreparedThemeState, ThemeError> {
     if graph.theme_catalog().is_empty() {
-        return Ok(None);
+        let mut theme = built_in_theme(settings);
+        theme
+            .set_user_stylesheet(&settings.theme.stylesheet)
+            .map_err(ThemeError::Composition)?;
+        let (engine, watch) = built_in_theme_state(theme);
+        return Ok(PreparedThemeState { engine, watch });
     }
 
     let (active, watch) = prepare_theme_for_graph(settings, graph)?;
@@ -244,7 +255,7 @@ pub(super) fn prepare_theme_state_for_graph(
             .map_err(|error| ThemeError::Composition(error.to_string()))?;
     }
 
-    Ok(Some(PreparedThemeState { engine, watch }))
+    Ok(PreparedThemeState { engine, watch })
 }
 
 pub(super) fn selected_theme_mode(

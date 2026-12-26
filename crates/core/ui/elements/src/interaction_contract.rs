@@ -646,8 +646,9 @@ fn open_motion_effect(
         .map(|placed| placed.displacement)
         .unwrap_or_default();
     let (x, y) = follow_moved_popup(motion.origin(), displacement, rect.width, rect.height);
-    AffineTransform::translation(x, y)
-        .then(AffineTransform::scale(motion.scale(), motion.scale()))
+    let (dx, dy) = motion.offset();
+    AffineTransform::translation(x + dx, y + dy)
+        .then(AffineTransform::scale(motion.scale(), motion.scale_y()))
         .then(AffineTransform::translation(-x, -y))
 }
 
@@ -706,7 +707,8 @@ pub fn child_transform(
 }
 
 /// [`child_transform`] for a `node_world` built by [`paint_node_transform`].
-/// Children keep their own painted boxes in the shared surface coordinates.
+/// A rigid translation rides on the parent, so descendants without their
+/// own overrides paint at their final boxes in the translated space.
 pub fn paint_child_transform(
     node_world: AffineTransform,
     node: &WidgetNode,
@@ -715,7 +717,13 @@ pub fn paint_child_transform(
 ) -> AffineTransform {
     let rect = node.paint_layout();
     let effect = paint_transform_effect(node, rect);
-    child_transform_for(node_world, rect, effect, scroll_x, scroll_y)
+    let space = child_transform_for(node_world, rect, effect, scroll_x, scroll_y);
+    if node.translate_paint_children {
+        let (dx, dy) = node.child_paint_offset();
+        space.then(AffineTransform::translation(dx, dy))
+    } else {
+        space
+    }
 }
 
 fn child_transform_for(

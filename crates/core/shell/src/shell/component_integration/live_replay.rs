@@ -237,22 +237,6 @@ fn fixed_service_state() -> Vec<(&'static str, serde_json::Value)> {
     ]
 }
 
-fn nth_with_class<'a>(node: &'a WidgetNode, class: &str, n: usize) -> Option<&'a WidgetNode> {
-    fn collect<'a>(node: &'a WidgetNode, class: &str, out: &mut Vec<&'a WidgetNode>) {
-        let has = node
-            .attributes
-            .get(mesh_core_elements::Prop::Class)
-            .is_some_and(|c| c.split_whitespace().any(|t| t == class));
-        if has {
-            out.push(node);
-        }
-        node.children.iter().for_each(|c| collect(c, class, out));
-    }
-    let mut out = Vec::new();
-    collect(node, class, &mut out);
-    out.get(n).copied()
-}
-
 /// A point the Settings page scroller owns, not one of its nested lists.
 fn scroll_point(tree: &mesh_core_elements::WidgetNode) -> Option<(f32, f32)> {
     let page = first_node_with_class_token(tree, "settings-scroll")?;

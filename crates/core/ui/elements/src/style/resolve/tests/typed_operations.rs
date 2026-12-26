@@ -42,6 +42,7 @@ fn indexed_literal_operations_preserve_string_resolution_semantics() {
             "start",
             "flex-start",
             "space-around",
+            "space-evenly",
             "right",
             "wrap",
             "row",

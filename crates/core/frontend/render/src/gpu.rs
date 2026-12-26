@@ -6,7 +6,10 @@
 //! are read back, and [`DmabufTarget`]s export their storage as dmabuf planes
 //! that the presentation layer wraps in `wl_buffer`s and commits.
 
+pub mod capture;
+mod dmabuf_import;
 pub mod scene;
+pub mod sync_timeline;
 #[cfg(test)]
 pub(crate) mod upload_probe;
 
@@ -54,6 +57,8 @@ pub enum GpuError {
     NoDevice(u64),
     SurfaceAllocation { width: u32, height: u32 },
     DmabufExport,
+    DmabufImport,
+    DmabufPending,
     Readback,
 }
 
@@ -76,6 +81,8 @@ impl fmt::Display for GpuError {
                 device & 0xff
             ),
             Self::DmabufExport => f.write_str("EGL could not export the texture as a dmabuf"),
+            Self::DmabufImport => f.write_str("unsupported or unavailable DMA-BUF image"),
+            Self::DmabufPending => f.write_str("DMA-BUF import is temporarily busy"),
             Self::Readback => f.write_str("GPU readback failed"),
         }
     }
@@ -93,6 +100,8 @@ pub struct GpuContext {
     textures: Option<TextureFns>,
     export: Option<DmabufExportFns>,
     fence: Option<NativeFenceFns>,
+    #[cfg(test)]
+    _test_lease: std::sync::Arc<test_egl::Lease>,
 }
 
 type GenTextures = unsafe extern "system" fn(i32, *mut u32);
@@ -213,11 +222,59 @@ impl DmabufExportFns {
     }
 }
 
+// Mesa shares displays across tests. On radeonsi concurrent painter tests
+// have stalled even with serialized EGL setup and teardown. A lease spans
+// one test's contexts, including any workers it deliberately runs in parallel.
+#[cfg(test)]
+mod test_egl {
+    use std::cell::RefCell;
+    use std::sync::{Arc, Condvar, Mutex, Weak};
+
+    static IN_USE: Mutex<bool> = Mutex::new(false);
+    static AVAILABLE: Condvar = Condvar::new();
+    thread_local! {
+        static CURRENT: RefCell<Weak<Lease>> = const { RefCell::new(Weak::new()) };
+    }
+
+    pub(super) struct Lease;
+
+    pub(super) fn acquire() -> Arc<Lease> {
+        if let Some(lease) = CURRENT.with(|slot| slot.borrow().upgrade()) {
+            return lease;
+        }
+        let busy = IN_USE.lock().unwrap_or_else(|error| error.into_inner());
+        let mut busy = AVAILABLE
+            .wait_while(busy, |busy| *busy)
+            .unwrap_or_else(|error| error.into_inner());
+        *busy = true;
+        let lease = Arc::new(Lease);
+        CURRENT.with(|slot| slot.replace(Arc::downgrade(&lease)));
+        lease
+    }
+
+    pub(super) fn worker<T>(start: impl FnOnce() -> T) -> impl FnOnce() -> T {
+        let parent = CURRENT.with(|slot| slot.borrow().clone());
+        move || {
+            CURRENT.with(|slot| slot.replace(parent));
+            start()
+        }
+    }
+
+    impl Drop for Lease {
+        fn drop(&mut self) {
+            *IN_USE.lock().unwrap_or_else(|error| error.into_inner()) = false;
+            AVAILABLE.notify_one();
+        }
+    }
+}
+
 impl GpuContext {
     /// Create a context on a surfaceless display. Fails when libEGL, the
     /// surfaceless platform or a GLES3 driver is unavailable; callers fall back
     /// to raster painting.
     pub fn headless() -> Result<Self, GpuError> {
+        #[cfg(test)]
+        let _lease = test_egl::acquire();
         // SAFETY: loading libEGL runs no code beyond the library's initializers,
         // and the resolved symbols are checked against EGL 1.5.
         let egl = unsafe { Egl::load_required() }
@@ -246,6 +303,8 @@ impl GpuContext {
     /// compositor reports in its dmabuf feedback. Buffers rendered here are
     /// importable by that compositor without a cross-device copy.
     pub fn on_drm_device(device: u64) -> Result<Self, GpuError> {
+        #[cfg(test)]
+        let _lease = test_egl::acquire();
         // SAFETY: as in `headless`.
         let egl = unsafe { Egl::load_required() }
             .map_err(|error| GpuError::LoadEgl(error.to_string()))?;
@@ -258,13 +317,26 @@ impl GpuContext {
                 return Err(GpuError::MissingExtension(name));
             }
         }
-        let egl_device = find_drm_device(&egl, device).ok_or(GpuError::NoDevice(device))?;
+        let (egl_device, _) = find_drm_device(&egl, device).ok_or(GpuError::NoDevice(device))?;
         // SAFETY: the device handle came from `eglQueryDevicesEXT`.
         let display = unsafe {
             egl.get_platform_display(PLATFORM_DEVICE_EXT, egl_device, &[egl::ATTRIB_NONE])
         }
         .map_err(|error| GpuError::Egl("eglGetPlatformDisplay", error))?;
         Self::from_display(egl, display)
+    }
+
+    /// Open the timeline-capable DRM render node corresponding to a primary
+    /// or render node device number. Returns None if unavailable or denied.
+    pub fn open_render_node(&self, device: u64) -> Option<OwnedFd> {
+        use std::os::fd::AsFd;
+        let (_, path) = find_drm_device(&self.egl, device)?;
+        let node = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path?)
+            .ok()?;
+        sync_timeline::supported(node.as_fd()).then(|| node.into())
     }
 
     // EGL displays are process-wide: every context on the same platform shares
@@ -290,6 +362,8 @@ impl GpuContext {
             textures,
             export,
             fence,
+            #[cfg(test)]
+            _test_lease: test_egl::acquire(),
         })
     }
 
@@ -407,9 +481,24 @@ impl GpuContext {
     }
 
     fn attach_write_fence(&self, target: &DmabufTarget) -> bool {
-        let Some(fence) = self.fence else {
+        self.attach_fence(target.planes(), DMA_BUF_SYNC_WRITE)
+    }
+
+    fn attach_fence(&self, planes: &DmabufPlanes, access: u32) -> bool {
+        let Some(sync_file) = self.native_fence() else {
             return false;
         };
+        // Auxiliary planes can have their own reservation objects. Publishing
+        // just the first fence can expose stale compression metadata.
+        !planes.planes.is_empty()
+            && planes
+                .planes
+                .iter()
+                .all(|plane| import_fence(&plane.fd, &sync_file, access))
+    }
+
+    fn native_fence(&self) -> Option<OwnedFd> {
+        let fence = self.fence?;
         let display = self.display.as_ptr();
         let attributes = [
             SYNC_NATIVE_FENCE_FD_ANDROID,
@@ -420,7 +509,7 @@ impl GpuContext {
         let sync =
             unsafe { (fence.create)(display, SYNC_NATIVE_FENCE_ANDROID, attributes.as_ptr()) };
         if sync.is_null() {
-            return false;
+            return None;
         }
         // The fence fd exists once the sync command has been flushed.
         // SAFETY: a context is current on this thread.
@@ -430,15 +519,10 @@ impl GpuContext {
         // SAFETY: as above; the duplicated fd outlives the sync object.
         unsafe { (fence.destroy)(display, sync) };
         if fd < 0 {
-            return false;
+            return None;
         }
         // SAFETY: `dup` transferred a new descriptor to us.
-        let sync_file = unsafe { OwnedFd::from_raw_fd(fd) };
-        target
-            .planes
-            .planes
-            .first()
-            .is_some_and(|plane| import_write_fence(&plane.fd, &sync_file))
+        Some(unsafe { OwnedFd::from_raw_fd(fd) })
     }
 
     /// Whether [`Self::dmabuf_target`] can export render targets.
@@ -540,7 +624,7 @@ impl GpuContext {
         image: &egl::Image,
         export: DmabufExportFns,
     ) -> Result<DmabufPlanes, GpuError> {
-        let (mut fourcc, mut plane_count, mut modifier) = (0i32, 0i32, 0u64);
+        let (mut fourcc, mut plane_count, mut modifiers) = (0i32, 0i32, [0u64; 4]);
         // SAFETY: the display and image are live; the out-pointers are valid.
         let queried = unsafe {
             (export.query)(
@@ -548,7 +632,7 @@ impl GpuContext {
                 image.as_ptr(),
                 &mut fourcc,
                 &mut plane_count,
-                &mut modifier,
+                modifiers.as_mut_ptr(),
             )
         };
         if queried == 0 || !(1..=4).contains(&plane_count) {
@@ -596,7 +680,7 @@ impl GpuContext {
         }
         Ok(DmabufPlanes {
             fourcc: fourcc as u32,
-            modifier,
+            modifier: modifiers[0],
             planes,
         })
     }
@@ -752,20 +836,22 @@ impl DmabufTarget {
     }
 }
 
-/// Attach `sync_file` to `dmabuf` as an implicit write fence
+const DMA_BUF_SYNC_READ: u32 = 1;
+const DMA_BUF_SYNC_WRITE: u32 = 2;
+
+#[repr(C)]
+struct DmaBufSyncFile {
+    flags: u32,
+    fd: i32,
+}
+
+/// Attach `sync_file` to `dmabuf` for the supplied access mode
 /// (`DMA_BUF_IOCTL_IMPORT_SYNC_FILE`, Linux 6.0+).
-fn import_write_fence(dmabuf: &OwnedFd, sync_file: &OwnedFd) -> bool {
+fn import_fence(dmabuf: &OwnedFd, sync_file: &OwnedFd, access: u32) -> bool {
     use std::os::fd::AsRawFd;
-    #[repr(C)]
-    struct ImportSyncFile {
-        flags: u32,
-        fd: i32,
-    }
-    const DMA_BUF_SYNC_WRITE: u32 = 2;
-    // _IOW('b', 3, struct dma_buf_import_sync_file)
-    const DMA_BUF_IOCTL_IMPORT_SYNC_FILE: libc::c_ulong = 0x4008_6203;
-    let request = ImportSyncFile {
-        flags: DMA_BUF_SYNC_WRITE,
+    let command = libc::_IOW::<DmaBufSyncFile>(u32::from(b'b'), 3);
+    let request = DmaBufSyncFile {
+        flags: access,
         fd: sync_file.as_raw_fd(),
     };
     // SAFETY: both descriptors are open; the argument matches the ioctl's
@@ -773,13 +859,13 @@ fn import_write_fence(dmabuf: &OwnedFd, sync_file: &OwnedFd) -> bool {
     unsafe {
         libc::ioctl(
             dmabuf.as_raw_fd(),
-            DMA_BUF_IOCTL_IMPORT_SYNC_FILE as _,
-            &request as *const ImportSyncFile,
+            command,
+            &request as *const DmaBufSyncFile,
         ) == 0
     }
 }
 
-fn find_drm_device(egl: &Egl, device: u64) -> Option<*mut c_void> {
+fn find_drm_device(egl: &Egl, device: u64) -> Option<(*mut c_void, Option<std::path::PathBuf>)> {
     type QueryDevices = unsafe extern "system" fn(i32, *mut *mut c_void, *mut i32) -> u32;
     type QueryDeviceString = unsafe extern "system" fn(*mut c_void, i32) -> *const std::ffi::c_char;
     // SAFETY: both are `EGL_EXT_device_enumeration`/`_query` entry points,
@@ -803,22 +889,25 @@ fn find_drm_device(egl: &Egl, device: u64) -> Option<*mut c_void> {
     devices[..count.clamp(0, 16) as usize]
         .iter()
         .copied()
-        .find(|&candidate| {
-            [DRM_RENDER_NODE_FILE_EXT, DRM_DEVICE_FILE_EXT]
-                .into_iter()
-                .any(|name| {
-                    // SAFETY: the device came from `eglQueryDevicesEXT`; a
-                    // non-null result is a static NUL-terminated string.
-                    let path = unsafe { query_string(candidate, name) };
-                    if path.is_null() {
-                        return false;
-                    }
-                    let path = unsafe { std::ffi::CStr::from_ptr(path) };
-                    path.to_str()
-                        .ok()
-                        .and_then(|path| std::fs::metadata(path).ok())
-                        .is_some_and(|metadata| metadata.rdev() == device)
-                })
+        .find_map(|candidate| {
+            let path = |name| {
+                // SAFETY: the device came from `eglQueryDevicesEXT`; a
+                // non-null result is a static NUL-terminated string.
+                let path = unsafe { query_string(candidate, name) };
+                if path.is_null() {
+                    return None;
+                }
+                let path = unsafe { std::ffi::CStr::from_ptr(path) };
+                path.to_str().ok().map(std::path::PathBuf::from)
+            };
+            let matches = |path: &std::path::Path| {
+                path.metadata()
+                    .is_ok_and(|metadata| metadata.rdev() == device)
+            };
+            let render = path(DRM_RENDER_NODE_FILE_EXT);
+            (render.as_deref().is_some_and(matches)
+                || path(DRM_DEVICE_FILE_EXT).as_deref().is_some_and(matches))
+            .then_some((candidate, render))
         })
 }
 

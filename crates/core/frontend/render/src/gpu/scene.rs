@@ -5,7 +5,7 @@ use crate::DamageRect;
 use crate::prepared_scene::PreparedScene;
 use crate::scene_thread::{SceneFrame, SceneRenderer, SceneSurface};
 use mesh_core_elements::lru::ByteLruCache;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::{
     Arc,
     atomic::{AtomicU8, Ordering},
@@ -154,11 +154,38 @@ struct ImageResidency {
     images: mesh_core_elements::lru::ByteLruCache<u32, skia_safe::Image>,
     /// The images each surface's latest scene drew, so a removed surface's
     /// uploads leave residency with it instead of waiting for byte pressure.
-    owners: std::collections::HashMap<SceneSurface, Vec<u32>>,
+    owners: std::collections::HashMap<SceneSurface, HashSet<u32>>,
     admissions: usize,
 }
 
-const IMAGE_RESIDENCY_BYTES: usize = 96 * 1024 * 1024;
+const MIB: usize = 1024 * 1024;
+const IMAGE_RESIDENCY_BYTES: usize = 96 * MIB;
+
+#[derive(Debug, PartialEq, Eq)]
+struct GpuBudget {
+    targets: usize,
+    residency: usize,
+}
+
+impl GpuBudget {
+    fn from_mib(value: Option<&str>) -> Self {
+        let total = match value {
+            None => 608,
+            Some(value) => match value.parse::<usize>() {
+                Ok(mib @ 64..=2048) => mib,
+                _ => {
+                    tracing::warn!("ignoring MESH_GPU_BUDGET_MIB: expected 64 through 2048");
+                    608
+                }
+            },
+        };
+        let residency = total * (IMAGE_RESIDENCY_BYTES / MIB) / 608;
+        Self {
+            targets: (total - residency) * MIB,
+            residency: residency * MIB,
+        }
+    }
+}
 
 impl ImageResidency {
     fn new(bytes: usize) -> Self {
@@ -181,8 +208,10 @@ impl ImageResidency {
             self.owners.clear();
             self.revision = revision;
         }
-        self.owners
-            .insert(surface, images.iter().map(skia_safe::Image::unique_id).collect());
+        let current = images.iter().map(skia_safe::Image::unique_id).collect();
+        if let Some(previous) = self.owners.insert(surface, current) {
+            self.discard_unowned(previous);
+        }
         for image in images {
             if self.images.get(&image.unique_id()).is_some() {
                 continue;
@@ -200,6 +229,10 @@ impl ImageResidency {
         let Some(released) = self.owners.remove(&surface) else {
             return;
         };
+        self.discard_unowned(released);
+    }
+
+    fn discard_unowned(&mut self, released: HashSet<u32>) {
         for id in released {
             if !self.owners.values().any(|ids| ids.contains(&id)) {
                 self.images.remove(&id);
@@ -212,7 +245,7 @@ pub struct GpuSceneRenderer {
     surfaces: BTreeMap<SceneSurface, SurfaceState>,
     idle_targets: ByteLruCache<(u32, u32), SurfaceState>,
     residency: ImageResidency,
-    context: GpuContext,
+    pub(super) context: GpuContext,
     budget: mesh_core_resources::ResourceByteBudget,
     size_classes: bool,
     injected_fault: Option<InjectedFault>,
@@ -253,12 +286,13 @@ impl GpuSceneRenderer {
     /// when the consumer can crop the buffer to the rendered extent.
     pub fn new(device: u64, size_classes: bool) -> Result<Self, GpuSceneError> {
         let context = GpuContext::on_drm_device(device).map_err(GpuSceneError::Gpu)?;
+        let limits = GpuBudget::from_mib(std::env::var("MESH_GPU_BUDGET_MIB").ok().as_deref());
         Ok(Self {
             surfaces: BTreeMap::new(),
-            idle_targets: ByteLruCache::new(4, 32 * 1024 * 1024),
-            residency: ImageResidency::new(IMAGE_RESIDENCY_BYTES),
+            idle_targets: ByteLruCache::new(4, limits.targets / 16),
+            residency: ImageResidency::new(limits.residency),
             context,
-            budget: mesh_core_resources::ResourceByteBudget::new(512 * 1024 * 1024),
+            budget: mesh_core_resources::ResourceByteBudget::new(limits.targets),
             size_classes,
             injected_fault: None,
             renders: 0,
@@ -350,6 +384,9 @@ fn reserve_target(
     idle: &mut ByteLruCache<(u32, u32), SurfaceState>,
     bytes: usize,
 ) -> Result<mesh_core_resources::ResourceByteReservation, GpuSceneError> {
+    if bytes > budget.max_bytes() {
+        return Err(GpuSceneError::ResourceBudget);
+    }
     budget
         .try_reserve(bytes)
         .or_else(|| {
@@ -553,6 +590,11 @@ impl GpuSceneRenderer {
                 return Err(GpuSceneError::BuffersBusy);
             }
             let reservation = reserve_target(&self.budget, &mut self.idle_targets, bytes)?;
+            if self.residency.images.max_bytes() > 0 {
+                self.context.skia.set_resource_cache_limit(
+                    self.budget.used_bytes().saturating_add(self.residency.images.max_bytes()),
+                );
+            }
             slots.push(Slot {
                 id: NEXT_TARGET_ID.fetch_add(1, Ordering::Relaxed),
                 target: self
@@ -635,6 +677,34 @@ mod tests {
         for invalid in ["", "stall", "stall:3", "stall:3:x", "error:7:1", "stall:3:1:2", "hang:1"] {
             assert_eq!(InjectedFault::parse(invalid), None, "{invalid}");
         }
+    }
+
+    #[test]
+    fn gpu_budget_bounds_targets_and_uploads_together() {
+        let default = GpuBudget::from_mib(None);
+        assert_eq!(default.targets, 512 * MIB);
+        assert_eq!(default.residency, IMAGE_RESIDENCY_BYTES);
+        for invalid in ["", "63", "2049", "-1", "nan"] {
+            assert_eq!(GpuBudget::from_mib(Some(invalid)), default);
+        }
+        for mib in [64, 128, 608, 2048] {
+            let limits = GpuBudget::from_mib(Some(&mib.to_string()));
+            assert_eq!(limits.targets + limits.residency, mib * MIB);
+            assert!(limits.residency > 0);
+        }
+    }
+
+    #[test]
+    fn replaced_images_leave_residency_without_a_profile_change() {
+        let mut residency = ImageResidency::new(64 * 1024);
+        let shared = raster_image(skia_safe::Color::RED);
+        let frame = raster_image(skia_safe::Color::BLUE);
+        let other = SceneSurface { id: 2, incarnation: 1 };
+        residency.prepare(SURFACE, 1, std::slice::from_ref(&shared));
+        residency.prepare(other, 1, &[shared.clone(), frame.clone()]);
+        residency.prepare(other, 1, &[]);
+        assert!(residency.images.contains_key(&shared.unique_id()));
+        assert!(!residency.images.contains_key(&frame.unique_id()));
     }
 
     #[test]
@@ -791,7 +861,7 @@ mod tests {
     fn worker_with(size_classes: bool) -> Option<SceneRenderThread<InspectRenderer>> {
         let result = SceneRenderThread::spawn(
             2,
-            move || {
+            crate::gpu::test_egl::worker(move || {
                 let nodes = std::fs::read_dir("/dev/dri").map_err(GpuSceneError::Descriptor)?;
                 let mut error = GpuSceneError::Gpu(super::super::GpuError::DmabufExport);
                 for node in nodes
@@ -808,7 +878,7 @@ mod tests {
                     }
                 }
                 Err(error)
-            },
+            }),
             || {},
         );
         match result {

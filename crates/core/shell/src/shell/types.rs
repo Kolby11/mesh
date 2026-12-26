@@ -1,7 +1,9 @@
 pub(super) use mesh_core_backend::BackendIdentity;
+#[cfg(test)]
+pub use mesh_core_frontend_shell_adapter::ChildSurfaceRequest;
 pub use mesh_core_frontend_shell_adapter::{
-    ChildSurfaceDiagnostic, ChildSurfaceKind, ChildSurfaceRequest, ComponentContext,
-    ComponentError, ComponentInput, ComponentProfilingRecord, CoreEvent, CoreRequest,
+    ChildSurfaceDiagnostic, ChildSurfaceKind, ComponentContext,
+    ComponentError, ComponentInput, CoreEvent, CoreRequest,
     FrontendEffectRevision, FrontendFrame, FrontendFrameEffects, FrontendFrameError,
     FrontendFrameRevision, FrontendFrameRevisions, FrontendInvalidation, FrontendPaintMetadata,
     FrontendServiceSnapshot, KeyModifiers, ModuleActionOutcome, PopoverSurfaceRelationship, PopoverTriggerReference,
@@ -46,6 +48,8 @@ pub(super) struct SurfaceTarget {
     pub(super) surface_id: SurfaceId,
     pub(super) paint_buffer: Option<SurfaceCanvas>,
     pub(super) resource_paints: mesh_core_render::ResourcePaintConsumer,
+    pub(super) pending_origins: mesh_core_presentation::PresentationOrigins,
+    pub(super) painted_origins: mesh_core_presentation::PresentationOrigins,
     pub(super) last_surface_config: Option<SurfaceConfig>,
     pub(super) surface_size_policy: LayerSurfaceSizePolicy,
     /// Last surface size resolved by shell/presentation without requiring a
@@ -85,11 +89,21 @@ pub(super) struct SurfaceTarget {
 }
 
 impl SurfaceTarget {
+    /// Bind latency attribution to the canvas. A deferred child presentation
+    /// must keep its old attribution if another event arrives before configure.
+    pub(super) fn bind_paint_origins(&mut self) {
+        let pending = std::mem::take(&mut self.pending_origins);
+        self.painted_origins.input = pending.input.or(self.painted_origins.input);
+        self.painted_origins.service = pending.service.or_else(|| self.painted_origins.service.take());
+    }
+
     pub(super) fn new(surface_id: SurfaceId, surface_size_policy: LayerSurfaceSizePolicy) -> Self {
         Self {
             surface_id,
             paint_buffer: None,
             resource_paints: mesh_core_render::ResourcePaintConsumer::with_pending_tracking(),
+            pending_origins: Default::default(),
+            painted_origins: Default::default(),
             last_surface_config: None,
             surface_size_policy,
             known_surface_size: None,
@@ -884,6 +898,10 @@ pub(super) enum ShellMessage {
             mesh_core_module::package::ModuleManifestError,
         >,
     },
+    PackageQueryFinished {
+        call_id: u64,
+        result: Result<serde_json::Value, String>,
+    },
     ProfileWriteFinished {
         operation: ProfileWriteOperation,
         result: Result<DurableProfileWriteResult, String>,
@@ -892,6 +910,11 @@ pub(super) enum ShellMessage {
 
 #[derive(Debug)]
 pub(super) enum ProfileWriteOperation {
+    Package,
+    Composition {
+        profile_id: String,
+        ack: Option<IpcProfileSwitchResponseSender>,
+    },
     NodeSlot {
         profile_id: String,
         apply_switch: bool,
@@ -912,6 +935,8 @@ pub(super) enum ProfileWriteOperation {
 
 #[derive(Debug)]
 pub(super) enum DurableProfileWriteResult {
+    Composition(Box<super::profile::editor::PreparedEdit>),
+    Package(Box<super::package::PreparedPackage>),
     Complete,
     Rollback(ModuleConfigRollback),
 }

@@ -117,6 +117,36 @@ const MESH_ELEMENT_ATTRS: &[AttrDef] = &[
         values: &[],
     },
     AttrDef {
+        name: "ondrop",
+        description: "Receive the validated text or URI list after a copy drop",
+        values: &[],
+    },
+    AttrDef {
+        name: "drop-type",
+        description: "Accept a matching desktop drag with shell.drag.receive",
+        values: &["text", "files"],
+    },
+    AttrDef {
+        name: "drag-icon",
+        description: "Semantic icon name for the compositor drag preview",
+        values: &[],
+    },
+    AttrDef {
+        name: "drag-uris",
+        description: "Offer newline-separated file:/// URIs with shell.drag.send",
+        values: &[],
+    },
+    AttrDef {
+        name: "drag-text",
+        description: "Offer plain text with shell.drag.send",
+        values: &[],
+    },
+    AttrDef {
+        name: "data-motion-key",
+        description: "Unique shared-element key for a replacement or a matching layer surface trigger",
+        values: &[],
+    },
+    AttrDef {
         name: "aria-label",
         description: "Accessible label",
         values: &[],

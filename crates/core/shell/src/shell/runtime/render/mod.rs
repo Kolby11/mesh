@@ -244,8 +244,10 @@ impl Shell {
             }
             if visible && !self.components[index].component.wants_parent_render() {
                 let scale = self.presentation_engine.surface_scale(&surface_id);
-                match self.reconcile_child_surface_requests(index, &surface_id, &surface_id, scale)
-                {
+                let origins = self.components[index].parent.pending_origins.clone();
+                match self.reconcile_child_surface_requests(
+                    index, &surface_id, &surface_id, scale, &origins,
+                ) {
                     Ok(presented) => {
                         any_component_presented |= presented;
                         rendered_ready_component |= presented;
@@ -1097,6 +1099,7 @@ impl Shell {
                 self.record_surface_invalidation(&surface_id, Some(component_id), invalidation);
             }
 
+            self.components[index].parent.bind_paint_origins();
             painted.push(PaintedSurface {
                 index,
                 surface_id,
@@ -1193,6 +1196,7 @@ impl Shell {
     fn present_painted_surface(&mut self, surface: &PaintedSurface) -> Result<bool, ShellRunError> {
         let index = surface.index;
         let component_id = surface.surface_id.as_str();
+        let origins = self.components[index].parent.painted_origins.clone();
         let presented = match self.present_surface_target(
             index,
             TargetRef::Parent,
@@ -1216,6 +1220,7 @@ impl Shell {
             component_id,
             &surface.surface_id,
             surface.scale,
+            &origins,
         ) {
             Ok(child_presented) => Ok(presented | child_presented),
             Err(error) if error.is_component_render_failure() => {
@@ -1263,10 +1268,6 @@ impl Shell {
         Ok(())
     }
 
-    /// A frame handed to the scene worker was accepted when it was submitted.
-    /// One that never reached the compositor (superseded, resized away,
-    /// buffers busy, GPU failure) leaves the surface showing stale pixels, so
-    /// repaint the whole surface.
     fn record_presentation_latency(&mut self) {
         for sample in self.presentation_engine.take_presentation_samples() {
             if let Some(trace) = self.interaction_trace.as_mut() {
@@ -1275,6 +1276,15 @@ impl Shell {
             let module_id = self
                 .component_target_for_surface(&sample.surface_id)
                 .map(|(index, _)| self.components[index].surface_id.as_str().to_owned());
+            for (stage, duration, trigger) in super::profiling::presentation_latencies(&sample) {
+                self.record_surface_profiling_stage(
+                    &sample.surface_id,
+                    module_id.as_deref(),
+                    stage,
+                    duration,
+                    Some(trigger),
+                );
+            }
             self.record_surface_profiling_stage(
                 &sample.surface_id,
                 module_id.as_deref(),
@@ -1763,6 +1773,11 @@ impl Shell {
         // An empty `present_damage` means paint produced no changed pixels, so
         // skip the present entirely.
         if !visible || !present_damage.is_empty() {
+            let origins = if self.profiling_enabled() {
+                self.components[index].target(target).painted_origins.clone()
+            } else {
+                Default::default()
+            };
             let runtime = &mut self.components[index];
             let canvas = match target {
                 TargetRef::Parent => &mut runtime.parent,
@@ -1771,12 +1786,13 @@ impl Shell {
             .paint_buffer
             .as_mut()
             .expect("paint buffer initialised");
-            let present_result = self.presentation_engine.present_with_damage(
+            let present_result = self.presentation_engine.present_with_origins(
                 &surface_id,
                 runtime.component.id(),
                 visible,
                 canvas,
                 &present_damage,
+                origins,
             );
             if let Some(restore) = hud_restore.take() {
                 if let Some(buffer) = self.components[index]
@@ -1789,7 +1805,10 @@ impl Shell {
                 }
             }
             match present_result {
-                Ok(PresentStatus::Presented | PresentStatus::Submitted) => presented = true,
+                Ok(PresentStatus::Presented | PresentStatus::Submitted) => {
+                    self.components[index].target_mut(target).painted_origins = Default::default();
+                    presented = true;
+                }
                 Ok(PresentStatus::NotReady) => {
                     self.components[index]
                         .target_mut(target)
@@ -1836,6 +1855,7 @@ impl Shell {
                 }
             }
         } else if visible {
+            self.components[index].target_mut(target).painted_origins = Default::default();
             match self.presentation_engine.commit_surface_state(&surface_id) {
                 Ok(SurfaceStateStatus::Committed) => presented = true,
                 Ok(SurfaceStateStatus::Unchanged) => {}

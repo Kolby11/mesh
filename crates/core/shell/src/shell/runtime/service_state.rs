@@ -646,6 +646,20 @@ impl Shell {
         event: &ServiceEvent,
         stored: Option<std::sync::Arc<serde_json::Value>>,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        let origin = self.profiling_enabled().then(|| {
+            let service = match event {
+                ServiceEvent::Updated { service, .. } | ServiceEvent::InterfaceEvent { service, .. } => service,
+            };
+            (std::time::Instant::now(), std::sync::Arc::<str>::from(service.as_str()))
+        });
+        let mark_service = |runtime: &mut ComponentRuntime| {
+            if let Some(origin) = &origin {
+                runtime.parent.pending_origins.service = Some(origin.clone());
+                for child in &mut runtime.children {
+                    child.target.pending_origins.service = Some(origin.clone());
+                }
+            }
+        };
         self.rebuild_service_delivery_index_if_needed();
         self.forward_to_service_observers(event, stored.as_ref());
         let mut requests = VecDeque::new();
@@ -700,6 +714,7 @@ impl Shell {
                             .handle_shared_service_update(event, generation, &shared)
                         {
                             Ok(emitted) => {
+                                mark_service(runtime);
                                 requests.extend(runtime.effect_origin().attribute(emitted))
                             }
                             Err(error) => component_failures.push((component_index, error)),
@@ -725,6 +740,7 @@ impl Shell {
                                 .handle_shared_service_update(event, generation, &shared)
                             {
                                 Ok(emitted) => {
+                                    mark_service(runtime);
                                     requests.extend(runtime.effect_origin().attribute(emitted))
                                 }
                                 Err(error) => component_failures.push((component_index, error)),
@@ -765,6 +781,7 @@ impl Shell {
                     if runtime.component.observes_service_event(event) {
                         match runtime.component.handle_service_event(event) {
                             Ok(emitted) => {
+                                mark_service(runtime);
                                 requests.extend(runtime.effect_origin().attribute(emitted))
                             }
                             Err(error) => component_failures.push((component_index, error)),
@@ -785,6 +802,7 @@ impl Shell {
                         }
                         match runtime.component.handle_service_event(event) {
                             Ok(emitted) => {
+                                mark_service(runtime);
                                 requests.extend(runtime.effect_origin().attribute(emitted))
                             }
                             Err(error) => component_failures.push((component_index, error)),

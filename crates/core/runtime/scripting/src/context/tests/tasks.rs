@@ -535,3 +535,113 @@ end
     assert_eq!(ctx.next_task_deadline(), None);
     assert_eq!(ctx.state.get("resumed"), Some(serde_json::json!(false)));
 }
+
+#[test]
+fn dispatch_defers_zero_delay_resumes_and_preserves_sibling_cancellation() {
+    let mut ctx = context(
+        r#"
+steps = 0
+function start()
+    local sibling
+    task.delay(0, function()
+        sibling:cancel()
+        for i = 1, 3 do
+            steps += 1
+            task.sleep(0)
+        end
+    end)
+    sibling = task.delay(0, function() error("cancelled sibling ran") end)
+end
+"#,
+    );
+    ctx.call_handler("start", &[]).unwrap();
+    let now = later(1_000);
+    for expected in [1, 2, 3, 3] {
+        assert!(ctx.run_due_tasks(now).is_empty());
+        assert_eq!(ctx.state.get("steps"), Some(serde_json::json!(expected)));
+    }
+    assert_eq!(ctx.pending_task_count(), 0);
+}
+
+#[test]
+fn cancelling_uses_the_handle_instead_of_a_script_supplied_id() {
+    let mut ctx = context(
+        r#"
+function start()
+    local a = task.delay(0, function() error("cancelled task ran") end)
+    local b = task.delay(0, function() fired = true end)
+    assert(not task.cancel({id = b.id}))
+    a.id = b.id
+    assert(task.cancel(a))
+    assert(a:cancelled() and not a:pending())
+    assert(b:pending() and not b:cancelled())
+end
+"#,
+    );
+    ctx.call_handler("start", &[]).unwrap();
+    assert!(ctx.run_due_tasks(later(1_000)).is_empty());
+    assert_eq!(ctx.state.get("fired"), Some(serde_json::json!(true)));
+}
+
+#[test]
+fn job_polls_progress_result_failure_and_cancellation() {
+    let mut ctx = context(
+        r#"
+local job, cancelled, failed
+function start()
+    job = task.job(function(report, a, b, c)
+        report(0.5, "reading")
+        task.sleep(0)
+        assert(b == nil)
+        return a + c
+    end, 2, nil, 3)
+    assert(job:poll().status == "queued" and not job:poll().done)
+    cancelled = task.job(function(report)
+        report(0.25)
+        task.sleep(0)
+        error("cancelled job resumed")
+    end)
+    failed = task.job(function(report) report(0/0) end)
+end
+function cancel()
+    local s = job:poll()
+    assert(s.status == "running" and s.progress == 0.5 and s.message == "reading")
+    assert(task.cancel(cancelled))
+    assert(cancelled:poll().status == "cancelled" and cancelled:poll().done)
+    assert(failed:poll().status == "failed" and failed:poll().error ~= nil)
+end
+function check()
+    local s = job:poll()
+    assert(s.done and s.status == "completed" and s.progress == 1 and s.result == 5)
+    assert(not job:cancel())
+end
+"#,
+    );
+    ctx.call_handler("start", &[]).unwrap();
+    let errors = ctx.run_due_tasks(later(1_000));
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].to_string().contains("job progress"), "{errors:?}");
+    ctx.call_handler("cancel", &[]).unwrap();
+    assert!(ctx.run_due_tasks(later(1_000)).is_empty());
+    ctx.call_handler("check", &[]).unwrap();
+    assert_eq!(ctx.pending_task_count(), 0);
+}
+
+#[test]
+fn yielding_cannot_exceed_the_queue_limit_after_scheduling_other_tasks() {
+    let mut ctx = context(
+        r#"
+function start()
+    task.delay(0, function()
+        for _ = 1, 256 do task.delay(60000, function() end) end
+        task.sleep(0)
+    end)
+end
+"#,
+    );
+    ctx.call_handler("start", &[]).unwrap();
+    let errors = ctx.run_due_tasks(later(1_000));
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].to_string().contains("too many pending tasks"));
+    assert_eq!(ctx.pending_task_count(), 256);
+}

@@ -3,7 +3,7 @@ use super::super::lookup::{
     degrades_to_unavailable, interface_error_message, lookup_failure_reason, lua_err,
     record_lookup_diagnostic, record_lookup_diagnostic_lua,
 };
-use super::super::proxy::{create_event_channel, create_interface_proxy};
+use super::super::proxy::{create_event_channel, create_interface_proxy, create_module_event_declaration};
 use super::super::{PublishedEvent, ScriptError, ScriptInterfaceImport};
 use super::*;
 use crate::host_api::{HostApiManifest, InterfaceProxy};
@@ -94,6 +94,7 @@ impl ScriptContext {
         self.install_task_api(globals)?;
         self.install_effect_api(globals)?;
         self.install_computed_api(globals)?;
+        self.install_collection_api(&mesh).map_err(lua_err)?;
         self.install_shell_api(&mesh)?;
 
         mesh.set("service", mesh_core_service).map_err(lua_err)?;
@@ -151,6 +152,12 @@ impl ScriptContext {
         module_events
             .set_metatable(Some(module_events_meta))
             .map_err(lua_err)?;
+        let declare = create_module_event_declaration(
+            self.lua(),
+            module_events.clone(),
+            self.budget.clone(),
+        ).map_err(lua_err)?;
+        module_object.set("event", declare).map_err(lua_err)?;
         module_object
             .set("events", module_events)
             .map_err(lua_err)?;

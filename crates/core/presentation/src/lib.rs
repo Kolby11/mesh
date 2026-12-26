@@ -2,6 +2,7 @@ pub mod accessibility;
 mod dev_window;
 #[cfg(feature = "gpu")]
 pub mod egl_vendor;
+mod global_shortcuts;
 mod wayland_surface;
 
 use std::collections::{HashMap, HashSet};
@@ -15,6 +16,7 @@ pub use dev_window::{
     DevWindowEvent as WindowEvent, DevWindowKeyEvent as WindowKeyEvent, KeyMods, OutsideInteraction,
 };
 pub use wayland_surface::{
+    DragAction, DragEvent,
     ContentExtent, LayerSurfaceSizePolicy, LayerWireExtent, LayerWireSize, PlacedPopup,
     PopupAnchor, PopupConfig, PopupConstraint, PopupGravity, PopupPlacement, PresentationSample,
     SurfaceConfig, SurfaceExtent, SurfaceExtentError, SurfacePadding, UnmeasuredSize,
@@ -700,6 +702,14 @@ fn clear_testing_text_input_for_surface(backend: &mut TestingBackend, surface_id
     {
         backend.text_input_state = None;
     }
+}
+
+/// The latest dispatches attributed to a submitted frame. Only trigger kinds
+/// and service identifiers cross this boundary, never event payloads.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PresentationOrigins {
+    pub input: Option<(std::time::Instant, &'static str)>,
+    pub service: Option<(std::time::Instant, std::sync::Arc<str>)>,
 }
 
 impl PresentationEngine {
@@ -1859,11 +1869,24 @@ impl PresentationEngine {
         canvas: &mut SurfaceCanvas,
         damage: &[DamageRect],
     ) -> Result<PresentStatus, PresentationError> {
+        self.present_with_origins(surface_id, title, visible, canvas, damage, Default::default())
+    }
+
+    /// Submit damage and attach its dispatch metadata to the matching compositor feedback.
+    pub fn present_with_origins(
+        &mut self,
+        surface_id: &str,
+        title: &str,
+        visible: bool,
+        canvas: &mut SurfaceCanvas,
+        damage: &[DamageRect],
+        origins: PresentationOrigins,
+    ) -> Result<PresentStatus, PresentationError> {
         let _span =
             tracing::debug_span!("present_with_damage", surface_id, rects = damage.len()).entered();
         match &mut self.backend {
             Backend::WaylandSurface(bridge) => {
-                bridge.present_with_damage(surface_id, title, visible, canvas, damage)
+                bridge.present_with_origins(surface_id, title, visible, canvas, damage, origins)
             }
             Backend::DevWindow(bridge) => match canvas.as_raster_mut() {
                 Some(buffer) => bridge.present(surface_id, title, visible, buffer),
@@ -2343,6 +2366,26 @@ impl PresentationEngine {
             Backend::DevWindow(_) => false,
             Backend::Testing(backend) => backend.full_redraw_surfaces.contains(surface_id),
         }
+    }
+
+    /// An existing presentation worker capable of sampling captured images.
+    #[cfg(feature = "gpu")]
+    pub fn frame_importer(&self) -> Option<mesh_core_render::gpu::capture::FrameImporter> {
+        match &self.backend {
+            Backend::WaylandSurface(bridge) => bridge.frame_importer(),
+            _ => None,
+        }
+    }
+
+    /// Revoke a queued scene before its output can be committed. The caller
+    /// must discard its canvas and request a full repaint.
+    pub fn cancel_pending_scene(&mut self, surface_id: &str) {
+        #[cfg(feature = "gpu")]
+        if let Backend::WaylandSurface(bridge) = &mut self.backend {
+            bridge.cancel_scene(surface_id);
+        }
+        #[cfg(not(feature = "gpu"))]
+        let _ = surface_id;
     }
 
     pub fn clear_surface_needs_full_redraw(&mut self, surface_id: &str) {

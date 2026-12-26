@@ -237,11 +237,16 @@ end
 function start(self)
     storage = self.storage
     mesh.service.set_poll_interval(SAFETY_POLL_MS)
-    scan()
+    if mesh.service.has_consumers() then scan() end
+end
+
+function on_demand(self, active)
+    -- Invalidate suspended scans before their next conversion or publication.
+    if not active then generation += 1 end
 end
 
 function on_poll(self)
-    scan()
+    if mesh.service.has_consumers() then scan() end
 end
 
 function on_command_refresh(self)

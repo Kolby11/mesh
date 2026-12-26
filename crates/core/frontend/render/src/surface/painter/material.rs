@@ -86,11 +86,24 @@ impl PainterMaterial {
                 .set_uniform_float(name, data)
                 .map_err(|error| error.to_string())?;
         }
-        let input = match &self.named_source {
-            Some(source) => {
-                let destination = Rect::from_xywh(
-                    self.bounds.x as f32, self.bounds.y as f32, width as f32, height as f32,
-                );
+        let destination = Rect::from_xywh(
+            self.bounds.x as f32, self.bounds.y as f32, width as f32, height as f32,
+        );
+        let frame = self.shader.input_source.as_ref().filter(|key| {
+            mesh_core_resources::frame::is_frame_handle(&key.name)
+        });
+        let input = match (&self.named_source, frame) {
+            (_, Some(key)) => {
+                let image = crate::surface::icon::live_frame_image(&key.name)
+                    .ok_or_else(|| "Material frame is unavailable for this target".to_string())?;
+                Some(image_filters::image(
+                    image,
+                    None,
+                    &destination,
+                    SamplingOptions::from(skia_safe::FilterMode::Linear),
+                ).ok_or_else(|| "Unable to sample the material frame".to_string())?)
+            }
+            (Some(source), _) => {
                 let transform = Matrix::rect_2_rect(source.bounds, destination, None)
                     .ok_or_else(|| "Unable to place the material source in its layer".to_string())?;
                 let picture = image_filters::picture(source.picture.clone(), &source.bounds)
@@ -98,10 +111,10 @@ impl PainterMaterial {
                 Some(image_filters::matrix_transform(&transform, SamplingOptions::default(), picture)
                     .ok_or_else(|| "Unable to transform the material source picture".to_string())?)
             }
-            None if self.shader.input_source.is_some() => {
+            (None, _) if self.shader.input_source.is_some() => {
                 return Err("Material source is missing, ambiguous, or outside its limits".into());
             }
-            None => input,
+            (None, _) => input,
         };
         let input = image_filters::crop(crop, None, input);
         let filtered = image_filters::runtime_shader(&builder, "source", input)
@@ -200,6 +213,106 @@ mod tests {
     fn pixel(buffer: &PixelBuffer, x: usize, y: usize) -> [u8; 4] {
         let offset = (y * buffer.width() as usize + x) * 4;
         buffer.data()[offset..offset + 4].try_into().unwrap()
+    }
+
+    #[test]
+    fn material_frame_checks_the_audience_on_each_draw_and_follows_retirement() {
+        use crate::ResourcePaintConsumer;
+        use mesh_core_resources::frame::FrameOwner;
+
+        let viewer = ResourcePaintConsumer::default();
+        let other = ResourcePaintConsumer::default();
+        let owner = FrameOwner::for_consumer(viewer.frame_audience());
+        let handle = owner.publish("window", 1, 1, vec![0, 0, 255, 255]).unwrap();
+        let engine = FrontendRenderEngine::new();
+        let mut root = material_tree("return source.eval(p);");
+        root.set_render_source_scope("fixture".into());
+        root.attributes.insert(Prop::MaterialSource, handle.to_string());
+        let draw = |consumer: &ResourcePaintConsumer| {
+            let _paint = consumer.enter();
+            let mut buffer = PixelBuffer::new(32, 24);
+            engine.render_tree(&root, &mut buffer, 1.0);
+            pixel(&buffer, 10, 8)
+        };
+        assert_eq!(draw(&viewer), [255, 0, 0, 255]);
+        assert_eq!(draw(&other), [0, 0, 255, 255]);
+        owner.publish("window", 1, 1, vec![0, 255, 0, 255]).unwrap();
+        assert!(viewer.take_ready());
+        assert!(!other.take_ready());
+        assert_eq!(draw(&viewer), [0, 255, 0, 255]);
+        assert!(owner.close("window"));
+        assert!(viewer.take_ready());
+        assert_eq!(draw(&viewer), [0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn child_material_requires_an_exported_parent_target_in_its_own_scope() {
+        use crate::ResourcePaintConsumer;
+
+        let parent = ResourcePaintConsumer::default();
+        let child = ResourcePaintConsumer::default();
+        let other = ResourcePaintConsumer::default();
+        let engine = FrontendRenderEngine::new();
+        let mut scene = WidgetNode::new("box");
+        scene.id = 1;
+        scene.layout.width = 32.0;
+        scene.layout.height = 24.0;
+        let mut target = WidgetNode::new("box");
+        target.id = 2;
+        target.set_render_source_scope("fixture".into());
+        target.attributes.insert(Prop::RenderSource, "shared:preview".into());
+        target.attributes.insert(Prop::RenderTarget, "16 12".into());
+        target.computed_style.background_color = Color::from_hex("#0000ff").unwrap();
+        scene.children.push(target);
+
+        let publish = |scene: &WidgetNode| {
+            let _paint = parent.enter();
+            engine.render_tree(scene, &mut PixelBuffer::new(32, 24), 1.0);
+        };
+        let draw = |owner: &ResourcePaintConsumer, scope: &str| {
+            let _paint = child.enter_child_of(owner);
+            let mut consumer = material_tree("return source.eval(p);");
+            consumer.set_render_source_scope(scope.into());
+            consumer.attributes.insert(Prop::MaterialSource, "shared:preview".into());
+            let mut buffer = PixelBuffer::new(32, 24);
+            engine.render_tree(&consumer, &mut buffer, 1.0);
+            pixel(&buffer, 10, 8)
+        };
+        let fallback = [0, 0, 255, 255];
+        publish(&scene);
+        assert_eq!(draw(&parent, "fixture"), fallback);
+        scene.children[0].attributes.insert(Prop::RenderExport, "true".into());
+        publish(&scene);
+        assert!(child.take_ready());
+        assert_eq!(draw(&parent, "fixture"), [255, 0, 0, 255]);
+        assert_eq!(draw(&other, "fixture"), fallback);
+        assert_eq!(draw(&parent, "other-instance"), fallback);
+
+        scene.children[0].computed_style.background_color = Color::from_hex("#00ff00").unwrap();
+        publish(&scene);
+        assert!(child.take_ready());
+        assert_eq!(draw(&parent, "fixture"), [0, 255, 0, 255]);
+        let owner = mesh_core_resources::frame::FrameOwner::for_consumer(parent.frame_audience());
+        let handle = owner.publish("test", 1, 1, vec![0, 0, 255, 255]).unwrap();
+        let mut private = WidgetNode::new("image");
+        private.id = 3;
+        private.attributes.insert(Prop::Src, handle.to_string());
+        private.computed_style.width = mesh_core_elements::style::Dimension::Px(16.0);
+        private.computed_style.height = mesh_core_elements::style::Dimension::Px(12.0);
+        scene.children[0].children.push(private);
+        publish(&scene);
+        assert!(child.take_ready());
+        assert_eq!(draw(&parent, "fixture"), fallback, "capture cannot be re-exported");
+
+        scene.children[0].children.clear();
+        publish(&scene);
+        assert!(child.take_ready());
+        assert_eq!(draw(&parent, "fixture"), [0, 255, 0, 255]);
+
+        scene.children.clear();
+        publish(&scene);
+        assert!(child.take_ready());
+        assert_eq!(draw(&parent, "fixture"), fallback);
     }
 
     #[test]

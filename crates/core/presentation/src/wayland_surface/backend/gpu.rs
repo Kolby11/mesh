@@ -5,6 +5,7 @@
 use super::*;
 use mesh_core_render::DamageRect;
 use mesh_core_render::gpu::DRM_FORMAT_ABGR8888;
+use mesh_core_render::gpu::capture::{CaptureSupport, FrameImporter};
 use super::gpu_health::{FaultResponse, GpuFault, GpuHealth, stall_deadline};
 use mesh_core_render::gpu::scene::{
     GpuBufferRelease, GpuSceneError, GpuSceneOutput, GpuSceneRenderer, InjectedFault,
@@ -128,6 +129,7 @@ smithay_client_toolkit::delegate_dmabuf!(State);
 /// A started scene worker plus the eventfd it signals after publishing a
 /// frame, so the shell's blocking wait wakes for completion.
 pub(in crate::wayland_surface) struct GpuRuntime {
+    importer: Option<FrameImporter>,
     worker: Arc<SceneRenderThread<GpuSceneRenderer>>,
     wake: Arc<std::os::fd::OwnedFd>,
     description: String,
@@ -195,6 +197,7 @@ struct Suspension {
 
 /// A scene worker whose formats are not yet checked against the compositor.
 pub(in crate::wayland_surface) struct StartedWorker {
+    capture_support: Option<CaptureSupport>,
     worker: SceneRenderThread<GpuSceneRenderer>,
     wake: Arc<std::os::fd::OwnedFd>,
     planes: mesh_core_render::gpu::DmabufPlanes,
@@ -468,7 +471,8 @@ impl GpuPresenter {
                 if let Some(fault) = injected_fault() {
                     renderer.inject_fault(fault);
                 }
-                let _ = send_probe.send(planes);
+                let capture = renderer.capture_support(device, &planes);
+                let _ = send_probe.send((planes, capture));
                 Ok(renderer)
             },
             move || {
@@ -480,8 +484,9 @@ impl GpuPresenter {
                 "EGL/Ganesh context or dmabuf export unavailable on the compositor device: {error:?}"
             )
         })?;
-        let planes = probe.recv().map_err(|error| error.to_string())?;
+        let (planes, capture_support) = probe.recv().map_err(|error| error.to_string())?;
         Ok(StartedWorker {
+            capture_support,
             worker,
             wake,
             planes,
@@ -491,6 +496,7 @@ impl GpuPresenter {
 
     fn finish(started: StartedWorker, dmabuf: &DmabufProtocol) -> Result<GpuRuntime, String> {
         let StartedWorker {
+            capture_support,
             worker,
             wake,
             planes,
@@ -502,8 +508,10 @@ impl GpuPresenter {
                 planes.fourcc, planes.modifier
             ));
         }
+        let worker = Arc::new(worker);
         Ok(GpuRuntime {
-            worker: Arc::new(worker),
+            importer: capture_support.map(|support| FrameImporter::new(&worker, support)),
+            worker,
             wake,
             description: format!(
                 "device {device:#x}, format {:#x}, modifier {:#x}",
@@ -731,6 +739,10 @@ impl DmabufRing {
 }
 
 impl WaylandSurfaceBackend {
+    pub(crate) fn frame_importer(&self) -> Option<FrameImporter> {
+        self.gpu.ready()?.importer.clone()
+    }
+
     pub fn gpu_available(&mut self) -> bool {
         self.gpu.worker(&self.state.dmabuf).is_some()
     }
@@ -781,6 +793,8 @@ pub(in crate::wayland_surface) struct PendingScene {
     scale: mesh_core_render::FractionalScale,
     damage: Vec<DamageRect>,
     submitted: Instant,
+    submitted_at: Instant,
+    origins: crate::PresentationOrigins,
     waiting_for_release: bool,
 }
 
@@ -793,6 +807,8 @@ impl WaylandSurfaceBackend {
         surface_id: &str,
         scene: &mut SceneCanvas,
         damage: &[DamageRect],
+        submitted_at: Instant,
+        origins: crate::PresentationOrigins,
     ) -> PresentStatus {
         if self.scene_in_flight(surface_id) {
             return PresentStatus::NotReady;
@@ -824,6 +840,8 @@ impl WaylandSurfaceBackend {
                     scale,
                     damage: damage.to_vec(),
                     submitted: Instant::now(),
+                    submitted_at,
+                    origins,
                     waiting_for_release: false,
                 });
                 PresentStatus::Submitted
@@ -873,7 +891,7 @@ impl WaylandSurfaceBackend {
 
     /// Forget in-flight frames of a hidden or destroyed surface. The worker
     /// output is dropped unseen, which returns its buffer lease.
-    pub(super) fn cancel_scene(&mut self, surface_id: &str) {
+    pub(crate) fn cancel_scene(&mut self, surface_id: &str) {
         self.scene_pending
             .retain(|pending| pending.surface_id != surface_id);
     }
@@ -1077,6 +1095,8 @@ impl WaylandSurfaceBackend {
             (physical_w, physical_h),
             scale,
             &device_damage,
+            pending.submitted_at,
+            pending.origins.clone(),
         ) {
             Ok(PresentStatus::Presented) => {
                 worker.acknowledge_presented(pending.scene, pending.commit);

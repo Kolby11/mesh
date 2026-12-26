@@ -10,9 +10,10 @@ use std::time::{Duration, Instant};
 
 use mesh_core_animation::Easing;
 use mesh_core_animation::layout::LayoutTiming;
-use mesh_core_elements::style::Display;
+use mesh_core_elements::style::{BlendMode, Display, Position, VisualFilter};
 use mesh_core_elements::{
-    ControlPart, LayoutChange, LayoutRect, NodeId, PopoverPlacement, Prop, TransitionProperties, WidgetNode,
+    ControlPart, FrameSnapshot, LayoutChange, LayoutRect, NodeId, PopoverPlacement, Prop,
+    TransitionProperties, WidgetNode, for_each_node_at_paths_mut,
 };
 use mesh_core_theme::Theme;
 
@@ -46,6 +47,91 @@ fn snap_to_device_pixels(rect: LayoutRect, scale: f32) -> LayoutRect {
         width: (snap(rect.x + rect.width) - left).max(0.0),
         height: (snap(rect.y + rect.height) - top).max(0.0),
     }
+}
+
+#[derive(Clone, Copy)]
+struct PaintedBox {
+    rect: Option<LayoutRect>,
+    rigid: bool,
+}
+
+/// Collapse only exact translations *after* pixel snapping. Fractional
+/// scale, a retarget, or an independently resizing child can break a group
+/// on any frame. Each track keeps its own timing and popup envelope.
+fn paint_translated_subtrees(
+    tree: &mut WidgetNode,
+    snapshot: &FrameSnapshot,
+    boxes: &mut HashMap<NodeId, PaintedBox>,
+    painted: &mut Vec<NodeId>,
+) -> Option<()> {
+    let nodes = snapshot.live_nodes(tree, boxes.keys(), || {
+        mesh_core_elements::frame_work::visit(
+            mesh_core_elements::frame_work::Pass::AnimationLookup,
+        );
+    })?;
+    if nodes.len() != boxes.len() {
+        return None;
+    }
+    for &(_, node) in nodes.iter().rev() {
+        let Some(rect) = boxes[&node.id].rect else {
+            continue;
+        };
+        let (dx, dy) = (rect.x - node.layout.x, rect.y - node.layout.y);
+        if rect.width == node.layout.width
+            && rect.height == node.layout.height
+            && (dx != 0.0 || dy != 0.0)
+            && node.children.iter().all(|child| {
+                child.computed_style.position != Position::Fixed
+                    && boxes.get(&child.id).is_some_and(|sample| {
+                        sample.rigid
+                            && sample.rect.is_some_and(|child_rect| {
+                                child_rect.x == child.layout.x + dx
+                                    && child_rect.y == child.layout.y + dy
+                                    && child_rect.x - child.layout.x == dx
+                                    && child_rect.y - child.layout.y == dy
+                            })
+                    })
+            })
+        {
+            boxes.get_mut(&node.id).unwrap().rigid = true;
+        }
+    }
+
+    let mut group: Option<&[usize]> = None;
+    let mut writes = Vec::new();
+    for (path, node) in nodes {
+        let sample = boxes.get_mut(&node.id).unwrap();
+        if group.is_some_and(|root| path.starts_with(root)) {
+            sample.rect = None;
+            sample.rigid = false;
+        } else {
+            sample.rect = sample.rect.filter(|rect| *rect != node.layout);
+            sample.rigid &= !node.children.is_empty();
+            group = sample.rigid.then_some(path);
+        }
+        if node.paint_geometry != sample.rect || node.translate_paint_children != sample.rigid {
+            writes.push(path);
+        }
+    }
+    for_each_node_at_paths_mut(tree, &writes, |_, node| {
+        let sample = boxes[&node.id];
+        node.paint_geometry = sample.rect;
+        node.translate_paint_children = sample.rigid;
+        painted.push(node.id);
+    });
+    Some(())
+}
+
+fn unlayered_parent(node: &WidgetNode) -> bool {
+    let style = &node.computed_style;
+    !mesh_core_elements::node_clips_children(node)
+        && node.open_motion().is_none()
+        && style.transform.is_translation_only()
+        && style.opacity == 1.0
+        && style.mix_blend_mode == BlendMode::Normal
+        && style.mask_image.is_none()
+        && style.filter == VisualFilter::NONE
+        && style.backdrop_filter == VisualFilter::NONE
 }
 
 /// How long after input a surface's layout changes still count as a
@@ -200,6 +286,7 @@ impl FrontendSurfaceComponent {
                 lifecycle_node_by_id_mut(tree, self.last_frame_snapshot.as_ref(), id)
                 && node.paint_geometry.take().is_some()
             {
+                node.translate_paint_children = false;
                 painted.push(id);
             }
         }
@@ -211,23 +298,34 @@ impl FrontendSurfaceComponent {
         painted.reserve(samples.len());
         let scale = self.paint_scale.max(f32::EPSILON);
         let (ox, oy) = self.layout_animation_origin_offset;
-        for sample in samples {
-            let Some(node) =
-                lifecycle_node_by_id_mut(tree, self.last_frame_snapshot.as_ref(), sample.id)
-            else {
-                continue;
-            };
-            let rect = sample
-                .rect
-                .map(|mut rect| {
+        let mut boxes: HashMap<_, _> = samples
+            .into_iter()
+            .map(|sample| {
+                let rect = sample.rect.map(|mut rect| {
                     rect.x += ox;
                     rect.y += oy;
                     snap_to_device_pixels(rect, scale)
-                })
-                .filter(|rect| *rect != node.layout);
-            if node.paint_geometry != rect {
-                node.paint_geometry = rect;
-                painted.push(sample.id);
+                });
+                (sample.id, PaintedBox { rect, rigid: false })
+            })
+            .collect();
+        let snapshot = self.last_frame_snapshot.as_ref();
+        if boxes.len() < 2
+            || snapshot
+                .and_then(|frame| paint_translated_subtrees(tree, frame, &mut boxes, &mut painted))
+                .is_none()
+        {
+            // Previous paths may no longer be valid after a keyed reorder.
+            for (id, sample) in boxes {
+                let Some(node) = lifecycle_node_by_id_mut(tree, snapshot, id) else {
+                    continue;
+                };
+                let rect = sample.rect.filter(|rect| *rect != node.layout);
+                if node.paint_geometry != rect || node.translate_paint_children {
+                    node.paint_geometry = rect;
+                    node.translate_paint_children = false;
+                    painted.push(id);
+                }
             }
         }
         if self.layout_animator.is_animating() {
@@ -238,9 +336,9 @@ impl FrontendSurfaceComponent {
         painted
     }
 
-    /// For each topmost node in `moved`, the ids from the root down to its
-    /// parent, which did not move this frame. `None` when a path is missing
-    /// or stale, or when the root itself moved.
+    /// Damage a rigid subtree at its previous and current command bounds
+    /// when no ancestor clips or composites them. Keep the unmoved parent
+    /// for other changes, or the whole surface for stale or root paths.
     pub(super) fn layout_motion_anchor_chains(
         &self,
         tree: &WidgetNode,
@@ -261,15 +359,27 @@ impl FrontendSurfaceComponent {
             topmost = Some(path);
             let (last, parent) = path.split_last()?;
             let mut node = tree;
-            let mut chain = Vec::with_capacity(path.len());
+            let mut chain = Vec::with_capacity(path.len() + 1);
+            let mut plain = unlayered_parent(node);
             chain.push(node.id);
             for &index in parent {
                 node = node.children.get(index)?;
+                plain &= unlayered_parent(node);
                 chain.push(node.id);
             }
             // Snapshot paths describe the previous frame's structure.
-            if node.children.get(*last)?.id != id {
+            let moved_root = node.children.get(*last)?;
+            if moved_root.id != id {
                 return None;
+            }
+            if plain
+                && moved_root.translate_paint_children
+                && self
+                    .retained_display_list
+                    .painted_subtree_bounds(id)
+                    .is_some()
+            {
+                chain.push(id);
             }
             if chains.last() != Some(&chain) {
                 chains.push(chain);
@@ -539,6 +649,53 @@ fn collect_visible_layouts(node: &WidgetNode, layouts: &mut HashMap<NodeId, Layo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_rigid_subtree_inherits_its_parents_paint_offset() {
+        let mut tree = WidgetNode::new("column");
+        tree.id = 1;
+        tree.layout.y = 90.0;
+        let mut row = WidgetNode::new("row");
+        row.id = 2;
+        row.layout.y = 100.0;
+        let mut label = WidgetNode::new("text");
+        label.id = 3;
+        label.layout.y = 110.0;
+        row.children.push(label);
+        tree.children.push(row);
+        let snapshot = FrameSnapshot::complete(&tree, 1, None).unwrap();
+        let apply = |tree: &mut WidgetNode, label_offset: f32| {
+            let mut boxes = HashMap::new();
+            for node in [&*tree, &tree.children[0], &tree.children[0].children[0]] {
+                let mut rect = node.layout;
+                rect.y += if node.id == 3 { label_offset } else { -40.0 };
+                boxes.insert(
+                    node.id,
+                    PaintedBox {
+                        rect: Some(rect),
+                        rigid: false,
+                    },
+                );
+            }
+            let mut painted = Vec::new();
+            paint_translated_subtrees(tree, &snapshot, &mut boxes, &mut painted).unwrap();
+            painted
+        };
+        assert_eq!(apply(&mut tree, -40.0), [1]);
+        assert_eq!(tree.child_paint_offset(), (0.0, -40.0));
+        assert_eq!(tree.children[0].paint_geometry, None);
+        assert_eq!(tree.children[0].children[0].paint_geometry, None);
+        assert!(apply(&mut tree, -40.0).is_empty());
+
+        assert_eq!(apply(&mut tree, -39.5), [1, 2, 3]);
+        assert!(!tree.translate_paint_children);
+        assert_eq!(tree.children[0].children[0].paint_layout().y, 70.5);
+        assert_eq!(apply(&mut tree, -40.0), [1, 2, 3]);
+        tree.children[0].computed_style.position = Position::Fixed;
+        assert_eq!(apply(&mut tree, -40.0), [1, 2]);
+        assert!(!tree.translate_paint_children);
+        assert_eq!(tree.children[0].child_paint_offset(), (0.0, -40.0));
+    }
 
     #[test]
     fn durations_parse_like_css_times() {

@@ -46,6 +46,7 @@ use shm::*;
 use super::*;
 
 pub struct WaylandSurfaceBackend {
+    pub(crate) shortcuts: crate::global_shortcuts::GlobalShortcuts,
     _conn: Connection,
     event_queue: EventQueue<State>,
     pub(in crate::wayland_surface) state: State,

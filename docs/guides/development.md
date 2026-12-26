@@ -11,7 +11,9 @@ cargo check --workspace
 
 The Nix shell provides Rust, `rustfmt`, Clippy, native Wayland/font/PipeWire
 libraries, Clang/libclang for PipeWire bindings, `dbus-daemon` for isolated
-subscription tests, and Linux profiling tools.
+subscription tests, and Linux profiling tools. GPU capture uses explicit
+DRM timelines when built with PipeWire 1.6 or newer and supported by the
+device. Implicit synchronization and shared memory remain available.
 
 ## Build and run commands
 
@@ -27,6 +29,8 @@ subscription tests, and Linux profiling tools.
 | `cargo fmt --all --check` | Check Rust formatting |
 | `cargo clippy --workspace --all-targets` | Run Clippy across workspace targets |
 | `cargo test --workspace` | Run the workspace test suite |
+| `cargo test -p mesh-core-shell --lib --features gpu private_pipewire_stream_publishes_pixels -- --ignored` | Check frame delivery and shutdown on a private PipeWire server with `pw-link` and SPA `videotestsrc` |
+| `MESH_REQUIRE_GPU=1 cargo test -p mesh-core-render --features renderer-gpu --lib -- gpu::capture gpu::dmabuf_import gpu::sync_timeline` | Test GPU capture and DRM fences on a render node without accessing desktop windows |
 | `./tools/check-performance` | Compare configured performance workloads with stored tolerances |
 | `./tools/module-index` | Regenerate the module index in `docs/modules/README.md` after a manifest changes; `--check` fails when it is stale |
 | `python3 tools/test-module-index.py` | Test the generator and that the committed index is current |

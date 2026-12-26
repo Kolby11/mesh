@@ -365,7 +365,8 @@ impl Shell {
             && (interface == AUTOMATION_INTERFACE
                 || matches!(
                     (interface, command),
-                    ("mesh.settings", "set_auth_agent_enabled")
+                    ("mesh.capture", "start")
+                        | ("mesh.settings", "set_auth_agent_enabled")
                         // Installing can approve the module's capabilities.
                         | ("mesh.packages", "install" | "restart_shell")
                 ))

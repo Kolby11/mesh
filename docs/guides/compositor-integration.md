@@ -36,6 +36,21 @@ declares, which reaches one panel of a surface that has many
 ([module actions](../spec/11-automation-ipc.md#44-module-actions)).
 `mesh-shell keys help` toggles the keybind help window.
 
+### Native action binds
+
+For declared module actions on Hyprland, bind directly to a global shortcut
+to avoid starting the CLI on each press. For example, on Island:
+
+```lua
+hl.bind("SUPER + S", hl.dsp.global("mesh:search"))
+```
+
+`mesh:search` follows whichever single root offers the action. To keep the
+binding specific to one root or disambiguate multiple roots, use
+`mesh:<surface-id>.search` with that root's exact instance id.
+Inspect the registrations with `hyprctl globalshortcuts`. If unavailable,
+use the CLI action bind above. Choose one binding for each chord.
+
 ## Generated configuration
 
 Turn it on or off in **Settings → Appearance → Windows** or

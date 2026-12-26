@@ -1,10 +1,12 @@
 //! Compositor abstraction: modules create shell surfaces without knowing which
 //! compositor is running.
 
+mod transfer;
 use std::io::Write;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
+pub use transfer::{DragIcon, DragSource, DropTarget, MAX_TRANSFER_BYTES, Transfer, TransferKind};
 
 /// Continuous axis units per standard wheel detent, following libinput's
 /// 15-degree default. Fractional and coalesced motion retain their magnitude.

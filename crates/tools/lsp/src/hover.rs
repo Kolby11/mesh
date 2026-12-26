@@ -240,6 +240,12 @@ fn hover_script(
 
     let token = format!("{}{}", prefix, suffix);
 
+    if let Some(entry) = crate::knowledge::mesh_api::script_library_entries(doc.is_provider())
+        .find(|entry| entry.path == token)
+    {
+        return Some(format!("```luau\n{}\n```\n\n{}", entry.signature, entry.description));
+    }
+
     if doc.is_provider() && token == "on_demand" {
         return Some(format!("```luau\n{DEMAND_HOOK}\n```\n\n{DEMAND_DESCRIPTION}"));
     }

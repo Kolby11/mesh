@@ -184,6 +184,7 @@ fn dependency_closure_does_not_reactivate_a_trust_rejected_module() {
         ],
         CompositionContext::default(),
         provenance.clone(),
+        None,
     )
     .unwrap();
 
@@ -204,6 +205,7 @@ fn dependency_closure_does_not_reactivate_a_trust_rejected_module() {
         vec![front, library("@me/local"), library("@mesh/disabled")],
         CompositionContext::default(),
         provenance,
+        None,
     )
     .unwrap();
     assert!(graph.module("@mesh/front").unwrap().enabled);
@@ -559,13 +561,18 @@ fn installed_module_graph_blocks_required_consumers_from_incompatible_provider_v
     }));
 }
 
-#[test]
-fn interface_blocking_propagates_through_the_module_dependency_closure() {
+fn interface_blocking_fixture(
+    requirement: &str,
+) -> (RootModuleGraphManifest, Vec<LoadedModuleManifest>) {
     let requires = |module: &mut LoadedModuleManifest, dependency: &str| {
-        std::sync::Arc::make_mut(&mut module.manifest).mesh.dependencies.modules.insert(
-            dependency.into(),
-            serde_json::from_value(serde_json::json!(">=0.1.0")).unwrap(),
-        );
+        std::sync::Arc::make_mut(&mut module.manifest)
+            .mesh
+            .dependencies
+            .modules
+            .insert(
+                dependency.into(),
+                serde_json::from_value(serde_json::json!(">=0.1.0")).unwrap(),
+            );
     };
     let module = |name: &str, kind: ModuleKind| {
         loaded_module(
@@ -579,7 +586,7 @@ fn interface_blocking_propagates_through_the_module_dependency_closure() {
     let mut frontend_dependencies = MeshDependencies::default();
     frontend_dependencies
         .backend
-        .insert("mesh.example".into(), ">=2.0.0".into());
+        .insert("mesh.example".into(), requirement.into());
     let mut frontend = loaded_module(
         "@mesh/frontend",
         ModuleKind::Ui,
@@ -633,7 +640,7 @@ fn interface_blocking_propagates_through_the_module_dependency_closure() {
         root.modules.get_mut(inferred).unwrap().enabled = false;
     }
 
-    let graph = InstalledModuleGraph::from_parts(
+    (
         root,
         vec![
             frontend,
@@ -645,8 +652,65 @@ fn interface_blocking_propagates_through_the_module_dependency_closure() {
             backend,
         ],
     )
-    .unwrap();
+}
 
+#[test]
+fn profile_inference_retires_dependencies_of_an_interface_blocked_root() {
+    let (mut root, modules) = interface_blocking_fixture(">=1.0.0");
+    let mut profile = ShellProfile::default();
+    for id in ["@mesh/frontend", "@mesh/dependent", "@mesh/unrelated"] {
+        profile.roots.insert(
+            format!("{id}#default"),
+            ProfileRootInstance {
+                module: id.into(),
+                ..Default::default()
+            },
+        );
+    }
+    let manifests = modules.iter().map(|m| &*m.manifest).collect::<Vec<_>>();
+    let mut activation = super::super::profile::ProfileActivation::default();
+    profile
+        .apply_activation(&mut root, &manifests, Some(&mut activation))
+        .unwrap();
+    assert!(root.modules["@mesh/frontend-only"].enabled);
+    assert!(root.modules["@mesh/example-interface"].enabled);
+    assert!(root.modules["@mesh/backend"].enabled);
+
+    // Inference sees a compatible sole provider. Its provenance becomes
+    // known only after profile activation has constructed that closure.
+    let provenance = std::collections::BTreeMap::from([(
+        "@mesh/backend".into(),
+        TrustAssessment::rejected(TrustTier::Verified, "invalid signature".into()),
+    )]);
+    let graph = InstalledModuleGraph::from_parts_with_provenance(
+        root,
+        modules,
+        CompositionContext::default(),
+        provenance,
+        Some(&activation),
+    )
+    .unwrap();
+    assert!(graph.diagnostics().iter().any(|d| {
+        d.module_id == "@mesh/frontend" && d.status == "interface_dependency_blocked"
+    }));
+    for id in [
+        "@mesh/frontend",
+        "@mesh/dependent",
+        "@mesh/frontend-only",
+        "@mesh/example-interface",
+        "@mesh/backend",
+    ] {
+        assert!(!graph.module(id).unwrap().enabled, "{id}");
+    }
+    for id in ["@mesh/shared", "@mesh/unrelated"] {
+        assert!(graph.module(id).unwrap().enabled, "{id}");
+    }
+}
+
+#[test]
+fn interface_blocking_propagates_through_the_module_dependency_closure() {
+    let (root, modules) = interface_blocking_fixture(">=2.0.0");
+    let graph = InstalledModuleGraph::from_parts(root, modules).unwrap();
     let enabled = |id: &str| graph.module(id).unwrap().enabled;
     assert!(!enabled("@mesh/frontend"));
     assert!(

@@ -30,7 +30,7 @@ pub use backdrop::{
     set_backdrop_image,
 };
 pub use blur_cache::BackdropCacheMetrics;
-pub use icon::release_unreferenced_images;
+pub use icon::{rasterize_semantic_icon, release_unreferenced_images};
 
 /// Release this thread's effect rasters (box shadows, rounded gradients,
 /// glass lens tiles and rims) that no recording or scene still draws; the

@@ -2,7 +2,7 @@ use super::super::ScriptError;
 use super::super::element_ref::install_bound_element_proxies;
 use super::super::lookup::{lua_err, map_lua_error};
 use super::super::proxy::{
-    channel_subscribers, dispatch_event_subscribers, interface_event_channel,
+    channel_subscribers, dispatch_event_subscribers, existing_interface_event,
 };
 use super::*;
 use mesh_core_elements::VariableStore;
@@ -147,10 +147,12 @@ impl ScriptContext {
         payload: &Value,
     ) -> Result<(), ScriptError> {
         self.ensure_initialized()?;
+        // Only the capability-checked proxy can create a subscription channel.
+        let Some(channel) = existing_interface_event(self.env(), service, event_name)
+            .map_err(lua_err)? else {
+            return Ok(());
+        };
         let guard = self.begin_callback();
-        let scope = self.env().clone();
-        let channel = interface_event_channel(self.lua(), &scope, service, event_name, None, true)
-            .map_err(lua_err)?;
         let subscribers = channel_subscribers(&channel).map_err(lua_err)?;
         let lua_payload = self.lua().to_value(payload).map_err(lua_err)?;
         dispatch_event_subscribers(

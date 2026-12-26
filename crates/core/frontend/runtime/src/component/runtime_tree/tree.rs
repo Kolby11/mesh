@@ -141,14 +141,6 @@ impl RetainedWidgetTree {
         self.update_inner(root, true)
     }
 
-    #[cfg(test)]
-    pub(super) fn update_without_render_fingerprints(
-        &mut self,
-        root: &WidgetNode,
-    ) -> RetainedTreeDirtySummary {
-        self.update_inner(root, false)
-    }
-
     pub(in crate::component) fn synchronize_rebuilt_tree(
         &mut self,
         root: &WidgetNode,
@@ -719,7 +711,7 @@ pub(super) struct RetainedNodeSnapshot {
     pub(super) last_seen_epoch: u64,
 }
 
-pub(super) type LayoutFingerprint = [u32; 14];
+pub(super) type LayoutFingerprint = [u32; 15];
 
 impl RetainedNodeSnapshot {
     pub(super) fn diff_flags(&self, next: &Self) -> (RetainedNodeDirtyFlags, u32) {
@@ -931,21 +923,4 @@ pub(super) fn collect_scoped_update_nodes<'a>(
             update_nodes,
         )
     })
-}
-
-#[cfg(test)]
-pub(super) fn collect_retained_snapshots(
-    node: &WidgetNode,
-    snapshots: &mut HashMap<NodeId, RetainedNodeSnapshot>,
-) {
-    let previous = snapshots.insert(node.id, retained_snapshot(node));
-    assert!(
-        previous.is_none(),
-        "runtime NodeId collision while collecting retained snapshots: id={} key={:?}",
-        node.id,
-        node.mesh_key()
-    );
-    for child in &node.children {
-        collect_retained_snapshots(child, snapshots);
-    }
 }

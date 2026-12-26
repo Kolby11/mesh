@@ -17,10 +17,10 @@ use mesh_core_capability::{
 #[cfg(test)]
 use mesh_core_module::package::module_install_path;
 use mesh_core_module::package::{
-    InstalledModuleGraph, LockedModule, MeshLock, ModuleGraphDiff, ModuleId, ModuleManifest,
-    ModuleSource, PackageTransaction, ProfilePaths, RegistryStep, RootModuleGraphManifest,
-    TrustTier, has_local_edits, load_authoring_snapshot, load_module_signature, module_tree_digest,
-    validate_module_tree,
+    InstallApproval, InstallPlan, InstalledModuleGraph, LockedModule, MeshLock, ModuleGraphDiff,
+    ModuleId, ModuleManifest, ModuleSource, PackageTransaction, ProfilePaths, RegistryStep,
+    RootModuleGraphManifest, TrustTier, has_local_edits, load_authoring_snapshot,
+    load_module_signature, module_tree_digest, review_install, validate_module_tree,
 };
 use mesh_core_service::{
     CompatibilityClass, diff_contracts, parse_contract_version, parse_interface_contract,
@@ -137,6 +137,7 @@ impl CandidateModule {
 
 #[derive(Debug, Default)]
 pub struct UpdatePlan {
+    pub additions: BTreeMap<String, RegistryStep>,
     pub candidates: Vec<CandidateModule>,
     /// Contract changes that break an installed consumer.
     pub breaking: Vec<String>,
@@ -450,7 +451,8 @@ pub fn plan_update_from_staged_graph(
         .map_err(|error| format!("installed graph validation failed: {error}"))?;
     let root = RootModuleGraphManifest::from_path(root_path)
         .map_err(|error| format!("failed to read root graph for update planning: {error}"))?;
-    let mut plan = collect_update_candidates(&root, modules_dir, lock, only, policy)?;
+    let mut plan = collect_update_candidates(&root, modules_dir, lock, only, policy, installed)?;
+    let trust_policy = root.trust_policy.clone();
     let candidate_root = stage_candidate_graph(
         root_path,
         root,
@@ -463,6 +465,19 @@ pub fn plan_update_from_staged_graph(
         .map_err(|error| format!("candidate graph validation failed: {error}"))?;
     plan.graph_diff = Some(installed_graph.diff(&candidate_graph));
 
+    for id in plan.additions.keys() {
+        let module = candidate_graph
+            .module(id)
+            .ok_or_else(|| format!("new dependency {id} is missing from the staged graph"))?;
+        review_install(
+            &trust_policy,
+            &plan.staged_paths[id],
+            &module.manifest,
+            true,
+            candidate_graph.capability_catalog(),
+            InstallApproval::default(),
+        ).map_err(|error| format!("cannot add dependency {id}: {error}. Review it separately with mesh-shell install {id}"))?;
+    }
     for candidate in &mut plan.candidates {
         let module = candidate_graph
             .module(&candidate.module_id)
@@ -474,6 +489,21 @@ pub fn plan_update_from_staged_graph(
             })?;
         candidate.candidate_version = module.manifest.version.clone();
         candidate.candidate_manifest = (*module.manifest).clone();
+        if let Some(path) = plan.staged_paths.get(&candidate.module_id) {
+            let signature = load_module_signature(path).map_err(|error| error.to_string())?;
+            let digest = module_tree_digest(path).map_err(|error| error.to_string())?;
+            trust_policy.validate_candidate(
+                &candidate.module_id,
+                &candidate.candidate_version,
+                &digest,
+                if signature.is_some() {
+                    TrustTier::Verified
+                } else {
+                    TrustTier::Community
+                },
+                signature.as_ref(),
+            )?;
+        }
     }
 
     classify_contract_changes(&mut plan, installed);
@@ -492,6 +522,7 @@ fn collect_update_candidates(
     lock: &MeshLock,
     only: Option<&str>,
     policy: EditPolicy,
+    installed: &BTreeMap<String, ModuleManifest>,
 ) -> Result<UpdatePlan, String> {
     let mut plan = UpdatePlan::default();
     let mut registries = BTreeMap::new();
@@ -566,6 +597,40 @@ fn collect_update_candidates(
                 .map_err(|error| error.to_string())?,
             registry,
         });
+    }
+    let mut versions = installed.clone();
+    let mut pins = BTreeMap::<String, BTreeMap<String, String>>::new();
+    for step in plan
+        .changed()
+        .filter_map(|candidate| candidate.registry.as_ref())
+    {
+        let ModuleSource::Registry { registry, .. } = &step.source else {
+            continue;
+        };
+        pins.entry(registry.clone())
+            .or_default()
+            .insert(step.module_id.clone(), step.version.clone());
+        if let Some(manifest) = versions.get_mut(&step.module_id) {
+            manifest.version.clone_from(&step.version);
+        }
+    }
+    let manifests = versions.into_values().collect::<Vec<_>>();
+    for (location, requests) in pins {
+        let additions = registries[&location]
+            .index
+            .plan_update_dependencies(&location, &requests, &manifests)
+            .map_err(|error| error.to_string())?;
+        for step in additions {
+            if lock.modules.contains_key(&step.module_id)
+                || plan.additions.contains_key(&step.module_id)
+            {
+                return Err(format!(
+                    "cannot resolve a unique source for {}; install it separately",
+                    step.module_id
+                ));
+            }
+            plan.additions.insert(step.module_id.clone(), step);
+        }
     }
     Ok(plan)
 }
@@ -651,6 +716,30 @@ fn stage_candidate_graph(
 
     let mut candidate_root = current_root;
     candidate_root.modules_dir = "modules".into();
+    let additions = plan.additions.values().cloned().collect::<Vec<_>>();
+    let staged = transaction
+        .stage_registry_modules(&additions)
+        .map_err(|error| error.to_string())?;
+    for (step, source) in additions.iter().zip(staged) {
+        let destination = candidate_root
+            .installed_module_path(&candidate_modules_dir, &step.module_id)
+            .map_err(|error| error.to_string())?;
+        transaction
+            .copy_to_staging(source.path(), &destination)
+            .map_err(|error| error.to_string())?;
+        let manifest = ModuleManifest::from_path(&destination.join("module.json"))
+            .map_err(|error| error.to_string())?;
+        candidate_root = InstallPlan::prepare_inventory(
+            candidate_root,
+            &manifest,
+            &destination,
+            &candidate_modules_dir,
+        )
+        .map_err(|error| error.to_string())?;
+        plan.staged_paths
+            .insert(step.module_id.clone(), destination);
+    }
+
     fs::create_dir_all(&candidate_root_dir)
         .map_err(|error| format!("failed to create candidate root directory: {error}"))?;
     let candidate_root_path = candidate_root_dir.join("module.json");
@@ -877,6 +966,7 @@ fn classify_capability_changes(
 /// switch. A lock write failure fails the transaction: the lock is the rollback
 /// record.
 pub fn commit_update(
+    root_path: &Path,
     root: &RootModuleGraphManifest,
     modules_dir: &Path,
     lock: &mut MeshLock,
@@ -884,6 +974,46 @@ pub fn commit_update(
     transaction: &mut PackageTransaction,
 ) -> Result<Vec<String>, String> {
     let mut updated = Vec::new();
+    let mut root = root.clone();
+    for (id, step) in &plan.additions {
+        let installed_at = root
+            .installed_module_path(modules_dir, id)
+            .map_err(|error| error.to_string())?;
+        if installed_at
+            .try_exists()
+            .map_err(|error| error.to_string())?
+        {
+            return Err(format!(
+                "refusing to overwrite an existing tree for dependency {id}"
+            ));
+        }
+        let staged = plan
+            .staged_paths
+            .get(id)
+            .ok_or_else(|| format!("no staged tree for dependency {id}"))?;
+        transaction
+            .replace_with(&installed_at, staged)
+            .map_err(|error| error.to_string())?;
+        let manifest = ModuleManifest::from_path(&installed_at.join("module.json"))
+            .map_err(|error| error.to_string())?;
+        root = InstallPlan::prepare_inventory(root, &manifest, &installed_at, modules_dir)
+            .map_err(|error| error.to_string())?;
+        lock.upsert_module(
+            &manifest,
+            &installed_at,
+            &step.source,
+            Some(&step.revision),
+            &[],
+            false,
+        )
+        .map_err(|error| error.to_string())?;
+        updated.push(format!("added {id} {}", step.version));
+    }
+    if !plan.additions.is_empty() {
+        transaction
+            .save_root(root_path, &root)
+            .map_err(|error| error.to_string())?;
+    }
     for candidate in plan.changed() {
         let installed_at = root
             .installed_module_path(modules_dir, &candidate.module_id)
@@ -956,7 +1086,7 @@ pub fn commit_update(
     lock.refresh_metadata(manifests.iter());
 
     transaction
-        .save_lock(lock, root, modules_dir)
+        .save_lock(lock, &root, modules_dir)
         .map_err(|error| error.to_string())?;
     Ok(updated)
 }
@@ -993,10 +1123,31 @@ pub fn rollback(
     let mut restored = Vec::new();
     fs::create_dir_all(modules_dir)
         .map_err(|error| format!("failed to create modules directory: {error}"))?;
+    for (id, locked) in &current.modules {
+        let path = root
+            .installed_module_path(modules_dir, id)
+            .map_err(|error| error.to_string())?;
+        if path.try_exists().map_err(|error| error.to_string())?
+            && (has_local_edits(&path, locked).map_err(|error| error.to_string())?
+                || load_module_signature(&path).map_err(|error| error.to_string())?
+                    != locked.signature)
+        {
+            return Err(format!("rollback refused: {id} has local edits"));
+        }
+    }
     for (index, (module_id, entry)) in target.modules.iter().enumerate() {
         let installed_at = root
             .installed_module_path(modules_dir, module_id)
             .map_err(|error| error.to_string())?;
+        if !current.modules.contains_key(module_id)
+            && installed_at
+                .try_exists()
+                .map_err(|error| error.to_string())?
+        {
+            return Err(format!(
+                "rollback refused: {module_id} is an unlocked local tree"
+            ));
+        }
         let staged = transaction
             .stage_locked_module(
                 entry,
@@ -1004,6 +1155,19 @@ pub fn rollback(
                 &transaction.staging_dir().join(format!("rollback-{index}")),
             )
             .map_err(|error| error.to_string())?;
+        let signature = load_module_signature(&staged).map_err(|error| error.to_string())?;
+        if signature != entry.signature {
+            return Err(format!(
+                "rollback refused: {module_id} signature differs from its lock"
+            ));
+        }
+        root.trust_policy.validate_candidate(
+            module_id,
+            &entry.version,
+            &entry.digest,
+            entry.trust,
+            signature.as_ref(),
+        )?;
         transaction
             .replace_with(&installed_at, &staged)
             .map_err(|error| error.to_string())?;
@@ -1036,8 +1200,6 @@ pub fn rollback(
         }
     }
     if explicit_inventory {
-        root.modules
-            .retain(|module_id, _| target_ids.contains(module_id));
         for module_id in &target_ids {
             let installed = root
                 .installed_module_path(modules_dir, module_id)
@@ -1879,7 +2041,15 @@ pub(crate) mod tests {
         assert_eq!(plan.replaced, BTreeSet::from(["@me/audio".to_string()]));
         assert_eq!(plan.changed().count(), 1);
         assert!(!plan.is_refused());
-        commit_update(&root, &modules_dir, &mut lock, &plan, &mut transaction).unwrap();
+        commit_update(
+            &root_path,
+            &root,
+            &modules_dir,
+            &mut lock,
+            &plan,
+            &mut transaction,
+        )
+        .unwrap();
         transaction.commit().unwrap();
 
         assert!(!installed.join("local-only.txt").exists());

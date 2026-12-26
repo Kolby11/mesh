@@ -103,6 +103,10 @@ pub(super) struct OpenMotions {
     /// Bounds of the element the user last pressed or activated by key, in
     /// this surface's coordinates.
     activated: Option<LayoutRect>,
+    pub(super) activated_key: Option<String>,
+    pub(super) trigger_key: Option<String>,
+    shared: HashMap<String, SharedBox>,
+    transfers: HashMap<NodeId, ChildMotion>,
     /// What opened this surface, in its coordinates.
     trigger: Option<LayoutRect>,
     surface: Option<Track>,
@@ -114,7 +118,14 @@ pub(super) struct OpenMotions {
 impl OpenMotions {
     /// Whether a panel is on its way and needs another frame.
     pub(super) fn moving(&self) -> bool {
-        self.surface_moving() || self.children.values().any(|child| !child.track.arrived())
+        !self.transfers.is_empty()
+            || self.surface_moving()
+            || self.children.values().any(|child| !child.track.arrived())
+    }
+
+    pub(super) fn needs_motion_keys(&self, layout_changed: bool) -> bool {
+        (layout_changed && !self.shared.is_empty())
+            || (self.surface.is_some() && self.trigger_key.is_some() && self.shared.is_empty())
     }
 
     pub(super) fn surface_moving(&self) -> bool {
@@ -141,8 +152,55 @@ impl OpenMotions {
     pub(super) fn surface_hidden(&mut self) {
         self.surface = None;
         self.trigger = None;
+        self.trigger_key = None;
+        self.shared.clear();
+        self.transfers.clear();
         self.children.clear();
     }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct SharedBox {
+    id: NodeId,
+    rect: LayoutRect,
+}
+
+fn motion_key(node: &WidgetNode) -> Option<&str> {
+    node.attributes
+        .get_by_name("data-motion-key")
+        .map(String::as_str)
+        .filter(|key| !key.is_empty() && key.len() <= 128)
+}
+
+// Only one visible destination is meaningful. Nested matches would apply
+// the ancestor's transform twice, so the outermost participant owns its tree.
+fn shared_boxes(tree: &WidgetNode) -> HashMap<String, SharedBox> {
+    fn visit(node: &WidgetNode, found: &mut HashMap<String, Option<SharedBox>>) {
+        if node.computed_style.display == Display::None || node.placed_popup().is_some() {
+            return;
+        }
+        if let Some(key) = motion_key(node)
+            && !hidden(node)
+        {
+            found
+                .entry(key.to_owned())
+                .and_modify(|entry| *entry = None)
+                .or_insert(Some(SharedBox {
+                    id: node.id,
+                    rect: node.layout,
+                }));
+            return;
+        }
+        for child in &node.children {
+            visit(child, found);
+        }
+    }
+    let mut found = HashMap::new();
+    visit(tree, &mut found);
+    found
+        .into_iter()
+        .filter_map(|(key, value)| Some((key, value?)))
+        .collect()
 }
 
 fn center(rect: LayoutRect) -> (f32, f32) {
@@ -246,6 +304,13 @@ impl FrontendSurfaceComponent {
             Some((x, y)) => find_focusable_at(tree, x, y),
             None => self.focused_key.clone(),
         };
+        self.open_motions.activated_key = key
+            .as_deref()
+            .and_then(|key| find_node_by_key(tree, key))
+            .and_then(|node| {
+                let key = motion_key(node)?;
+                (self.open_motions.shared.get(key)?.id == node.id).then(|| key.to_owned())
+            });
         let bounds = key.and_then(|key| find_node_bounds_by_key(tree, &key, 0.0, 0.0));
         let mut rect = match (bounds, at) {
             (Some((left, top, right, bottom)), _) => LayoutRect {
@@ -389,6 +454,50 @@ impl FrontendSurfaceComponent {
         }
     }
 
+    /// Match across structural replacements only. Stable nodes already have
+    /// layout tracks. The source of a reversal is the last painted pose.
+    pub(super) fn reconcile_motion_keys(&mut self, tree: &WidgetNode) {
+        let motions = &mut self.open_motions;
+        let next = shared_boxes(tree);
+        let previous = std::mem::replace(&mut motions.shared, next);
+        if self.motion_policy.reduced_motion || motions.surface.is_some() {
+            motions.transfers.clear();
+            return;
+        }
+        let mut running = std::mem::take(&mut motions.transfers);
+        for (key, destination) in &motions.shared {
+            let Some(source) = previous.get(key) else {
+                continue;
+            };
+            let old = running.remove(&source.id);
+            if source.id == destination.id {
+                if let Some(track) = old {
+                    motions.transfers.insert(source.id, track);
+                }
+                continue;
+            }
+            let start = old.map_or(source.rect, |old| {
+                let pose = OpenMotion::between(old.trigger, source.rect, old.track.progress);
+                let (dx, dy) = pose.offset();
+                LayoutRect {
+                    x: source.rect.x + dx,
+                    y: source.rect.y + dy,
+                    width: source.rect.width * pose.scale(),
+                    height: source.rect.height * pose.scale_y(),
+                }
+            });
+            if start != destination.rect {
+                motions.transfers.insert(
+                    destination.id,
+                    ChildMotion {
+                        trigger: start,
+                        track: Track::opening(),
+                    },
+                );
+            }
+        }
+    }
+
     /// Write this frame's poses onto the laid-out `tree`. Returns the nodes
     /// whose pose changed.
     pub(super) fn advance_open_motions(
@@ -397,7 +506,13 @@ impl FrontendSurfaceComponent {
         theme: &Theme,
         now: Instant,
     ) -> Vec<NodeId> {
-        let resting = self.open_motions.surface.is_none()
+        if self.motion_policy.reduced_motion {
+            self.open_motions.surface = None;
+            self.open_motions.children.clear();
+            self.open_motions.transfers.clear();
+        }
+        let resting = self.open_motions.transfers.is_empty()
+            && self.open_motions.surface.is_none()
             && self.open_motions.children.values().all(|child| child.track.at_rest());
         if resting && self.open_motions.posed.is_empty() {
             return Vec::new();
@@ -414,25 +529,36 @@ impl FrontendSurfaceComponent {
             && self.visible
         {
             track.advance(now, duration, easing);
-            let panels = Panels::of(tree, self.surface_fills_output);
-            if let Some(bounds) = panels.bounds() {
-                let start = start_scale(trigger, (bounds.width, bounds.height));
-                let scale = start + (1.0 - start) * track.progress;
-                let opacity = opacity_at(track.progress);
-                // A surface as large as its panel cannot paint outside it.
-                let (mut x, mut y) = center(trigger);
-                let (width, height) = (tree.layout.width, tree.layout.height);
-                x = x.clamp(0.0, width.max(0.0));
-                y = y.clamp(0.0, height.max(0.0));
-                poses.extend(panels.grow.iter().map(|(id, rect)| {
-                    (*id, OpenMotion::new((x - rect.x, y - rect.y), scale, opacity))
-                }));
-                poses.extend(
-                    panels
-                        .fade
-                        .iter()
-                        .map(|id| (*id, OpenMotion::new((0.0, 0.0), 1.0, track.progress))),
-                );
+            let target = motions
+                .trigger_key
+                .as_ref()
+                .and_then(|key| motions.shared.get(key));
+            if let Some(target) = target {
+                poses.push((
+                    target.id,
+                    OpenMotion::between(trigger, target.rect, track.progress),
+                ));
+            } else {
+                let panels = Panels::of(tree, self.surface_fills_output);
+                if let Some(bounds) = panels.bounds() {
+                    let start = start_scale(trigger, (bounds.width, bounds.height));
+                    let scale = start + (1.0 - start) * track.progress;
+                    let opacity = opacity_at(track.progress);
+                    // A surface as large as its panel cannot paint outside it.
+                    let (mut x, mut y) = center(trigger);
+                    let (width, height) = (tree.layout.width, tree.layout.height);
+                    x = x.clamp(0.0, width.max(0.0));
+                    y = y.clamp(0.0, height.max(0.0));
+                    poses.extend(panels.grow.iter().map(|(id, rect)| {
+                        (*id, OpenMotion::new((x - rect.x, y - rect.y), scale, opacity))
+                    }));
+                    poses.extend(
+                        panels
+                            .fade
+                            .iter()
+                            .map(|id| (*id, OpenMotion::new((0.0, 0.0), 1.0, track.progress))),
+                    );
+                }
             }
         }
         if motions.surface.is_some_and(|track| track.at_rest()) {
@@ -440,6 +566,28 @@ impl FrontendSurfaceComponent {
             poses.clear();
         }
 
+        motions.transfers.retain(|id, transfer| {
+            transfer.track.advance(now, duration, easing);
+            if transfer.track.at_rest() {
+                return false;
+            }
+            let Some(node) = lifecycle_node_by_id_mut(tree, self.last_frame_snapshot.as_ref(), *id)
+            else {
+                return false;
+            };
+            if hidden(node) {
+                return false;
+            }
+            poses.push((
+                *id,
+                OpenMotion::between(
+                    transfer.trigger,
+                    node.paint_layout(),
+                    transfer.track.progress,
+                ),
+            ));
+            true
+        });
         for (key, child) in &mut motions.children {
             if child.track.at_rest() {
                 continue;

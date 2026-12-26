@@ -184,7 +184,7 @@ pub struct ScriptContext {
     pub(super) effect_member_reads: Arc<Mutex<Option<HashSet<String>>>>,
     pub(super) tracking_effect_members: Arc<AtomicBool>,
     /// `computed(fn)` values, created with `_ENV`.
-    pub(super) computeds: Option<super::computed::Computeds>,
+    pub(super) computeds: Option<Arc<super::computed::Computeds>>,
     /// Globals that hold a computed and have been published as state.
     pub(super) computed_global_names: HashSet<String>,
     /// Computed failures found while publishing, reported by the next
@@ -232,6 +232,11 @@ impl ScriptContext {
     /// shared Luau VM.
     pub fn attributed_heap_bytes(&self) -> u64 {
         self.budget.attributed_heap_bytes()
+    }
+
+    /// Start or stop exclusive callback CPU accounting. Each session starts at zero.
+    pub fn set_cpu_profiling(&self, enabled: bool) {
+        self.budget.set_profiling(enabled);
     }
 
     /// Point-in-time snapshot of this context's resource budget counters.
@@ -634,7 +639,7 @@ impl ScriptContext {
         self.reactive_scalar_globals = Some(reactive_scalar_globals);
         self.observed_compound_globals = Some(observed_compound_globals);
         self.unread_host_globals = Some(unread_host_globals);
-        self.computeds = Some(computeds.clone());
+        self.computeds = Some(Arc::new(computeds.clone()));
 
         // Install the host API into the per-component env table.
         self.install_host_api(&env)?;
@@ -674,6 +679,7 @@ impl ScriptContext {
         *self.locale_cell.lock().unwrap() = LocaleCell::default();
         self.localized_misses.lock().unwrap().clear();
         if let Some(env) = self.env_table.take() {
+            super::super::proxy::clear_event_channels(&env);
             // One realm per thread, so sever the _ENV graph explicitly to make
             // host callbacks and script closures collectible. Errors are
             // ignored: uninit also runs from Drop, which cannot report them.
@@ -874,6 +880,8 @@ impl ScriptContext {
         self.restore_proxied_scalars_to_env().map_err(lua_err)?;
         self.clear_reactive_effects();
         self.clear_computeds();
+        self.tasks.lock().unwrap().clear();
+        super::super::proxy::clear_event_channels(self.env());
         self.live_binding_generations.borrow_mut().clear();
         self.interface_bindings.clear();
         self.user_global_keys.clear();
@@ -919,12 +927,21 @@ impl ScriptContext {
                 .set_mode(mlua::ChunkMode::Binary),
             None => self.lua().load(source),
         };
-        chunk
+        let loaded = chunk
             .set_name(self.chunk_name())
             .set_environment(self.env().clone())
             .exec()
-            .map_err(map_lua_error)?;
-        guard.finish().map_err(ScriptError::ResourceLimit)?;
+            .map_err(map_lua_error)
+            .and_then(|()| guard.finish().map_err(ScriptError::ResourceLimit));
+        if let Err(error) = loaded {
+            self.clear_reactive_effects();
+            self.clear_computeds();
+            self.tasks.lock().unwrap().clear();
+            super::super::proxy::clear_event_channels(self.env());
+            self.clear_subscribed_interface_events();
+            self.release_pending_side_effects();
+            return Err(error);
+        }
         self.set_callback_props(&callbacks)?;
         self.sync_state_from_lua();
         if self.env().raw_get::<mlua::Function>("render").is_ok()

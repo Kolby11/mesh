@@ -960,7 +960,42 @@ fn value_matches(
     }
 }
 
+// JSON integers span i64::MIN through u64::MAX. Only fractional bounds
+// need floating point rounding, which must be inward for integer fields.
+pub(crate) fn integer_bound(bound: &serde_json::Number, lower: bool) -> i128 {
+    bound.as_i128().unwrap_or_else(|| {
+        let value = bound.as_f64().expect("finite JSON number");
+        if lower {
+            value.ceil() as i128
+        } else {
+            value.floor() as i128
+        }
+    })
+}
+
+fn integer_range(
+    minimum: Option<&serde_json::Number>,
+    maximum: Option<&serde_json::Number>,
+) -> std::ops::RangeInclusive<i128> {
+    let low = i128::from(i64::MIN);
+    let high = i128::from(u64::MAX);
+    minimum.map_or(low, |n| integer_bound(n, true).max(low))
+        ..=maximum.map_or(high, |n| integer_bound(n, false).min(high))
+}
+
 fn clamp_number(value: &mut JsonValue, field: &CompiledStateField) {
+    if field.type_expr.base == BaseType::Int {
+        let Some(number) = value.as_number().and_then(serde_json::Number::as_i128) else {
+            return;
+        };
+        let range = integer_range(field.minimum.as_ref(), field.maximum.as_ref());
+        if !range.contains(&number) && !range.is_empty() {
+            let clamped = number.clamp(*range.start(), *range.end());
+            *value =
+                JsonValue::Number(serde_json::Number::from_i128(clamped).expect("JSON integer"));
+        }
+        return;
+    }
     let Some(number) = value.as_f64() else {
         return;
     };
@@ -971,17 +1006,7 @@ fn clamp_number(value: &mut JsonValue, field: &CompiledStateField) {
         (_, Some(maximum)) if number > maximum => maximum,
         _ => return,
     };
-    *value = if field.type_expr.base == BaseType::Int {
-        // An int bound that is fractional rounds inward so the value stays in range.
-        let integral = if number < clamped {
-            clamped.ceil()
-        } else {
-            clamped.floor()
-        };
-        JsonValue::from(integral as i64)
-    } else {
-        serde_json::Number::from_f64(clamped).map_or(JsonValue::Null, JsonValue::Number)
-    };
+    *value = serde_json::Number::from_f64(clamped).map_or(JsonValue::Null, JsonValue::Number);
 }
 
 /// The JSON type name used in contract diagnostics.
@@ -1951,6 +1976,14 @@ fn state_constraint_errors(
             field.name
         ));
     }
+    let integers = (type_expr.base == BaseType::Int && !type_expr.array)
+        .then(|| integer_range(field.minimum.as_ref(), field.maximum.as_ref()));
+    if integers.as_ref().is_some_and(|range| range.is_empty()) {
+        errors.push(format!(
+            "state field '{}' range contains no JSON integer",
+            field.name
+        ));
+    }
     let Some(default) = &field.default else {
         return;
     };
@@ -1959,10 +1992,15 @@ fn state_constraint_errors(
             "state field '{}' default {default} does not match its type '{}'",
             field.name, field.field_type
         ));
-    } else if let Some(value) = default.as_f64()
-        && (minimum.is_some_and(|minimum| value < minimum)
-            || maximum.is_some_and(|maximum| value > maximum))
-    {
+    } else if default.as_number().is_some_and(|number| {
+        if let Some(range) = &integers {
+            return number.as_i128().is_none_or(|value| !range.contains(&value));
+        }
+        number.as_f64().is_some_and(|value| {
+            minimum.is_some_and(|minimum| value < minimum)
+                || maximum.is_some_and(|maximum| value > maximum)
+        })
+    }) {
         errors.push(format!(
             "state field '{}' default {default} is outside its declared range",
             field.name
@@ -2923,8 +2961,39 @@ mod tests {
     }
 
     #[test]
+    fn integer_state_bounds_preserve_precision_and_normalize_once() {
+        let contract = parse_compiled_contract(
+            "mesh.test",
+            "1.0",
+            &serde_json::json!({ "state": {
+                "big": { "type": "int", "minimum": u64::MAX },
+                "small": { "type": "int", "maximum": i64::MIN },
+                "rounded": { "type": "int", "minimum": -2.4, "maximum": -1.6 }
+            }}),
+        )
+        .unwrap();
+        let mut state =
+            serde_json::json!({ "big": u64::MAX - 1, "small": i64::MIN + 1, "rounded": 0 });
+        for _ in 0..2 {
+            assert!(contract.normalize_state(&mut state).is_empty());
+            assert_eq!(
+                state,
+                serde_json::json!({ "big": u64::MAX, "small": i64::MIN, "rounded": -2 })
+            );
+        }
+    }
+
+    #[test]
     fn rejects_invalid_state_constraints() {
         for (field, message) in [
+            (
+                serde_json::json!({ "type": "int", "minimum": 0.2, "maximum": 0.8 }),
+                "contains no JSON integer",
+            ),
+            (
+                serde_json::json!({ "type": "int", "minimum": u64::MAX, "default": u64::MAX - 1 }),
+                "outside its declared range",
+            ),
             (
                 serde_json::json!({ "type": "boolean", "minimum": 0 }),
                 "is not int or float",

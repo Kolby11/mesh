@@ -3,9 +3,8 @@
 
 use super::super::bus::{AgentBus, BusAddress, BusEvent, Wanted};
 use super::super::{AgentReply, AgentStatus, AuthRequest};
+use crate::shell::tests::bus::Daemon;
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader};
-use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use zbus::Connection;
@@ -13,49 +12,6 @@ use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
 const AGENT_PATH: &str = "/org/freedesktop/PolicyKit1/AuthenticationAgent";
 const AGENT: &str = "org.freedesktop.PolicyKit1.AuthenticationAgent";
-
-struct Daemon {
-    child: Child,
-    address: String,
-    _dir: tempfile::TempDir,
-}
-
-impl Daemon {
-    fn start() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let mut child = Command::new("dbus-daemon")
-            .args(["--session", "--nofork", "--print-address=1"])
-            .arg(format!("--address=unix:dir={}", dir.path().display()))
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("dbus-daemon is on PATH (the nix dev shell provides it)");
-        let mut address = String::new();
-        BufReader::new(child.stdout.take().unwrap())
-            .read_line(&mut address)
-            .unwrap();
-        Self {
-            child,
-            address: address.trim().to_owned(),
-            _dir: dir,
-        }
-    }
-
-    async fn connect(&self) -> Connection {
-        zbus::connection::Builder::address(self.address.as_str())
-            .unwrap()
-            .build()
-            .await
-            .unwrap()
-    }
-}
-
-impl Drop for Daemon {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
 
 #[derive(Default)]
 struct Slot {

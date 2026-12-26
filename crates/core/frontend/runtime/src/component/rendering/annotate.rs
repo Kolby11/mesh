@@ -139,14 +139,6 @@ pub(super) fn apply_runtime_node_state_by_path(
 /// a parent flex gap displaces the trigger's visible children. The zero-size
 /// wrapper preserves intrinsic popup measurement; child-surface paint and input
 /// translate the subtree by its own layout origin.
-#[cfg(test)]
-pub(super) fn collapse_promoted_popover_wrappers(node: &mut WidgetNode) {
-    collapse_promoted_popover_node(node);
-    for child in &mut node.children {
-        collapse_promoted_popover_wrappers(child);
-    }
-}
-
 fn collapse_promoted_popover_node(node: &mut WidgetNode) {
     if node.is_promoted_popover() {
         node.computed_style.position = mesh_core_elements::style::Position::Absolute;

@@ -82,6 +82,7 @@ impl ServiceCallCompletions {
         self.abandoned.clear();
     }
 
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.results.len()
     }

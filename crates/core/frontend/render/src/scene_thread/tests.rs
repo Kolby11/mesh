@@ -426,7 +426,7 @@ impl SceneRenderer for LeaseRenderer {
 #[test]
 fn discarded_output_leases_retire_outside_the_queue_lock() {
     let slot = Arc::new(Mutex::new(
-        None::<std::sync::Weak<Shared<Resources, LeasedOutput, &'static str>>>,
+        None::<std::sync::Weak<Shared<LeaseRenderer>>>,
     ));
     let weak_slot = Arc::clone(&slot);
     let (retired, did_retire) = mpsc::channel();
@@ -671,4 +671,24 @@ fn dropping_a_stuck_worker_does_not_block_the_caller() {
 
     release.send(()).unwrap();
     receive(&did_exit);
+}
+
+#[cfg(feature = "renderer-gpu")]
+#[test]
+fn closing_worker_releases_queued_capture_without_running_it() {
+    let harness = harness(1);
+    let worker = &harness.worker;
+    worker.submit(snapshot(1, Arc::new(Resources(0)))).unwrap();
+    harness.started.recv_timeout(Duration::from_secs(2)).unwrap();
+    let (respond, waiting) = mpsc::channel();
+    assert!(worker.prepare(move |_| respond.send(()).unwrap()));
+    assert!(!worker.prepare(|_| panic!("capture queue exceeded its bound")));
+    worker.close();
+    assert_eq!(
+        waiting.recv_timeout(Duration::from_secs(2)),
+        Err(mpsc::RecvTimeoutError::Disconnected)
+    );
+    assert!(!worker.prepare(|_| panic!("closed worker accepted an import")));
+    harness.release.send(()).unwrap();
+    harness.worker.shutdown().unwrap();
 }

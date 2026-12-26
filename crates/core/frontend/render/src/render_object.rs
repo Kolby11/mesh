@@ -369,7 +369,7 @@ type TransformSlot = (
     u32,
     u32,
     u32,
-    ((i32, i32), Option<OpenMotion>),
+    ((i32, i32), Option<OpenMotion>, (u32, u32)),
 );
 type GeometrySlot = (u32, u32, u32, u32, u32, u32, u32, u32, u32, u32);
 type ClipSlot = (bool, u32, u32, u32, u32, [u32; 4]);
@@ -540,6 +540,7 @@ fn render_object_fingerprint(
             node.computed_style.transform_origin,
             node.placed_popup(),
             node.open_motion(),
+            node.child_paint_offset(),
         ),
         clip: clip_slot(node, geometry),
         geometry,
@@ -581,6 +582,7 @@ fn transform_slot(
     origin: TransformOrigin,
     popup: Option<PlacedPopup>,
     motion: Option<OpenMotion>,
+    child_offset: (f32, f32),
 ) -> TransformSlot {
     let (origin_x_kind, origin_x_value) = origin_value_slot(origin.x);
     let (origin_y_kind, origin_y_value) = origin_value_slot(origin.y);
@@ -599,6 +601,7 @@ fn transform_slot(
         (
             popup.map(|popup| popup.displacement).unwrap_or_default(),
             motion,
+            (child_offset.0.to_bits(), child_offset.1.to_bits()),
         ),
     )
 }

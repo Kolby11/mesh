@@ -20,6 +20,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
+use std::sync::{Arc, atomic::AtomicBool};
 
 const JOURNAL_SCHEMA_VERSION: u32 = 2;
 const JOURNAL_FILE: &str = ".mesh-package-transaction.json";
@@ -147,6 +148,7 @@ pub struct PackageTransaction {
     operation: PackageOperation,
     lock_file: File,
     control_plane_lock: super::profile::ControlPlaneLock,
+    fetch_cancellation: Option<Arc<AtomicBool>>,
     finished: bool,
 }
 
@@ -176,6 +178,18 @@ impl PackageTransaction {
         owner: PackageOwner,
         operation: PackageOperation,
     ) -> Result<Self, ModuleManifestError> {
+        Self::begin_with_cancellation(config_dir, owner, operation, None)
+    }
+
+    /// Like [`Self::begin`] with interruptible lock waits and Git fetches.
+    /// A cancelled wait leaves the journal untouched. Callers still check
+    /// for cancellation before publishing staged changes.
+    pub fn begin_with_cancellation(
+        config_dir: &Path,
+        owner: PackageOwner,
+        operation: PackageOperation,
+        cancelled: Option<Arc<AtomicBool>>,
+    ) -> Result<Self, ModuleManifestError> {
         let config_dir = canonical_config_dir(config_dir)?;
         fs::create_dir_all(&config_dir).map_err(|source| ModuleManifestError::Io {
             path: config_dir.clone(),
@@ -184,8 +198,26 @@ impl PackageTransaction {
 
         // Always acquire package before control-plane; profile writers never
         // acquire the package lock while holding the control-plane lock.
-        let lock_file = open_package_lock(&config_dir)?;
-        let control_plane_lock = super::profile::acquire_control_plane_lock(&config_dir)?;
+        let lock_file = open_package_lock(&config_dir, cancelled.as_deref())?;
+        let control_plane_lock = if let Some(flag) = cancelled.as_deref() {
+            wait_for_lock(flag, || {
+                super::profile::ControlPlaneLock::try_acquire(&config_dir)
+            })
+            .map_err(|source| ModuleManifestError::Io {
+                path: config_dir.join(".mesh-control-plane.lock"),
+                source,
+            })?
+        } else {
+            super::profile::acquire_control_plane_lock(&config_dir)?
+        };
+        if cancelled
+            .as_deref()
+            .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire))
+        {
+            return Err(ModuleManifestError::Validation(
+                "package operation cancelled".into(),
+            ));
+        }
 
         let journal_path = config_dir.join(JOURNAL_FILE);
         recover_journal(&config_dir, &journal_path)?;
@@ -220,6 +252,7 @@ impl PackageTransaction {
             operation,
             lock_file,
             control_plane_lock,
+            fetch_cancellation: cancelled,
             finished: false,
         };
         transaction.persist_journal()?;
@@ -256,7 +289,7 @@ impl PackageTransaction {
         }
 
         // Held until recovery returns; dropping it releases the lock.
-        let _lock_file = open_package_lock(&config_dir)?;
+        let _lock_file = open_package_lock(&config_dir, None)?;
         let _control_plane_lock = super::profile::acquire_control_plane_lock(&config_dir)?;
         recover_journal(&config_dir, &journal_path)
     }
@@ -316,10 +349,22 @@ impl PackageTransaction {
         &self,
         steps: &[RegistryStep],
     ) -> Result<Vec<StagedModuleSource>, ModuleManifestError> {
+        self.stage_registry_modules_with_progress(steps, |_, _| Ok(()))
+    }
+
+    /// The callback runs before each checkout and once after all digests have
+    /// matched. A callback error stops staging before any tree is published.
+    pub fn stage_registry_modules_with_progress(
+        &self,
+        steps: &[RegistryStep],
+        mut progress: impl FnMut(usize, usize) -> Result<(), ModuleManifestError>,
+    ) -> Result<Vec<StagedModuleSource>, ModuleManifestError> {
         let mut checkouts = std::collections::BTreeMap::<(&str, &str), PathBuf>::new();
-        steps
+        let staged = steps
             .iter()
-            .map(|step| {
+            .enumerate()
+            .map(|(index, step)| {
+                progress(index, steps.len())?;
                 let ModuleSource::Registry {
                     registry,
                     repository,
@@ -339,7 +384,12 @@ impl PackageTransaction {
                             .staging_dir()
                             .join(format!("repository-{}", monotonic_nonce()));
                         super::registry::validate_listed_repository(registry, repository)?;
-                        checkout_repository(repository, Some(&step.revision), &checkout)?;
+                        checkout_repository_cancellable(
+                            repository,
+                            Some(&step.revision),
+                            &checkout,
+                            self.fetch_cancellation.as_deref(),
+                        )?;
                         checkouts.insert(key, checkout.clone());
                         checkout
                     }
@@ -368,7 +418,9 @@ impl PackageTransaction {
                     revision: Some(step.revision.clone()),
                 })
             })
-            .collect()
+            .collect::<Result<Vec<_>, ModuleManifestError>>()?;
+        progress(steps.len(), steps.len())?;
+        Ok(staged)
     }
 
     /// Stage a locked module at an exact revision or path for rollback.
@@ -615,14 +667,17 @@ impl PackageTransaction {
                 source,
             })?;
         }
-        let clone = Command::new("git")
-            .args(["clone", "--quiet", "--no-hardlinks", source])
-            .arg(destination)
-            .output()
-            .map_err(|source_error| ModuleManifestError::Io {
-                path: destination.to_path_buf(),
-                source: source_error,
-            })?;
+        if reference.is_some_and(|value| value.starts_with('-')) {
+            return Err(ModuleManifestError::Validation(
+                "Git reference cannot start with '-'".into(),
+            ));
+        }
+        let run = |command: &mut Command| {
+            git_output(command, destination, self.fetch_cancellation.as_deref())
+        };
+        let clone = run(Command::new("git")
+            .args(["clone", "--quiet", "--no-hardlinks", "--", source])
+            .arg(destination))?;
         if !clone.status.success() {
             return Err(ModuleManifestError::Validation(format!(
                 "git clone failed: {}",
@@ -630,15 +685,10 @@ impl PackageTransaction {
             )));
         }
         if let Some(reference) = reference {
-            let checkout = Command::new("git")
+            let checkout = run(Command::new("git")
                 .args(["-C"])
                 .arg(destination)
-                .args(["checkout", "--quiet", reference])
-                .output()
-                .map_err(|source_error| ModuleManifestError::Io {
-                    path: destination.to_path_buf(),
-                    source: source_error,
-                })?;
+                .args(["checkout", "--quiet", reference]))?;
             if !checkout.status.success() {
                 return Err(ModuleManifestError::Validation(format!(
                     "git checkout of {reference:?} failed: {}",
@@ -646,15 +696,10 @@ impl PackageTransaction {
                 )));
             }
         }
-        let revision = Command::new("git")
+        let revision = run(Command::new("git")
             .args(["-C"])
             .arg(destination)
-            .args(["rev-parse", "HEAD"])
-            .output()
-            .map_err(|source_error| ModuleManifestError::Io {
-                path: destination.to_path_buf(),
-                source: source_error,
-            })?;
+            .args(["rev-parse", "HEAD"]))?;
         if !revision.status.success() {
             return Err(ModuleManifestError::Validation(format!(
                 "git rev-parse failed: {}",
@@ -915,7 +960,10 @@ fn remove_staged_tree(path: &Path) -> Result<(), ModuleManifestError> {
 /// symlink: `O_NOFOLLOW` refuses a link atomically at open, so a link planted
 /// at the lock path can never redirect lock creation or locking outside the
 /// configuration directory. The opened file must also be a regular file.
-fn open_package_lock(config_dir: &Path) -> Result<File, ModuleManifestError> {
+fn open_package_lock(
+    config_dir: &Path,
+    cancelled: Option<&AtomicBool>,
+) -> Result<File, ModuleManifestError> {
     use std::os::unix::fs::OpenOptionsExt;
 
     let lock_path = config_dir.join(LOCK_FILE);
@@ -945,7 +993,12 @@ fn open_package_lock(config_dir: &Path) -> Result<File, ModuleManifestError> {
             lock_path.display()
         )));
     }
-    lock_exclusive(&lock_file).map_err(io_error)?;
+    if let Some(flag) = cancelled {
+        wait_for_lock(flag, || lock_exclusive(&lock_file, true))
+    } else {
+        lock_exclusive(&lock_file, false)
+    }
+    .map_err(io_error)?;
     Ok(lock_file)
 }
 
@@ -1402,8 +1455,34 @@ pub fn checkout_repository(
     reference: Option<&str>,
     destination: &Path,
 ) -> Result<String, ModuleManifestError> {
+    checkout_repository_cancellable(url, reference, destination, None)
+}
+
+fn git_output(
+    command: &mut Command,
+    destination: &Path,
+    cancelled: Option<&AtomicBool>,
+) -> Result<std::process::Output, ModuleManifestError> {
+    if cancelled.is_some() {
+        command.env("GIT_TERMINAL_PROMPT", "0");
+    }
+    super::fetch::output(command, cancelled, 1024 * 1024).map_err(|source| {
+        ModuleManifestError::Io {
+            path: destination.to_path_buf(),
+            source,
+        }
+    })
+}
+
+fn checkout_repository_cancellable(
+    url: &str,
+    reference: Option<&str>,
+    destination: &Path,
+    cancelled: Option<&AtomicBool>,
+) -> Result<String, ModuleManifestError> {
     let git = |arguments: &[&str]| {
-        let output = Command::new("git")
+        let mut command = Command::new("git");
+        command
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_LFS_SKIP_SMUDGE", "1")
             .args(["-c", "core.hooksPath=/dev/null"])
@@ -1415,12 +1494,8 @@ pub fn checkout_repository(
             ])
             .arg("-C")
             .arg(destination)
-            .args(arguments)
-            .output()
-            .map_err(|source| ModuleManifestError::Io {
-                path: destination.to_path_buf(),
-                source,
-            })?;
+            .args(arguments);
+        let output = git_output(&mut command, destination, cancelled)?;
         if output.status.success() {
             Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
         } else {
@@ -1452,6 +1527,9 @@ pub fn checkout_repository(
         url,
         reference,
     ]) {
+        if !matches!(shallow, ModuleManifestError::Validation(_)) {
+            return Err(shallow);
+        }
         // Some servers only hand out the tips of branches and tags by name.
         git(&[
             "fetch",
@@ -1461,7 +1539,10 @@ pub fn checkout_repository(
             url,
             "+refs/heads/*:refs/remotes/origin/*",
         ])
-        .map_err(|_| shallow)?;
+        .map_err(|error| match error {
+            ModuleManifestError::Validation(_) => shallow,
+            error => error,
+        })?;
         git(&["checkout", "--quiet", "--detach", reference])?;
     } else {
         git(&["checkout", "--quiet", "--detach", "FETCH_HEAD"])?;
@@ -1516,9 +1597,31 @@ fn command_error(output: &std::process::Output) -> String {
     }
 }
 
+fn wait_for_lock<T>(
+    cancelled: &AtomicBool,
+    mut attempt: impl FnMut() -> std::io::Result<T>,
+) -> std::io::Result<T> {
+    use std::io::{Error, ErrorKind};
+    use std::sync::atomic::Ordering;
+    loop {
+        if cancelled.load(Ordering::Acquire) {
+            return Err(Error::other("package operation cancelled"));
+        }
+        match attempt() {
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+            result => return result,
+        }
+    }
+}
+
 #[cfg(unix)]
-fn lock_exclusive(file: &File) -> std::io::Result<()> {
-    let result = unsafe { libc::flock(std::os::fd::AsRawFd::as_raw_fd(file), libc::LOCK_EX) };
+fn lock_exclusive(file: &File, nonblocking: bool) -> std::io::Result<()> {
+    let mode = libc::LOCK_EX | if nonblocking { libc::LOCK_NB } else { 0 };
+    // SAFETY: the transaction holds the open descriptor through rollback.
+    let result = unsafe { libc::flock(std::os::fd::AsRawFd::as_raw_fd(file), mode) };
     if result == 0 {
         Ok(())
     } else {
@@ -1527,7 +1630,7 @@ fn lock_exclusive(file: &File) -> std::io::Result<()> {
 }
 
 #[cfg(not(unix))]
-fn lock_exclusive(_file: &File) -> std::io::Result<()> {
+fn lock_exclusive(_file: &File, _nonblocking: bool) -> std::io::Result<()> {
     Ok(())
 }
 
@@ -1542,6 +1645,137 @@ mod tests {
         ));
         fs::create_dir_all(&path).unwrap();
         path
+    }
+
+    #[test]
+    fn package_cancellation_interrupts_both_lock_waits_before_journaling() {
+        use std::sync::{atomic::Ordering, mpsc};
+        use std::time::Duration;
+
+        for hold_package in [true, false] {
+            let root = temp_dir("cancel-lock");
+            let cancelled = Arc::new(AtomicBool::new(false));
+            std::thread::scope(|scope| {
+                let package = hold_package.then(|| open_package_lock(&root, None).unwrap());
+                let control = (!hold_package)
+                    .then(|| super::super::profile::acquire_control_plane_lock(&root).unwrap());
+                let token = Arc::clone(&cancelled);
+                let dir = &root;
+                let (started, ready) = mpsc::channel();
+                let (done, completion) = mpsc::channel();
+                scope.spawn(move || {
+                    started.send(()).unwrap();
+                    let result = PackageTransaction::begin_with_cancellation(
+                        dir,
+                        PackageOwner::Shell,
+                        PackageOperation::Install,
+                        Some(token),
+                    );
+                    let _ = done.send(result.map(drop).map_err(|error| error.to_string()));
+                });
+                ready.recv_timeout(Duration::from_secs(5)).unwrap();
+                assert!(matches!(
+                    completion.recv_timeout(Duration::from_millis(60)),
+                    Err(mpsc::RecvTimeoutError::Timeout)
+                ));
+                cancelled.store(true, Ordering::Release);
+                let error = completion
+                    .recv_timeout(Duration::from_secs(2))
+                    .unwrap()
+                    .unwrap_err();
+                assert!(error.contains("cancelled"), "{error}");
+                assert!(!root.join(JOURNAL_FILE).exists());
+                drop(package);
+                let probe = File::open(root.join(LOCK_FILE)).unwrap();
+                lock_exclusive(&probe, true).unwrap();
+                drop(control);
+            });
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    fn cancel_stalled_fetch(
+        load: impl FnOnce(&str, Arc<AtomicBool>) -> Result<(), ModuleManifestError> + Send,
+    ) {
+        use std::io::{ErrorKind, Read};
+        use std::net::TcpListener;
+        use std::sync::atomic::Ordering;
+        use std::time::{Duration, Instant};
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("http://{}/fixture", listener.local_addr().unwrap());
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let token = Arc::clone(&cancelled);
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(move || load(&url, token));
+            let timeout = Duration::from_secs(5);
+            let deadline = Instant::now() + timeout;
+            let mut socket = loop {
+                match listener.accept() {
+                    Ok((socket, _)) => break socket,
+                    Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                        if worker.is_finished() || Instant::now() >= deadline {
+                            cancelled.store(true, Ordering::Release);
+                            panic!("no loopback request: {:?}", worker.join());
+                        }
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(error) => panic!("{error}"),
+                }
+            };
+            drop(listener);
+            socket.set_read_timeout(Some(timeout)).unwrap();
+            socket.read_exact(&mut [0]).unwrap();
+            cancelled.store(true, Ordering::Release);
+            // A surviving git-remote-http helper would leave this connection open.
+            let mut request = Vec::new();
+            if let Err(error) = socket.read_to_end(&mut request) {
+                assert_eq!(error.kind(), ErrorKind::ConnectionReset);
+            }
+            let error = worker.join().unwrap().unwrap_err();
+            assert!(error.to_string().contains("cancelled"), "{error}");
+        });
+    }
+
+    #[test]
+    fn fetch_cancellation_interrupts_git_helpers_and_rolls_back() {
+        let root = temp_dir("cancel-git");
+        let graph = root.join("module.json");
+        fs::write(&graph, "original graph").unwrap();
+        cancel_stalled_fetch(|url, cancelled| {
+            let transaction = PackageTransaction::begin_with_cancellation(
+                &root,
+                PackageOwner::Shell,
+                PackageOperation::Install,
+                Some(cancelled),
+            )?;
+            transaction.stage_module_source(url).map(|_| ())
+        });
+        assert_eq!(fs::read_to_string(graph).unwrap(), "original graph");
+        assert!(!root.join(JOURNAL_FILE).exists());
+        assert!(fs::read_dir(&root).unwrap().all(|entry| {
+            !entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(WORKSPACE_PREFIX)
+        }));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn fetch_cancellation_interrupts_curl_without_stale_fallback() {
+        use crate::package::Registry;
+        use sha2::{Digest, Sha256};
+
+        let cache = temp_dir("cancel-registry");
+        cancel_stalled_fetch(|url, cancelled| {
+            let path = cache.join(format!("{:x}.json", Sha256::digest(url.as_bytes())));
+            fs::write(path, r#"{"schemaVersion":1,"packages":{}}"#).unwrap();
+            Registry::load_with_cancellation(url, Some(&cache), Some(&cancelled)).map(|_| ())
+        });
+        fs::remove_dir_all(cache).unwrap();
     }
 
     fn make_test_tree_writable(path: &Path) {

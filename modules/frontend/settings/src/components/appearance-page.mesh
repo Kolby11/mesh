@@ -230,11 +230,12 @@ end
 -- refused the page says so and shows the stored values again.
 write_notice = ""
 refused_writes = 0
-local function save(call)
+local function save(call, on_settled)
     write_notice = ""
     if not outcome.pending(call) then return end
     task.spawn(function()
         local succeeded, completion = pcall(function() return call:await() end)
+        if on_settled then on_settled() end
         if not succeeded or outcome.failed(completion) then
             write_notice = t("pref.write_failed")
             refused_writes += 1
@@ -354,6 +355,8 @@ effect(function()
     has_wallpapers = #rows > 0
 end)
 
+local theme_ticket = nil
+pending_theme_id = ""
 theme_value = "material"
 theme_rows = {}
 theme_scope_label = ""
@@ -532,26 +535,34 @@ local function installed_themes()
 end
 
 local presets = require("@mesh/presets/model")
-local function sync_shell(option)
-    local recommends = option and type(option.recommends) == "table" and option.recommends or {}
-    local composition = tostring(recommends.composition or "")
-    glass_hidden = composition ~= "@mesh/glass"
-    shell_offer_hidden = true
-    shell_offer_profile = ""
-    if composition == "" or packages == nil then return end
+shell_profiles = {}
+effect(function()
+    if not packages then return end
     local details = packages.profile_details or {}
     local active = details[packages.active_profile]
-    if active and active.composition == composition then return end
+    local offers = {}
     for _, id in ipairs(packages.profiles or {}) do
         local detail = details[id]
-        if detail and detail.composition == composition and detail.theme == option.id then
-            shell_offer_profile = id
-            shell_offer_label = t('appearance.theme.shell_switch') .. " " .. presets.name(id)
-            shell_offer_hidden = false
-            return
+        if detail and type(detail.composition) == "string" and type(detail.theme) == "string"
+            and (not active or active.composition ~= detail.composition) then
+            local choices = offers[detail.composition] or {}
+            choices[detail.theme] = choices[detail.theme] or id
+            offers[detail.composition] = choices
         end
     end
-end
+    shell_profiles = offers
+end)
+
+recommended_composition = ""
+effect(function()
+    local composition = recommended_composition
+    local selected = theme_value
+    glass_hidden = composition ~= "@mesh/glass"
+    local id = (shell_profiles[composition] or {})[selected]
+    shell_offer_hidden = id == nil
+    shell_offer_profile = id or ""
+    shell_offer_label = id and (t('appearance.theme.shell_switch') .. " " .. presets.name(id)) or ""
+end)
 
 -- Independent modules and compatibility warnings are only named when the
 -- theme has any, so the usual case stays one short sentence.
@@ -588,13 +599,14 @@ local function mode_variant(modes)
 end
 
 local function sync_theme(theme_id)
-    theme_value = tostring(theme_id or "material")
+    local selected = tostring(theme_id or "material")
+    theme_value = selected
     local installed, seen = installed_themes()
 
     -- Keep the current theme selectable while the module graph is still being
     -- published, or if it came from a theme source not represented there yet.
-    if not seen[theme_value] then
-        installed[#installed + 1] = { id = theme_value, label = theme_value }
+    if not seen[selected] then
+        installed[#installed + 1] = { id = selected, label = selected }
     end
 
     table.sort(installed, function(left, right)
@@ -606,12 +618,13 @@ local function sync_theme(theme_id)
     theme_coverage = ""
     local more = false
     for index, option in ipairs(installed) do
-        local active = option.id == theme_value
+        local active = option.id == selected
         local canvas = canvas_order(option.id) < 6
         more = more or (not canvas and not active)
         rows[index] = { id = option.id, label = option.label, variant = mode_variant(option.modes), palette = preview_palette(option), active = active, canvas = canvas }
         if active then
-            sync_shell(option)
+            local recommends = type(option.recommends) == "table" and option.recommends or {}
+            recommended_composition = tostring(recommends.composition or "")
             if type(option.coverage) == "table" then
                 theme_coverage = coverage_text(option.coverage)
             end
@@ -695,8 +708,8 @@ local GLASS_PRESETS = {
     frosted = { blur = 100, liquid = 25 },
 }
 
-local function stored_tokens()
-    local namespaces = settings_service and settings_service.namespaces or {}
+local function stored_tokens(namespaces)
+    namespaces = namespaces or (settings_service and settings_service.namespaces) or {}
     local shell = type(namespaces) == "table" and namespaces.shell or {}
     local themed = type(shell) == "table" and shell.theme or {}
     return type(themed) == "table" and type(themed.tokens) == "table" and themed.tokens or {}
@@ -790,8 +803,7 @@ local function show_glass(style, blur, liquid)
     glass_liquid_label = tostring(math.floor(liquid + 0.5)) .. "%"
 end
 
-local function sync_glass()
-    local tokens = stored_tokens()
+local function sync_glass(tokens)
     local blur = tonumber(tokens["glass.strength.blur"])
     local liquid = tonumber(tokens["glass.strength.liquid"])
     if blur == nil or liquid == nil then
@@ -842,13 +854,7 @@ effect(function()
     end
     -- A refused write runs this again to undo what it had shown.
     local _ = refused_writes + catalog_reads
-    sync_system_resources()
-    local namespaces = settings_service and settings_service.namespaces or {}
-    local shell = namespaces.shell or {}
-    if props.compact and font_value == "" then font_value = (shell.fonts or {}).ui_family or "" end
-    local stored_size = tonumber((shell.fonts or {}).base_size) or 14
-    local stored_scale = tonumber((shell.fonts or {}).shell_scale) or 100
-    sync_theme(current_theme)
+    sync_theme(pending_theme_id ~= "" and pending_theme_id or current_theme)
     local pinned = theme and theme.scope == "profile"
     theme_scope_label = pinned and t('appearance.theme.pinned') or t('appearance.theme.shared')
     theme_pin_label = pinned and t('appearance.theme.unpin') or t('appearance.theme.pin')
@@ -856,19 +862,42 @@ effect(function()
     -- A paired shell draws its own bar and desktop from its module tokens,
     -- so another theme restyles only the shared surfaces.
     theme_binding_copy = theme and theme.binding == "paired" and t('appearance.theme.paired') or t('appearance.theme.follows')
+end)
+
+effect(function()
+    local _ = refused_writes
+    sync_system_resources()
+end)
+
+effect(function()
+    local _ = refused_writes
+    local namespaces = settings_service and settings_service.namespaces or {}
+    local shell = namespaces.shell or {}
+    if props.compact and font_value == "" then font_value = (shell.fonts or {}).ui_family or "" end
+    local stored_size = tonumber((shell.fonts or {}).base_size) or 14
+    local stored_scale = tonumber((shell.fonts or {}).shell_scale) or 100
+    local tokens = stored_tokens(namespaces)
     if not dragging then
         base_size = stored_size
         shell_scale = stored_scale
-        sync_glass()
+        sync_glass(tokens)
     end
-    accent_value = stored_tokens()["color-primary"] or ""
+    accent_value = tokens["color-primary"] or ""
 end)
 
 function onThemeSelect(theme_id)
     local selected = tostring(theme_id or "")
     if selected == "" then return end
-    sync_theme(selected)
-    save(theme.set_theme(selected))
+    local call = theme.set_theme(selected)
+    if not outcome.pending(call) then return end
+    theme_ticket = call
+    pending_theme_id = selected
+    save(call, function()
+        if theme_ticket == call then
+            theme_ticket = nil
+            pending_theme_id = ""
+        end
+    end)
 end
 
 function onShellSwitch()

@@ -1,6 +1,7 @@
 //! Provider-owned interface event contracts used at the backend queue edge.
 
-use mesh_core_service::{InterfaceContract, InterfaceEvent, InterfaceTypeDef, TypeExpr};
+use crate::event_fields::EventFields;
+use mesh_core_service::{InterfaceContract, InterfaceEvent, InterfaceTypeDef};
 use serde_json::Value as JsonValue;
 use std::collections::HashMap;
 
@@ -12,7 +13,7 @@ pub struct BackendEventSpec {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BackendEventRegistry {
-    events: HashMap<String, BackendEventSpec>,
+    events: HashMap<String, (BackendEventSpec, Result<EventFields, String>)>,
     types: HashMap<String, InterfaceTypeDef>,
 }
 
@@ -22,45 +23,25 @@ impl BackendEventRegistry {
             events: contract
                 .events
                 .iter()
-                .map(|event| (event.name.clone(), event_spec(event)))
+                .map(|event| {
+                    let spec = event_spec(event);
+                    let fields = EventFields::parse(&spec.payload);
+                    (event.name.clone(), (spec, fields))
+                })
                 .collect(),
             types: contract.types.clone(),
         }
     }
 
     pub fn event(&self, name: &str) -> Option<&BackendEventSpec> {
-        self.events.get(name)
+        self.events.get(name).map(|(spec, _)| spec)
     }
 
     pub fn validate_payload(&self, name: &str, payload: &JsonValue) -> Result<(), String> {
-        let Some(spec) = self.events.get(name) else {
+        let Some((_, fields)) = self.events.get(name) else {
             return Err(format!("unsupported interface event: {name}"));
         };
-        let Some(object) = payload.as_object() else {
-            return Err(format!("event '{name}' payload must be a JSON object"));
-        };
-        for (field_name, type_expr) in &spec.payload {
-            let value = match object.get(field_name) {
-                Some(value) => value,
-                None if type_expr.trim().ends_with('?') => continue,
-                None => return Err(format!("missing required event field '{field_name}'")),
-            };
-            let value_type = TypeExpr::parse(type_expr)
-                .map_err(|error| format!("invalid event field type for '{field_name}': {error}"))?;
-            if !value_type.matches_with_types(value, &self.types) {
-                return Err(format!(
-                    "event field '{field_name}' expected {type_expr}, got {}",
-                    json_type_name(value)
-                ));
-            }
-        }
-        if let Some(unknown) = object
-            .keys()
-            .find(|key| !spec.payload.iter().any(|(name, _)| name == *key))
-        {
-            return Err(format!("unknown event field '{unknown}'"));
-        }
-        Ok(())
+        fields.as_ref().map_err(Clone::clone)?.validate(name, payload, &self.types)
     }
 }
 
@@ -72,17 +53,6 @@ fn event_spec(event: &InterfaceEvent) -> BackendEventSpec {
             .iter()
             .map(|field| (field.name.clone(), field.arg_type.clone()))
             .collect(),
-    }
-}
-
-fn json_type_name(value: &JsonValue) -> &'static str {
-    match value {
-        JsonValue::Null => "null",
-        JsonValue::Bool(_) => "boolean",
-        JsonValue::Number(_) => "number",
-        JsonValue::String(_) => "string",
-        JsonValue::Array(_) => "array",
-        JsonValue::Object(_) => "object",
     }
 }
 

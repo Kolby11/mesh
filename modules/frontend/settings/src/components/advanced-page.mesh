@@ -2,6 +2,8 @@
     <column class="settings-page kit-page" hidden={hidden}>
         <SettingsPageHead title={t('page.advanced.title')} subtitle={t('page.advanced.subtitle')} />
 
+        {#if library_available}<PackageLibrary />{/if}
+
         <column class="kit-group kit-group-first" role="group" aria-label={t('advanced.installed_modules')}>
             <row class="kit-group-head">
                 <column class="kit-group-copy">
@@ -170,6 +172,7 @@
 </template>
 
 <script lang="luau">
+local PackageLibrary = require("./package-library.mesh")
 local SettingsGroup = require("@mesh/settings-kit/group")
 local SettingsPageHead = require("@mesh/settings-kit/page-head")
 local SettingsRow = require("@mesh/settings-kit/row")
@@ -181,6 +184,10 @@ local MODULE_ICONS = {
 hidden = false
 
 local packages = require("mesh.packages")
+library_available = false
+effect(function()
+    library_available = type(packages.operations) == "table"
+end)
 local settings_service = require("mesh.settings")
 local search = require("@mesh/settings/search")
 

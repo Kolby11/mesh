@@ -471,11 +471,11 @@ mod painter_parity {
         let surface = snapshot.surface();
         let worker = crate::scene_thread::SceneRenderThread::spawn(
             1,
-            || {
+            crate::gpu::test_egl::worker(|| {
                 Ok::<_, crate::gpu::GpuError>(RecordedSceneTestRenderer {
                     context: GpuContext::headless()?,
                 })
-            },
+            }),
             || {},
         )
         .unwrap();
@@ -675,7 +675,7 @@ mod painter_parity {
 
 /// The first render node's device number, as a compositor's dmabuf feedback
 /// would report it.
-fn first_render_node() -> Option<u64> {
+pub(super) fn first_render_node() -> Option<u64> {
     let mut nodes: Vec<_> = std::fs::read_dir("/dev/dri")
         .ok()?
         .filter_map(Result::ok)
@@ -686,7 +686,7 @@ fn first_render_node() -> Option<u64> {
     std::fs::metadata(nodes.first()?).ok().map(|m| m.rdev())
 }
 
-fn device_context_or_skip() -> Option<GpuContext> {
+pub(super) fn device_context_or_skip() -> Option<GpuContext> {
     let Some(device) = first_render_node() else {
         if std::env::var_os("MESH_REQUIRE_GPU").is_some() {
             panic!("GPU required but no render node exists");
@@ -998,11 +998,11 @@ mod frame_cost {
             let renderer = context.renderer().to_owned();
             let worker = crate::scene_thread::SceneRenderThread::spawn(
                 1,
-                move || {
+                crate::gpu::test_egl::worker(move || {
                     Ok::<_, crate::gpu::scene::GpuSceneError>(FinishedSceneRenderer(
                         crate::gpu::scene::GpuSceneRenderer::new(drm_device, false)?,
                     ))
-                },
+                }),
                 || {},
             )
             .unwrap();
@@ -1108,13 +1108,13 @@ mod frame_cost {
     ) -> crate::scene_thread::SceneRenderThread<WorkloadRenderer> {
         crate::scene_thread::SceneRenderThread::spawn(
             1,
-            move || {
+            crate::gpu::test_egl::worker(move || {
                 let mut inner = crate::gpu::scene::GpuSceneRenderer::new(device, false)?;
                 if baseline {
                     inner.disable_residency();
                 }
                 Ok::<_, crate::gpu::scene::GpuSceneError>(WorkloadRenderer { inner, readback })
-            },
+            }),
             || {},
         )
         .unwrap()

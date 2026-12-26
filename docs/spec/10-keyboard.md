@@ -389,9 +389,10 @@ The first Tab on a surface whose initial focus has no ring yet shows that
 control's ring instead of moving past it, so the leading control is a stop of
 its own; Shift+Tab moves to the last stop. An editable text field is left by
 Tab as usual, since its caret already shows focus.
-A pointer press focuses its control without a ring, except a text input or a
-slider, whose next step is keyboard work. `Escape` and lone modifier keys do
-not light a ring: they dismiss or begin a shortcut rather than navigate.
+A pointer press focuses its control without a ring, except for text inputs.
+Pressing a slider clears any existing `:focus-visible` ring during the drag
+and after release. Tab navigation or a keyboard adjustment shows it again.
+`Escape` and lone modifier keys do not light a ring.
 
 Popover focus ownership: activation may transfer focus into the promoted
 popover (`options.focus`), the shell records return focus as
@@ -493,6 +494,23 @@ Hyprland Lua include. Each action is a provider setting (`bind_launcher`,
 chords to `mesh-shell` arguments. See the
 [compositor integration guide](../guides/compositor-integration.md).
 
-**Target:** the `hyprland_global_shortcuts_v1` protocol, so binds could name
-`hl.dsp.global("mesh:<action>")` without starting a process per press. The
-actions offered there are the declared module actions.
+**Shipped — native Hyprland actions.** With
+`hyprland_global_shortcuts_v1` and a reconnectable display, MESH registers
+`mesh:<surface-id>.<action>` for each public action on an active root.
+An action declared by only one such root also gets `mesh:<action>`.
+Layout previews participate immediately. A root that is fading out after
+replacement no longer owns shortcuts, even while it remains visible.
+The shell refreshes localized descriptions and destinations on graph,
+profile, frontend or locale changes, withdraws registrations while locked
+and discards stale presses. Each press goes through the same module action
+checks as the CLI. Releases do nothing. Protected surfaces and output copies
+publish no shortcuts.
+
+The protocol runs on a separate connection to isolate registration errors.
+Shortcut IDs do not guarantee exclusive ownership across processes. For
+example, Hyprland 0.57.2 delivered one press to both clients registering
+the same ID in a nested session. A transient socket failure triggers
+reconnection with the latest registrations after 250 ms, doubling up to
+30 seconds. Withdrawing all actions cancels the retry. Protocol errors
+wait for a registration refresh. CLI binds still work, including on other
+compositors and with an inherited `WAYLAND_SOCKET`.

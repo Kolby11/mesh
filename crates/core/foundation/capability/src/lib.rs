@@ -138,6 +138,8 @@ pub const BUILTIN_CAPABILITIES: &[(&str, PrivilegeLevel)] = &[
     ("exec.launch-app", PrivilegeLevel::Elevated),
     ("exec.locale", PrivilegeLevel::Elevated),
     ("shell.clipboard.write", PrivilegeLevel::Elevated),
+    ("shell.drag.send", PrivilegeLevel::Elevated),
+    ("shell.drag.receive", PrivilegeLevel::Elevated),
     ("shell.notification", PrivilegeLevel::Elevated),
     ("fs.write", PrivilegeLevel::Elevated),
     ("pipewire.observe", PrivilegeLevel::Elevated),
@@ -163,6 +165,9 @@ pub const BUILTIN_CAPABILITIES: &[(&str, PrivilegeLevel)] = &[
     ("service.notifications.manage", PrivilegeLevel::Elevated),
     ("service.session-lock.control", PrivilegeLevel::Elevated),
     ("service.session-lock.authenticate", PrivilegeLevel::Elevated),
+    ("service.capture.read", PrivilegeLevel::Standard),
+    ("service.capture.stop", PrivilegeLevel::Elevated),
+    ("service.capture.control", PrivilegeLevel::High),
     ("service.auth-agent.read", PrivilegeLevel::Elevated),
     ("service.auth-agent.respond", PrivilegeLevel::Elevated),
     ("exec.command", PrivilegeLevel::High),
@@ -247,6 +252,9 @@ impl CapabilityCatalog {
     }
 
     fn builtin_level(id: &str) -> Option<PrivilegeLevel> {
+        if parse_process_observe_capability(id).is_some() {
+            return Some(PrivilegeLevel::Elevated);
+        }
         if id.starts_with("exec.argv:") && parse_exec_argv_capability(id).is_some() {
             return Some(PrivilegeLevel::High);
         }
@@ -346,6 +354,15 @@ fn valid_permission_operation(operation: &str) -> bool {
         })
 }
 
+/// The exact executable basename permitted for same-user PID and exit observation.
+pub fn parse_process_observe_capability(value: &str) -> Option<&str> {
+    let name = value.strip_prefix("process.observe:")?;
+    (!matches!(name, "" | "." | "..")
+        && name.len() <= 255
+        && name.bytes().all(|c| c.is_ascii_alphanumeric() || b"+.-_".contains(&c)))
+        .then_some(name)
+}
+
 /// Split an `exec.argv:<program>:<json-args>` grant. `None` arguments means
 /// the grant allows any argument list (`*` in place of the array).
 pub fn parse_exec_argv_capability(value: &str) -> Option<(String, Option<Vec<String>>)> {
@@ -427,6 +444,9 @@ fn scoped_dbus_level(system: bool) -> PrivilegeLevel {
 /// A short plain-language description of what a grant lets a module do, for
 /// install review and permission listings. Unknown ids describe themselves.
 pub fn describe_capability(id: &str) -> String {
+    if let Some(program) = parse_process_observe_capability(id) {
+        return format!("observe your `{program}` process IDs and exits");
+    }
     let bus = |system: bool| if system { "system" } else { "session" };
     if let Some((program, arguments)) = parse_exec_argv_capability(id) {
         return match arguments {
@@ -491,6 +511,8 @@ pub fn describe_capability(id: &str) -> String {
         "shell.surface" => "show shell surfaces",
         "shell.widget" => "show widgets",
         "shell.clipboard.write" => "write to the clipboard",
+        "shell.drag.send" => "drag text and file references to other applications",
+        "shell.drag.receive" => "receive dropped text and file references",
         "shell.notification" => "show notifications",
         "shell.screenshot" => "capture the screen",
         "theme.read" => "read the theme",
@@ -503,6 +525,9 @@ pub fn describe_capability(id: &str) -> String {
         "service.session-lock.read" => "read whether the session is locked",
         "service.session-lock.control" => "lock the session",
         "service.session-lock.authenticate" => "check your password to unlock the session",
+        "service.capture.read" => "see when MESH shares a window",
+        "service.capture.stop" => "stop the active window preview",
+        "service.capture.control" => "ask to preview one window you choose",
         "service.auth-agent.read" => "read which program asks for administrator access",
         "service.auth-agent.respond" => "show the dialog that grants administrator access",
         _ => "",
@@ -1183,6 +1208,18 @@ mod tests {
         assert!(subscribe.permits(true, "org.a.Daemon"));
         assert!(!subscribe.permits(true, "org.b.Daemon"));
         assert!(!subscribe.permits(false, "org.a.Daemon"));
+    }
+
+    #[test]
+    fn process_observe_requires_an_exact_basename() {
+        let catalog = CapabilityCatalog::builtin();
+        assert_eq!(
+            catalog.validate("process.observe:wf-recorder"),
+            Ok(PrivilegeLevel::Elevated)
+        );
+        for name in ["", ".", "..", "*", "x/y", "sh:*", "example file", "a?", &"x".repeat(256)] {
+            assert!(catalog.validate(&format!("process.observe:{name}")).is_err());
+        }
     }
 
     #[test]

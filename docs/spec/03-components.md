@@ -92,7 +92,12 @@ or numeric keys. Bindings for the same iteration share an immutable snapshot
 of its locals. Replacing a collection or mutating an item in place patches
 only changed items when those keys stay unchanged. Key, order or length
 changes reconcile the template. Event handlers in the body are
-re-bound to the patched item's locals; nested control flow, component instances
+re-bound to the patched item's locals. Nested keyed loops can patch a changed
+outer item when the inner iterables and keys depend only on loop locals and
+the inner key sequence holds. When a source is also used in a normal binding,
+every loop and child prop reading that source must have a retained target.
+An empty, windowed or nested loop without its own target therefore still
+triggers reconciliation. Other nested control flow, component instances
 and two-way bindings keep the rebuild path. Writes made by handlers during input
 dispatch patch once the dispatch returns.
 Collection snapshots still require item comparisons. Plain item-field key
@@ -138,6 +143,21 @@ origin; the shell schedules immediate work instead of waiting for another input
 handler. A returned cleanup runs before replacement and on reload or unmount; the returned handle supports idempotent `cancel()`.
 `render(self)` is no longer scheduled and compiled components receive a
 migration diagnostic. Finer structural reconciliation remains a **target**.
+
+**Shipped Luau collections and local events.** `mesh.collection(initial?)`
+exposes immutable array snapshots to computed values and effects. Each
+successful edit publishes one replacement and consumes one computed slot
+per collection. `module.event(name, schema)` declares an instance-local
+channel before first use. Both emit aliases validate the named fields and
+deliver an immutable data snapshot. Cross-module events remain declared
+by interface contracts. Reload and failed setup drop tasks and subscriptions.
+
+**Shipped Luau jobs.** Frontend and backend `task.job(fn, ...)` defer
+execution to the next dispatch, pass a bounded progress reporter to the
+callback and expose `:poll()` and `:cancel()`. Cancellation drops future
+resumptions. In-flight host operations can still finish. Each dispatch runs
+only tasks already due at entry, once per task. Task handles are scoped to
+their issuing queue. See the [scripting guide](../frontend/mesh-syntax.md).
 
 **Shipped event functions:** event attributes are full Luau expressions resolving
 function values, including private locals, table members and inline closures.
@@ -329,7 +349,26 @@ styles, and surface policy remain source-level authoring.
 Coders change fixed structure and precise behavior in component source. Visual
 editors arrange only compatible public components inside the regions the author
 chose to expose. An editor is a replaceable `ui` module consuming the
-generic mesh.composition interface.
+generic `mesh.composition` interface. Its revision 4 `edit` method stages
+root and slot placements with exposed instance preferences and scoped CSS.
+The [service contract](01-module-system.md) defines validation, preview and
+history. The bundled Layout Editor implements the controls in Luau.
+
+When a user selects an element, `mesh.debug.inspected_element` includes the
+last 32 tags along its path, including the selected tag, and a child count.
+If the owning script context is available, `script` gives its component ID,
+state generation, up to 32 template and 32 background service names, queue
+counts, Luau heap estimate and limit, and interpreter checkpoints. During
+profiling, `cpu_us` records cumulative thread CPU time in its callbacks,
+excluding nested callbacks. A new profiling session resets CPU time. Heap
+attribution in a shared realm is approximate. No private state values are
+copied into this record.
+
+Runtime revision 3 lets the same editor mount or deactivate installed roots
+with [`apply_roots`](01-module-system.md#54-core-provided-interfaces).
+Use `apply_node_slots` for moving an ordered placement across exposed slots.
+Each operation checks the generation read with the composition. After a
+conflict, read the current snapshot before proposing another edit.
 
 ### 2.2 An embedded component's root is the parent's flex item
 
@@ -341,6 +380,11 @@ flex container, and their percentages resolve against that parent's box. A
 root that sets no flex-item property keeps its content size, and a root that
 clips its overflow has a zero automatic minimum size, as in CSS. An
 `align-self: auto` root follows the parent's `align-items`.
+
+Runtime revision 3 accepts `space-evenly` for `justify-content` and
+`align-content`. The first shares free space equally before, between and
+after items. The second applies that distribution to flex lines on the
+cross axis.
 
 The instance's synthetic wrapper node (which carries instance identity, slot
 provenance and the instance's props) takes those properties during layout and

@@ -12,6 +12,7 @@ mod http;
 mod launch_app;
 mod logging;
 mod pipewire_source;
+mod process;
 mod runtime;
 mod state;
 mod task_io;

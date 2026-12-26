@@ -20,6 +20,8 @@ state = {
 }
 
 local source = nil
+local external_watch = nil
+local scan = 0
 local parts = 0
 -- What the running part's end means: a pause, or the end of the recording.
 local pausing = false
@@ -47,8 +49,29 @@ local function read_recordings()
     return found
 end
 
-local function external_running()
-    return mesh.exec("pgrep", { "-x", "wf-recorder" }).success
+local function observe_external()
+    if source or parts > 0 then return end
+    scan += 1
+    local current = scan
+    local ok, snapshot = pcall(mesh.processes, "wf-recorder")
+    local pid = ok and snapshot and snapshot.pids[1] or nil
+    local running = pid ~= nil
+    if not ok or not snapshot or (not running and snapshot.truncated) then
+        running = mesh.exec("pgrep", { "-x", "wf-recorder" }).success
+    end
+    -- Commands or a newer exit callback may have won while discovery yielded.
+    if current ~= scan or source or parts > 0 then return end
+    if external_watch and external_watch.pid ~= pid then
+        mesh.close_stream(external_watch.handle)
+        external_watch = nil
+    end
+    if pid and not external_watch then
+        local watched, handle = pcall(mesh.watch_process, "wf-recorder", pid)
+        if watched and handle then external_watch = { pid = pid, handle = handle } end
+    end
+    if running ~= state.recording then
+        update({ recording = running, started_at = running and os.time() or 0 })
+    end
 end
 
 local function interrupt()
@@ -59,7 +82,10 @@ end
 local function record(path)
     local args = state.microphone and { "-a", "-f", path } or { "-f", path }
     source = mesh.exec_stream("wf-recorder", args) or nil
-    if source then parts += 1 end
+    if source then
+        scan += 1
+        parts += 1
+    end
     return source ~= nil
 end
 
@@ -82,19 +108,22 @@ end
 
 function start(self)
     mesh.service.set_poll_interval(POLL_MS)
-    local running = external_running()
-    update({ recording = running, started_at = running and os.time() or 0, recordings = read_recordings() })
+    observe_external()
+    update({ recordings = read_recordings() })
 end
 
 function on_poll(self)
-    if source or parts > 0 then return end
-    local running = external_running()
-    if running ~= state.recording then
-        update({ recording = running, started_at = running and os.time() or 0 })
-    end
+    observe_external()
 end
 
 function on_stream_event(self, event)
+    if external_watch and event.stream.id == external_watch.handle.id then
+        if event.type == "exited" then
+            external_watch = nil
+            if event.success then observe_external() end
+        end
+        return
+    end
     if event.type ~= "exited" or not source or event.stream.id ~= source.id then
         return
     end

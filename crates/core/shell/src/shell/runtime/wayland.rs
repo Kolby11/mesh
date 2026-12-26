@@ -1,5 +1,7 @@
 use super::super::*;
 use mesh_core_elements::Prop;
+use mesh_core_frontend_shell_adapter::TransferPoint;
+use mesh_core_presentation::DragAction;
 
 const MAX_WAYLAND_EVENTS_PER_FRAME: usize = 32;
 
@@ -502,6 +504,19 @@ impl Shell {
                         hit.bounds,
                         &fallback_source,
                     );
+                    if selected {
+                        let mut path = Vec::new();
+                        if inspector_path(&tree, hit.node, &mut path) {
+                            let owner = path.iter().rev().find_map(|node| node.memo_instance());
+                            inspected["script"] = self.components[index].component
+                                .inspect_script(owner).unwrap_or_default();
+                            let tags: Vec<_> = path.iter().rev().take(32).rev()
+                                .map(|node| mesh_core_interaction::source_element_tag(node))
+                                .collect();
+                            inspected["ancestors"] = serde_json::json!(tags);
+                            inspected["child_count"] = hit.node.children.len().into();
+                        }
+                    }
                     if selected
                         && let Some(source_file) = inspected
                             .get("source_file")
@@ -568,6 +583,25 @@ impl Shell {
                     if *button == mesh_core_presentation::PRIMARY_POINTER_BUTTON
             ) {
                 self.dismiss_popovers_for_press_on(index);
+            }
+
+            if let RoutedWindowEvent::PointerButtonWithIdentity {
+                x,
+                y,
+                pressed: true,
+                button: mesh_core_presentation::PRIMARY_POINTER_BUTTON,
+                identity,
+            } = &event
+                && self.transfers_enabled()
+                && let Some(data) = self.components[index].component.drag_source(transfer_point(
+                    &self.components[index].children,
+                    target,
+                    *x,
+                    *y,
+                ))
+            {
+                self.presentation_engine
+                    .arm_drag(target_surface_id, *identity, data);
             }
 
             let input = match event {
@@ -780,6 +814,8 @@ impl Shell {
             self.sync_text_input_state()?;
 
             if let Some(started) = input_started {
+                self.components[index].target_mut(target).pending_origins.input =
+                    Some((started, trigger_kind));
                 let component_id = self.components[index].component.id().to_string();
                 self.record_surface_profiling_stage(
                     target_surface_id,
@@ -795,7 +831,65 @@ impl Shell {
             }
         }
 
+        self.dispatch_transfers();
         Ok(())
+    }
+
+    fn transfers_enabled(&self) -> bool {
+        !self.auth_agent.is_open()
+            && self.session_lock.phase() == crate::shell::session_lock::LockPhase::Unlocked
+            && !self.debug.element_picker_enabled
+    }
+
+    fn dispatch_transfers(&mut self) {
+        for event in self
+            .presentation_engine
+            .drag_events(self.transfers_enabled())
+        {
+            let Some((index, target)) = self.component_target_for_surface(&event.surface) else {
+                self.presentation_engine.answer_drag(&event, None);
+                continue;
+            };
+            let runtime = &self.components[index];
+            if self.component_is_quarantined(index)
+                || runtime.component.is_auth_prompt()
+                || runtime.component.surface_role() == mesh_core_wayland::SurfaceRole::Lock
+                || !self
+                    .surfaces
+                    .get(&runtime.surface_id)
+                    .is_some_and(|s| s.visible)
+                || matches!(target, TargetRef::Child(i)
+                    if runtime.children[i].kind == crate::shell::types::ChildSurfaceKind::Tooltip)
+            {
+                self.presentation_engine.answer_drag(&event, None);
+                continue;
+            }
+            let runtime = &mut self.components[index];
+            let point = transfer_point(&runtime.children, target, event.x, event.y);
+            let accepted = match &event.action {
+                DragAction::Started => {
+                    runtime.component.drag_started();
+                    self.pending_popup_grab = None;
+                    continue;
+                }
+                DragAction::Probe => runtime.component.drop_target(point),
+                DragAction::Drop(target, data) => {
+                    match runtime.component.handle_drop(point, target, data.clone()) {
+                        Ok(Some(requests)) => {
+                            let origin = runtime.effect_origin();
+                            self.enqueue_effects(origin.attribute(requests));
+                            Some(target.clone())
+                        }
+                        Ok(None) => None,
+                        Err(error) => {
+                            self.contain_component_failure(index, "drop", &error);
+                            None
+                        }
+                    }
+                }
+            };
+            self.presentation_engine.answer_drag(&event, accepted);
+        }
     }
 
     /// A child surface torn down under the pointer reports its leave after its
@@ -940,6 +1034,23 @@ impl Shell {
     }
 }
 
+fn transfer_point(
+    children: &[crate::shell::types::ChildSurface],
+    target: TargetRef,
+    x: f32,
+    y: f32,
+) -> TransferPoint<'_> {
+    let child = match target {
+        TargetRef::Parent => None,
+        TargetRef::Child(i) => {
+            let child = &children[i];
+            let (left, top, ..) = child.content_padding;
+            Some((child.node_key.as_str(), (left as f32, top as f32)))
+        }
+    };
+    TransferPoint { child, x, y }
+}
+
 fn child_focus_owner_surface(
     shell: &Shell,
     index: usize,
@@ -968,6 +1079,19 @@ fn edge_json(edges: mesh_core_elements::style::Edges) -> serde_json::Value {
         "bottom": edges.bottom,
         "left": edges.left,
     })
+}
+
+fn inspector_path<'a>(
+    node: &'a mesh_core_elements::WidgetNode,
+    target: &mesh_core_elements::WidgetNode,
+    path: &mut Vec<&'a mesh_core_elements::WidgetNode>,
+) -> bool {
+    path.push(node);
+    if std::ptr::eq(node, target) || node.children.iter().any(|child| inspector_path(child, target, path)) {
+        return true;
+    }
+    path.pop();
+    false
 }
 
 fn inspected_element_json(

@@ -38,6 +38,7 @@ merely a wiring layer obscures these responsibilities.
 | Settings validation, precedence, persistence, and authoritative mutations | Settings pages, controls, and the meaning of module preferences |
 | Scoped persistent storage primitives | Saved domain records and how to interpret them |
 | Package/profile transaction machinery and resource resolution | Package UI, shell composition choices, themes, and resource packs |
+| Wayland transfer, action registration, portal consent, and revocable frame handles | Drag content and previews, shortcut handlers, window preview UI, and domain services |
 | Runtime inspection, structured diagnostics, and profiling APIs | Devtools and inspector interfaces |
 | Element semantics, accessibility, focus, and localization machinery | Labels, translations, domain meaning, and accessible composition |
 
@@ -88,10 +89,9 @@ entries. Private files do not become a public API merely by being installed.
 
 `frontend` supplies default surface placement and installation behavior;
 `component` supplies reusable UI with no `mesh.surface` block of its own. Both
-use the same component semantics. **Target:** a profile can explicitly mount
+use the same component semantics. A profile can explicitly mount
 either kind as a root, providing placement where the module has none. Mounting
-or embedding never grants capabilities. The current root activation path still
-requires `frontend`; direct frontend installation adds its default instance,
+or embedding never grants capabilities. Direct frontend installation adds its default instance,
 while installing a component only makes it available. See [01](01-module-system.md).
 
 Profiles select root instances, ambiguous providers, resources, and scoped
@@ -145,14 +145,12 @@ cases or in a separate interface module. Inline declarations reduce packaging
 ceremony; runtime inference is not an alternative authoring model. Existing
 permissive paths are migration gaps, documented in [01 §4](01-module-system.md#4-interfaces).
 
-Host/OS powers are closed and core-defined. **Target:** interface authors can
+Host/OS powers are closed and core-defined. **Shipped:** interface authors can
 define namespaced service-operation permissions without a Rust release, with
 validated ownership, privilege classification, explicit consumer requests,
 and approval. Such a permission authorizes a declared service operation; it
 cannot create host powers, impersonate a built-in permission, or enlarge the
-provider's host grants. The current capability catalog is closed for both host
-and service permissions; [01 §7](01-module-system.md#7-capabilities--security)
-records that implementation boundary.
+provider's host grants. See [01 §7](01-module-system.md#7-capabilities--security) for namespace and grant rules.
 
 ## 6. User preferences and runtime control
 

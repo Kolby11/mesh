@@ -16,7 +16,7 @@
 use smallvec::SmallVec;
 
 use crate::{DeviceRect, FractionalScale};
-use mesh_core_elements::style::{BackgroundPaint, CornerShapes, Corners};
+use mesh_core_elements::style::{BackgroundPaint, CornerShapes, Corners, GradientGeometry};
 use mesh_core_elements::{LayoutRect, NodeId};
 
 use super::build::command_bounds;
@@ -403,7 +403,10 @@ fn owner_group_varying_bands(
         }
     }
     if let Some(image) = &node.style.mask_image {
-        let angle = image.angle_degrees.rem_euclid(360.0);
+        let GradientGeometry::Linear { angle_degrees } = image.geometry else {
+            return None;
+        };
+        let angle = angle_degrees.rem_euclid(360.0);
         let vertical = angle == 0.0 || angle == 180.0;
         if !vertical && angle != 90.0 && angle != 270.0 {
             return None;

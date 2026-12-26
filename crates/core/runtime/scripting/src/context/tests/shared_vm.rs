@@ -832,3 +832,41 @@ end
     .join()
     .unwrap();
 }
+
+#[test]
+fn retained_script_factories_do_not_pin_dropped_environments() {
+    let lua = crate::pool::thread_vm();
+    let weak = lua.create_table().unwrap();
+    let meta = lua.create_table_from([("__mode", "v")]).unwrap();
+    weak.set_metatable(Some(meta)).unwrap();
+    let mut ctx = ScriptContext::new("@mesh/factories", CapabilitySet::default()).unwrap();
+    ctx.load_script(
+        r#"
+local selected = module.event("Selected", {id = "int"})
+local list = mesh.collection({1})
+selected:on(function(value) list:append(value.id) end)
+"#,
+    )
+    .unwrap();
+    let env = ctx.environment_for_test();
+    weak.raw_set(1, env).unwrap();
+    let collection = env
+        .get::<mlua::Table>("mesh")
+        .unwrap()
+        .get::<mlua::Function>("collection")
+        .unwrap();
+    let list = collection.call::<mlua::Table>(()).unwrap();
+    let computed = env.get::<mlua::Function>("computed").unwrap();
+    let module = env.get::<mlua::Table>("module").unwrap();
+    let task = env.get::<mlua::Table>("task").unwrap();
+    drop(ctx);
+    lua.gc_collect().unwrap();
+    lua.gc_collect().unwrap();
+    lua.gc_collect().unwrap();
+    assert!(weak.is_empty());
+    assert!(collection.call::<mlua::Value>(()).is_err());
+    let callback = lua.create_function(|_, ()| Ok(true)).unwrap();
+    assert!(computed.call::<mlua::Value>(callback).is_err());
+    assert!(list.get::<mlua::Function>("values").unwrap().call::<mlua::Value>(()).is_err());
+    drop((module, task));
+}

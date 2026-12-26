@@ -339,8 +339,8 @@ pub static CSS_PROPERTIES: &[CssProp] = &[
     },
     CssProp {
         name: "mask-image",
-        description: "Alpha mask over the element and its descendants: none or one linear-gradient() whose stops take %, px or calc(% ± px).",
-        values: &["none", "linear-gradient()"],
+        description: "Alpha mask over the element and its descendants: none or one linear-gradient() or radial-gradient() whose stops take %, px or calc(% ± px).",
+        values: &["none", "linear-gradient()", "radial-gradient()"],
     },
     CssProp {
         name: "scroll-fade",
@@ -416,6 +416,7 @@ pub static CSS_PROPERTIES: &[CssProp] = &[
             "end",
             "space-between",
             "space-around",
+            "space-evenly",
             "flex-start",
             "flex-end",
         ],
@@ -447,6 +448,7 @@ pub static CSS_PROPERTIES: &[CssProp] = &[
             "end",
             "space-between",
             "space-around",
+            "space-evenly",
         ],
     },
     CssProp {

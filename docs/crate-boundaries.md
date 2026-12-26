@@ -26,10 +26,8 @@ This workspace keeps browser-like concerns split by crate:
 - `mesh-core-render` paints `WidgetNode` trees into `PixelBuffer`s and converts
   frame snapshots into AccessKit tree updates. It talks to no bus.
 - `mesh-core-presentation` presents `PixelBuffer`s and normalizes surface input events.
-  It also owns the AT-SPI adapter (`accesskit_unix`, the only crate that
-  brings D-Bus into the presentation path; `mesh-core-shell` uses `zbus` for the
-  polkit authentication agent alone) and reduces assistive-technology
-  requests to actions, as it reduces compositor events to input.
+  It owns the AT-SPI adapter, Wayland data-device transfers and the optional
+  Hyprland shortcut connection. It reports input and action identifiers to the shell.
 - `mesh-core-surface-policy` owns role-field metadata plus the policy compiler
   that produces declared contracts, effective snapshots, and typed transition
   plans for surface policy consumers.
@@ -42,6 +40,10 @@ This workspace keeps browser-like concerns split by crate:
   service contract declarations and adapters that lower the neutral ABI into
   renderer and surface operations. Shell owns their authoritative service implementations.
 - `mesh-core-shell` glues these crates to modules, services, theme, locale, diagnostics, and the event loop.
+  It coordinates package workers and activation, enforces input and frame audiences,
+  and uses `zbus` for polkit and the ScreenCast portal. Only the portal's PipeWire
+  remote carries selected window pixels. Modules own drag content and icon choices,
+  preview components, shortcut handlers and domain services.
 
 Normal dependency direction should remain:
 

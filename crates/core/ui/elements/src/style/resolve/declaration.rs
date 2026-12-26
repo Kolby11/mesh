@@ -213,7 +213,7 @@ pub(super) fn unsupported_value_message(property: &str, resolved: &str) -> Optio
             ))
         }
         "mask-image" if parse_mask_image(resolved).is_none() => Some(format!(
-            "unsupported mask-image '{resolved}'; use none or one linear-gradient()"
+            "unsupported mask-image '{resolved}'; use none, linear-gradient() or radial-gradient()"
         )),
         _ => None,
     }
@@ -1332,6 +1332,7 @@ fn apply_declaration_with_context(
                 "center" => AlignContent::Center,
                 "space-between" => AlignContent::SpaceBetween,
                 "space-around" => AlignContent::SpaceAround,
+                "space-evenly" => AlignContent::SpaceEvenly,
                 _ => AlignContent::Stretch,
             });
         }
@@ -1356,6 +1357,7 @@ fn apply_declaration_with_context(
                 "end" | "flex-end" => JustifyContent::End,
                 "space-between" => JustifyContent::SpaceBetween,
                 "space-around" => JustifyContent::SpaceAround,
+                "space-evenly" => JustifyContent::SpaceEvenly,
                 _ => JustifyContent::Start,
             });
         }

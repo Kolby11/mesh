@@ -15,6 +15,26 @@ const ATTRIBUTION_PREFIX: &str = "attribution:";
 const WASTE_PREFIX: &str = "waste:";
 const MAX_ATTRIBUTION_ENTRIES: usize = 10;
 
+pub(super) fn presentation_latencies(
+    sample: &mesh_core_presentation::PresentationSample,
+) -> impl Iterator<Item = (ProfilingStage, Duration, &str)> {
+    let origins = &sample.origins;
+    [
+        origins.input.map(|(at, trigger)| (ProfilingStage::InputToPresentation, at, trigger)),
+        origins.service.as_ref().map(|(at, service)| {
+            (ProfilingStage::ServiceToPresentation, *at, &**service)
+        }),
+    ].into_iter().flatten().filter_map(move |(stage, at, trigger)| {
+        if sample.discarded || sample.submitted_at.checked_duration_since(at)?
+            > crate::shell::timeline::INTERACTION_WINDOW
+        {
+            return None;
+        }
+        let latency = sample.presented_at?.checked_duration_since(at)?;
+        Some((stage, latency, trigger))
+    })
+}
+
 #[derive(Debug, Default)]
 struct StageAccumulator {
     sample_count: u64,
@@ -746,6 +766,43 @@ impl Shell {
 mod tests {
     use super::*;
     use mesh_core_debug::{ProfilingInvalidationSnapshot, RetainedInvalidationCounts};
+
+    #[test]
+    fn presentation_latencies_keep_the_painted_origins_through_later_input() {
+        use crate::shell::types::SurfaceTarget;
+        use mesh_core_presentation::{LayerSurfaceSizePolicy, PresentationSample};
+
+        let mut target = SurfaceTarget::new("popup".into(), LayerSurfaceSizePolicy::Flexible);
+        let start = Instant::now();
+        let after = |ms| start + Duration::from_millis(ms);
+        target.pending_origins.input = Some((start, "scroll"));
+        target.pending_origins.service = Some((after(2), "mesh.test".into()));
+        target.bind_paint_origins();
+        target.pending_origins.input = Some((after(5), "key"));
+        let mut sample = PresentationSample {
+            surface_id: "popup".into(),
+            submitted_at: after(6),
+            origins: target.painted_origins,
+            committed_at: after(10),
+            commit_to_event: Duration::from_millis(13),
+            presentation_timestamp: None,
+            presented_at: Some(after(18)),
+            refresh_nanos: 0,
+            discarded: false,
+        };
+        assert_eq!(presentation_latencies(&sample).collect::<Vec<_>>(), [
+            (ProfilingStage::InputToPresentation, Duration::from_millis(18), "scroll"),
+            (ProfilingStage::ServiceToPresentation, Duration::from_millis(16), "mesh.test"),
+        ]);
+        sample.discarded = true;
+        assert_eq!(presentation_latencies(&sample).count(), 0);
+        sample.discarded = false;
+        sample.presented_at = None;
+        assert_eq!(presentation_latencies(&sample).count(), 0);
+        sample.submitted_at = after(3000);
+        sample.presented_at = Some(after(3001));
+        assert_eq!(presentation_latencies(&sample).count(), 0);
+    }
 
     #[test]
     fn perf_hud_snapshot_borrows_bounded_surface_history_and_live_counters() {

@@ -5,21 +5,23 @@
 Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurements live in [`log/`](log/README.md).
 
 ## Now
+- **Runtime revision 4** adds profile previews and history, package review, process observation, Luau jobs, collection and event APIs, frame materials and inspection. The Layout Editor, Settings, inspector and recorder use scripts. The live GPU shell runs revision 4 with the existing grants.
 - **Module library:** on `main`; the public site waits for the owner to enable Pages.
-- **Performance:** the main workload gates pass on the merged tree; the other gates of `./tools/check-performance` are outstanding, since a full run needs several GB of free disk.
-
-- **Accessibility, automation, sounds, window looks, administrator dialog and component security:** landed 2026-12-26 ([log](log/2026-12.md)); checked headless only. Modules need runtime revision 2, so an older shell must be restarted into a new build.
+- **Verification** in a private nested Hyprland session covered layout and style rollback, shortcuts, text and file drops, presentation feedback and a local package registry. The real desktop, profile and grants were left alone.
+- **Window previews** can use a renderer-owned GPU image with implicit or explicit synchronization. A private PipeWire server covered shared memory and hardware tests exercised GPU replay on an RX 6800.
+- **Profile activation** drops dependencies used only by a blocked root. Settings keeps the latest theme choice highlighted while a write is pending.
+- **Accessibility, automation, sounds, window looks, administrator dialog and component security:** landed 2026-12-26 ([log](log/2026-12.md)); checked headless only. Modules using those additions need at least revision 2, so an older shell must be restarted into a new build.
 
 ## Next
 - Owner: approve or refuse the `high` grants left out of `config/module.json` (`service.automation.consent`, `hyprctl -j animations`, `exec.stdin` for `nmcli` and `wl-copy`), and switch polkit to the MESH dialog ([guide](../docs/guides/authentication-agent.md)).
 - Listen to the sound packs; try the administrator dialog, window looks and Wi-Fi passphrase entry on the live session.
-- Confirm on live Hyprland: a dock moved to another side responds, Island seek slider, window maps and scrollbars.
+- Confirm on live Hyprland: a dock moved to another side responds, Island seek slider with Spotifast after pointer release, window maps and scrollbars.
 - Try the Windows XP desktop and its title bars on a physical Hyprland session.
 - Try the volume mixer against real PipeWire streams; only fake streams have been used.
 - Live Hyprland verification of landed features: Display arrangement/orientation/profiles (`mesh.display` 1.4), `mesh-shell lock` (multi-output), `@mesh/hyprland-config` & `hyprglass` load/unload, and multi-output Dynamic Island.
-- Layout Animation Stage 4 remainder (parent-relative painted rects + partial damage) after quiet-machine baseline confirmation.
-- Consent-managed window capture through portal + PipeWire ([design](todos/pending/2026-11-25-native-window-capture.md)).
-- Whole-codebase audit: unread slices of sections 10–16 and the cross-section review.
+- Verify translated subtree damage and release timings on a quiet machine. Broad display-list collection still touches descendants.
+- Verify the picker, active stream, fallback and retirement together on a consenting portal-selected window.
+- Continue manual review beyond the [16-section sample](codebase/audits/2026-12-26-whole-codebase/FINAL.md).
 - Owner decisions in `todos/pending/2026-12-16-module-system-rethink.md` §8 before steps 3, 5–7, 9–14.
 
 ## Blocked / known baselines

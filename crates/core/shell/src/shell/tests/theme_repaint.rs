@@ -177,9 +177,17 @@ fn click(shell: &mut Shell, (x, y): (f32, f32)) {
     shell.dispatch_wayland().unwrap();
 }
 
+fn highlighted_titles(shell: &mut Shell) -> Vec<String> {
+    theme_cards(shell)
+        .into_iter()
+        .filter(|card| card.2)
+        .map(|card| card.0)
+        .collect()
+}
+
 /// Clicks every theme card and checks the settled frame against one repainted
 /// from nothing. `finish` completes the selection the click requested.
-fn assert_every_card_click_repaints(shell: &mut Shell, mut finish: impl FnMut(&mut Shell)) {
+fn assert_every_card_click_repaints(shell: &mut Shell, mut finish: impl FnMut(&mut Shell, &str)) {
     open_appearance_page(shell);
     let titles: Vec<_> = theme_cards(shell).into_iter().map(|card| card.0).collect();
     assert!(titles.len() > 2, "{titles:?}");
@@ -193,7 +201,7 @@ fn assert_every_card_click_repaints(shell: &mut Shell, mut finish: impl FnMut(&m
         };
         let previous = shell.theme.active_snapshot().id.clone();
         click(shell, card.1);
-        finish(shell);
+        finish(shell, &title);
         assert_ne!(
             shell.theme.active_snapshot().id,
             previous,
@@ -201,15 +209,19 @@ fn assert_every_card_click_repaints(shell: &mut Shell, mut finish: impl FnMut(&m
         );
 
         let after = settle(shell);
-        let active: Vec<_> = theme_cards(shell)
-            .into_iter()
-            .filter(|card| card.2)
-            .map(|card| card.0)
-            .collect();
+        let active = highlighted_titles(shell);
         assert_eq!(
             active,
             [title.clone()],
-            "the highlighted card is the active theme"
+            "expected the highlighted card to match {}, cards: {:?}, Settings health: {:?}",
+            shell.theme.active_snapshot().id.clone(),
+            theme_cards(shell),
+            shell
+                .diagnostics
+                .snapshot()
+                .into_iter()
+                .find(|module| module.module_id == SETTINGS)
+                .map(|module| module.health)
         );
 
         settings(shell).component.theme_changed().unwrap();
@@ -237,7 +249,7 @@ fn assert_every_card_click_repaints(shell: &mut Shell, mut finish: impl FnMut(&m
 fn every_theme_card_click_repaints_settings() {
     let dir = tempfile::tempdir().unwrap();
     let (mut shell, _isolated) = shipped_shell(dir.path());
-    assert_every_card_click_repaints(&mut shell, |_| {});
+    assert_every_card_click_repaints(&mut shell, |_, _| {});
 }
 
 #[test]
@@ -246,13 +258,18 @@ fn every_theme_card_click_repaints_settings_after_a_worker_prepares_the_theme() 
     let (mut shell, _isolated) = shipped_shell(dir.path());
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     shell.file_watcher_tx = Some(tx);
-    assert_every_card_click_repaints(&mut shell, |shell| {
+    assert_every_card_click_repaints(&mut shell, |shell, selected| {
         assert!(
             shell.pending_control_plane_commit.is_some(),
             "the click selects a theme"
         );
         // The frame between the click and the commit still has the old theme.
         shell.render_components().unwrap();
+        assert_eq!(
+            highlighted_titles(shell),
+            [selected],
+            "the pending choice stays selected until the worker replies"
+        );
         let mut requests = VecDeque::new();
         while shell.pending_control_plane_commit.is_some() {
             let message = rx.blocking_recv().unwrap();

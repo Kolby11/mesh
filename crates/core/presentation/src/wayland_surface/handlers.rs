@@ -334,6 +334,7 @@ impl SeatHandler for State {
                 .get(&seat_id)
                 .is_some_and(|input| input.pointer.is_none())
         {
+            self.transfers.add_seat(&seat, qh);
             let cursor_surface = self.compositor_state.create_surface(qh);
             let pointer = self.seat_state.get_pointer_with_theme(
                 qh,
@@ -410,6 +411,7 @@ impl SeatHandler for State {
     ) {
         let seat_id = seat.id();
         if capability == SeatCapability::Pointer {
+            self.transfers.remove_seat(&seat_id);
             self.cancel_pointer_input_for_seat(&seat_id);
             if let Some(input) = self.input_seats.get_mut(&seat_id) {
                 if let Some(gesture) = input.gesture_swipe.take() {
@@ -452,6 +454,7 @@ impl SeatHandler for State {
 
     fn remove_seat(&mut self, _c: &Connection, _q: &QueueHandle<Self>, seat: wl_seat::WlSeat) {
         let seat_id = seat.id();
+        self.transfers.remove_seat(&seat_id);
         self.drop_idle_notification_for_seat(&seat_id);
         self.cancel_all_input_for_seat(&seat_id);
         self.release_focus_grab_for_seat_teardown(&seat_id);
@@ -546,6 +549,7 @@ impl PointerHandler for State {
                 );
                 continue;
             };
+            self.transfers.pointer(&seat_id, &surface_id, event);
             match event.kind {
                 PointerEventKind::Enter { .. } | PointerEventKind::Leave { .. } => {
                     let Some(input) = self.input_seats.get_mut(&seat_id) else {
@@ -555,20 +559,13 @@ impl PointerHandler for State {
                         pointer_focus_departure(&mut input.pointer_focus, &surface_id, &event.kind)
                     {
                         tracing::debug!("[hover] layer_shell: pointer leave surface_id={previous}");
-                        self.release_surface_focus_grab_for_seat(&seat_id, &previous, true);
-                        self.queue_event(
-                            &seat_id,
-                            DevWindowEvent::PointerLeave {
-                                surface_id: previous,
-                            },
-                        );
+                        self.pointer_left_surface(&seat_id, previous);
                     }
                     if matches!(event.kind, PointerEventKind::Leave { .. }) {
                         continue;
                     }
                     tracing::debug!("[hover] layer_shell: pointer enter surface_id={surface_id}");
                     self.note_input_output(&surface_id);
-                    self.move_pointer_focus(&seat_id, &surface_id);
                     if let Some(pointer) = self
                         .input_seats
                         .get(&seat_id)
@@ -584,15 +581,6 @@ impl PointerHandler for State {
                     // than waiting for the first motion event.
                     let (x, y) = (event.position.0 as f32, event.position.1 as f32);
                     self.queue_event(&seat_id, DevWindowEvent::PointerMove { surface_id, x, y });
-                }
-                PointerEventKind::Leave { .. } => {
-                    tracing::debug!("[hover] layer_shell: pointer leave surface_id={surface_id}");
-                    if let Some(input) = self.input_seats.get_mut(&seat_id)
-                        && input.pointer_focus.as_ref() == Some(&surface_id)
-                    {
-                        input.pointer_focus = None;
-                    }
-                    self.pointer_left_surface(&seat_id, surface_id);
                 }
                 PointerEventKind::Motion { .. } => {
                     let (x, y) = (event.position.0 as f32, event.position.1 as f32);
@@ -768,14 +756,31 @@ impl Dispatch<ExtIdleNotificationV1, super::state::SeatId, State> for State {
 
 impl Dispatch<WpPresentation, GlobalData, State> for State {
     fn event(
-        _: &mut State,
+        state: &mut State,
         _: &WpPresentation,
-        _: wp_presentation::Event,
+        event: wp_presentation::Event,
         _: &GlobalData,
         _: &Connection,
         _: &QueueHandle<State>,
     ) {
+        if let wp_presentation::Event::ClockId { clk_id } = event {
+            state.presentation_clock = Some(clk_id);
+        }
     }
+}
+
+fn monotonic_presentation_time(
+    timestamp: Option<(u32, std::time::Duration)>,
+    committed_at: Instant,
+    received_at: Instant,
+    monotonic_now: std::time::Duration,
+) -> Option<Instant> {
+    let (clock, timestamp) = timestamp?;
+    if clock != rustix::time::ClockId::Monotonic as u32 {
+        return None;
+    }
+    let presented = received_at.checked_sub(monotonic_now.checked_sub(timestamp)?)?;
+    (presented >= committed_at).then_some(presented)
 }
 
 impl Dispatch<WpPresentationFeedback, super::state::PresentationFeedbackData, State> for State {
@@ -787,11 +792,23 @@ impl Dispatch<WpPresentationFeedback, super::state::PresentationFeedbackData, St
         _: &Connection,
         _: &QueueHandle<State>,
     ) {
-        let (refresh_nanos, discarded) = match event {
-            wp_presentation_feedback::Event::Presented { refresh, .. } => (refresh, false),
-            wp_presentation_feedback::Event::Discarded => (0, true),
+        let (refresh_nanos, discarded, presentation_timestamp) = match event {
+            wp_presentation_feedback::Event::Presented { refresh, tv_sec_hi, tv_sec_lo, tv_nsec, .. } => {
+                let seconds = (u64::from(tv_sec_hi) << 32) | u64::from(tv_sec_lo);
+                let timestamp = state.presentation_clock
+                    .filter(|_| tv_nsec < 1_000_000_000)
+                    .map(|clock| (clock, std::time::Duration::new(seconds, tv_nsec)));
+                (refresh, false, timestamp)
+            }
+            wp_presentation_feedback::Event::Discarded => (0, true, None),
             _ => return,
         };
+        let received_at = Instant::now();
+        let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+        let presented_at = monotonic_presentation_time(
+            presentation_timestamp, data.committed_at, received_at,
+            std::time::Duration::new(now.tv_sec as u64, now.tv_nsec as u32),
+        );
         if state.presentation_samples.len() >= super::state::MAX_PRESENTATION_SAMPLES {
             state.presentation_samples.pop_front();
         }
@@ -799,8 +816,12 @@ impl Dispatch<WpPresentationFeedback, super::state::PresentationFeedbackData, St
             .presentation_samples
             .push_back(super::state::PresentationSample {
                 surface_id: data.surface_id.clone(),
+                submitted_at: data.submitted_at,
+                origins: data.origins.clone(),
                 committed_at: data.committed_at,
-                commit_to_event: data.committed_at.elapsed(),
+                presentation_timestamp,
+                presented_at,
+                commit_to_event: received_at.duration_since(data.committed_at),
                 refresh_nanos,
                 discarded,
             });
@@ -1863,6 +1884,26 @@ mod tests {
     use super::committed_text;
     use super::normalize_keysym_name;
     use super::normalized_axis_delta;
+
+    #[test]
+    fn monotonic_presentation_time_uses_display_time_and_rejects_bad_clocks() {
+        use super::monotonic_presentation_time;
+        use std::time::{Duration, Instant};
+        let clock = rustix::time::ClockId::Monotonic as u32;
+        let commit = Instant::now();
+        let receive = commit + Duration::from_millis(20);
+        let convert = |stamp| monotonic_presentation_time(
+            stamp, commit, receive, Duration::from_millis(100),
+        );
+        assert_eq!(
+            convert(Some((clock, Duration::from_millis(92)))),
+            Some(commit + Duration::from_millis(12)),
+        );
+        assert_eq!(convert(None), None);
+        assert_eq!(convert(Some((clock + 1, Duration::from_millis(92)))), None);
+        assert_eq!(convert(Some((clock, Duration::from_millis(102)))), None);
+        assert_eq!(convert(Some((clock, Duration::from_millis(70)))), None);
+    }
 
     #[test]
     fn crossing_surfaces_retires_each_hover_path_once() {

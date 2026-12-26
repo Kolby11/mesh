@@ -26,6 +26,9 @@ impl Shell {
             return refused(format!("{surface_id} is stopped after repeated failures"));
         }
 
+        // Even a handler that declines focus can enqueue effects from this
+        // runtime. Those effects must not inherit an earlier physical press.
+        self.clear_surface_activation(&surface_id);
         let runtime = &mut self.components[index];
         let (requests, focus) = match runtime.component.invoke_module_action(action) {
             Some(Ok(ModuleActionOutcome::Ran { requests, focus })) => (requests, focus),

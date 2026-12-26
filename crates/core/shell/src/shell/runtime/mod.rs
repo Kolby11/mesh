@@ -14,6 +14,7 @@ mod render;
 mod request;
 pub(in crate::shell) mod secret_input;
 mod service_state;
+mod shortcuts;
 pub(in crate::shell) mod theme;
 mod wayland;
 
@@ -643,10 +644,7 @@ impl Shell {
         } else {
             if let Some(graph) = self.installed_module_graph.as_ref() {
                 match prepare_theme_state_for_graph(&self.settings, graph) {
-                    Ok(Some(prepared)) => {
-                        self.install_prepared_theme(prepared);
-                    }
-                    Ok(None) => {}
+                    Ok(prepared) => self.install_prepared_theme(prepared),
                     Err(error) => tracing::warn!(
                         "failed to compose selected graph theme '{}': {error}; retaining recovery theme",
                         self.settings.theme.active
@@ -776,6 +774,7 @@ impl Shell {
 
             let prewarm_after = std::time::Instant::now() + SURFACE_PREWARM_DELAY;
             self.schedule_heap_reclaim();
+            let mut shortcuts = shortcuts::GlobalActions::default();
             while !self.core.shutting_down {
                 self.reap_completed_backend_tasks();
                 let loop_started = std::time::Instant::now();
@@ -819,6 +818,7 @@ impl Shell {
 
                 pending.extend(self.dispatch_accessibility_events());
                 pending.extend(self.sync_session_lock()?);
+                shortcuts.dispatch(self, &mut pending)?;
                 pending.extend(self.process_automation());
                 pending.extend(self.sync_auth_agent()?);
                 self.show_secret_lengths();
@@ -846,6 +846,8 @@ impl Shell {
                 if self.core.shutting_down {
                     break;
                 }
+                let capture_effects = self.sync_capture()?;
+                self.enqueue_effects(capture_effects);
                 self.flush_throttled_commands();
                 self.render_components_inner()?;
                 self.publish_accessibility();
@@ -936,6 +938,7 @@ impl Shell {
             return Ok(());
         }
         self.begin_shutdown();
+        self.package_jobs.cancel_all();
         let mut first_error = None;
         let discarded_before_shutdown = self.discard_scheduled_effects();
 
@@ -1142,6 +1145,7 @@ impl Shell {
             ShellMessage::ControlPlaneSettingsCommitFinished { .. } => {
                 "control_plane_settings_commit_finished"
             }
+            ShellMessage::PackageQueryFinished { .. } => "package_query_finished",
             ShellMessage::ProfileWriteFinished { .. } => "profile_write_finished",
             ShellMessage::GraphCandidateLoaded { .. } => "graph_candidate_loaded",
             ShellMessage::DependencyProbeFinished { .. } => "dependency_probe_finished",
@@ -1606,6 +1610,9 @@ impl Shell {
                 }
                 self.release_parked_durable_writes();
             }
+            ShellMessage::PackageQueryFinished { call_id, result } => {
+                self.finish_package_query(call_id, result);
+            }
             ShellMessage::ProfileWriteFinished { operation, result } => {
                 let Some(pending_write) = self.pending_profile_write.take() else {
                     tracing::warn!("ignored profile write completion without a pending write");
@@ -1620,6 +1627,23 @@ impl Shell {
                         message,
                     );
                     Err(message.to_string())
+                } else if matches!(operation, ProfileWriteOperation::Package) {
+                    let outcome = self.finish_package_write().and(result).and_then(|prepared| {
+                        let DurableProfileWriteResult::Package(change) = prepared else {
+                            return Err("missing package transaction".to_owned());
+                        };
+                        self.publish_package(*change)
+                            .map(|requests| pending.extend(requests))
+                            .map_err(|error| error.to_string())
+                    });
+                    if let Err(message) = &outcome {
+                        self.diagnostics.record_lifecycle_error(
+                            "@mesh/shell",
+                            "package_change_rejected",
+                            message.clone(),
+                        );
+                    }
+                    outcome
                 } else {
                     let outcome = result.as_ref().map(|_| ()).map_err(Clone::clone);
                     pending.extend(self.complete_profile_write(operation, result));

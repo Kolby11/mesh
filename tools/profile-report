@@ -127,18 +127,19 @@ def read_perf(path, use_inline):
         cmd.append("--no-inline")
     # A file, not a pipe: perf can write more stderr than a pipe buffers while
     # stdout is still being read.
-    errors = tempfile.TemporaryFile(mode="w+", errors="replace")
-    try:
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=errors,
-                                text=True, errors="replace")
-    except OSError as error:
-        return [], f"perf script could not run: {error}"
-    samples = parse_perf_script(proc.stdout)
-    status = proc.wait()
-    if status == 0:
-        return samples, None
-    errors.seek(0)
-    detail = [line.strip() for line in errors.read().splitlines() if line.strip()]
+    with tempfile.TemporaryFile(mode="w+", errors="replace") as errors:
+        try:
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=errors,
+                                    text=True, errors="replace")
+        except OSError as error:
+            return [], f"perf script could not run: {error}"
+        with proc:
+            samples = parse_perf_script(proc.stdout)
+        status = proc.returncode
+        if status == 0:
+            return samples, None
+        errors.seek(0)
+        detail = [line.strip() for line in errors if line.strip()]
     reason = f"perf script exited with status {status}"
     if detail:
         reason += f": {detail[-1]}"

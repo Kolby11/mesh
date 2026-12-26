@@ -8,6 +8,7 @@ impl Shell {
         component_id: &str,
         parent_surface_id: &str,
         parent_scale: f32,
+        origins: &mesh_core_presentation::PresentationOrigins,
     ) -> Result<bool, ShellRunError> {
         let mut requests = self.components[index].component.child_surface_requests();
         if requests
@@ -205,6 +206,7 @@ impl Shell {
             } else {
                 let mut target =
                     SurfaceTarget::new(child_surface_id.clone(), LayerSurfaceSizePolicy::Flexible);
+                target.pending_origins = origins.clone();
                 if request.kind != ChildSurfaceKind::Window {
                     target.popup_parent_surface = Some(parent_surface_id.to_string());
                 }
@@ -802,7 +804,7 @@ impl Shell {
         let painted = {
             let runtime = &mut self.components[index];
             let target = &mut runtime.children[child_index].target;
-            let _resource_scope = target.resource_paints.enter();
+            let _resource_scope = target.resource_paints.enter_child_of(&runtime.parent.resource_paints);
             let buffer = target.paint_buffer
                 .as_mut()
                 .expect("child paint buffer initialised");
@@ -837,6 +839,7 @@ impl Shell {
         self.components[index].children[child_index].last_paint_content_offset =
             Some(content_offset);
         let child = &mut self.components[index].children[child_index];
+        child.target.bind_paint_origins();
         match child_damage {
             Some(damage) => child.pending_present_damage = damage,
             None => {

@@ -9,7 +9,7 @@ use mlua::{Compiler, Lua, VmState};
 use std::cell::{Cell, RefCell};
 use std::marker::PhantomData;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -67,6 +67,8 @@ impl std::error::Error for ResourceLimit {}
 /// Point-in-time snapshot of one frontend context's resource counters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ContextBudgetCounters {
+    /// Exclusive callback thread time since profiling was enabled.
+    pub cpu_us: Option<u64>,
     pub instructions_executed: u64,
     pub attributed_heap_bytes: u64,
     pub heap_limit: u64,
@@ -86,6 +88,8 @@ struct ResourceCounters {
     active_children: AtomicU64,
     callback_depth: AtomicU32,
     remaining_instructions: AtomicU64,
+    profiling: AtomicBool,
+    cpu_us: AtomicU64,
     instructions_executed: AtomicU64,
     attributed_heap_bytes: AtomicU64,
     /// Earliest coarse wall time at which this window could exhaust its CPU budget.
@@ -107,6 +111,8 @@ impl Default for ResourceCounters {
             active_children: AtomicU64::new(0),
             callback_depth: AtomicU32::new(0),
             remaining_instructions: AtomicU64::new(0),
+            profiling: AtomicBool::new(false),
+            cpu_us: AtomicU64::new(0),
             instructions_executed: AtomicU64::new(0),
             attributed_heap_bytes: AtomicU64::new(0),
             frame_check_after: AtomicU64::new(FRAME_CLOCK_PAUSED),
@@ -215,11 +221,20 @@ impl ResourceBudget {
         self.counters.instructions_executed.load(Ordering::Acquire)
     }
 
+    pub(crate) fn set_profiling(&self, enabled: bool) {
+        if enabled && !self.counters.profiling.load(Ordering::Acquire) {
+            self.counters.cpu_us.store(0, Ordering::Release);
+        }
+        self.counters.profiling.store(enabled, Ordering::Release);
+    }
+
     pub(crate) fn snapshot(&self) -> ContextBudgetCounters {
         ContextBudgetCounters {
-            instructions_executed: self.counters.instructions_executed.load(Ordering::Acquire),
-            attributed_heap_bytes: self.counters.attributed_heap_bytes.load(Ordering::Acquire),
-            heap_limit: self.config.memory_limit,
+            cpu_us: self.counters.profiling.load(Ordering::Acquire)
+                .then(|| self.counters.cpu_us.load(Ordering::Acquire)),
+            instructions_executed: self.instructions_executed(),
+            attributed_heap_bytes: self.attributed_heap_bytes(),
+            heap_limit: self.heap_limit(),
             aggregate_in_use: self.counters.aggregate.load(Ordering::Acquire),
             queued_items: self.counters.queued_items.load(Ordering::Acquire),
             queued_output_bytes: self.counters.queued_output.load(Ordering::Acquire),
@@ -654,6 +669,24 @@ struct ActiveBudgetFrame {
     realm_id: usize,
     budget: ResourceBudget,
     heap_cursor: Option<usize>,
+    cpu_cursor: Option<u64>,
+}
+
+impl ActiveBudgetFrame {
+    fn settle_cpu(&mut self) {
+        if let Some(start) = self.cpu_cursor.take() {
+            self.budget.counters.cpu_us.fetch_add(
+                thread_cpu_us().saturating_sub(start),
+                Ordering::Relaxed,
+            );
+        }
+    }
+
+    fn resume_cpu(&mut self) {
+        if self.budget.counters.profiling.load(Ordering::Relaxed) {
+            self.cpu_cursor = Some(thread_cpu_us());
+        }
+    }
 }
 
 thread_local! {
@@ -695,12 +728,19 @@ fn push_active_frame(
                 }
             }
         }
-        stack.push(ActiveBudgetFrame {
+        // CPU time belongs only to the innermost callback, even across VMs.
+        if let Some(parent) = stack.last_mut() {
+            parent.settle_cpu();
+        }
+        let mut frame = ActiveBudgetFrame {
             id,
             realm_id,
             budget,
             heap_cursor: now_mem,
-        });
+            cpu_cursor: None,
+        };
+        frame.resume_cpu();
+        stack.push(frame);
     });
     id
 }
@@ -716,9 +756,15 @@ fn pop_active_frame(id: u64, realm_id: usize, now_mem: Option<usize>) {
                 .rposition(|frame| frame.id == id)
                 .map(|index| stack.remove(index))
         };
-        let Some(frame) = removed else {
+        let Some(mut frame) = removed else {
             return;
         };
+        frame.settle_cpu();
+        if let Some(parent) = stack.last_mut()
+            && parent.cpu_cursor.is_none()
+        {
+            parent.resume_cpu();
+        }
         if let (Some(now_mem), Some(prev_mem)) = (now_mem, frame.heap_cursor) {
             frame
                 .budget
@@ -1265,6 +1311,31 @@ mod tests {
         assert!(budget.recharge_storage(60, 20).is_ok());
         assert!(budget.recharge_storage(20, 100).is_ok());
         assert!(budget.recharge_storage(100, 101).is_err());
+    }
+
+    #[test]
+    fn profiling_attributes_only_active_callbacks_and_resets_each_session() {
+        let realm = RuntimePolicy::default();
+        let outer = realm.new_context_budget();
+        let inner = realm.new_context_budget();
+        assert_eq!(outer.snapshot().cpu_us, None);
+        outer.set_profiling(true);
+        inner.set_profiling(true);
+        let a = outer.begin_callback();
+        let b = inner.begin_callback();
+        let paused = outer.snapshot().cpu_us;
+        let start = thread_cpu_us();
+        while thread_cpu_us().saturating_sub(start) < 1000 {
+            std::hint::spin_loop();
+        }
+        drop(b);
+        assert!(inner.snapshot().cpu_us.unwrap() >= 1000);
+        assert_eq!(outer.snapshot().cpu_us, paused);
+        drop(a);
+        inner.set_profiling(false);
+        assert_eq!(inner.snapshot().cpu_us, None);
+        inner.set_profiling(true);
+        assert_eq!(inner.snapshot().cpu_us, Some(0));
     }
 
     #[test]

@@ -3890,3 +3890,42 @@ fn source_reload_that_fixes_initialization_resolves_its_issue() {
         diagnostics.active_issues()
     );
 }
+
+#[test]
+fn same_source_binding_cannot_hide_empty_or_nested_list_growth() {
+    for markup in [
+        r#"{#for tag in tags key={tag}}<text>{tag}</text>{/for}"#,
+        r#"{#for card in cards key={card.id}}<row>{#for tag in tags key={tag}}<text>{tag}</text>{/for}</row>{/for}"#,
+    ] {
+        let source = format!(
+            r##"
+<script lang="luau">
+tags = {{}}
+cards = {{ {{ id = 1 }} }}
+function grow() tags = {{"x", "y"}} end
+function replace() tags = {{"z"}} end
+function clear() tags = {{}} end
+</script>
+<template><column style="width: 320px; height: 120px">
+<box data-tags={{tags}} />
+{markup}
+</column></template>
+"##
+        );
+        let theme = default_theme();
+        let extent = SurfaceExtent::unpadded(320, 120);
+        let mut component = test_frontend_component(&source);
+        let mut pixels = PixelBuffer::new(320, 120);
+        component.paint_raster(&theme, extent, &mut pixels, 1.0).unwrap();
+        for (handler, expected) in [
+            ("grow", vec!["x", "y"]),
+            ("replace", vec!["z"]),
+            ("clear", vec![]),
+            ("grow", vec!["x", "y"]),
+        ] {
+            component.call_namespaced_handler(handler, &[]).unwrap();
+            component.paint_raster(&theme, extent, &mut pixels, 1.0).unwrap();
+            assert_eq!(rendered_text(&component), expected, "{handler} on {markup}");
+        }
+    }
+}

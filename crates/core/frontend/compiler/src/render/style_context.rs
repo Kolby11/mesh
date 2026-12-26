@@ -212,15 +212,6 @@ pub fn declare_instance_css_props(node: &mut WidgetNode, props: &StyleVariables)
     node.attributes.insert(Prop::Style, style);
 }
 
-/// Derive a settings schema from a component's `<props>` — the third projection
-/// (alongside the CSS `prop()` map and the reactive Lua `props` table). The shape
-/// mirrors the manifest `inline_schema` object so a generated settings UI can
-/// consume it directly. Only `expose`d props are included; returns `None` when
-/// the component declares no exposable props.
-pub fn props_settings_schema(block: Option<&PropsBlock>) -> Option<serde_json::Value> {
-    mesh_core_component::props_settings_schema(block)
-}
-
 pub(super) struct BoundTemplateStore<'a> {
     pub base: &'a dyn VariableStore,
     pub locals: Option<&'a Arc<TemplateLocals>>,

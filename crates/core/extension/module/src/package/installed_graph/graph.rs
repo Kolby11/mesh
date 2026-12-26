@@ -515,7 +515,7 @@ impl InstalledModuleGraph {
             .into_iter()
             .map(|(module_id, trust)| (module_id, TrustAssessment::accepted(trust)))
             .collect();
-        Self::from_parts_with_provenance(root, modules, composition, provenance_by_module)
+        Self::from_parts_with_provenance(root, modules, composition, provenance_by_module, None)
     }
 
     pub(in crate::package) fn from_parts_with_provenance(
@@ -523,6 +523,7 @@ impl InstalledModuleGraph {
         modules: Vec<LoadedModuleManifest>,
         composition: CompositionContext,
         provenance_by_module: BTreeMap<String, TrustAssessment>,
+        activation: Option<&super::super::profile::ProfileActivation>,
     ) -> Result<Self, ModuleManifestError> {
         root.validate()?;
         let trust_policy = root.trust_policy.clone();
@@ -671,7 +672,12 @@ impl InstalledModuleGraph {
                 &composition.dependency_forks,
                 &ineligible,
             );
-            let active_module_ids = resolution.active_modules(enabled_ids.iter());
+            let mut active_module_ids = resolution.active_modules(enabled_ids.iter());
+            if let Some(plan) = activation
+                && !ineligible.is_empty()
+            {
+                plan.retain_reachable(&mut active_module_ids);
+            }
             let is_active = |module_id: &str| active_module_ids.contains(module_id);
             for (module_id, reasons) in &resolution.blocked {
                 if interface_blocked.contains(module_id) {

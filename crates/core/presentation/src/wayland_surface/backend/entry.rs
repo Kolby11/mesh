@@ -1030,6 +1030,8 @@ impl SurfaceEntry {
         damage_rects: &[DamageRect],
         copy_damage: &[DamageRect],
         scale: f32,
+        submitted_at: Instant,
+        origins: crate::PresentationOrigins,
     ) -> Result<(), PresentationError> {
         let wl_surface = self.role.wl_surface();
         // Activate the slot before staging any other surface state. If the
@@ -1101,6 +1103,8 @@ impl SurfaceEntry {
                 PresentationFeedbackData {
                     surface_id: Arc::from(surface_id),
                     committed_at: Instant::now(),
+                    submitted_at,
+                    origins,
                 },
             );
         }

@@ -2682,14 +2682,14 @@ pub enum GradientGeometry {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum RadialShape {
     #[default]
     Ellipse,
     Circle,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum RadialExtent {
     ClosestSide,
     ClosestCorner,
@@ -3289,6 +3289,7 @@ pub enum JustifyContent {
     Center,
     SpaceBetween,
     SpaceAround,
+    SpaceEvenly,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -3440,13 +3441,12 @@ pub enum BlendMode {
     Screen,
 }
 
-/// A `mask-image: linear-gradient(...)` value. Stop positions keep their
+/// A gradient alpha mask. Stop positions keep their
 /// authored percentage and length parts because a length resolves against
 /// the gradient line, whose size is known only at paint time.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MaskImage {
-    /// CSS angle: `0deg` points up, increasing clockwise.
-    pub angle_degrees: f32,
+    pub geometry: GradientGeometry,
     pub stops: Vec<MaskStop>,
 }
 
@@ -3530,7 +3530,13 @@ impl MaskImage {
 
 impl std::hash::Hash for MaskImage {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.angle_degrees.to_bits().hash(state);
+        std::mem::discriminant(&self.geometry).hash(state);
+        match self.geometry {
+            GradientGeometry::Linear { angle_degrees } => angle_degrees.to_bits().hash(state),
+            GradientGeometry::Radial { shape, extent, center } => {
+                (shape, extent, center.0.to_bits(), center.1.to_bits()).hash(state);
+            }
+        }
         self.stops.len().hash(state);
         for stop in &self.stops {
             stop.color.a.hash(state);
@@ -3548,5 +3554,6 @@ pub enum AlignContent {
     Center,
     SpaceBetween,
     SpaceAround,
+    SpaceEvenly,
     Stretch,
 }

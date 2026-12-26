@@ -187,11 +187,23 @@ impl WaylandSurfaceBackend {
         if let Some(scene_fd) = self.gpu.wake_fd() {
             fds.push(PollFd::new(scene_fd, ready_flags));
         }
+        let scene_registered = fds.len() > 2;
+        let timeout = match self.shortcuts.retry_deadline() {
+            Some(deadline) => timeout.min(deadline.saturating_duration_since(Instant::now())),
+            None => timeout,
+        };
+        let shortcut_read = self.shortcuts.prepare_read();
+        let shortcut_index = shortcut_read.as_ref().map(|(guard, flags)| {
+            fds.push(PollFd::from_borrowed_fd(guard.connection_fd(), *flags));
+            fds.len() - 1
+        });
         #[cfg(feature = "gpu")]
         let timeout = match self.scene_deadline() {
             Some(deadline) => timeout.min(deadline.saturating_duration_since(Instant::now())),
             None => timeout,
         };
+        let drag_index = fds.len();
+        let timeout = self.state.transfers.poll_fds(&mut fds, timeout);
         let timeout_ms = crate::poll_timeout_ms(timeout);
 
         let (wayland_ready, wayland_writable, ipc_ready, scene_ready) =
@@ -207,14 +219,17 @@ impl WaylandSurfaceBackend {
                     fds[0].revents().intersects(ready_flags),
                     fds[0].revents().contains(PollFlags::OUT),
                     fds[1].revents().intersects(ready_flags),
-                    fds.get(2)
-                        .is_some_and(|fd| fd.revents().intersects(ready_flags)),
+                    scene_registered && fds[2].revents().intersects(ready_flags),
                 ),
                 Err(err) => {
                     drop(read_guard);
                     return Err(self.connection_lost(format!("poll: {err}")));
                 }
             };
+
+        let shortcut_ready = shortcut_index.is_some_and(|i| !fds[i].revents().is_empty());
+
+        let drag_ready = fds[drag_index..].iter().any(|fd| !fd.revents().is_empty());
 
         // Consume the eventfd counter so it doesn't keep firing.
         if ipc_ready {
@@ -242,8 +257,15 @@ impl WaylandSurfaceBackend {
             drop(read_guard);
         }
 
+        if drag_ready {
+            wake_reason = WaitReason::WaylandEvent;
+        }
         if wayland_writable {
             self.flush_requests()?;
+            wake_reason = WaitReason::WaylandEvent;
+        }
+
+        if shortcut_ready {
             wake_reason = WaitReason::WaylandEvent;
         }
 

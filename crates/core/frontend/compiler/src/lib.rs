@@ -418,13 +418,19 @@ fn nested_keyed_loops(
     Some(out.into())
 }
 
-/// Count child-prop source occurrences so an element binding cannot mask an
-/// unsupported or currently absent component boundary reading the same source.
-pub fn collect_component_prop_binding_counts(
+/// Every structural reader must have a retained target before a write to
+/// the same expression can be handled entirely by binding patches.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct StructuralReaders {
+    pub components: usize,
+    pub lists: usize,
+}
+
+pub fn collect_structural_readers(
     component: &ComponentFile,
-) -> std::collections::HashMap<String, usize> {
+) -> std::collections::HashMap<String, StructuralReaders> {
     use mesh_core_component::template::{AttributeValue, TemplateNode};
-    fn visit(nodes: &[TemplateNode], counts: &mut std::collections::HashMap<String, usize>) {
+    fn visit(nodes: &[TemplateNode], counts: &mut std::collections::HashMap<String, StructuralReaders>) {
         for node in nodes {
             match node {
                 TemplateNode::Component(component) => {
@@ -432,7 +438,7 @@ pub fn collect_component_prop_binding_counts(
                         if !attribute.name.starts_with("on")
                             && let AttributeValue::Binding(source) = &attribute.value
                         {
-                            *counts.entry(source.trim().to_owned()).or_default() += 1;
+                            counts.entry(source.trim().to_owned()).or_default().components += 1;
                         }
                     }
                     visit(&component.children, counts);
@@ -442,7 +448,11 @@ pub fn collect_component_prop_binding_counts(
                     visit(&branch.then_children, counts);
                     visit(&branch.else_children, counts);
                 }
-                TemplateNode::For(repeat) => visit(&repeat.children, counts),
+                TemplateNode::For(repeat) => {
+                    counts.entry(repeat.iterable.trim().to_owned()).or_default().lists += 1;
+                    visit(&repeat.children, counts);
+                }
+                TemplateNode::Slot(slot) => visit(&slot.children, counts),
                 _ => {}
             }
         }
@@ -452,6 +462,16 @@ pub fn collect_component_prop_binding_counts(
         visit(&template.root, &mut counts);
     }
     counts
+}
+
+/// Count occurrences of each expression bound to a child component prop.
+pub fn collect_component_prop_binding_counts(
+    component: &ComponentFile,
+) -> std::collections::HashMap<String, usize> {
+    collect_structural_readers(component)
+        .into_iter()
+        .filter_map(|(source, readers)| (readers.components != 0).then_some((source, readers.components)))
+        .collect()
 }
 
 /// Expressions whose consumers require template evaluation rather than a
@@ -1332,7 +1352,11 @@ local Unused = require("@test/kit/unused")
             Some(&module_dir.join("src/components/prefs-page.mesh")),
             "AudioPage",
         ));
-        assert_eq!(compiled.watched_paths.len(), 12);
+        assert!(compiled.has_local_component(
+            Some(&module_dir.join("src/components/advanced-page.mesh")),
+            "PackageLibrary",
+        ));
+        assert_eq!(compiled.watched_paths.len(), 13);
     }
 
     #[test]
@@ -1354,7 +1378,13 @@ local Unused = require("@test/kit/unused")
                 .source_path
                 .ends_with("src/components/advanced-page.mesh")
         );
-        assert_eq!(compiled.watched_paths, vec![compiled.source_path.clone()]);
+        assert_eq!(
+            compiled.watched_paths,
+            vec![
+                compiled.source_path.clone(),
+                compiled.source_path.with_file_name("package-library.mesh"),
+            ]
+        );
     }
 
     #[test]
