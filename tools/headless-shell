@@ -32,7 +32,7 @@ readonly SWITCH_TIMEOUT="${MESH_HEADLESS_SWITCH_TIMEOUT:-180}"
 # Programs whose mutating calls the session blocks (see tools/headless-guard).
 readonly GUARDED=(systemctl loginctl brightnessctl nmcli bluetoothctl powerprofilesctl
   timedatectl wpctl pactl hyprctl shutdown poweroff reboot halt gtk-launch xdg-open
-  systemd-run uwsm uwsm-app app2unit dex wf-recorder swaylock hyprlock)
+  systemd-run uwsm uwsm-app app2unit dex wf-recorder swaylock hyprlock pw-play)
 
 usage() {
   cat <<'EOF'
@@ -83,7 +83,7 @@ MESH_HEADLESS_LDPATH skips the lookup. Slow hosts: MESH_HEADLESS_START_TIMEOUT
 (120), MESH_HEADLESS_IDLE_TIMEOUT (90) and MESH_HEADLESS_SWITCH_TIMEOUT (180).
 
 The session has private D-Bus buses and guards mutating calls of host tools
-(power, backlight, radios, volume, app launches; MESH_HEADLESS_ALLOW_LAUNCH=1
+(power, backlight, radios, volume, sounds, app launches; MESH_HEADLESS_ALLOW_LAUNCH=1
 starts apps inside the session); blocked calls land in
 logs/blocked.log under the session directory.
 MESH_HEADLESS_WRAPPER prefixes the shell command (e.g. "heaptrack -o out").

@@ -115,6 +115,12 @@ local function find(id)
     return nil, nil
 end
 
+-- Text an application put in a hint, or "" when it is not a short string.
+local function hint_text(value, limit)
+    value = plain(value)
+    return type(value) == "string" and #value <= limit and value or ""
+end
+
 local function without(id)
     local list = {}
     for _, notification in state.notifications do
@@ -174,11 +180,11 @@ local function notify(args)
         icon = app_icon
     end
 
-    local quiet = state.dnd
+    local muted_app = false
     for muted in tostring(setting("muted_apps", "")):gmatch("[^,]+") do
-        if muted:gsub("^%s+", ""):gsub("%s+$", "") == tostring(app_name) then quiet = true; break end
+        if muted:gsub("^%s+", ""):gsub("%s+$", "") == tostring(app_name) then muted_app = true; break end
     end
-    local popup = not quiet or urgency >= 2
+    local popup = not (state.dnd or muted_app) or urgency >= 2
     local notification = {
         id = id,
         app_name = tostring(app_name),
@@ -230,8 +236,16 @@ local function notify(args)
             popup_deadline[id] = now_ms() + ms
         end
     end
-    if fresh and popup then return id, quiet or plain(hints["suppress-sound"]) == true end
-    return id
+    if not (fresh and popup) then return id end
+    return id, {
+        id = id,
+        silent = muted_app or plain(hints["suppress-sound"]) == true,
+        dnd = state.dnd,
+        urgency = urgency,
+        category = hint_text(hints.category, 64),
+        sound_name = hint_text(hints["sound-name"], 64),
+        sound_file = hint_text(hints["sound-file"], 4096),
+    }
 end
 
 local function set_popup(id, popup)
@@ -249,14 +263,14 @@ end
 local function handle_call(self, call)
     local args = call.body or {}
     if call.member == "Notify" then
-        local id, silent = notify(args)
+        local id, shown = notify(args)
         mesh.dbus_reply(service, call.id, { id })
-        if silent ~= nil then self.PopupShown:fire({ id = id, silent = silent }) end
+        if shown then self.PopupShown:fire(shown) end
     elseif call.member == "CloseNotification" then
         close(plain(args[1]) or 0, CLOSED_BY_CALL)
         mesh.dbus_reply(service, call.id, {})
     elseif call.member == "GetCapabilities" then
-        mesh.dbus_reply(service, call.id, { { "body", "actions", "icon-static", "persistence" } })
+        mesh.dbus_reply(service, call.id, { { "body", "actions", "icon-static", "persistence", "sound" } })
     elseif call.member == "GetServerInformation" then
         mesh.dbus_reply(service, call.id, { "MESH", "MESH", "0.1.0", "1.2" })
     else

@@ -9,11 +9,10 @@
       "interfaces": {
         "mesh.notifications": ">=1.0"
       },
-      "optionalInterfaces": { "mesh.sounds": ">=1.0", "mesh.diagnostics": ">=1.0" },
+      "optionalInterfaces": { "mesh.diagnostics": ">=1.0" },
       "modules": {
         "@mesh/glass-material": ">=0.1.0",
-        "@mesh/notifications": ">=0.1.0",
-        "@mesh/sounds-interface": ">=1.0.0"
+        "@mesh/notifications": ">=0.1.0"
       },
       "resources": {
         "icons": [
@@ -25,9 +24,7 @@
         "theme.read",
         "locale.read",
         "service.notifications.read",
-        "service.notifications.control",
-        "service.sounds.read",
-        "service.sounds.play"
+        "service.notifications.control"
       ],
       "optionalCapabilities": [
         "service.diagnostics.read",

@@ -473,10 +473,16 @@
         "service.apps.launch"
       ],
       "@mesh/pipewire-sounds": [
-        "exec.argv:sh:[\"-c\",\"command -v pw-play >/dev/null || exit 1\\nsystem_dirs=${XDG_DATA_DIRS:-/usr/local/share:/usr/share}\\nIFS=:\\nset -f\\nfor dir in \\\"${XDG_DATA_HOME:-$HOME/.local/share}\\\" $system_dirs; do\\n    [ \\\"${dir#/}\\\" != \\\"$dir\\\" ] || continue\\n    stem=\\\"$dir/sounds/freedesktop/stereo/$1\\\"\\n    [ -f \\\"$stem.disabled\\\" ] && exit 1\\n    for ext in oga ogg wav; do\\n        file=\\\"$stem.$ext\\\"\\n        if [ -f \\\"$file\\\" ] && [ -r \\\"$file\\\" ]; then\\n            printf %s \\\"$file\\\"\\n            exit 0\\n        fi\\n    done\\ndone\\nexit 1\",\"sh\",\"audio-volume-change\"]",
-        "exec.argv:sh:[\"-c\",\"command -v pw-play >/dev/null || exit 1\\nsystem_dirs=${XDG_DATA_DIRS:-/usr/local/share:/usr/share}\\nIFS=:\\nset -f\\nfor dir in \\\"${XDG_DATA_HOME:-$HOME/.local/share}\\\" $system_dirs; do\\n    [ \\\"${dir#/}\\\" != \\\"$dir\\\" ] || continue\\n    stem=\\\"$dir/sounds/freedesktop/stereo/$1\\\"\\n    [ -f \\\"$stem.disabled\\\" ] && exit 1\\n    for ext in oga ogg wav; do\\n        file=\\\"$stem.$ext\\\"\\n        if [ -f \\\"$file\\\" ] && [ -r \\\"$file\\\" ]; then\\n            printf %s \\\"$file\\\"\\n            exit 0\\n        fi\\n    done\\ndone\\nexit 1\",\"sh\",\"complete\"]",
-        "exec.argv:sh:[\"-c\",\"command -v pw-play >/dev/null || exit 1\\nsystem_dirs=${XDG_DATA_DIRS:-/usr/local/share:/usr/share}\\nIFS=:\\nset -f\\nfor dir in \\\"${XDG_DATA_HOME:-$HOME/.local/share}\\\" $system_dirs; do\\n    [ \\\"${dir#/}\\\" != \\\"$dir\\\" ] || continue\\n    stem=\\\"$dir/sounds/freedesktop/stereo/$1\\\"\\n    [ -f \\\"$stem.disabled\\\" ] && exit 1\\n    for ext in oga ogg wav; do\\n        file=\\\"$stem.$ext\\\"\\n        if [ -f \\\"$file\\\" ] && [ -r \\\"$file\\\" ]; then\\n            printf %s \\\"$file\\\"\\n            exit 0\\n        fi\\n    done\\ndone\\nexit 1\",\"sh\",\"message\"]",
-        "exec.argv:pw-play:[\"--media-role\",\"Event\",\"--volume\",\"*\",\"--\",\"*\"]"
+        "sound-theme.read",
+        "exec.argv:pw-play:[\"--media-role\",\"Event\",\"--volume\",\"*\",\"--\",\"*\"]",
+        "service.notifications.read",
+        "service.audio.read",
+        "service.brightness.read",
+        "service.power.read",
+        "service.bluetooth.read",
+        "service.recorder.read",
+        "service.session-lock.read",
+        "service.wm.read"
       ],
       "@mesh/nmcli-network-details": [
         "dbus.read:system:org.freedesktop.NetworkManager:org.freedesktop.NetworkManager",
@@ -770,8 +776,6 @@
         "service.diagnostics.read",
         "service.notifications.control",
         "service.notifications.read",
-        "service.sounds.read",
-        "service.sounds.play",
         "shell.surface",
         "theme.read"
       ],

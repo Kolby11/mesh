@@ -44,13 +44,6 @@
 <script lang="luau">
 local notifications = require("@mesh/notifications/model")
 
-local sounds = require("mesh.sounds")
-notifications.on_popup_shown(function(event)
-    if event.silent or not sounds.available then return end
-    local cues = sounds.cues
-    if type(cues) ~= "table" or table.find(cues, "notification") then sounds.play("notification") end
-end)
-
 local diagnostics = require("mesh.diagnostics")
 
 local SURFACE = "@mesh/glass-notifications"

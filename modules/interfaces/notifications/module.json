@@ -1,13 +1,13 @@
 {
   "name": "@mesh/notifications-interface",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Desktop notification contract: the current notification list, which ones are popped up, and do-not-disturb.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.notifications",
-      "version": "1.3",
+      "version": "1.4",
       "domain": "notifications",
       "relationship": "base",
       "contract": {
@@ -43,7 +43,17 @@
             "stateBinding": { "field": "dnd", "fromArg": "enabled" }
           }
         },
-        "events": { "PopupShown": { "id": "int", "silent": "boolean" } },
+        "events": {
+          "PopupShown": {
+            "id": "int",
+            "silent": "boolean",
+            "dnd": "boolean",
+            "urgency": "int",
+            "category": "string",
+            "sound_name": "string",
+            "sound_file": "string"
+          }
+        },
         "types": {
           "Action": { "key": "string", "label": "string" },
           "Notification": {

@@ -7,7 +7,7 @@ local function setup(dnd)
         props = { focus = 2, short_break = 1, long_break = 3, rounds = 2 },
         services = {
             [NOTIFICATIONS] = { available = true, dnd = dnd == true },
-            [SOUNDS] = { available = true, cues = { "confirm" } },
+            [SOUNDS] = { available = true, cues = { "alarm-clock-elapsed" } },
         },
     }
 end

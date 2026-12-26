@@ -2,7 +2,7 @@
 # Exec guard for tools/headless-shell: `headless-guard <program> <real> [args]`.
 # The session puts one wrapper per guarded program first on PATH. Read-only
 # invocations run the real program; anything that would change the host
-# (power, backlight, radios, volume, app launches, recordings) is logged to
+# (power, backlight, radios, volume, sounds, app launches, recordings) is logged to
 # $MESH_HEADLESS_BLOCKED_LOG and reported as a success.
 set -uo pipefail
 

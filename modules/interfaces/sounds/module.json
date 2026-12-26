@@ -1,26 +1,36 @@
 {
   "name": "@mesh/sounds-interface",
-  "version": "1.1.0",
-  "description": "Semantic desktop interaction sounds.",
+  "version": "2.0.0",
+  "description": "Desktop sound cues, named as in the freedesktop sound naming specification.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.sounds",
-      "version": "1.1",
+      "version": "2.0",
       "domain": "sounds",
       "relationship": "base",
       "contract": {
         "state": {
-          "available": "boolean",
+          "available": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether any cue can play"
+          },
+          "theme": {
+            "type": "string",
+            "default": "",
+            "description": "Id of the sound theme in effect"
+          },
           "cues": {
             "type": "string[]",
             "default": [],
-            "description": "Semantic cue names available for playback on this provider."
+            "description": "Cue names the sound theme resolves"
           }
         },
         "methods": {
-          "play": "(cue: string) -> Result"
+          "play": "(cue: string) -> Result",
+          "preview": "(cue: string) -> Result"
         },
         "events": {},
         "capabilities": {
@@ -30,6 +40,9 @@
           "methods": {
             "play": [
               "service.sounds.play"
+            ],
+            "preview": [
+              "service.sounds.play"
             ]
           },
           "permissions": {
@@ -38,6 +51,7 @@
           }
         }
       }
-    }
+    },
+    "minRuntime": 2
   }
 }

@@ -89,8 +89,8 @@ local function update_silence()
 end
 
 local function chime()
-    if sounds.available and type(sounds.cues) == "table" and table.find(sounds.cues, "confirm") then
-        sounds.play("confirm")
+    if sounds.available and type(sounds.cues) == "table" and table.find(sounds.cues, "alarm-clock-elapsed") then
+        sounds.play("alarm-clock-elapsed")
     end
 end
 

@@ -8,11 +8,11 @@
     "uses": {
       "modules": {
         "@mesh/notifications-interface": ">=1.0.0",
-        "@mesh/sounds-interface": ">=1.0.0"
+        "@mesh/sounds-interface": ">=2.0.0"
       },
       "optionalInterfaces": {
         "mesh.notifications": ">=1.0",
-        "mesh.sounds": ">=1.0"
+        "mesh.sounds": ">=2.0"
       },
       "resources": {
         "icons": [
