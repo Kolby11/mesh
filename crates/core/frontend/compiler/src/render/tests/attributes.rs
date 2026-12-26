@@ -194,7 +194,7 @@ fn phase87_layout_display_source_semantics_survive_lowering() {
         grid.accessibility.role,
         mesh_core_elements::AccessibilityRole::Region
     );
-    assert_eq!(grid.accessibility.label.as_deref(), Some("Loading Ready"));
+    assert_eq!(grid.accessibility.label.as_deref(), Some("Main grid"));
 
     let progress = grid
         .children
@@ -389,7 +389,7 @@ fn phase89_choice_menu_source_semantics_survive_lowering() {
     );
     assert_eq!(
         select.accessibility.role,
-        mesh_core_elements::AccessibilityRole::Menu
+        mesh_core_elements::AccessibilityRole::ListBox
     );
     assert_eq!(select.accessibility.state.value.as_deref(), Some("en"));
     assert_eq!(select.children.len(), 2);
