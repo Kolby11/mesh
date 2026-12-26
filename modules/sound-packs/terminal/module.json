@@ -1,0 +1,50 @@
+{
+  "name": "@mesh/sounds-terminal",
+  "version": "0.1.0",
+  "description": "Speaker beeps, relay clicks and line-printer chatter from a CRT terminal.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "sound-pack",
+    "minRuntime": 2,
+    "sound_pack": {
+      "id": "terminal",
+      "label": "Terminal",
+      "cues": {
+        "notification": "sounds/notification.oga",
+        "notification-low": "sounds/notification-low.oga",
+        "notification-critical": "sounds/notification-critical.oga",
+        "message-new-instant": "sounds/message-new-instant.oga",
+        "message-new-email": "sounds/message-new-email.oga",
+        "phone-incoming-call": "sounds/phone-incoming-call.oga",
+        "complete": "sounds/complete.oga",
+        "alarm-clock-elapsed": "sounds/alarm-clock-elapsed.oga",
+        "audio-volume-change": "sounds/audio-volume-change.oga",
+        "screen-capture": "sounds/screen-capture.oga",
+        "screen-recording-start": "sounds/screen-recording-start.oga",
+        "screen-recording-stop": "sounds/screen-recording-stop.oga",
+        "device-added": "sounds/device-added.oga",
+        "device-removed": "sounds/device-removed.oga",
+        "network-connectivity-established": "sounds/network-connectivity-established.oga",
+        "network-connectivity-lost": "sounds/network-connectivity-lost.oga",
+        "battery-low": "sounds/battery-low.oga",
+        "battery-caution": "sounds/battery-caution.oga",
+        "power-plug": "sounds/power-plug.oga",
+        "power-unplug": "sounds/power-unplug.oga",
+        "desktop-login": "sounds/desktop-login.oga",
+        "desktop-logout": "sounds/desktop-logout.oga",
+        "desktop-screen-lock": "sounds/desktop-screen-lock.oga",
+        "desktop-screen-unlock": "sounds/desktop-screen-unlock.oga",
+        "authentication-error": "sounds/authentication-error.oga",
+        "dialog-information": "sounds/dialog-information.oga",
+        "dialog-question": "sounds/dialog-question.oga",
+        "dialog-warning": "sounds/dialog-warning.oga",
+        "dialog-error": "sounds/dialog-error.oga",
+        "bell": "sounds/bell.oga",
+        "window-new": "sounds/window-new.oga",
+        "window-close": "sounds/window-close.oga",
+        "menu-popup": "sounds/menu-popup.oga",
+        "button-pressed": "sounds/button-pressed.oga"
+      }
+    }
+  }
+}
