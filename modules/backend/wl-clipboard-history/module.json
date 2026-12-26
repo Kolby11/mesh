@@ -4,11 +4,14 @@
   "description": "Clipboard history over wl-clipboard: the last 25 text copies, kept in memory only. Copies a password manager marks as secret are skipped.",
   "mesh": {
     "apiVersion": "0.1",
+    "minRuntime": 2,
     "kind": "backend",
     "uses": {
       "capabilities": [
-        "exec.argv:wl-paste:[\"--type\",\"text\",\"--watch\",\"sh\",\"-c\",\"case \\\"${CLIPBOARD_STATE:-data}\\\" in sensitive|clear|nil) exit 0 ;; esac\\nif wl-paste --list-types 2>/dev/null | grep -qx 'x-kde-passwordManagerHint'; then exit 0; fi\\nhead -c 2049 | od -An -v -tx1 | tr -d ' \\\\n'\\necho\"]",
-        "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$1\\\" | wl-copy --type text/plain >/dev/null 2>&1\",\"sh\",\"*\"]"
+        "exec.argv:wl-paste:[\"--type\",\"text\",\"--watch\",\"sh\",\"-c\",\"case \\\"${CLIPBOARD_STATE:-data}\\\" in sensitive|clear|nil) exit 0 ;; esac\\nif wl-paste --list-types 2>/dev/null | grep -qx 'x-kde-passwordManagerHint'; then exit 0; fi\\nhead -c 2049 | od -An -v -tx1 | tr -d ' \\\\n'\\necho\"]"
+      ],
+      "optionalCapabilities": [
+        "exec.stdin:wl-copy:[\"--type\",\"text/plain\"]"
       ],
       "binaries": [
         {
@@ -27,6 +30,18 @@
       }
     },
     "entry": "src/main.luau",
+    "provides": {
+      "settings": {
+        "namespace": "@mesh/wl-clipboard-history",
+        "schema": {
+          "expire_minutes": {
+            "type": "number",
+            "default": 0,
+            "description": "Forget a copy after this many minutes. 0 keeps the last 25 until the shell stops."
+          }
+        }
+      }
+    },
     "implements": [
       {
         "interface": "mesh.clipboard",

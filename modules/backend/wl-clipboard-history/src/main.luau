@@ -10,13 +10,12 @@
 -- types for the hint itself, which covers older releases.
 
 local WATCH = "case \"${CLIPBOARD_STATE:-data}\" in sensitive|clear|nil) exit 0 ;; esac\nif wl-paste --list-types 2>/dev/null | grep -qx 'x-kde-passwordManagerHint'; then exit 0; fi\nhead -c 2049 | od -An -v -tx1 | tr -d ' \\n'\necho"
--- wl-copy keeps serving the selection from a background process that holds
--- on to inherited pipes; without the redirect the exec would never see EOF.
-local COPY = "printf '%s' \"$1\" | wl-copy --type text/plain >/dev/null 2>&1"
+local COPY = { "--type", "text/plain" }
 
 local MAX_ENTRIES = 25
 local MAX_BYTES = 2048
 local RESTART_MS = 10000
+local EXPIRY_CHECK_MS = 30000
 
 state = { available = false, entries = {}, paused = false }
 
@@ -25,6 +24,31 @@ local serial = 0
 
 local function publish(entries, paused)
     state = { available = source ~= nil, entries = entries, paused = paused }
+end
+
+local function expire_seconds()
+    local ok, config = pcall(mesh.config)
+    local minutes = ok and type(config) == "table" and tonumber(config.expire_minutes) or 0
+    return minutes > 0 and minutes * 60 or nil
+end
+
+-- The stream needs no polling, so the timer runs only while an entry can expire.
+local function schedule()
+    if not source then
+        mesh.service.set_poll_interval(RESTART_MS)
+    else
+        mesh.service.set_poll_interval(expire_seconds() and #state.entries > 0 and EXPIRY_CHECK_MS or 0)
+    end
+end
+
+local function drop_expired()
+    local limit = expire_seconds()
+    if not limit then return end
+    local entries = {}
+    for _, entry in state.entries do
+        if os.time() - entry.time < limit then entries[#entries + 1] = entry end
+    end
+    if #entries ~= #state.entries then publish(entries, state.paused) end
 end
 
 local function decode(hex)
@@ -65,13 +89,14 @@ local function launch()
 end
 
 function start(self)
-    mesh.service.set_poll_interval(launch() and 0 or RESTART_MS)
+    launch()
+    schedule()
 end
 
 function on_poll(self)
-    if not source then
-        mesh.service.set_poll_interval(launch() and 0 or RESTART_MS)
-    end
+    if not source then launch() end
+    drop_expired()
+    schedule()
 end
 
 function on_stream_event(self, event)
@@ -79,11 +104,14 @@ function on_stream_event(self, event)
     if event.type == "line" then
         if state.paused then return end
         local text, truncated = decode(event.line or "")
-        if text then record(text, truncated) end
+        if text then
+            record(text, truncated)
+            schedule()
+        end
     elseif event.type == "exited" then
         source = nil
         publish(state.entries, state.paused)
-        mesh.service.set_poll_interval(RESTART_MS)
+        schedule()
     end
 end
 
@@ -99,7 +127,11 @@ function on_command_copy(self)
     if not entry then
         return { ok = false, error = "no such clipboard entry" }
     end
-    local result = mesh.exec("sh", { "-c", COPY, "sh", entry.text })
+    -- Through a pipe: every local user can read a process's arguments.
+    if not mesh.service.can_exec("wl-copy", COPY, { stdin = true }) then
+        return { ok = false, error = "copying back is not permitted; review this module's permissions" }
+    end
+    local result = mesh.exec("wl-copy", COPY, { stdin = entry.text })
     return { ok = result.success, error = result.success and "" or "wl-copy failed" }
 end
 

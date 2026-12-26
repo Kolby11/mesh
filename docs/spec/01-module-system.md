@@ -1796,6 +1796,18 @@ without the grant.
   running an exact `-c` script with whole-argument `*` positional values after
   it (`["-c","test -S \"$1\"","sh","*"]`). Basename grants such as `exec.wpctl` are not executable policy. The explicit
   high-risk `exec.command` capability remains the unrestricted override.
+- **Shipped — exec input.** `mesh.exec(program, args, { stdin = text })` sends
+  up to 64 KiB to the child through a pipe and closes it, so a secret never
+  appears in the process list. It needs its own grant,
+  `exec.stdin:<program>:<json-args>` (High), which always names the argument
+  vector and is refused for shells, interpreters and program launchers, because
+  input to those is code. An `exec.argv` grant does not permit input, and an
+  `exec.stdin` grant does not permit the same command without it. The host
+  wipes its copy, and neither logs nor journals it; the string in the script's
+  VM lives until collected. A child that never reads its input is still bound
+  by the command deadline. `mesh.service.can_exec(program, args, { stdin =
+  true })` asks whether such a call is granted. `mesh.exec_stream` takes no
+  input.
 - **Shipped — scoped D-Bus calls.** `dbus.call:<bus>:<destination>:<interface>`
   permits `mesh.dbus_call` to one interface at one bus name, or at any name with
   `*` (for per-client services such as StatusNotifier items). `<bus>` is
@@ -1821,8 +1833,9 @@ without the grant.
   approval errors include it, and `mesh-shell permissions <module>` (also
   printed after `install`) lists a module's grants by level.
 - **Shipped — HTTP.** `net.http` permits backend `mesh.http_request(spec)`:
-  bounded HTTP/HTTPS requests with verified TLS, deadlines and redirects. The
-  call yields in a coroutine. `cache = true` returns a module-scoped cached
+  bounded HTTP/HTTPS requests with verified TLS, deadlines and redirects. A
+  redirect cannot leave HTTPS, carry the caller's headers to another origin, or
+  lead from a public address to a local one. The call yields in a coroutine. `cache = true` returns a module-scoped cached
   file for binary data rather than exposing arbitrary filesystem writes. See
   [backend host APIs](../modules/backend-events.md#http-requests).
 - **Shipped — owned D-Bus names.** `dbus.own:<bus>:<name>` permits
@@ -1881,13 +1894,24 @@ without the grant.
   power, so new service contracts need no Rust changes to authorize their
   operations.
 
+**Shipped — what one module can see of another.** Contexts share a Luau realm,
+each with its own environment. The realm's libraries and metatables are
+read-only, and `getfenv`, `setfenv` and `debug.info` are absent. A `bind:this`
+reference exposes the child's public members, but interface proxies and tables
+of its `mesh` API read as nil through it, so a parent never acts with a child's
+grants. `refs` and `elements` in an imported module cover that module's own
+nodes ([03](03-components.md)). The method-call journal records names, outcomes
+and timing, never arguments or results, and provider event payloads are not
+logged. Settings marked secret are not published
+([08 §1](08-settings.md#secret-settings)).
+
 Privilege levels (fixed set, part of install UX):
 
 | Level | Meaning | Examples |
 | ----- | ------- | -------- |
 | `standard` | Safe read access | `theme.read`, `service.audio.read`, `locale.read` |
-| `elevated` | Meaningful system interaction; confirm at install | `service.network.control`, `exec.launch-app`, `net.http` |
-| `high` | Powerful/sensitive; explicit opt-in with warning | `exec.command`, `exec.argv:…`, `shell.screenshot`, `dbus.call:system:…`, `automation.act` |
+| `elevated` | Meaningful system interaction or private data; confirm at install | `service.network.control`, `exec.launch-app`, `net.http`, `service.debug.read`, `service.notifications.read`, `service.calendar.read` |
+| `high` | Powerful/sensitive; explicit opt-in with warning | `exec.command`, `exec.argv:…`, `exec.stdin:…`, `shell.screenshot`, `dbus.call:system:…`, `automation.act` |
 
 Trust tiers: `core` (shipped, reviewed), `verified` (reviewed + signed),
 `community` (unreviewed, user accepts risk), `local` (developer path, no

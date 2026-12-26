@@ -526,6 +526,7 @@ pub(crate) fn spawn_stream_with_launch_program(
         env: locale
             .lc_all()
             .map(|value| (super::exec::CHILD_LOCALE.0, value)),
+        stdin: false,
         process_group: false,
     }
     .spawn()
