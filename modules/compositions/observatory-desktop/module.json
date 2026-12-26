@@ -20,6 +20,7 @@
         "@mesh/window-switcher": ">=0.1.0",
         "@mesh/observatory": ">=0.1.0",
         "@mesh/observatory-instruments": ">=0.1.0",
+        "@mesh/auth-prompt": ">=0.1.0",
         "@mesh/lock-screen": ">=0.1.0"
       }
     },
@@ -61,6 +62,11 @@
             "keyboard_mode": "on_demand",
             "visible_on_start": true
           }
+        },
+        "@mesh/auth-prompt#default": {
+          "module": "@mesh/auth-prompt",
+          "entrypoint": "main",
+          "active": true
         },
         "@mesh/lock-screen#default": {
           "module": "@mesh/lock-screen",

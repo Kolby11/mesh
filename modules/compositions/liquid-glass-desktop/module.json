@@ -9,6 +9,7 @@
     "extends": "@mesh/glass",
     "uses": {
       "modules": {
+        "@mesh/auth-prompt": ">=0.1.0",
         "@mesh/liquid-glass": ">=0.1.0",
         "@mesh/level-osd": ">=0.1.0"
       }
@@ -46,6 +47,11 @@
         }
       },
       "roots": {
+        "@mesh/auth-prompt#default": {
+          "module": "@mesh/auth-prompt",
+          "entrypoint": "main",
+          "active": true
+        },
         "@mesh/level-osd#default": {
           "module": "@mesh/level-osd"
         }

@@ -122,6 +122,15 @@ impl CoreServiceRegistry {
                     commands: &SESSION_LOCK_COMMANDS,
                 },
                 CoreServiceProvider {
+                    interface: mesh_core_frontend_shell_adapter::AUTH_AGENT_INTERFACE,
+                    version: "1.0",
+                    base_module: "@mesh/auth-agent-interface",
+                    provider_module: "@mesh/shell",
+                    backend_name: "Shell Authentication Agent",
+                    priority: 200,
+                    commands: &[],
+                },
+                CoreServiceProvider {
                     interface: mesh_core_diagnostics::DIAGNOSTICS_INTERFACE,
                     version: "1.1",
                     base_module: "@mesh/diagnostics-interface",
@@ -344,13 +353,7 @@ const SESSION_LOCK_COMMANDS: [CoreServiceCommand; 2] = [
     },
     CoreServiceCommand {
         name: "authenticate",
-        // Whitespace is a valid password, so only the empty string is refused.
-        translate: |payload| {
-            let password = payload.get("password")?.as_str()?;
-            (!password.is_empty()).then(|| CoreRequest::AuthenticateSession {
-                secret: mesh_core_frontend_shell_adapter::SessionSecret::new(password),
-            })
-        },
+        translate: |_| Some(CoreRequest::AuthenticateSession),
     },
 ];
 
@@ -391,7 +394,7 @@ mod tests {
         assert_eq!(registry.provider_id("mesh.locale"), Some("@mesh/shell"));
         assert!(registry.is_provider("mesh.settings", "@mesh/shell"));
         assert!(registry.is_provider("mesh.diagnostics", "@mesh/shell"));
-        assert_eq!(registry.providers().count(), 9);
+        assert_eq!(registry.providers().count(), 10);
     }
 
     #[test]
@@ -476,32 +479,17 @@ mod tests {
     }
 
     #[test]
-    fn session_lock_commands_carry_the_password_only_as_a_secret() {
+    fn session_lock_commands_name_no_password() {
         let registry = CoreServiceRegistry::builtin();
         let interface = mesh_core_frontend_shell_adapter::SESSION_LOCK_INTERFACE;
         assert!(matches!(
             registry.request(interface, "lock", &serde_json::json!({})),
             Some(CoreRequest::LockSession)
         ));
-        let request = registry
-            .request(
-                interface,
-                "authenticate",
-                &serde_json::json!({ "password": " pw " }),
-            )
-            .expect("authenticate translates");
         assert!(matches!(
-            &request,
-            CoreRequest::AuthenticateSession { secret } if secret.as_bytes() == b" pw "
+            registry.request(interface, "authenticate", &serde_json::json!({})),
+            Some(CoreRequest::AuthenticateSession)
         ));
-        assert!(!format!("{request:?}").contains(" pw "));
-        for payload in [serde_json::json!({}), serde_json::json!({ "password": "" })] {
-            assert!(
-                registry
-                    .request(interface, "authenticate", &payload)
-                    .is_none()
-            );
-        }
         assert!(
             registry
                 .request(interface, "unlock", &serde_json::json!({}))

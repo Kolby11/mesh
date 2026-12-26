@@ -12,6 +12,7 @@ pub(crate) mod profiling;
 mod reload;
 mod render;
 mod request;
+pub(in crate::shell) mod secret_input;
 mod service_state;
 pub(in crate::shell) mod theme;
 mod wayland;
@@ -415,6 +416,9 @@ impl Shell {
         if let Some(deadline) = self.session_lock_deadline() {
             next_deadline = next_deadline.min(deadline);
         }
+        if let Some(deadline) = self.auth_agent_deadline() {
+            next_deadline = next_deadline.min(deadline);
+        }
         if let Some(deadline) = self.profile_candidate_deadline() {
             next_deadline = next_deadline.min(deadline);
         }
@@ -706,6 +710,13 @@ impl Shell {
             self.spawn_backend_modules(runtime.handle(), tx.clone(), wake.clone());
         }
         self.mark_startup("backends spawned");
+        if spawn_backends {
+            self.start_auth_agent(
+                runtime.handle(),
+                super::auth_agent::BusAddress::System,
+                wake.clone(),
+            );
+        }
         let ipc_socket_path = default_ipc_socket_path();
         let run_result = (|| -> Result<(), ShellRunError> {
             self.ipc_server = Some(
@@ -782,6 +793,8 @@ impl Shell {
 
                 pending.extend(self.dispatch_accessibility_events());
                 pending.extend(self.sync_session_lock()?);
+                pending.extend(self.sync_auth_agent()?);
+                self.show_secret_lengths();
                 pending.extend(self.tick_components()?);
                 pending.extend(self.complete_due_surface_transitions()?);
                 self.expire_pending_backend_runtimes(std::time::Instant::now());

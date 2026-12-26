@@ -160,6 +160,8 @@ pub const BUILTIN_CAPABILITIES: &[(&str, PrivilegeLevel)] = &[
     ("service.notifications.manage", PrivilegeLevel::Elevated),
     ("service.session-lock.control", PrivilegeLevel::Elevated),
     ("service.session-lock.authenticate", PrivilegeLevel::Elevated),
+    ("service.auth-agent.read", PrivilegeLevel::Elevated),
+    ("service.auth-agent.respond", PrivilegeLevel::Elevated),
     ("exec.command", PrivilegeLevel::High),
     ("shell.screenshot", PrivilegeLevel::High),
     ("net.socket", PrivilegeLevel::High),
@@ -493,6 +495,8 @@ pub fn describe_capability(id: &str) -> String {
         "service.session-lock.read" => "read whether the session is locked",
         "service.session-lock.control" => "lock the session",
         "service.session-lock.authenticate" => "check your password to unlock the session",
+        "service.auth-agent.read" => "read which program asks for administrator access",
+        "service.auth-agent.respond" => "show the dialog that grants administrator access",
         _ => "",
     };
     if !fixed.is_empty() {

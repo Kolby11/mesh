@@ -163,44 +163,52 @@ fn forest_variant_shows_the_login_name_and_the_keyboard_layout_code() {
 }
 
 #[test]
-fn typing_and_enter_send_the_password_to_the_session_lock_service() {
+fn the_field_shows_a_length_and_the_button_submits_without_a_password() {
+    use mesh_core_frontend_shell_adapter::ShellComponent;
+
     let mut component = mount_lock_screen();
     publish(&mut component, lock_state(serde_json::json!({})));
+    assert!(
+        component.set_secret_length(3).unwrap().is_none(),
+        "nothing is laid out yet"
+    );
     paint(&mut component);
-    let handler = |component: &FrontendSurfaceComponent, event: &str| {
+    assert!(component.set_secret_length(3).unwrap().is_some());
+    paint(&mut component);
+    let value = |component: &FrontendSurfaceComponent| {
         let tree = component.last_tree.as_ref().unwrap();
-        let field = first_node_with_ref(tree, "field")
-            .unwrap_or_else(|| panic!("no password field in {:#?}", rendered_text(component)));
+        let field = first_node_with_ref(tree, "field").unwrap();
         assert_eq!(field.tag, "input");
         field
+            .attributes
+            .get(mesh_core_elements::Prop::Value)
+            .map(|value| value.to_string())
+            .unwrap_or_default()
+    };
+    assert_eq!(value(&component), "•••");
+
+    let submit = {
+        let tree = component.last_tree.as_ref().unwrap();
+        first_node_with_class_token(tree, "submit")
+            .expect("a submit button")
             .event_handlers
-            .get(event)
-            .unwrap_or_else(|| panic!("field has no {event} handler: {:?}", field.event_handlers))
+            .get("click")
+            .expect("it submits")
             .clone()
     };
-    let on_input = handler(&component, "input");
-    component
-        .call_handler_target(&on_input, &[serde_json::json!({ "value": "hunter2" })])
-        .unwrap();
-    paint(&mut component);
-    assert!(
-        !rendered_text(&component)
-            .iter()
-            .any(|text| text.contains("hunter2")),
-        "the password field masks its value"
-    );
-    let on_key = handler(&component, "keydown");
-    let requests = component
-        .call_handler_target(&on_key, &[serde_json::json!({ "key": "Enter" })])
-        .unwrap();
+    let requests = component.call_handler_target(&submit, &[]).unwrap();
     assert!(
         requests.iter().any(|request| matches!(
             request,
             CoreRequest::ServiceCall { interface, command, payload, .. }
                 if interface == SESSION_LOCK_INTERFACE
                     && command == "authenticate"
-                    && payload == &serde_json::json!({ "password": "hunter2" })
+                    && !payload.to_string().contains('•')
         )),
-        "Enter submits through the core service: {requests:?}"
+        "the button submits what the shell holds: {requests:?}"
     );
+
+    component.set_secret_length(0).unwrap();
+    paint(&mut component);
+    assert_eq!(value(&component), "");
 }

@@ -1454,6 +1454,10 @@ impl ShellComponent for FrontendSurfaceComponent {
         self.surface_layout.role
     }
 
+    fn is_auth_prompt(&self) -> bool {
+        self.surface_layout.auth_prompt
+    }
+
     fn surface_output_hint(
         &self,
     ) -> Option<mesh_core_frontend_shell_adapter::SurfaceOutputHint<'_>> {
@@ -2751,6 +2755,14 @@ impl ShellComponent for FrontendSurfaceComponent {
         let return_focus = self.return_focus.take();
         let close_on_focus_leave = self.close_on_focus_leave;
         self.receive_focus_transfer(&target, return_focus, close_on_focus_leave);
+    }
+
+    fn set_secret_length(
+        &mut self,
+        characters: usize,
+    ) -> Result<Option<Vec<CoreRequest>>, ComponentError> {
+        let requests = self.show_secret_length(characters)?;
+        Ok(requests.map(|requests| self.record_frontend_host_effects(requests)))
     }
 
     fn register_popover_trigger(&mut self, trigger_key: String, popover_surface: String) {

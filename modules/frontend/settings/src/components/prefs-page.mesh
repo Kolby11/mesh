@@ -336,6 +336,7 @@ local HAS_COPY = {
     ["output_mode_shell"] = true,
     ["adaptive_sync"] = true,
     ["apps_empty"] = true,
+    ["auth_agent"] = true,
     ["auto_time"] = true,
     ["banner_duration_s"] = true,
     ["banner_position"] = true,
@@ -894,6 +895,10 @@ PAGES.appearance = {
     { id = "effects", title = "pref.section.effects", copy = "", rows = { reduce_motion_row, reduce_transparency_row } },
 }
 
+local function auth_agent()
+    return settings and type(settings.auth_agent) == "table" and settings.auth_agent or {}
+end
+
 PAGES.privacy = {
     { id = "lock", title = "pref.section.lock", copy = "pref.section.lock.copy", rows = {
         sw("lock_on_suspend", {
@@ -902,6 +907,15 @@ PAGES.privacy = {
             disabled = function() return not usable(idle) or idle.managed ~= true end,
         }),
         idle_row("lock", "lock_timeout_min", 1, 60),
+        sw("auth_agent", {
+            get = function() return auth_agent().enabled ~= false end,
+            set = function(value)
+                if settings and type(settings.set_auth_agent_enabled) == "function" then
+                    return settings.set_auth_agent_enabled(value)
+                end
+            end,
+            disabled = function() return auth_agent().enabled == nil end,
+        }),
     } },
 }
 
@@ -1938,7 +1952,7 @@ local ROW_ICONS = {
     units = "weather-clear", zone_search = "system-search", apps_search = "system-search",
     base_size = "document-edit", large_cursor = "object-select", high_contrast = "preferences-desktop-accessibility",
     reduce_motion = "preferences-desktop-accessibility", reduce_transparency = "blur",
-    lock_on_suspend = "lock", lock_timeout_min = "lock",
+    lock_on_suspend = "lock", lock_timeout_min = "lock", auth_agent = "lock",
     session_service = "system-users",
     dock_side = "view-dual", dock_side_shell = "view-dual", output_mode = "video-display", output_mode_shell = "video-display", output_enabled = "video-display",
     node_volume = "audio-volume-high", node_muted = "audio-volume-muted", node_default = "object-select",

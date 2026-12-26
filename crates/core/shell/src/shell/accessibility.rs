@@ -253,6 +253,13 @@ impl Shell {
             if !self.accessibility_publishes(index) {
                 continue;
             }
+            // Any session process may drive the accessibility bus, so it can
+            // move focus in the authentication dialog but never press its
+            // buttons. Assistive technology users answer with the keyboard.
+            if self.components[index].component.is_auth_prompt() && name != "focus" {
+                tracing::info!(action = name, "refused an accessibility action on the authentication dialog");
+                continue;
+            }
             let runtime = &mut self.components[index];
             let Some(key) = runtime
                 .component

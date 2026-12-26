@@ -19,6 +19,7 @@
           "version": ">=0.1.0",
           "optional": true
         },
+        "@mesh/auth-prompt": ">=0.1.0",
         "@mesh/lock-screen": ">=0.1.0"
       }
     },
@@ -74,6 +75,11 @@
         },
         "@mesh/debug-inspector#default": {
           "module": "@mesh/debug-inspector",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/auth-prompt#default": {
+          "module": "@mesh/auth-prompt",
           "entrypoint": "main",
           "active": true
         },

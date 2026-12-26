@@ -15,6 +15,7 @@
         "@mesh/glass-notifications": ">=0.1.0",
         "@mesh/keybind-help": ">=0.1.0",
         "@mesh/window-switcher": ">=0.1.0",
+        "@mesh/auth-prompt": ">=0.1.0",
         "@mesh/lock-screen": ">=0.1.0",
         "@mesh/frutiger-aero": ">=0.1.0"
       }
@@ -66,6 +67,11 @@
         },
         "@mesh/window-switcher#default": {
           "module": "@mesh/window-switcher",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@mesh/auth-prompt#default": {
+          "module": "@mesh/auth-prompt",
           "entrypoint": "main",
           "active": true
         },

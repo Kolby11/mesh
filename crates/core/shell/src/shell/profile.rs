@@ -2173,7 +2173,7 @@ impl Shell {
                 })
             })
             .transpose()?;
-        self.write_shell_preference("layout", key, value.map(str::to_string), scope)
+        self.write_shell_preference("layout", key, value.map(Into::into), scope)
     }
 
     /// Write one `shell.outputs` preference (`primary`, a connector name, or
@@ -2207,14 +2207,14 @@ impl Shell {
                 )));
             }
         };
-        self.write_shell_preference("outputs", key, value, scope)
+        self.write_shell_preference("outputs", key, value.map(Into::into), scope)
     }
 
-    fn write_shell_preference(
+    pub(in crate::shell) fn write_shell_preference(
         &mut self,
         section: &str,
         key: &str,
-        value: Option<String>,
+        value: Option<serde_json::Value>,
         scope: &str,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
         let rejected = |message: String| ShellRunError::Package(message);
@@ -2248,7 +2248,7 @@ impl Shell {
                         *entries = serde_json::json!({});
                     }
                     if let Some(entries) = entries.as_object_mut() {
-                        entries.insert(key.to_owned(), value.clone().into());
+                        entries.insert(key.to_owned(), value.clone());
                     }
                 }
                 None => {

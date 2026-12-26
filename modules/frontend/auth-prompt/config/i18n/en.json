@@ -1,0 +1,21 @@
+{
+  "auth.title": "Administrator access",
+  "auth.program": "Asked by",
+  "auth.program.unknown": "An unknown program",
+  "auth.program.pid": "process {pid}",
+  "auth.command": "Command",
+  "auth.action": "Action",
+  "auth.as": "Sign in as",
+  "auth.password": "Password",
+  "auth.password.for": "Password for {name}",
+  "auth.confirm": "Authenticate",
+  "auth.cancel": "Cancel",
+  "auth.starting": "Preparing…",
+  "auth.checking": "Checking…",
+  "auth.wrong": "Wrong password. Try again.",
+  "auth.wait": "Wait {seconds} s before the next attempt.",
+  "auth.last": "This is the last attempt.",
+  "auth.caps": "Caps Lock is on",
+  "auth.queued.one": "One more request is waiting",
+  "auth.queued": "{count} more requests are waiting"
+}

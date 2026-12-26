@@ -27,7 +27,8 @@ This workspace keeps browser-like concerns split by crate:
   frame snapshots into AccessKit tree updates. It talks to no bus.
 - `mesh-core-presentation` presents `PixelBuffer`s and normalizes surface input events.
   It also owns the AT-SPI adapter (`accesskit_unix`, the only crate that
-  brings D-Bus into the presentation path) and reduces assistive-technology
+  brings D-Bus into the presentation path; `mesh-core-shell` uses `zbus` for the
+  polkit authentication agent alone) and reduces assistive-technology
   requests to actions, as it reduces compositor events to input.
 - `mesh-core-surface-policy` owns role-field metadata plus the policy compiler
   that produces declared contracts, effective snapshots, and typed transition

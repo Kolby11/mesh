@@ -99,6 +99,7 @@ text as a text run, which is what AT-SPI's text interface reads.
 | Hidden surface | Has no window; showing it publishes it again |
 | Several outputs | Each per-output instance of a root is its own window |
 | Locked session | Only lock-screen surfaces are published or accept actions |
+| `auth-prompt` surface | Published like any window, but accepts only focus: every session process can reach the bus, so a request there must not answer for the user |
 | Masked input (`type="password"`, `masked`) | Role `password`; its value and text are never published |
 | Focus | The focused node of the surface; the window itself when none is focused or the focused node was removed. The window whose surface (or one of its popups) holds the keyboard is the active one |
 

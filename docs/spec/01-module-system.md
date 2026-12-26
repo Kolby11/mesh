@@ -194,12 +194,16 @@ of the other fields apply:
 | `layer` (default) | `zwlr_layer_shell_v1` — shell chrome: panels, launchers, overlays | `anchor`, `center`, `layer`, `keyboard_mode`, `output` |
 | `window` | `xdg_toplevel` — an ordinary application window that tiles, floats, moves between workspaces, and closes | `title`, `appId`, `resizable`, `decorations` |
 | `lock` | `ext_session_lock_surface_v1` — the lock screen, covering one whole output while the session is locked | none |
+| `auth-prompt` | `zwlr_layer_shell_v1` — the dialog a program's request for administrator access appears in, on the `overlay` layer with the exclusive keyboard | none |
 
 `visible_on_start` and `blur` apply to `layer` and `window`. A `lock` surface
 ignores `visible_on_start`: it starts hidden, and only the session-lock
 authority (§5.4) maps and unmaps it. Show, hide and role requests from scripts,
 keybinds or the IPC are refused for it, `promotable` is a graph diagnostic on
-it, and no setting moves a surface into or out of the role. A `left` or `right` layer surface
+it, and no setting moves a surface into or out of the role. The same holds for
+an `auth-prompt` surface, which only the authentication agent
+([§5.4](#authentication-agent)) shows and hides; its size is CSS, its placement
+is fixed. A `left` or `right` layer surface
 sits in the top corner of its edge; `center: true` centers it vertically on
 that edge instead.
 
@@ -222,7 +226,7 @@ panels in one persistent surface. For a matching alias the callback receives
 current `visible` flag. Each output instance receives its own callback.
 The handler owns the command for that surface. A root without this callback
 retains ordinary visibility handling. Concrete module and instance IDs,
-focus requests and lock surfaces bypass the callback. Returned shell effects
+focus requests, lock and `auth-prompt` surfaces bypass the callback. Returned shell effects
 run with the receiving component's permissions.
 
 **Shipped — exclusive groups.** `exclusive_group` (both roles) names a set of
@@ -275,6 +279,7 @@ only, so a CSS size change never moves a surface between outputs:
 | a layer surface visible on start | the output owning its anchor edge of the combined desktop |
 | a layer surface hidden on start | one instance on the active output (§ below), the primary when none is known |
 | `role: "window"` | wherever the compositor puts it |
+| `role: "auth-prompt"` | the active output |
 | `role: "lock"` | the primary output while unlocked; every connected output while the session lock is held, ignoring mode and per-root overrides (core fallbacks cover every output if any lock UI instance is unhealthy) |
 
 The active output is the output of the surface the pointer or keyboard focus
@@ -1492,9 +1497,10 @@ the next start. `profile set` and `profile unset` edit sparse profile settings.
 
 **Status: shipped.**
 
-The shell is the provider for six interfaces. They are declared, resolved, and
+The shell is the provider for these interfaces. They are declared, resolved, and
 capability-checked exactly like a backend module's, and they are how a module
-changes composition or configuration, locks the session or reads the shell's diagnostics:
+changes composition or configuration, locks the session, draws a request for
+administrator access or reads the shell's diagnostics:
 
 These are core-owned platform mechanisms. Settings, devtools, and package UIs
 are ordinary `.mesh` components consuming them; replacing a UI does not replace
@@ -1505,10 +1511,11 @@ the authoritative settings engine or transaction machinery. See
 | --- | --- | --- |
 | mesh.composition | apply_node_slot, apply_node_slots, reset_node_slot | service.composition.control |
 | `mesh.packages` | `install`, `uninstall`, `set_module_enabled`, `set_provider`, `switch_profile`, `restart_shell` | `service.packages.control` |
-| `mesh.settings` | `set_prop`, `unset_prop`, `set_provider_setting`, `set_layout_preference`, `set_output_preference` | `service.settings.control` |
+| `mesh.settings` | `set_prop`, `unset_prop`, `set_provider_setting`, `set_layout_preference`, `set_output_preference`, `set_auth_agent_enabled` | `service.settings.control` |
 | `mesh.theme` | `set_theme`, `set_icon_theme`, `set_font_family`, `set_font_size`, `set_shell_scale`, `set_backdrop_image` | `service.theme.control` |
 | `mesh.locale` | — (state projection; host read/write APIs) | `locale.read` / `locale.write` |
-| `mesh.session-lock` | `lock`, `authenticate(password)` | `service.session-lock.control` / `service.session-lock.authenticate` |
+| `mesh.session-lock` | `lock`, `authenticate` | `service.session-lock.control` / `service.session-lock.authenticate` |
+| `mesh.auth-agent` | `submit`, `respond(text)`, `choose_identity(uid)`, `cancel` | `service.auth-agent.respond` |
 | `mesh.diagnostics` | `dismiss`, `reveal` | `service.diagnostics.read` / `service.diagnostics.control` |
 
 At startup and after a profile switch commits, `mesh.packages.profiles` lists
@@ -1612,15 +1619,16 @@ layout's XKB name, such as `English (US)`, or empty when unknown), `fallback`
 and `user` (`name`, `real_name`, `avatar` path or null). Reading it needs
 `service.session-lock.read` (standard); `lock` needs
 `service.session-lock.control` (elevated); `authenticate` needs
-`service.session-lock.authenticate` (elevated). There is no unlock method.
+`service.session-lock.authenticate` (elevated). `authenticate` takes no
+argument: it submits the password the core holds. There is no unlock method.
 
 The authority keeps these invariants:
 
 - It locks through `ext-session-lock-v1` and covers every output, including
   outputs plugged in while locked. The root component whose manifest declares
   `role: "lock"` is mapped as the lock surface on the primary output ([08 §1.3](08-settings.md#13-outputs)); every other
-  output shows a core fallback surface. Typing on a fallback surface reaches the
-  lock UI.
+  output shows a core fallback surface. Typing on a fallback surface counts as
+  typing in the lock UI.
 - It refuses to lock when it could not unlock: without the protocol, without
   `libpam`, without a PAM service file (`/etc/pam.d/mesh-lock`, else
   `/etc/pam.d/login`), or while the password database has no name for the
@@ -1641,15 +1649,100 @@ The authority keeps these invariants:
 - While the lock is held, keyboard input reaches only the lock UI or the
   fallback, whichever surface the shell focused before locking.
 - Passwords are never logged, persisted, published in state or recorded in the
-  method-call journal. Core copies are wiped on drop, and a focused
-  `<password>` field publishes no surrounding text to the input method. The
-  string a script passes to `authenticate` lives in its VM until collected,
-  outside that guarantee.
+  method-call journal, and never enter a script: see
+  [protected password input](#protected-password-input).
 
 `mesh-shell lock` and the `shell:lock` IPC command request the lock
 ([11](11-automation-ipc.md)). The shipped lock UI is `@mesh/lock-screen`; the
 `@mesh/desk` composition includes it. A profile without a `lock` root still
 locks and unlocks through the core fallback.
+
+#### Protected password input
+
+**Status: shipped.** On a `lock` or `auth-prompt` surface the shell takes typed
+text before the component sees it and keeps it in one buffer that is wiped on
+submit, on Escape, when the request or lock ends, and on drop.
+
+- The component's `<password>` field receives one `•` per typed character
+  through its ordinary `value` and `oninput`. No script, retained tree,
+  snapshot or input method holds the text.
+- With a password field focused, Enter submits, Backspace deletes the last
+  character, Ctrl+Backspace and Escape clear the field, and Space types. The
+  cursor stays at the end. A submit button calls `authenticate()` or `submit()`.
+- `onkeydown` and `onkeyup` report only keys whose name says nothing about the
+  text: Tab, Enter, Space (outside a password field), the arrows, Home, End,
+  Page Up and Down, modifiers and F1 to F12. Text typed while a button has focus
+  goes into the password.
+- A focused plain text field works as on any other surface. An answer typed
+  there reaches the script and is not protected.
+- At most 510 bytes are kept, which is what PAM reads.
+
+#### Authentication agent
+
+**Status: shipped.** `mesh.auth-agent` is the core's polkit authentication
+agent. Programs ask polkit for administrator access, `polkitd` calls the shell
+over the system bus, and the root whose manifest declares `role: "auth-prompt"`
+draws the request. How to make MESH a session's agent is in the
+[guide](../guides/authentication-agent.md).
+
+| State | Meaning |
+| --- | --- |
+| `available`, `status`, `reason` | Whether the shell answers this session's requests: `registered`, `registering`, `other_agent`, `disabled`, `no_prompt`, `no_helper`, `no_polkit` or `no_session`, with polkit's own words in `reason` where it gave any |
+| `active` | A request is on screen |
+| `request` | `id`, `action_id`, `message`, `icon`, `program` (`name`, `path`, `pid`), `details`, `identities` (`uid`, `name`, `real_name`) and the chosen `identity` (a uid) |
+| `phase` | `idle`, `starting`, `prompt` or `checking` |
+| `ready` | The grace period is over and input counts |
+| `prompt`, `echo` | What PAM asks, and whether the answer may be shown |
+| `info`, `error`, `error_message` | PAM's message; `wrong_password` or `message`; PAM's error text |
+| `failures`, `attempts_left`, `retry_after_ms` | Retry state |
+| `queued` | Requests waiting behind this one |
+| `caps_lock`, `keyboard_layout` | As in `mesh.session-lock` |
+
+`submit` sends the held password, `respond` answers a prompt whose `echo` is
+true, `choose_identity` starts over as another offered user and `cancel`
+dismisses the request. A refused call returns `ok = false` and `status`:
+`not_the_dialog`, `no_request`, `not_ready`, `no_user_input`, `backoff`,
+`empty`, `too_long`, `not_asked` or `unknown_identity`. Reading the state needs
+`service.auth-agent.read`, calling a method `service.auth-agent.respond`; both
+are elevated.
+
+The core keeps these rules, whatever the module does:
+
+- **Who may ask.** Only the current owner of `org.freedesktop.PolicyKit1` on
+  the system bus. Any other caller gets `NotAuthorized`.
+- **Who may answer.** Only the module that owns the dialog, and only within two
+  seconds of a key or button press on it. Show, hide, popover and role requests,
+  aliases, declared IPC actions and accessibility actions other than focus are
+  refused for the surface, so no script or client can raise an empty dialog or
+  approve a request. Assistive technology users answer with the keyboard.
+- **Who is asking.** Message, action id and details come from polkit. The
+  program's name and path come from the kernel's record of the process polkit
+  names; a path is absent for a process of another user. Control and
+  direction characters are removed from every text.
+- **Accidental input.** Keys and presses in the first 500 ms are dropped, and
+  each one extends that by 250 ms, up to 1.5 s in all. A held Enter or Space does not count.
+  Meanwhile and afterwards the keyboard belongs to the dialog: keys that arrive
+  at another surface are dropped.
+- **One helper per attempt.** The password goes to polkit's set-user-ID
+  `polkit-agent-helper-1` (or its socket) on standard input, as does the
+  cookie. The program must be a root-owned set-user-ID file in directories only
+  root can write; it is looked up in the known NixOS, Arch, Fedora and Debian
+  locations and never through `PATH`.
+- **No request hangs.** It ends when the user cancels, polkit withdraws it, the
+  session locks, the dialog fails, five passwords were wrong, the helper is
+  silent for 60 s, or nobody touches the dialog for five minutes. Up to 16 more
+  wait in turn; one beyond that is refused.
+- **One agent per session.** The shell registers only with a healthy dialog, a
+  usable helper and `shell.auth_agent.enabled`. When another agent is
+  registered it stays out, publishes `other_agent` and retries when polkit
+  reports a change, and once a minute.
+
+There is no core fallback dialog, unlike the session lock. The fallback has no
+text to say who asks, and a password must not be typed into a box that cannot
+say. Without a working dialog the shell unregisters, and polkit tells the program
+that no agent is available.
+
+The shipped dialog is `@mesh/auth-prompt`, part of every shipped composition.
 
 ## 6. Scripting model
 

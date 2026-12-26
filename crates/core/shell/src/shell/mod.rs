@@ -85,6 +85,7 @@ pub(super) use mesh_core_frontend_runtime::locale::{
 };
 
 mod accessibility;
+mod auth_agent;
 mod backend;
 use mesh_core_frontend_runtime::component;
 #[cfg(test)]
@@ -126,6 +127,7 @@ use mesh_core_presentation::{
 };
 use mesh_core_render::{DebugOverlay, PixelBuffer};
 use runtime::EffectScheduler;
+use runtime::secret_input;
 use sounds::STARTUP_SOUND_WINDOW;
 use surface_layout::{
     PreparedThemeState, apply_font_family, default_surface_visibility, default_theme_state,
@@ -937,6 +939,11 @@ pub struct Shell {
     session_lock: session_lock::SessionLockAuthority,
     /// `(authority revision, backoff running)` last broadcast to components.
     session_lock_published: Option<(u64, bool)>,
+    /// Core authority for `mesh.auth-agent`.
+    auth_agent: auth_agent::AuthAgent,
+    auth_agent_host: auth_agent::AuthAgentHost,
+    /// Password lengths last written into protected surfaces' fields.
+    secret_lengths_shown: HashMap<SurfaceId, usize>,
     /// `shell:lock` clients waiting for the compositor to confirm the lock.
     pending_lock_acks: Vec<IpcLockResponseSender>,
     /// Kept after every lifecycle guard so the shared wake handle is released

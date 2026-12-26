@@ -641,6 +641,25 @@ fn the_output_preference_writes_the_profile_and_replaces_surfaces() {
 }
 
 #[test]
+fn the_authentication_agent_switch_writes_the_shared_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    fixture(dir.path(), serde_json::json!({}), serde_json::json!({}));
+    let mut shell = mounted_shell(owner_outputs());
+    assert!(shell.settings.auth_agent.enabled, "on by default");
+
+    let mut requests = shell
+        .apply_request(CoreRequest::SetAuthAgentEnabled { enabled: false })
+        .unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    assert!(!shell.settings.auth_agent.enabled);
+    let shared: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(dir.path().join("settings.json")).unwrap())
+            .unwrap();
+    assert_eq!(shared["shell"]["auth_agent"]["enabled"], false);
+}
+
+#[test]
 fn per_output_safe_areas_are_isolated_and_published_to_components_and_settings() {
     let dir = tempfile::tempdir().unwrap();
     let _settings = isolated_settings_file(dir.path());
