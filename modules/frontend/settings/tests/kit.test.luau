@@ -188,9 +188,9 @@ test("the window rules of a theme show as switches that write the user's own", f
     h.expect(terminals.checked).equals(true)
     h.expect(ui:text()).contains("90% opaque · Blur behind")
     h.expect(ui:find({ role = "switch", name = "org.gnome.Clocks" }).checked).equals(false)
-    terminals:click()
+    terminals:press(" ")
     h.advance(100)
-    ui:find({ role = "radio", name = "Never" }):click()
+    ui:find({ role = "radio", name = "Never" }):press("Enter")
     h.advance(100)
     local rules, bars = nil, nil
     for _, call in ui:calls("mesh.settings") do

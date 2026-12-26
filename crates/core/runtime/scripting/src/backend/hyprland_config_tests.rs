@@ -1055,31 +1055,41 @@ fn disabled_integration_leaves_hyprland_untouched_across_switches() {
 
 /// Every shipped theme mode resolves a complete window look, and the
 /// art-directed ones keep the shape they were designed with.
-/// A shipped theme over the themes it extends, as the shell composes it.
-fn composed_theme(root: &std::path::Path, theme: &str, mode: &str) -> mesh_core_theme::Theme {
+/// A shipped theme's pack laid over the packs it extends.
+fn inherited_pack(root: &std::path::Path, theme: &str, mode: &str) -> mesh_core_theme::Theme {
     let (module, id) = theme.split_once(':').unwrap();
-    let dir = root.join(module.trim_start_matches("@mesh/"));
-    let manifest: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(dir.join("module.json")).unwrap()).unwrap();
+    let (dir, manifest) = std::fs::read_dir(root)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find_map(|dir| {
+            let source = std::fs::read_to_string(dir.join("module.json")).ok()?;
+            let manifest: serde_json::Value = serde_json::from_str(&source).unwrap();
+            (manifest["name"] == module).then_some((dir, manifest))
+        })
+        .unwrap_or_else(|| panic!("{module} is not shipped"));
     let entry = manifest["mesh"]["contributes"]["themes"]
         .as_array()
         .unwrap()
         .iter()
         .find(|entry| entry["id"] == id)
         .unwrap();
-    let base = match entry["extends"].as_str() {
-        Some(parent) => composed_theme(root, parent, mode),
-        None => mesh_core_theme::default_theme(),
-    };
     let path = entry["modes"]
         .get(mode)
-        .or_else(|| entry["modes"].as_object().unwrap().values().next())
+        .or_else(|| entry["modes"].get(entry["default_mode"].as_str()?))
         .unwrap();
     let source = mesh_core_theme::ThemeSourceHandle::new(&dir, path.as_str().unwrap()).unwrap();
     let pack = mesh_core_theme::load_theme_from_source(&source, id, id).unwrap();
+    match entry["extends"].as_str() {
+        Some(parent) => inherited_pack(root, parent, mode).inherit(pack, theme, mode),
+        None => pack,
+    }
+}
+
+/// A shipped theme as the shell composes it, without module or user layers.
+fn composed_theme(root: &std::path::Path, theme: &str, mode: &str) -> mesh_core_theme::Theme {
     mesh_core_theme::Theme::compose_layers(
-        &base,
-        &pack,
+        &mesh_core_theme::default_theme(),
+        &inherited_pack(root, theme, mode),
         theme.to_owned(),
         mode,
         std::iter::empty::<mesh_core_theme::ThemeModuleLayer>(),
