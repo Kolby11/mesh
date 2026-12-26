@@ -523,6 +523,7 @@ of payoff.
       alone is 120–190 ms wall for 75–110 ms CPU, the rest futex waits on the
       helper-spawn and resource threads. Tree builds share one Luau realm, so
       they cannot move off the shell thread as they are (2026-12-16 log).
+- [ ] A surface's first paint resolves every node's style a second time to find animation diagnostics (`record_runtime_style_diagnostics_for_node`). Resolve only declarations that can produce one; a custom property can carry an animation token, so the filter must follow `var()`.
 - [ ] A profile switch loads the candidate graph on the shell thread, and its
       commit publishes theme and packages state and waits for the active-profile
       `fsync` there. Move them off it.
