@@ -835,10 +835,10 @@ impl FrontendSurfaceComponent {
     }
 
     pub(super) fn rove_focus_within_parent(
-        &mut self,
+        &self,
         tree: &WidgetNode,
         key: &str,
-        backward: bool,
+        step: mesh_core_interaction::RovingStep,
     ) -> Option<String> {
         let source = self.source_tag_for_key(tree, key)?;
         let item_tags: &[&str] = if source == "option" {
@@ -846,9 +846,9 @@ impl FrontendSurfaceComponent {
         } else if matches!(source, "menu-item" | "command-item" | "preference-row") {
             &["menu-item", "command-item", "preference-row"]
         } else {
-            return rove_aria_menu_focus(tree, key, backward);
+            return rove_aria_menu_focus(tree, key, step);
         };
-        sibling_source_key(tree, key, item_tags, backward)
+        sibling_source_key(tree, key, item_tags, step)
     }
 
     fn pointer_handler_hit<'t>(
@@ -2001,7 +2001,7 @@ fn sibling_source_key(
     tree: &WidgetNode,
     key: &str,
     source_tags: &[&str],
-    backward: bool,
+    step: mesh_core_interaction::RovingStep,
 ) -> Option<String> {
     let path = key_path(tree, key)?;
     let parent_key = path.iter().rev().nth(1)?;
@@ -2017,25 +2017,18 @@ fn sibling_source_key(
         })
         .filter_map(WidgetNode::mesh_key)
         .collect();
-    if candidates.is_empty() {
-        return None;
-    }
     let index = candidates.iter().position(|candidate| *candidate == key)?;
-    let next_index = if backward {
-        if index == 0 {
-            candidates.len() - 1
-        } else {
-            index - 1
-        }
-    } else {
-        (index + 1) % candidates.len()
-    };
+    let next_index = step.wrapped_index(index, candidates.len())?;
     candidates
         .get(next_index)
         .map(|candidate| (*candidate).to_owned())
 }
 
-fn rove_aria_menu_focus(tree: &WidgetNode, key: &str, backward: bool) -> Option<String> {
+fn rove_aria_menu_focus(
+    tree: &WidgetNode,
+    key: &str,
+    step: mesh_core_interaction::RovingStep,
+) -> Option<String> {
     let path = key_path(tree, key)?;
     let menu = path.iter().rev().skip(1).find_map(|candidate| {
         find_node_by_key(tree, candidate).filter(|node| {
@@ -2047,11 +2040,7 @@ fn rove_aria_menu_focus(tree: &WidgetNode, key: &str, backward: bool) -> Option<
     let mut candidates = Vec::new();
     collect_aria_menu_item_keys(tree, menu, &mut candidates);
     let index = candidates.iter().position(|candidate| *candidate == key)?;
-    let next_index = if backward {
-        index.checked_sub(1).unwrap_or(candidates.len() - 1)
-    } else {
-        (index + 1) % candidates.len()
-    };
+    let next_index = step.wrapped_index(index, candidates.len())?;
     candidates
         .get(next_index)
         .map(|candidate| (*candidate).to_owned())
@@ -2174,6 +2163,7 @@ pub(in crate::component) fn captured_release_key(
 #[cfg(test)]
 mod navigation_performance_tests {
     use super::{ancestor_source_target, key_path, rove_aria_menu_focus, sibling_source_key};
+    use mesh_core_interaction::RovingStep;
     use mesh_core_elements::Prop;
     use mesh_core_elements::WidgetNode;
 
@@ -2237,11 +2227,11 @@ mod navigation_performance_tests {
         assert_eq!(ancestor_key, "root/select");
         assert_eq!(ancestor_id, root.children[0].id);
         assert_eq!(
-            sibling_source_key(&root, "root/select/first", &["option"], false).as_deref(),
+            sibling_source_key(&root, "root/select/first", &["option"], RovingStep::Next).as_deref(),
             Some("root/select/second")
         );
         assert_eq!(
-            rove_aria_menu_focus(&root, "root/menu/first", false).as_deref(),
+            rove_aria_menu_focus(&root, "root/menu/first", RovingStep::Next).as_deref(),
             Some("root/menu/second")
         );
     }

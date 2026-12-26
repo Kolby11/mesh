@@ -19,12 +19,15 @@
         <button class="gm-apps" ref="glassLauncher" aria-haspopup="true" title={t("margin.apps")} aria-label={t("margin.apps")}>
             <box class="gm-anchor"><Sketch shape_kind={"loop"} span_x={54} span_y={50} seed_value={17} bleed={8} /></box>
             <icon class="gm-apps-glyph" name="applications-all" size="22" />
-            <Launcher side="left" />
+            <Launcher />
         </button>
         <text class="gm-hand gm-apps-label">{t("margin.apps_short")}</text>
 
         <column class="gm-time" title={date_label} aria-label={time.time .. ", " .. date_label}>
             <text class="gm-time-part">{time.hh .. ":" .. time.mm}</text>
+            {#if time.h12}
+                <text class="gm-period">{time.period}</text>
+            {/if}
             <box class="gm-time-rule" />
         </column>
 
@@ -44,7 +47,7 @@
                     <shape class="gm-wifi-strong" type="path" path-fill="none" view-box="0 0 40 30" d={speaker.waves} />
                 </box>
                 <text aria-hidden="true" class="gm-hand gm-doodle-label">{speaker.label}</text>
-                <AudioPopover side="left" blur_background="var(--sketch-card)" />
+                <AudioPopover blur_background="var(--sketch-card)" />
             </button>
 
             <column class="gm-doodle" title={battery.hint} aria-label={battery.hint}>
@@ -74,7 +77,7 @@
 
         <box class="gm-switcher">
             <ProfileSwitcher
-                side="right"
+                side="auto-end"
                 trigger_color="var(--sketch-graphite)"
                 trigger_hover="var(--sketch-smudge)"
                 menu_surface="var(--color-surface)"
@@ -355,6 +358,13 @@ end
         font-weight: 700;
         line-height: 1.05;
         color: var(--sketch-graphite);
+    }
+
+    .gm-period {
+        height: auto;
+        font-size: 15px;
+        font-weight: 700;
+        color: var(--sketch-graphite-soft);
     }
 
     .gm-time-rule {

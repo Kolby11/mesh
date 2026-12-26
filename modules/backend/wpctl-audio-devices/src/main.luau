@@ -1,6 +1,6 @@
 -- Audio devices and per-application streams through wpctl.
 
-state = { available = false, sinks = {}, sources = {}, streams = {} }
+state = { available = false, can_route = false, sinks = {}, sources = {}, streams = {} }
 
 local POLL_MS = 3000
 -- PipeWire Node/Metadata invalidations mark the lists dirty; the re-read runs
@@ -42,13 +42,23 @@ local function stream_volume(id)
     return math.floor(volume * 100 + 0.5), (result.stdout or ""):find("MUTED", 1, true) ~= nil
 end
 
+local function route_args(id, serial)
+    return { "-n", "default", "--", tostring(id), "target.object", serial, "Spa:Id" }
+end
+
+local function can_route()
+    return mesh.service.can_exec("wpctl", { "inspect", "1" })
+        and mesh.service.can_exec("pw-metadata", route_args(1, "-1"))
+end
+
 local function refresh()
     local result = mesh.exec("wpctl", { "status" })
     if not result.success then
-        state = { available = false, sinks = {}, sources = {}, streams = {} }
+        state = { available = false, can_route = false, sinks = {}, sources = {}, streams = {} }
         return
     end
     local sinks, sources, streams = {}, {}, {}
+    local sink_ids, targets = {}, {}
     local section, in_audio = nil, false
     -- A stream's ports are listed beneath it, indented further.
     local stream_indent = nil
@@ -66,12 +76,26 @@ local function refresh()
             elseif section == "sinks" or section == "sources" then
                 local node = parse_node(line)
                 if node then
-                    if section == "sinks" then sinks[#sinks + 1] = node else sources[#sources + 1] = node end
+                    if section == "sinks" then
+                        sinks[#sinks + 1] = node
+                        sink_ids[node.name] = sink_ids[node.name] == nil and node.id or false
+                    else
+                        sources[#sources + 1] = node
+                    end
                 end
             elseif section == "streams" and line:find("<.*:monitor_") then
                 -- A visualizer listening to an output, not an application
                 -- with sound of its own.
                 listener = true
+            elseif section == "streams" and #streams > 0 and line:match("^%s+%d+%.%s+output_") and line:find("%d") > stream_indent then
+                local stream = streams[#streams]
+                stream.playback = true
+                local label = line:match(">%s*(.-):[^:]+%s+%[")
+                if label then
+                    local id = sink_ids[label] or false
+                    if targets[stream.id] ~= nil and targets[stream.id] ~= id then id = false end
+                    targets[stream.id] = id
+                end
             elseif section == "streams" and not line:find("[<>]") then
                 local indent = line:find("%d")
                 stream_indent = stream_indent or indent
@@ -87,8 +111,9 @@ local function refresh()
     if listener then table.remove(streams) end
     for _, stream in streams do
         stream.volume, stream.muted = stream_volume(stream.id)
+        stream.output_id = targets[stream.id] or nil
     end
-    state = { available = true, sinks = sinks, sources = sources, streams = streams }
+    state = { available = true, can_route = can_route(), sinks = sinks, sources = sources, streams = streams }
 end
 
 local function subscribe()
@@ -163,6 +188,77 @@ end
 
 local function valid_id(id)
     return math.floor(tonumber(id) or -1) >= 0
+end
+
+local function by_id(nodes, id)
+    for _, node in ipairs(nodes) do
+        if node.id == id then return node end
+    end
+    return nil
+end
+
+-- PipeWire reuses graph IDs. Check the type and displayed identity at
+-- dispatch time and address the destination by its non-recycled serial.
+local function inspect(node, class)
+    if not node then return nil end
+    local result = mesh.exec("wpctl", { "inspect", tostring(node.id) })
+    if not result.success then return nil end
+    local fields = {}
+    for line in result.stdout:gmatch("[^\n]+") do
+        local key, value = line:match('^%s*%*?%s*([%w%.%-]+)%s*=%s*"(.*)"$')
+        if key then fields[key] = value end
+    end
+    if fields["media.class"] ~= class then return nil end
+    local pinned = fields["node.dont-move"]
+    if class == "Stream/Output/Audio" and (pinned == "true" or pinned == "1" or pinned == "yes") then return nil end
+    for _, key in ipairs({ "application.name", "node.description", "node.nick", "node.name", "media.name" }) do
+        if fields[key] == node.name then
+            return (fields["object.serial"] or ""):match("^%d+$")
+        end
+    end
+    return nil
+end
+
+function on_command_set_output(self)
+    if not state.can_route then return { ok = false, error = "not_permitted" } end
+    local payload = mesh.service.payload()
+    local ids = payload.stream_ids
+    if type(ids) ~= "table" or #ids == 0 or #ids > #state.streams then return { ok = false, error = "invalid_stream" } end
+    local expected = payload.sink_id
+    local target = "-1"
+    if expected == 0 then
+        for _, sink in ipairs(state.sinks) do
+            if sink.default then expected = sink.id; break end
+        end
+        if expected == 0 then return { ok = false, error = "invalid_sink" } end
+    else
+        target = inspect(by_id(state.sinks, expected), "Audio/Sink")
+        if not target then return { ok = false, error = "invalid_sink" } end
+    end
+    local seen, name = {}, nil
+    for _, id in ipairs(ids) do
+        local stream = by_id(state.streams, id)
+        if not stream or not stream.playback or seen[id] or (name and stream.name ~= name) then
+            return { ok = false, error = "invalid_stream" }
+        end
+        seen[id], name = true, stream.name
+    end
+    local moved = 0
+    for _, id in ipairs(ids) do
+        if not inspect(by_id(state.streams, id), "Stream/Output/Audio") then break end
+        local result = mesh.exec("pw-metadata", route_args(id, target))
+        if not result.success then break end
+        moved += 1
+    end
+    refresh()
+    if moved < #ids then return { ok = false, error = moved > 0 and "partial" or "route_failed" } end
+    for _, id in ipairs(ids) do
+        local stream = by_id(state.streams, id)
+        if not stream or stream.name ~= name or stream.output_id ~= expected then
+            return { ok = false, error = "unconfirmed" }
+        end
+    end
+    return { ok = true }
 end
 
 function on_command_set_default(self)

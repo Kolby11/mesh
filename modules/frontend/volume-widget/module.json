@@ -5,6 +5,7 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
+    "minRuntime": 5,
     "uses": {
       "modules": {
         "@mesh/audio-popover": ">=0.1.0",

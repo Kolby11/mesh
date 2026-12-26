@@ -185,6 +185,8 @@ pub struct KeyMods {
 #[derive(Debug, Clone)]
 pub enum DevWindowKeyEvent {
     Pressed(String, KeyMods),
+    /// Physical Wayland key press with the matching seat and serial.
+    PressedWithIdentity(String, KeyMods, crate::InputPressIdentity),
     /// Auto-repeat of a key that is still held.
     Repeated(String, KeyMods),
     Released(String),

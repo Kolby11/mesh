@@ -208,6 +208,13 @@ is fixed. A `left` or `right` layer surface
 sits in the top corner of its edge; `center: true` centers it vertically on
 that edge instead.
 
+Runtime revision 5 also supports `top-left`, `top-right`, `bottom-left` and
+`bottom-right` layer anchors. A corner is anchored to its two named edges at
+the measured surface size. It honors both corresponding margins and does
+not reserve an exclusive strip or span either dimension. `center` has no
+effect at a corner. An author using a corner declares `mesh.minRuntime` of
+at least 5.
+
 **Shipped — surface aliases.** `aliases` (both roles) lists well-known names
 such as `launcher`, `control-center`, `settings` or `bar`. The surface
 commands (`shell:show_surface:`, `hide_surface`, `toggle_surface`,
@@ -303,6 +310,13 @@ output is resolved): a read-only global the host republishes when placement,
 output geometry, or exclusive zones on that output change (`surface.output` is
 absent until one is resolved). Effects run again when it is republished to a
 component that has read the global; one that never has is not rendered for it.
+Starting with runtime revision 5, templates and scripts can also read
+`surface.edge` and `surface.orientation`. They follow the same resolved
+placement as the [styling context](04-styling.md#context-rules-context).
+A horizontal bar reads `top` or `bottom`, a vertical rail reads `left` or
+`right`. Corners publish `top` or `bottom` and `horizontal` so their content
+can open toward the screen centre. Windows and lock surfaces report `none` and `horizontal`. Moving a
+layer or promoting it to a window updates nested components too.
 Each entry in `mesh.settings` `outputs.connected`
 carries the same per-output `safe_area` and `work_area`; during a profile
 switch it keeps the previous insets until the outgoing surfaces have retired. `@mesh/monitor-identify`
@@ -1188,7 +1202,7 @@ and kind); the root file holds only what is genuinely the user's choice:
   current demand and its holders. Bundled opt-ins: `nmcli-network-details`,
   `timedatectl-time`, `proc-system`, `sysfs-hardware`, `device-info`,
   `wallpaper-directory`, `wpctl-audio-devices`, `hyprland-display`,
-  `hyprland-input`, `bluetoothctl-bluetooth`, `power-profiles-daemon`,
+  `hyprland-input`, `atspi-accessibility`, `bluetoothctl-bluetooth`, `power-profiles-daemon`,
   `hyprland-keybinds`, `cava-visualizer`, `ics-calendar`, `modern-insights` and `coinbase-quotes`. Display and input still restore
   stored preferences at startup without a consumer. The spectrum clears
   when its helper stops on falling demand. The language server provides
@@ -1284,12 +1298,17 @@ Rules:
   this a composition becomes the privileged layer replaceable modules exist to
   avoid.
 - A composition declares no `entry`, no `mesh.surface`, and no `mesh.implements`.
-- **A root may say what it is to the user.** `roots.<id>.role` is `dock`,
-  `panel`, `notifications` or `dashboard`; any other value is a manifest error.
-  A UI module states its default as `mesh.surface.shell_role` (`mesh.surface.role`
-  is the protocol role: layer, window or lock), and a profile root may override
-  it. `dock` is the bar, rail or dock the user thinks of as "the dock"; it is
-  the only role with a rule today. No role is ever inferred from geometry.
+- **A root may say what it is to the user.** `roots.<id>.role` accepts
+  `dock`, `panel`, `notifications`, `dashboard` and, since runtime revision 5,
+  `wallpaper`. Other values are manifest errors. A UI module declares a default
+  in `mesh.surface.shell_role`. A composition or profile can override it for
+  each root. The separate `mesh.surface.role` selects the protocol role.
+  A `dock` is the bar or rail that responds to the user's dock preference.
+  A `panel` is another edge bar. A `wallpaper` root paints the chosen
+  `mesh.theme.backdrop_image` on the desktop. Pickers and lock screens do
+  not declare this role. A module with several views can declare it on just
+  the desktop instance. The role grants no capabilities and does not change
+  the protocol layer. No role is inferred from geometry or a module ID.
 - **Placement order.** A root's anchor is the module's `mesh.surface`, then the
   composition's placement (`settings.<id>.surface`, then `roots.<id>.surface`),
   then the user's layout preferences
@@ -2052,6 +2071,15 @@ without the grant.
   dynamic signal sources use `dbus.subscribe:<bus>:*:<interface>` and require
   that exact `filter.interface`. Neither form permits another interface or bus;
   an unqualified `dbus.subscribe:<bus>:*` remains invalid.
+- **Shipped — Wayland idle inhibition.** Elevated `wayland.inhibit_idle`
+  lets a backend check `mesh.wayland_can_inhibit_idle()` and set one
+  idempotent request with `mesh.wayland_inhibit_idle(enabled)` from runtime
+  revision 5. Both return false without the grant or compositor protocol.
+  Only active provider generations contribute. The presentation backend
+  applies requests to mapped layer and toplevel surfaces, releasing them
+  during session lock and reacquiring them after unlock or remapping.
+  The compositor determines visibility and whether to defer idle actions.
+  See [idle inhibition](../modules/backend-events.md#idle-inhibition).
 - **Shipped — scoped processes.** Elevated `process.observe:<basename>`
   permits a backend to list matching same-user PIDs through `mesh.processes`
   and watch one for exit through `mesh.watch_process`. Basenames accept ASCII

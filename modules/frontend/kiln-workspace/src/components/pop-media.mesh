@@ -1,5 +1,5 @@
 <template>
-    <popover class="kiln-pop" open={media_open} anchor-ref="kilnMedia" anchor="top" gravity="top" offset-y="-14" open-on="hover" onopenchange={onMediaOpen} aria-label={t("media.label")}>
+    <popover class="kiln-pop" open={media_open} anchor-ref="kilnMedia" anchor={popup_placement.anchor} gravity={popup_placement.gravity} offset-x={popup_placement.x} offset-y={popup_placement.y} open-on="hover" onopenchange={onMediaOpen} aria-label={t("media.label")}>
         <column class="kiln-slab kiln-slab-ochre kiln-media-slab">
             <text class="kiln-slab-kicker">{t("studio.playing")}</text>
             <text class="kiln-slab-title kiln-ellipsis">{track_title}</text>
@@ -14,6 +14,11 @@
 </template>
 
 <script lang="luau">
+local placement = require("@mesh/overlay-kit/placement")
+popup_placement = computed(function()
+    return placement.popup(surface.edge, 14, nil, "top")
+end)
+
 local media = require("@mesh/media/model")
 media_open = false
 

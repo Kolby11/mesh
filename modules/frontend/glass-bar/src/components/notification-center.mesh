@@ -12,7 +12,7 @@
                         <column class="notice-card">
                             <row class="notice-header">
                                 <column class="notice-copy">
-                                    <text class="notice-muted" hidden={item.app_name == ""}>{item.app_name}</text>
+                                    <text class="notice-muted" hidden={item.app_name == ""}>{item.app_label}</text>
                                     <text class="notice-summary">{item.summary}</text>
                                     <text hidden={item.body == ""}>{item.body}</text>
                                 </column>
@@ -89,6 +89,7 @@ effect(function()
     local deadline = status.dnd_until
     resume_time = dnd and deadline > 0 and mesh.locale.format_time(deadline) or ""
     local history = notifications.list()
+    for _, item in history do item.app_label = notifications.app_label(item) end
     has_items = history[1] ~= nil
     items = matching(history, query)
 end)

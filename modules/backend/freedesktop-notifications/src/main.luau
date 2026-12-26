@@ -26,20 +26,37 @@ local EXPIRED, DISMISSED, CLOSED_BY_CALL = 1, 2, 3
 
 local SWEEP_MS = 500
 
-state = { available = false, notifications = {}, dnd = false, dnd_until = 0 }
+state = {
+    available = false, notifications = {}, dnd = false, dnd_until = 0,
+    group_by_app = false, banner_content = "show", lock_screen_content = "count", max_popups = 3,
+}
 
 local service = nil
 local next_id = 1
 -- id -> unix time in ms at which the popup hides; nil for no deadline.
 local popup_deadline = {}
 
-local function setting(name, fallback)
+local function settings()
     local ok, config = pcall(mesh.config)
-    local value = ok and type(config) == "table" and config[name]
-    if value == nil then
-        return fallback
+    if not ok or type(config) ~= "table" then
+        config = { banner_content = "hide", lock_screen_content = "hide" }
     end
-    return value
+    local banner, lock = config.banner_content, config.lock_screen_content
+    state.group_by_app = config.group_by_app == true
+    state.max_popups = math.max(1, math.floor(tonumber(config.max_popups) or 3))
+    state.banner_content = (banner == nil or banner == "show") and "show" or banner == "app" and "app" or "hide"
+    state.lock_screen_content = (lock == nil or lock == "count") and "count" or lock == "show" and "show" or "hide"
+    return config
+end
+
+-- A settings commit requests one poll even while periodic polling is off.
+local sweeping = nil
+local function schedule_sweep()
+    local pending = service ~= nil and (state.dnd_until > 0 or next(popup_deadline) ~= nil)
+    if pending ~= sweeping then
+        sweeping = pending
+        mesh.service.set_poll_interval(pending and SWEEP_MS or 0)
+    end
 end
 
 local function now_ms()
@@ -137,6 +154,7 @@ local function close(id, reason)
     end
     popup_deadline[id] = nil
     state.notifications = without(id)
+    schedule_sweep()
     if service then
         mesh.dbus_emit(service, "NotificationClosed", { id, reason })
     end
@@ -152,6 +170,7 @@ end
 
 local function notify(args)
     expire_snooze()
+    local config = settings()
     local app_name = bounded(plain(args[1]), MAX_SUMMARY)
     local replaces = plain(args[2]) or 0
     local app_icon = plain(args[3]) or ""
@@ -181,7 +200,7 @@ local function notify(args)
     end
 
     local muted_app = false
-    for muted in tostring(setting("muted_apps", "")):gmatch("[^,]+") do
+    for muted in tostring(config.muted_apps or ""):gmatch("[^,]+") do
         if muted:gsub("^%s+", ""):gsub("%s+$", "") == tostring(app_name) then muted_app = true; break end
     end
     local popup = not (state.dnd or muted_app) or urgency >= 2
@@ -203,7 +222,7 @@ local function notify(args)
     for _, existing in without(id) do
         list[#list + 1] = existing
     end
-    local limit = math.max(1, math.floor(tonumber(setting("history", 50)) or 50))
+    local limit = math.max(1, math.floor(tonumber(config.history) or 50))
     for index = #list, limit + 1, -1 do
         popup_deadline[list[index].id] = nil
         if service then
@@ -211,12 +230,11 @@ local function notify(args)
         end
         table.remove(list, index)
     end
-    local max_popups = math.max(1, math.floor(tonumber(setting("max_popups", 3)) or 3))
     local shown = 0
     for index, item in ipairs(list) do
         if item.popup then
             shown = shown + 1
-            if shown > max_popups then
+            if shown > state.max_popups then
                 local hidden = {}
                 for key, value in item do hidden[key] = value end
                 hidden.popup = false
@@ -227,15 +245,13 @@ local function notify(args)
     end
     state.notifications = list
 
-    if popup then
-        if timeout == 0 or (timeout < 0 and urgency >= 2) then
-            popup_deadline[id] = nil
-        else
-            local seconds = tonumber(setting("timeout_seconds", 6)) or 6
-            local ms = timeout > 0 and timeout or seconds * 1000
-            popup_deadline[id] = now_ms() + ms
-        end
+    popup_deadline[id] = nil
+    if popup and timeout ~= 0 and not (timeout < 0 and urgency >= 2) then
+        local seconds = tonumber(config.timeout_seconds) or 6
+        local ms = timeout > 0 and timeout or seconds * 1000
+        popup_deadline[id] = now_ms() + ms
     end
+    schedule_sweep()
     if not (fresh and popup) then return id end
     return id, {
         id = id,
@@ -279,19 +295,20 @@ local function handle_call(self, call)
 end
 
 function start(self)
+    local config = settings()
     service = mesh.dbus_serve("session", {
         name = SERVICE.name,
         path = SERVICE.path,
         interface = SERVICE.interface,
         methods = SERVICE.methods,
         signals = SERVICE.signals,
-        replace = setting("replace_daemon", false) == true,
+        replace = config.replace_daemon == true,
     })
+    schedule_sweep()
     if not service then
         mesh.log.warn("org.freedesktop.Notifications could not be served")
         return
     end
-    mesh.service.set_poll_interval(SWEEP_MS)
 end
 
 function on_stream_event(self, event)
@@ -310,11 +327,12 @@ function on_stream_event(self, event)
     elseif event.type == "exited" then
         service = nil
         state.available = false
-        mesh.service.set_poll_interval(0)
+        schedule_sweep()
     end
 end
 
 function on_poll(self)
+    settings()
     expire_snooze()
     local current = now_ms()
     for id, deadline in popup_deadline do
@@ -323,6 +341,7 @@ function on_poll(self)
             set_popup(id, false)
         end
     end
+    schedule_sweep()
 end
 
 function on_command_dismiss(self)
@@ -337,6 +356,7 @@ function on_command_hide_popup(self)
     local id = tonumber(mesh.service.payload().id) or 0
     popup_deadline[id] = nil
     set_popup(id, false)
+    schedule_sweep()
     return { ok = true }
 end
 
@@ -364,6 +384,7 @@ end
 function on_command_set_dnd(self)
     state.dnd = mesh.service.payload().enabled == true
     state.dnd_until = 0
+    schedule_sweep()
     return { ok = true }
 end
 
@@ -374,5 +395,6 @@ function on_command_snooze(self)
     end
     state.dnd_until = os.time() + minutes * 60
     state.dnd = true
+    schedule_sweep()
     return { ok = true }
 end

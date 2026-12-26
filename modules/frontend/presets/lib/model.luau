@@ -75,6 +75,27 @@ function presets.describe(detail)
     return layout, theme
 end
 
+-- A profile can have several roots on an edge. A single mark per role
+-- keeps small thumbnails legible and reflects the placed, possibly mirrored side.
+function presets.edges(detail)
+    local marks = {}
+    if type(detail) ~= "table" or type(detail.roots) ~= "table" then return marks end
+    local seen = {}
+    for _, root in ipairs(detail.roots) do
+        if type(root) == "table" and root.active ~= false and (root.role == "panel" or root.role == "dock") then
+            local edge = root.anchor
+            if edge == "top" or edge == "bottom" or edge == "left" or edge == "right" then
+                local id = root.role .. "-" .. edge
+                if not seen[id] then
+                    seen[id] = true
+                    table.insert(marks, { id = id, role = root.role, edge = edge })
+                end
+            end
+        end
+    end
+    return marks
+end
+
 function presets.summary(detail)
     local layout, theme = presets.describe(detail)
     return layout ~= "" and theme ~= "" and layout .. " · " .. theme or layout .. theme

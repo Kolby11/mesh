@@ -6,6 +6,14 @@
     "apiVersion": "0.1",
     "kind": "ui",
     "uses": {
+      "iconRequirements": {
+        "required": [
+          "application-x-executable",
+          "system-search",
+          "view-dual",
+          "view-grid"
+        ]
+      },
       "interfaces": {
         "mesh.apps": ">=1.0"
       },

@@ -6,6 +6,7 @@
 
 mod backend;
 mod handlers;
+mod idle_inhibit;
 mod keyboard_hold;
 mod outside_dismissal;
 mod popup;
@@ -88,6 +89,10 @@ use wayland_protocols::ext::background_effect::v1::client::{
 use wayland_protocols::wp::fractional_scale::v1::client::{
     wp_fractional_scale_manager_v1, wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
     wp_fractional_scale_v1, wp_fractional_scale_v1::WpFractionalScaleV1,
+};
+use wayland_protocols::wp::idle_inhibit::zv1::client::{
+    zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1,
+    zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1,
 };
 use wayland_protocols::wp::pointer_gestures::zv1::client::{
     zwp_pointer_gesture_hold_v1, zwp_pointer_gesture_hold_v1::ZwpPointerGestureHoldV1,

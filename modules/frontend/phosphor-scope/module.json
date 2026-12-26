@@ -7,6 +7,12 @@
     "kind": "ui",
     "entry": "src/main.mesh",
     "uses": {
+      "iconRequirements": {
+        "required": [
+          "media-skip-backward",
+          "media-skip-forward"
+        ]
+      },
       "modules": {
         "@mesh/workspaces": ">=0.1.0",
         "@mesh/media": ">=0.1.0",

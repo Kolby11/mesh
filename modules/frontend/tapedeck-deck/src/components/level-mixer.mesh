@@ -1,5 +1,5 @@
 <template>
-    <popover class="deck-notes-pop" open={mixer_open} anchor-ref="deckLevel" anchor="top" gravity="top" offset-y={-10} open-on="click" grab="click" aria-label={t("deck.mixer")}>
+    <popover class="deck-notes-pop" open={mixer_open} anchor-ref="deckLevel" anchor={popup_placement.anchor} gravity={popup_placement.gravity} offset-x={popup_placement.x} offset-y={popup_placement.y} open-on="click" grab="click" aria-label={t("deck.mixer")}>
         <column class="deck-notes deck-mixer">
             <text class="deck-notes-title" role="heading" aria-level="2">{t("deck.mixer_title")}</text>
             <scroll class="deck-notes-scroll">
@@ -10,6 +10,11 @@
 </template>
 
 <script lang="luau">
+local placement = require("@mesh/overlay-kit/placement")
+popup_placement = computed(function()
+    return placement.popup(surface.edge, 10, nil, "top")
+end)
+
 local VolumeMixer = require("@mesh/volume-mixer")
 
 mixer_open = false

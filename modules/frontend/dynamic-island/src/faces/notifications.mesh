@@ -22,12 +22,11 @@ unread = 0
 dnd = false
 
 effect(function()
-    local list = notifications.list()
-    unread = #list
-    dnd = notifications.status().dnd
-    local latest = list[1]
-    summary = latest and (latest.summary ~= "" and latest.summary or latest.app_name) or t("notifications.none")
-    body = latest and latest.body or t("notifications.caught_up")
+    local status = notifications.status()
+    unread, dnd = status.count, status.dnd
+    local latest = notifications.list({ preview = true, limit = 1 })[1]
+    summary = latest and (latest.summary ~= "" and latest.summary or notifications.app_label(latest, t("notifications.app"))) or t("notifications.none")
+    body = latest and (latest.redacted and t("notifications.hidden") or latest.body) or t("notifications.caught_up")
 end)
 
 function openList()

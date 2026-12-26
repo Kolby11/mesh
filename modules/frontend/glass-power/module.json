@@ -6,6 +6,11 @@
     "apiVersion": "0.1",
     "kind": "ui",
     "uses": {
+      "iconRequirements": {
+        "required": [
+          "system-suspend"
+        ]
+      },
       "interfaces": {
         "mesh.session": ">=1.0"
       },

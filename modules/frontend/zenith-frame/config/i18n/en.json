@@ -1,5 +1,5 @@
 {
-  "var.edge": "Frame part",
+  "var.strip": "Reserve a frame edge",
   "var.rail": "Left rail width",
   "var.thickness": "Frame thickness",
   "var.radius": "Inner corner radius"

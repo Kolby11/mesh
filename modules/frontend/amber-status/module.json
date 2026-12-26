@@ -39,6 +39,7 @@
       ]
     },
     "surface": {
+      "shell_role": "panel",
       "anchor": "top",
       "layer": "top",
       "keyboard_mode": "none",

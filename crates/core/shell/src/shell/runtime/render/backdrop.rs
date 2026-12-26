@@ -174,21 +174,29 @@ pub(super) fn predicted_origin(
     } else {
         surface.height as f32
     };
-    let zone: f32 = if surface.exclusive_zone < 0 {
-        0.0
+    let [top, right, bottom, left] = if surface.exclusive_zone < 0 {
+        [0.0; 4]
     } else {
         others
             .filter(|other| {
                 surface.active_output.is_some()
                     && other.active_output == surface.active_output
                     && other.visible
-                    && other.edge == surface.edge
                     && other.exclusive_zone > 0
                     && (layer_rank(other.layer) > layer_rank(surface.layer)
                         || (surface.exclusive_zone == 0 && other.layer == surface.layer))
             })
-            .map(|other| other.exclusive_zone as f32)
-            .sum()
+            .fold([0.0; 4], |mut zones, other| {
+                let index = match other.edge {
+                    Some(Edge::Top) => 0,
+                    Some(Edge::Right) => 1,
+                    Some(Edge::Bottom) => 2,
+                    Some(Edge::Left) => 3,
+                    _ => return zones,
+                };
+                zones[index] += other.exclusive_zone as f32;
+                zones
+            })
     };
     let (ml, mr, mt, mb) = (
         surface.margin_left as f32,
@@ -201,10 +209,14 @@ pub(super) fn predicted_origin(
     let span_x = if surface.width == 0 { ml } else { centered_x };
     let span_y = if surface.height == 0 { mt } else { centered_y };
     match surface.edge {
-        Some(Edge::Top) => (span_x, zone + mt),
-        Some(Edge::Bottom) => (span_x, out_h - zone - mb - h),
-        Some(Edge::Left) => (zone + ml, span_y),
-        Some(Edge::Right) => (out_w - zone - mr - w, span_y),
+        Some(Edge::Top) => (span_x, top + mt),
+        Some(Edge::Bottom) => (span_x, out_h - bottom - mb - h),
+        Some(Edge::Left) => (left + ml, span_y),
+        Some(Edge::Right) => (out_w - right - mr - w, span_y),
+        Some(Edge::TopLeft) => (left + ml, top + mt),
+        Some(Edge::TopRight) => (out_w - right - mr - w, top + mt),
+        Some(Edge::BottomLeft) => (left + ml, out_h - bottom - mb - h),
+        Some(Edge::BottomRight) => (out_w - right - mr - w, out_h - bottom - mb - h),
         None => (centered_x, centered_y),
     }
 }
@@ -240,6 +252,7 @@ impl Shell {
                 Edge::Bottom => surface.margin_bottom + pane.height,
                 Edge::Left => surface.margin_left + pane.width,
                 Edge::Right => surface.margin_right + pane.width,
+                Edge::TopLeft | Edge::TopRight | Edge::BottomLeft | Edge::BottomRight => return None,
             };
             if surface.exclusive_zone <= 0 || reserved > surface.exclusive_zone {
                 return None;
@@ -402,6 +415,29 @@ mod tests {
             }),
             (0.0, 0.0)
         );
+    }
+
+    #[test]
+    fn corner_origins_respect_both_margins_and_exclusive_strips() {
+        let dock = layer_surface(Edge::Bottom, Layer::Top, (0, 40), 40);
+        let rail = layer_surface(Edge::Left, Layer::Top, (56, 0), 56);
+        let mut cards = layer_surface(Edge::BottomLeft, Layer::Top, (300, 180), 0);
+        cards.margin_bottom = 7;
+        cards.margin_left = 11;
+        cards.margin_right = 14;
+        cards.margin_top = 9;
+        for (edge, expected) in [
+            (Edge::BottomLeft, (67.0, 493.0)),
+            (Edge::BottomRight, (966.0, 493.0)),
+            (Edge::TopLeft, (67.0, 9.0)),
+            (Edge::TopRight, (966.0, 9.0)),
+        ] {
+            cards.edge = Some(edge);
+            assert_eq!(
+                predicted_origin(cards, [dock, rail].into_iter(), (1280.0, 720.0)),
+                expected
+            );
+        }
     }
 
     #[test]

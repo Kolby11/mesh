@@ -59,6 +59,7 @@
           "entrypoint": "main"
         },
         "@mesh/meridian-ribbon#default": {
+          "role": "panel",
           "module": "@mesh/meridian-ribbon",
           "entrypoint": "main",
           "surface": {
@@ -116,6 +117,7 @@
         "@mesh/wallpaper-directory",
         "@mesh/hyprland-display",
         "@mesh/hyprland-input",
+        "@mesh/atspi-accessibility",
         "@mesh/power-profiles-daemon",
         "@mesh/timedatectl-time",
         "@mesh/xdg-default-apps",

@@ -1,0 +1,338 @@
+<template>
+    <column class="keyboard-layouts">
+        <WriteNotice message={failure} ondismiss={onDismiss} />
+        <SettingsGroup first={true} title={t('layouts.title')} description={group_detail}>
+            {#for row in configured key={row.id}}
+                <SettingsRow first={row.first} stacked={true} icon="input-keyboard" title={row.name} description={row.detail}>
+                    <button class="kit-button" disabled={saving or row.active} aria-label={row.use_label} onclick={onSelect(row.id)}>
+                        <text aria-hidden="true">{row.active and t("layouts.active") or t("layouts.use")}</text>
+                    </button>
+                    {#if editable and #configured > 1}
+                        <button class="order-button" disabled={saving or row.first} aria-label={row.up} title={row.up} onclick={onMove(row.id, -1)}>
+                            <icon name="go-up" size="16" aria-hidden="true" />
+                        </button>
+                        <button class="order-button" disabled={saving or row.last} aria-label={row.down} title={row.down} onclick={onMove(row.id, 1)}>
+                            <icon name="go-down" size="16" aria-hidden="true" />
+                        </button>
+                        <button class="kit-button" disabled={saving} aria-label={row.remove_label} aria-expanded={removing == row.id} onclick={onRemove(row.id)}>
+                            <text aria-hidden="true">{t('startup.remove')}</text>
+                        </button>
+                    {/if}
+                </SettingsRow>
+                {#if editable and removing == row.id}
+                    <SettingsRow stacked={true} icon="dialog-warning" title={row.confirm} description={t('layouts.password_warning')}>
+                        <button class="kit-button" onclick={onCancel} disabled={saving}><text>{t('library.cancel')}</text></button>
+                        <button class="kit-button kit-button-danger" onclick={onConfirmRemove(row.id)} disabled={saving}><text>{t('layouts.confirm')}</text></button>
+                    </SettingsRow>
+                {/if}
+            {/for}
+            {#if editable}
+                <SettingsRow command={true} title={t('layouts.add')} icon="list-add" description={#configured >= 4 and t("layouts.limit") or ""} disabled={saving or #configured >= 4} expanded={adding} onactivate={onAdd} />
+                {#if adding and #configured < 4}
+                    <SettingsRow stacked={true} icon="system-search" title={t('layouts.search')}>
+                        <input class="layout-search" ref="layoutSearch" value={query} oninput={onSearch} onkeydown={onSearchKey} aria-label={t('layouts.search')} placeholder={t('layouts.placeholder')} />
+                    </SettingsRow>
+                    {#for item in results key={item.id}}
+                        <SettingsRow title={item.name} description={item.detail}>
+                            <button class="kit-button" disabled={saving} aria-label={item.label} onclick={onChoose(item.id)}><text aria-hidden="true">{t('startup.add_action')}</text></button>
+                        </SettingsRow>
+                    {/for}
+                    {#if #results == 0}
+                        <SettingsRow title={t('layouts.no_matches')} />
+                    {:else if pages > 1}
+                        <SettingsRow stacked={true} title={page_label}>
+                            <button class="kit-button" onclick={onPrevious} disabled={page <= 1}><text>{t('library.previous')}</text></button>
+                            <button class="kit-button" onclick={onNext} disabled={page >= pages}><text>{t('library.next')}</text></button>
+                        </SettingsRow>
+                    {/if}
+                {/if}
+                <SettingsRow stacked={true} title={t('layouts.shortcut')} description={shortcut_detail}>
+                    <SettingsChoices choices={toggles} label={t('layouts.shortcut')} disabled={saving} onpick={onToggle} />
+                </SettingsRow>
+                {#if managed}
+                    <SettingsRow command={true} disabled={saving} title={t('layouts.reset')} description={t('layouts.reset.copy')} onactivate={onReset} />
+                {/if}
+            {:else if status ~= ""}
+                <SettingsRow first={#configured == 0} title={status} />
+                {#if retry}
+                    <SettingsRow command={true} title={t('layouts.retry')} onactivate={onReload} />
+                {/if}
+            {/if}
+        </SettingsGroup>
+    </column>
+</template>
+
+<script lang="luau">
+local SettingsChoices = require("@mesh/settings-kit/choices")
+local SettingsGroup = require("@mesh/settings-kit/group")
+local SettingsRow = require("@mesh/settings-kit/row")
+local WriteNotice = require("./write-notice.mesh")
+local outcome = require("@mesh/settings/outcome")
+local search = require("@mesh/settings/search")
+local t = import("mesh.i18n", "t")
+local present, input = pcall(require, "mesh.input@>=1.2")
+local TOGGLES = {
+    { "", "layouts.none" },
+    { "grp:alt_shift_toggle", "Alt+Shift" },
+    { "grp:ctrl_shift_toggle", "Ctrl+Shift" },
+    { "grp:win_space_toggle", "Super+Space" },
+    { "grp:ctrl_space_toggle", "Ctrl+Space" },
+}
+local STATUS = {
+    keyboard_unavailable = "layouts.unavailable",
+    custom_keymap = "layouts.custom",
+    device_override = "layouts.override",
+    catalog_unavailable = "layouts.catalog_unavailable",
+    invalid_layout = "layouts.invalid",
+    switch_failed = "layouts.switch_failed",
+    rollback_failed = "layouts.rollback_failed",
+    apply_failed = "layouts.apply_failed",
+}
+local PER_PAGE = 6
+local catalog, by_id = {}, {}
+local generation = 0
+local requested = false
+catalog_issue = ""
+loaded = false
+saving = false
+configured = {}
+group_detail = ""
+managed = false
+editable = false
+status = ""
+retry = false
+toggles = {}
+shortcut_detail = ""
+adding = false
+removing = ""
+query = ""
+results = {}
+page, pages = 1, 1
+page_label = ""
+failure = ""
+
+local function key(item)
+    return item.layout .. ":" .. item.variant
+end
+
+local function detail(item)
+    return string.upper(item.layout) .. (item.variant ~= "" and " · " .. item.variant or "")
+end
+
+local function sources()
+    local list = {}
+    for i, pair in ipairs(present and input.keyboard_sources or {}) do
+        list[i] = { layout = pair.layout, variant = pair.variant }
+    end
+    return list
+end
+
+local function position(list, id)
+    for i, item in ipairs(list) do
+        if key(item) == id then return i end
+    end
+end
+
+function onReload()
+    requested = true
+    loaded, catalog_issue = false, ""
+    generation += 1
+    local token = generation
+    task.spawn(function()
+        local ok, completion = pcall(function() return input.keyboard_layout_catalog():await() end)
+        if token ~= generation then return end
+        local result = ok and completion and completion.result
+        local list = result and result.layouts
+        catalog, by_id = {}, {}
+        if type(list) == "table" then
+            for _, item in ipairs(list) do
+                local id = key(item)
+                catalog[#catalog + 1] = {
+                    id = id, name = item.name, detail = detail(item),
+                    folded = search.fold(item.name .. " " .. item.layout .. " " .. item.variant),
+                }
+                by_id[id] = item
+            end
+        end
+        catalog_issue = #catalog > 0 and (result.issue or "") or "catalog_unavailable"
+        loaded = true
+    end)
+end
+
+effect(function()
+    local available = present and input.available == true
+    if available and not requested then
+        onReload()
+    elseif not available and requested then
+        generation += 1
+        requested, loaded = false, false
+    end
+end)
+
+effect(function()
+    local available = present and input.available == true
+    local list = available and sources() or {}
+    local issue = available and catalog_issue or "keyboard_unavailable"
+    if loaded and #list == 0 then issue = "keyboard_unavailable" end
+    editable = available and loaded and issue == ""
+    managed = available and input.keyboard_managed == true
+    group_detail = editable and t("layouts.copy") or ""
+    status = issue ~= "" and t(STATUS[issue] or "layouts.unavailable") or (loaded and "" or t("layouts.loading"))
+    retry = available and loaded and issue ~= ""
+    local rows = {}
+    for i, pair in ipairs(list) do
+        local id = key(pair)
+        local active = i == input.keyboard_index + 1
+        local name = by_id[id] and by_id[id].name or (active and input.keyboard_layout ~= "" and input.keyboard_layout) or detail(pair)
+        rows[i] = {
+            id = id, name = name, detail = detail(pair), active = active, first = i == 1, last = i == #list,
+            use_label = t(active and "layouts.active_named" or "layouts.use_named", { name = name }),
+            up = t("layouts.move_up", { name = name }), down = t("layouts.move_down", { name = name }),
+            remove_label = t("startup.remove_named", { name = name }), confirm = t("layouts.remove_question", { name = name }),
+        }
+    end
+    configured = rows
+    local current = available and input.keyboard_toggle or ""
+    local choices, matched = {}, false
+    for i, entry in ipairs(TOGGLES) do
+        local selected = entry[1] == current
+        choices[i] = { id = tostring(i), value = entry[1], label = i == 1 and t(entry[2]) or entry[2], active = selected }
+        if selected then matched = true end
+    end
+    if not matched then
+        choices[#choices + 1] = { id = "custom", value = current, label = t("layouts.custom_shortcut"), active = true, disabled = true }
+    end
+    toggles = choices
+    shortcut_detail = matched and t("layouts.shortcut.copy") or t("layouts.replace_shortcut", { shortcut = current })
+end)
+
+effect(function()
+    if not adding or not editable then results = {} return end
+    local list, count = {}, 0
+    local selected = {}
+    for _, row in ipairs(configured) do selected[row.id] = true end
+    local needle = search.fold(query)
+    local start = (page - 1) * PER_PAGE
+    for _, item in ipairs(catalog) do
+        if not selected[item.id] and string.find(item.folded, needle, 1, true) then
+            count += 1
+            if count > start and #list < PER_PAGE then
+                list[#list + 1] = {
+                    id = item.id, name = item.name, detail = item.detail,
+                    label = t("startup.add_named", { name = item.name }),
+                }
+            end
+        end
+    end
+    pages = math.max(1, math.ceil(count / PER_PAGE))
+    page_label = t("layouts.page", { page = page, total = pages })
+    results = list
+end)
+
+local function save(send)
+    if saving then return end
+    saving, failure = true, ""
+    task.spawn(function()
+        local ok, reply = pcall(function() return send():await() end)
+        if not ok or outcome.failed(reply) then
+            local result = ok and reply and reply.result
+            local code = type(result) == "table" and result.error
+            failure = t(STATUS[code] or "pref.write_failed")
+        else
+            adding, removing = false, ""
+        end
+        saving = false
+    end)
+end
+
+function onDismiss() failure = "" end
+function onSelect(id)
+    local index = position(sources(), id)
+    if index then save(function() return input.select_keyboard_layout(index - 1) end) end
+end
+function onMove(id, direction)
+    local list = sources()
+    local index = position(list, id)
+    if not editable or not index or not list[index + direction] then return end
+    list[index], list[index + direction] = list[index + direction], list[index]
+    save(function() return input.set_keyboard_layouts(list) end)
+end
+function onRemove(id) removing, adding = removing == id and "" or id, false end
+function onCancel() removing = "" end
+function onConfirmRemove(id)
+    local list = sources()
+    local index = position(list, id)
+    if not editable or removing ~= id or #list <= 1 or not index then return end
+    table.remove(list, index)
+    save(function() return input.set_keyboard_layouts(list) end)
+end
+function onAdd()
+    adding, removing, query, page = not adding, "", "", 1
+    if adding then
+        task.delay(0, function()
+            if refs.layoutSearch and refs.layoutSearch.present then refs.layoutSearch:focus() end
+        end)
+    end
+end
+function onSearch(value) query, page = value or "", 1 end
+function onSearchKey(event)
+    if event.key == "Escape" then adding = false end
+end
+function onPrevious() page = math.max(1, page - 1) end
+function onNext() page = math.min(pages, page + 1) end
+function onChoose(id)
+    local list, item = sources(), by_id[id]
+    if not editable or not item or #list >= 4 or position(list, id) then return end
+    list[#list + 1] = { layout = item.layout, variant = item.variant }
+    save(function() return input.set_keyboard_layouts(list) end)
+end
+function onToggle(value)
+    if editable and value ~= input.keyboard_toggle then save(function() return input.set_keyboard_toggle(value) end) end
+end
+function onReset()
+    if editable and managed then save(function() return input.reset_keyboard_layouts() end) end
+end
+</script>
+
+<style>
+    .keyboard-layouts { width: 100%; height: auto; flex-shrink: 0; }
+    .layout-search {
+        width: 100%;
+        min-height: 34px;
+        padding: 6px 12px;
+        border-radius: var(--glass-radius-control);
+        border-width: 1px;
+        border-style: solid;
+        border-color: var(--glass-settings-rim);
+        background: var(--glass-settings-inset);
+        color: var(--glass-settings-text);
+    }
+    .kit-button {
+        min-height: 32px;
+        align-items: center;
+        justify-content: center;
+        padding: 4px 12px;
+        border-radius: var(--glass-radius-control);
+        border-width: var(--glass-border-width);
+        border-style: solid;
+        border-color: var(--glass-control-rim);
+        background: var(--glass-settings-step-fill);
+        color: var(--glass-settings-text);
+        font-size: var(--typography-size-sm);
+        font-weight: 600;
+    }
+    .order-button {
+        width: 32px;
+        height: 32px;
+        padding: 0;
+        align-items: center;
+        justify-content: center;
+        border-width: 0;
+        border-radius: var(--glass-radius-control);
+        background: var(--glass-settings-step-fill);
+        color: var(--glass-settings-text);
+    }
+    .kit-button:hover, .order-button:hover { background: var(--glass-settings-step-hover); }
+    .kit-button:disabled, .order-button:disabled { opacity: 0.55; }
+    .kit-button-danger { color: var(--color-error); }
+</style>

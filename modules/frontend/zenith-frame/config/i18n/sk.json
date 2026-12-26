@@ -1,5 +1,5 @@
 {
-  "var.edge": "Časť rámu",
+  "var.strip": "Vyhradiť okraj rámu",
   "var.rail": "Šírka ľavého panela",
   "var.thickness": "Hrúbka rámu",
   "var.radius": "Polomer vnútorných rohov"

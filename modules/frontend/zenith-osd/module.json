@@ -7,6 +7,11 @@
     "kind": "ui",
     "entry": "src/main.mesh",
     "uses": {
+      "iconRequirements": {
+        "required": [
+          "display-brightness-high"
+        ]
+      },
       "optionalInterfaces": {
         "mesh.audio": ">=1.0",
         "mesh.brightness": ">=1.0"

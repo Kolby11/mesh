@@ -120,6 +120,10 @@ pub fn compute_safe_area_insets(
             SurfacePolicyEdge::Right => right = right.saturating_add(zone),
             SurfacePolicyEdge::Bottom => bottom = bottom.saturating_add(zone),
             SurfacePolicyEdge::Left => left = left.saturating_add(zone),
+            SurfacePolicyEdge::TopLeft
+            | SurfacePolicyEdge::TopRight
+            | SurfacePolicyEdge::BottomLeft
+            | SurfacePolicyEdge::BottomRight => {}
         }
     }
 
@@ -262,8 +266,8 @@ pub fn edge_output(
     primary: usize,
 ) -> Option<usize> {
     let extent = |output: &OutputGeometry| match edge {
-        SurfacePolicyEdge::Top => -output.top(),
-        SurfacePolicyEdge::Bottom => output.bottom(),
+        SurfacePolicyEdge::Top | SurfacePolicyEdge::TopLeft | SurfacePolicyEdge::TopRight => -output.top(),
+        SurfacePolicyEdge::Bottom | SurfacePolicyEdge::BottomLeft | SurfacePolicyEdge::BottomRight => output.bottom(),
         SurfacePolicyEdge::Left => -output.left(),
         SurfacePolicyEdge::Right => output.right(),
     };

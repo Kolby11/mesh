@@ -138,6 +138,72 @@ test("list normalizes fields, separates default action, and supports popup_only"
     h.expect(popups[1].actions).count(1)
 end)
 
+test("groups are stable, include all actions, and never merge unnamed senders", function(h)
+    local svc = { available = true, group_by_app = true, notifications = {
+        { id = 6, app_name = "Mail", popup = true },
+        { id = 5, app_name = "Chat", popup = true },
+        { id = 4, app_name = " mail ", actions = { { key = "read", label = "Read" } } },
+        { id = 3, app_name = "" },
+        { id = 2, app_name = "Calendar" },
+        { id = 1, app_name = "  " },
+    } }
+    local notifications = load_with(svc)
+    local grouped = notifications.list()
+    local ids = {}
+    for i, item in grouped do ids[i] = item.id end
+    h.expect(ids).equals({6, 4, 5, 3, 2, 1})
+    h.expect(grouped[1].group_count).equals(2)
+    h.expect(grouped[2].group_index).equals(2)
+    h.expect(grouped[2].actions[1].key).equals("read")
+    h.expect(grouped[4].group_count).equals(nil)
+    h.expect(notifications.list({ limit = 2 })[2].id).equals(4)
+    h.expect(notifications.list({ popup_only = true })[1].group_count).equals(nil)
+    h.expect(notifications.status().count).equals(6)
+    svc.group_by_app = false
+    h.expect(notifications.list()[2].id).equals(5)
+end)
+
+test("banner privacy strips every content channel without mutating the inbox", function(h)
+    local svc = { available = true, banner_content = "app", notifications = {
+        { id = 7, app_name = "Mail", app_icon = "/sender.png", image = "/secret.png", image_data = "private",
+          summary = "Subject", body = "Secret", urgency = 2, popup = true, time = 123,
+          actions = { { key = "default" }, { key = "respond", label = "Reply to sender" } } }
+    } }
+    local notifications = load_with(svc)
+    local preview = notifications.list({ popup_only = true })[1]
+    h.expect(preview).equals({
+        id = 7, app_name = "Mail", app_icon = "", icon_path = "", icon_name = "notifications",
+        image = "", picture = "", summary = "", body = "", urgency = 1, critical = false,
+        popup = true, time = 123, actions = {}, has_actions = false, redacted = true,
+    })
+    svc.banner_content = "hide"
+    h.expect(notifications.list({ preview = true })[1].app_name).equals("")
+    svc.banner_content = "unknown"
+    h.expect(notifications.list({ popup_only = true })[1].app_name).equals("")
+    local inbox = notifications.list()[1]
+    h.expect(inbox.body).equals("Secret")
+    h.expect(inbox.actions[1].label).equals("Reply to sender")
+    svc.banner_content = "show"
+    h.expect(notifications.list({ popup_only = true })[1].picture).equals("private")
+end)
+
+test("only explicit lock opt-in reveals a single bounded title", function(h)
+    local svc = { available = true, notifications = {
+        { id = 2, summary = "Hi\n\226\128\174there", body = "Secret", app_name = "Mail" },
+        { id = 1, summary = "Older", body = "Older secret" },
+    } }
+    local notifications = load_with(svc)
+    h.expect(notifications.lock_preview()).equals({ count = 2, title = "" })
+    svc.lock_screen_content = "show"
+    h.expect(notifications.lock_preview()).equals({ count = 2, title = "Hi there" })
+    svc.notifications[1].summary = string.rep("š", 200)
+    h.expect(notifications.lock_preview().title).equals(string.rep("š", 96) .. "…")
+    svc.lock_screen_content = "unrecognized"
+    h.expect(notifications.lock_preview()).equals({ count = 0, title = "" })
+    svc.lock_screen_content = "hide"
+    h.expect(notifications.lock_preview()).equals({ count = 0, title = "" })
+end)
+
 test("on_popup_shown subscribes safely and forwards normalized events", function(h)
     local listener = nil
     local unsubscribed = false

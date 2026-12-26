@@ -1,5 +1,5 @@
 <template>
-    <popover class="island-popup" open={open} anchor-ref="musicIsland" open-on="click" grab="click" anchor="bottom" gravity="bottom" offset-y="5" aria-label={t("music.open")}>
+    <popover class="island-popup" open={open} anchor-ref="musicIsland" open-on="click" grab="click" anchor={popup_placement.anchor} gravity={popup_placement.gravity} offset-x={popup_placement.x} offset-y={popup_placement.y} aria-label={t("music.open")}>
         <column class="island-panel">
             <row class="track-row">
                 <box class="cover">
@@ -33,6 +33,11 @@
 </template>
 
 <script lang="luau">
+local placement = require("@mesh/overlay-kit/placement")
+popup_placement = computed(function()
+    return placement.popup(surface.edge, 5)
+end)
+
 local media = require("@mesh/media/model")
 
 open = false

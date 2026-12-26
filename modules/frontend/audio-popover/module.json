@@ -5,8 +5,15 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
+    "minRuntime": 5,
     "uses": {
+      "iconRequirements": {
+        "required": [
+          "go-next"
+        ]
+      },
       "modules": {
+        "@mesh/overlay-kit": ">=0.1.0",
         "@mesh/audio": ">=0.1.0",
         "@mesh/volume-mixer": ">=0.1.0"
       },

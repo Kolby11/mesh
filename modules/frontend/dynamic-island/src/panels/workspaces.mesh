@@ -355,7 +355,7 @@ end
     }
 
     .ws-win:hover { border-color: var(--island-accent); background: color-mix(in srgb, var(--island-text) 22%, var(--island-fill)); }
-    .ws-win.ws-win-floating { box-shadow: 0 2px 6px #00000066; }
+    .ws-win.ws-win-floating { box-shadow: 0 2px 6px color-mix(in srgb, var(--color-shadow) 40%, transparent); }
     .ws-win-icon { width: 24px; height: 24px; flex-shrink: 0; color: inherit; }
     .ws-win-icon-small { width: 14px; height: 14px; }
     .ws-win-title { height: auto; max-width: 100%; padding: 0 4px; font-size: 10px; white-space: nowrap; text-overflow: ellipsis; color: var(--island-text-muted); }

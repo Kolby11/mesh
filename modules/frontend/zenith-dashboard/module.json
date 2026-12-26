@@ -7,6 +7,17 @@
     "kind": "ui",
     "entry": "src/main.mesh",
     "uses": {
+      "iconRequirements": {
+        "required": [
+          "audio-x-generic",
+          "avatar-default",
+          "go-up",
+          "media-skip-backward",
+          "media-skip-forward",
+          "utilities-system-monitor",
+          "view-dashboard"
+        ]
+      },
       "modules": {
         "@mesh/media": ">=0.1.0",
         "@mesh/clock": ">=0.1.0",

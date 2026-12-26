@@ -224,7 +224,7 @@ HOLES = [[
         height: 14px;
         border-radius: 9999px;
         background: var(--peg-metal);
-        box-shadow: 1px 3px 3px rgba(40, 20, 0, 0.45);
+        box-shadow: 1px 3px 3px var(--peg-board-shadow);
     }
 
     .peg-tape {
@@ -233,7 +233,7 @@ HOLES = [[
         border-left-width: 2px;
         border-right-width: 2px;
         border-color: var(--peg-tape-edge);
-        box-shadow: 0 1px 2px rgba(60, 40, 10, 0.25);
+        box-shadow: 0 1px 2px var(--peg-label-shadow);
         opacity: 0.94;
     }
 

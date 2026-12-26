@@ -23,25 +23,7 @@ fn mount_help() -> FrontendSurfaceComponent {
         },
     );
     let mut interfaces = InterfaceCatalog::default();
-    interfaces.register_contract(
-        mesh_core_service::contract::parse_interface_contract(
-            "mesh.keybinds",
-            "1.0",
-            &serde_json::json!({
-                "state": { "entries": "any", "revision": "string" },
-                "methods": { "remap": "(surface: string, action: string, key: string)" }
-            }),
-        )
-        .unwrap(),
-    );
-    interfaces.register_provider(mesh_core_service::InterfaceProvider {
-        interface: "mesh.keybinds".into(),
-        version: Some("1.0".into()),
-        base_module: None,
-        provider_module: "@mesh/shell".into(),
-        backend_name: "Shell Keybinds".into(),
-        priority: 200,
-    });
+    crate::component::testing::register_core_interface(&mut interfaces, "mesh.keybinds");
     let mut locale = mesh_core_locale::LocaleEngine::new("en");
     let catalog: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(dir.join("config/i18n/en.json")).unwrap(),
@@ -146,4 +128,41 @@ fn help_search_filters_rows_by_name_and_key() {
     let text = paint(&mut component).join("\n");
     assert!(text.contains("Open dashboard"), "{text}");
     assert!(!text.contains("Find an app"), "{text}");
+}
+
+#[test]
+fn keybind_help_recorder_owns_the_chord_only_while_active_and_reports_shell_conflicts() {
+    let mut component = mount_help();
+    let mut target = entry("@mesh/bar", "mute", "Mute", "q", "surface", true);
+    target["source"] = serde_json::json!("user_override");
+    component.handle_service_event(&ServiceEvent::Updated {
+        service: "mesh.keybinds".into(),
+        source_module: "@mesh/shell".into(),
+        payload: serde_json::json!({
+            "revision": "1",
+            "entries": [target, entry("shell", "help", "Open key help", "F1", "shell", false)],
+        }),
+    }).unwrap();
+    let text = paint(&mut component);
+    assert!(text.iter().any(|label| label == "Reset"), "{text:?}");
+    let row = first_node_with_class_token(component.last_tree.as_ref().unwrap(), "row")
+        .unwrap().mesh_key().unwrap().to_string();
+    component.focused_key = Some(row.clone());
+    assert!(!component.recording_shortcut());
+    component.apply_keyed_element_action(&row, "click", serde_json::json!({})).unwrap().unwrap();
+    paint(&mut component);
+    assert!(component.recording_shortcut());
+    let press = |component: &mut FrontendSurfaceComponent, key: &str| {
+        component.handle_input(&default_theme(), 900, 700, ComponentInput::KeyPressed {
+            key: key.to_owned(),
+            modifiers: KeyModifiers::default(),
+        }).unwrap();
+    };
+    press(&mut component, "F1");
+    let text = paint(&mut component).join("\n");
+    assert!(text.contains("Open key help already uses this shortcut."), "{text}");
+    assert!(component.recording_shortcut());
+    press(&mut component, "Escape");
+    paint(&mut component);
+    assert!(!component.recording_shortcut());
 }

@@ -773,14 +773,17 @@ impl WidgetNode {
         }
     }
 
-    /// Resolve the authored trigger reference of an inline or lowered popover.
-    pub fn popover_anchor_reference(&self) -> Option<&str> {
-        let source = self
-            .attributes
+    /// Whether this node is an inline or lowered popover.
+    pub fn is_popover(&self) -> bool {
+        self.attributes
             .get(Prop::DataMeshElement)
             .map(String::as_str)
-            .unwrap_or(self.tag.as_str());
-        if source != "popover" {
+            .unwrap_or(self.tag.as_str()) == "popover"
+    }
+
+    /// Resolve the authored trigger reference of an inline or lowered popover.
+    pub fn popover_anchor_reference(&self) -> Option<&str> {
+        if !self.is_popover() {
             return None;
         }
         [

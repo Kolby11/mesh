@@ -82,6 +82,8 @@ impl WaylandSurfaceBackend {
             presentation_clock: None,
             presentation_samples: std::collections::VecDeque::new(),
             idle_notifier,
+            idle_inhibit_manager: globals.bind(&qh, 1..=1, ()).ok(),
+            idle_inhibition_enabled: false,
             idle_notifications: HashMap::new(),
             reported_session_idle: false,
             fractional_scale_manager,

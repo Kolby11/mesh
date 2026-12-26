@@ -55,7 +55,7 @@
                 <row class="folio-story">
                     <column class="folio-quote-block">
                         <text class="folio-quote-mark" aria-hidden="true">“</text>
-                        <text class="folio-quote">{quote_text}</text>
+                        <text class="folio-quote" class:folio-track={media_present} title={quote_text}>{quote_text}</text>
                         <text class="folio-attribution">{quote_attribution}</text>
                     </column>
                     {#if art_present}
@@ -286,7 +286,7 @@ local function tick()
     local time = clock_model.parts()
     clock_label = time.time
     weekday_label = time.weekday_name
-    date_label = time.dd .. " " .. time.month_name .. " " .. tostring(time.year)
+    date_label = mesh.locale.format_date(time.now, "long")
     edition_label = time.hour24 < 12 and t("masthead.morning") or time.hour24 < 18 and t("masthead.afternoon") or t("masthead.late")
     issue_label = t("issue.number", { volume = roman(time.year - 2000), number = tostring(time.yearday) })
     issue_number = tostring(time.yearday)
@@ -502,6 +502,12 @@ end
         font-size: 60px;
         line-height: 1.2;
         color: var(--folio-ink);
+    }
+
+    .folio-track {
+        white-space: normal;
+        text-overflow: ellipsis;
+        line-clamp: 3;
     }
 
     .folio-attribution {

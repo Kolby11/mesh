@@ -6,7 +6,7 @@
                     <box class="kiln-pot-rim kiln-rim-cobalt" />
                     <box class="kiln-pot-body kiln-body-cobalt"><icon class="kiln-pot-glyph" name="applications-all" size="26" /></box>
                     <box class="kiln-pot-foot" />
-                    <Launcher side="top" />
+                    <Launcher />
                 </button>
                 <row class="kiln-name" aria-hidden="true"><text class="kiln-name-text">{t("name.apps")}</text></row>
             </box>
@@ -84,7 +84,7 @@
                 <column class="kiln-pot kiln-pot-still">
                     <box class="kiln-pot-rim kiln-rim-tenmoku" />
                     <box class="kiln-pot-body kiln-body-tenmoku kiln-switch">
-                        <ProfileSwitcher side="bottom" tab_index="24" trigger_color="var(--kiln-glaze-ochre)" trigger_hover="transparent" />
+                        <ProfileSwitcher side="auto-end" tab_index="24" trigger_color="var(--kiln-glaze-ochre)" trigger_hover="transparent" />
                     </box>
                     <box class="kiln-pot-foot" />
                 </column>

@@ -4,9 +4,24 @@
   "description": "A desktop inspired by late-2000s computers: a translucent glass taskbar with a round start button, large buttons for pinned and running applications and a notification area with a two-line clock; a glass start menu with application search, a user tile, system links and power buttons; and an aurora desktop with clock and system gadgets.",
   "mesh": {
     "apiVersion": "0.1",
+    "minRuntime": 5,
     "kind": "ui",
     "entry": "src/main.mesh",
     "uses": {
+      "iconRequirements": {
+        "required": [
+          "application-x-executable",
+          "go-next",
+          "go-previous",
+          "lock",
+          "notifications",
+          "object-select",
+          "settings",
+          "system-reboot",
+          "system-shutdown",
+          "system-suspend"
+        ]
+      },
       "modules": {
         "@mesh/presets": ">=0.1.0",
         "@mesh/workspaces": ">=0.1.0",
@@ -15,6 +30,8 @@
         "@mesh/audio": ">=0.1.0",
         "@mesh/system": ">=0.1.0",
         "@mesh/notifications": ">=0.1.0",
+        "@mesh/dnd-widget": ">=0.1.0",
+        "@mesh/overlay-kit": ">=0.1.0",
         "@mesh/profile-switcher": ">=0.1.0"
       },
       "optionalInterfaces": {
@@ -62,6 +79,26 @@
     },
     "theme": {
       "tokens": {
+        "frost.meadow.bar": "linear-gradient(to bottom,#8bcfff,#3686e3 42%,#1755bc 51%,#247bef)",
+        "frost.meadow.border": "#b6e8ff",
+        "frost.meadow.orb": "radial-gradient(circle at 50% 25%,#ebffbb,#7ac328 48%,#226b18)",
+        "frost.aurora.bar": "linear-gradient(to bottom,#59616bc9,#373d41ee 48%,#111519ee 51%,#232930ec)",
+        "frost.aurora.border": "#a6c1ca",
+        "frost.aurora.orb": "radial-gradient(circle at 50% 22%,#b4efff,#208ac6 40%,#11376e 64%,#67dcff)",
+        "frost.calendar.dial": "radial-gradient(circle at 50% 35%, #ffffff, #e3ebf1)",
+        "frost.calendar.mark": "#4b5a66",
+        "frost.clock.hand": "#1d232c",
+        "frost.meadow.sky": "#245edb",
+        "frost.meadow.gadget": "linear-gradient(to bottom,#e8fbff8c,#38a2ff74 49%,#0765b7a3 51%,#126abb70)",
+        "frost.aurora.sky": "linear-gradient(112deg,#014949,#00b09e 45%,#087fac 83%,#062c60)",
+        "frost.aurora.glow": "radial-gradient(ellipse at 9% 105%,#ffff98,#bdda24 16%,#24c76788 32%,#00adad00 54%)",
+        "frost.aurora.flare": "linear-gradient(to right,#a7ff5380,#fbffbdab,#a8ffed91,#40dafa20)",
+        "frost.aurora.gadget": "#101927be",
+        "frost.clock.rim": "#25313d",
+        "frost.clock.dial": "radial-gradient(circle at 55% 40%,#fff,#fff9e4,#958d7a)",
+        "frost.clock.shadow": "#00253798",
+        "frost.clock.mark": "#242328",
+        "frost.clock.hub": "#b34332",
         "frost.bar": "linear-gradient(to bottom, #9fc4e3d9 0%, #3d6f9ed9 6%, #1f4a78d9 48%, #123459e0 52%, #1a416be0 100%)",
         "frost.bar.edge": "#ffffff59",
         "frost.ink": "#ffffff",

@@ -226,7 +226,7 @@ end
         border-width: 1px;
         border-color: var(--moon-panel-rim);
         background: var(--moon-panel);
-        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6), 0 0 40px rgba(216, 204, 166, 0.05);
+        box-shadow: 0 24px 60px var(--moon-panel-shadow), 0 0 40px var(--moon-panel-glow);
         color: var(--moon-ink);
         font-family: "TeX Gyre Pagella";
     }
@@ -266,7 +266,7 @@ end
     .night-quiet:hover { background: var(--moon-well); color: var(--moon-ink); }
 
     .night-quiet-on {
-        background: rgba(216, 204, 166, 0.12);
+        background: var(--moon-selection);
         border-color: var(--moon-light-soft);
         color: var(--moon-light);
     }
@@ -357,7 +357,7 @@ end
     .night-level-glyph { width: 16px; height: 16px; color: inherit; }
 
     .night-slider { flex-grow: 1; height: 28px; padding: 6px 0; }
-    .night-slider::track { height: 4px; border-radius: 9999px; background-color: rgba(255, 255, 255, 0.08); }
+    .night-slider::track { height: 4px; border-radius: 9999px; background-color: var(--moon-track); }
     .night-slider::fill { border-radius: 9999px; background-color: var(--moon-light-soft); }
 
     .night-slider::thumb {

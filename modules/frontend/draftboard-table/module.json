@@ -7,6 +7,14 @@
     "kind": "ui",
     "entry": "src/main.mesh",
     "uses": {
+      "iconRequirements": {
+        "required": [
+          "media-skip-backward",
+          "media-skip-forward",
+          "settings",
+          "window-close"
+        ]
+      },
       "interfaces": {
         "mesh.wm": ">=1.2",
         "mesh.network": ">=1.0",

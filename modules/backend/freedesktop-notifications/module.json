@@ -10,14 +10,14 @@
         "dbus.own:session:org.freedesktop.Notifications"
       ],
       "modules": {
-        "@mesh/notifications-interface": "^1.4.0"
+        "@mesh/notifications-interface": "^1.5.0"
       }
     },
     "entry": "src/main.luau",
     "implements": [
       {
         "interface": "mesh.notifications",
-        "version": "1.4",
+        "version": "1.5",
         "provider": "freedesktop",
         "label": "Desktop notifications (D-Bus)",
         "priority": 100
@@ -27,6 +27,23 @@
       "settings": {
         "namespace": "@mesh/freedesktop-notifications",
         "schema": {
+          "group_by_app": {
+            "type": "boolean",
+            "default": false,
+            "description": "Keep notifications from the same application together, starting with the most recent application."
+          },
+          "banner_content": {
+            "type": "string",
+            "default": "show",
+            "enum": ["show", "app", "hide"],
+            "description": "Show full banners, only the application name, or a generic notification."
+          },
+          "lock_screen_content": {
+            "type": "string",
+            "default": "count",
+            "enum": ["count", "show", "hide"],
+            "description": "On supported lock screens show the notification count, include the latest title, or hide notifications."
+          },
           "timeout_seconds": {
             "type": "number",
             "default": 6,

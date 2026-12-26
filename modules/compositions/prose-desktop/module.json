@@ -108,6 +108,7 @@
       "backgroundServices": [
         "@mesh/hyprland-display",
         "@mesh/hyprland-input",
+        "@mesh/atspi-accessibility",
         "@mesh/timedatectl-time",
         "@mesh/xdg-default-apps",
         "@mesh/xdg-autostart",

@@ -1,6 +1,6 @@
 <template>
     <box class="overlay">
-        <button class="scrim" onclick={onClose} keybind="close" onkeybind={onClose} aria-label={t("help.close")} tabindex="-1" />
+        <button class="scrim" onclick={onClose} keybind="close" onkeybind={onDismiss} aria-label={t("help.close")} tabindex="-1" />
         <column class="panel" aria-label={t("help.title")}>
             <row class="header">
                 <text class="title" role="heading" aria-level="2">{t("help.title")}</text>
@@ -16,85 +16,185 @@
                         <column class="group">
                             <text class="group-title" role="heading" aria-level="3">{group.title}</text>
                             {#for row in group.rows key={row.id}}
-                                <button class="row" class:row-inactive={row.inactive} class:row-capturing={row.id == capturing} title={row.hint} onclick={onCapture(row.id)} onkeydown={onRowKey(row)}>
-                                    <column class="row-copy">
-                                        <text class="row-label">{row.label}</text>
-                                        <text class="row-description" hidden={row.description == ""}>{row.description}</text>
-                                    </column>
-                                    <text class="keycap">{row.id == capturing and t("help.press_key") or row.chord}</text>
-                                </button>
+                                <row class="binding-line">
+                                    <button class="row" class:row-inactive={row.inactive} class:row-capturing={row.id == capturing}
+                                        command="record-shortcut" pressed={row.id == capturing} disabled={busy}
+                                        aria-label={row.name} title={row.hint} onclick={onCapture(row.id)} onblur={onBlur(row.id)} onkeydown={onRowKey(row)}>
+                                        <column class="row-copy">
+                                            <text class="row-label">{row.label}</text>
+                                            <text class="row-description" hidden={row.description == ""}>{row.description}</text>
+                                            <text class="problem" hidden={not row.conflict}>{t("help.conflict")}</text>
+                                        </column>
+                                        <text class="keycap">{row.id == capturing and t("help.press_key") or row.chord}</text>
+                                    </button>
+                                    {#if row.can_reset}
+                                        <button class="action reset" aria-label={t("help.reset_row", { name = row.label })} onclick={onReset(row)} disabled={busy}><text>{t("help.reset")}</text></button>
+                                    {/if}
+                                </row>
                             {/for}
                         </column>
                     {/for}
                     <text class="empty" hidden={has_rows}>{t("help.empty")}</text>
                 </column>
             </scroll>
+            <row class="footer">
+                <text class="feedback" class:problem={failed} role="status" aria-live="polite">{feedback()}</text>
+                {#if confirming}
+                    <button class="action cancel" onclick={onCancel}><text>{t("help.cancel")}</text></button>
+                    <button class="action confirm" onclick={onConfirm}><text>{t("help.confirm")}</text></button>
+                {:else}
+                    <button class="action reassign" onclick={onReassign} disabled={busy}><text>{t("help.reassign")}</text></button>
+                {/if}
+            </row>
         </column>
     </box>
 </template>
 
 <script lang="luau">
 local keybinds = require("mesh.keybinds")
-
 local SURFACE = "@mesh/keybind-help"
+local supports_reset, has_reset = pcall(function() return type(keybinds.clear) == "function" end)
 
 query = ""
 capturing = ""
 groups = {}
 has_rows = false
+confirming = false
+busy = false
+message = ""
+failed = false
+
+local shell_labels = {
+    help = "shell.help", hints = "shell.hints", switch_profile = "shell.switch_profile",
+    debug_overlay = "shell.debug_overlay", debug_picker = "shell.debug_picker",
+}
+
+local function modifiersText(mods)
+    return (mods.ctrl and "Ctrl+" or "") .. (mods.alt and "Alt+" or "") .. (mods.shift and "Shift+" or "")
+end
 
 local function chordText(entry)
-    local text = entry.accessibility_shortcut or entry.key or ""
-    text = string.gsub(text, "Control", "Ctrl")
-    local parts = {}
-    for part in string.gmatch(text, "[^+]+") do
-        parts[#parts + 1] = #part == 1 and string.upper(part) or part
+    local key = entry.key or ""
+    if key == "" then return t("help.unassigned") end
+    local mods = {}
+    for _, modifier in entry.modifiers or {} do
+        modifier = string.lower(modifier)
+        if modifier == "control" then modifier = "ctrl" end
+        if modifier == "option" then modifier = "alt" end
+        mods[modifier] = true
     end
-    return table.concat(parts, "+")
+    -- Version 1.0 may publish an override as one combined key string.
+    while true do
+        local prefix, rest = string.match(key, "^([^+]+)%+(.+)$")
+        if not prefix then break end
+        local modifier = string.lower(prefix)
+        if modifier == "control" then modifier = "ctrl" end
+        if modifier ~= "ctrl" and modifier ~= "shift" and modifier ~= "alt" then break end
+        mods[modifier], key = true, rest
+    end
+    if entry.trigger_kind == "ordinal" and #key > 1 then
+        local first, last = string.sub(key, 1, 1), string.sub(key, -1)
+        if tonumber(last) - tonumber(first) == #key - 1 then
+            key = first .. "–" .. last
+        else
+            key = string.sub(string.gsub(key, ".", "%0 "), 1, -2)
+        end
+    elseif utf8.len(key) == 1 or string.match(key, "^[fF]%d+$") then
+        key = mesh.locale.upper(key)
+    end
+    return modifiersText(mods) .. key
 end
 
 local function shortName(surface)
     return (string.gsub(surface or "", "^@[^/]*/", ""))
 end
 
-local function matches(needle, row)
-    if needle == "" then return true end
-    local haystack = mesh.locale.lower(table.concat({ row.label, row.description, row.chord, row.surface }, " "))
-    return string.find(haystack, needle, 1, true) ~= nil
+local function sameScope(a, b)
+    return a.scope == "shell" or b.scope == "shell"
+        or a.surface_id == b.surface_id and a.scope == b.scope
 end
 
-effect(function()
-    local needle = mesh.locale.lower(query)
-    local by_id, order = {}, {}
+local function matches(needle, row)
+    if needle == "" then return true end
+    local text = table.concat({ row.label, row.description, row.chord, row.surface, row.action_id }, " ")
+    return string.find(mesh.locale.lower(text), needle, 1, true) ~= nil
+end
+
+local function buildRows()
+    local rows, taken = {}, {}
     for _, entry in keybinds.entries or {} do
-        local id, title
-        if entry.scope == "shell" then
-            id, title = "1-shell", t("help.shell")
-        elseif entry.focused then
-            id, title = "0-here", t("help.here") .. " · " .. shortName(entry.surface_id)
-        else
-            id, title = "2-" .. entry.surface_id, shortName(entry.surface_id)
-        end
+        local is_shell = entry.scope == "shell"
+        local key = is_shell and entry.module_id == "@mesh/shell" and shell_labels[entry.action_id] or nil
+        local label = key and t(key) or entry.label or entry.action_id
+        local description = key and t(key .. ".detail") or entry.description or ""
+        local chord = chordText(entry)
+        local ordinal = entry.trigger_kind == "ordinal"
         local row = {
             id = entry.surface_id .. ":" .. entry.action_id,
             surface_id = entry.surface_id,
             action_id = entry.action_id,
             scope = entry.scope,
+            focused = entry.focused,
             surface = shortName(entry.surface_id),
-            label = entry.label or entry.action_id,
-            description = entry.description or "",
-            chord = chordText(entry),
-            inactive = entry.active == false,
-            hint = entry.active == false and t("help.inactive")
-                or entry.trigger_kind == "auto" and t("help.auto") or "",
+            label = label,
+            description = description,
+            chord = chord,
+            ordinal = ordinal,
+            inactive = entry.active == false and entry.key ~= "",
+            automatic = entry.source == "auto",
+            can_reset = supports_reset and has_reset and entry.source == "user_override",
+            name = t("help.edit_row", {name = label, key = chord}),
+            hint = ordinal and t("help.ordinal") or entry.active == false and entry.key ~= "" and t("help.inactive")
+                or entry.source == "auto" and t("help.auto") or description,
         }
+        rows[#rows + 1] = row
+        if entry.key and entry.key ~= "" then
+            local chords = { chord }
+            if ordinal then
+                chords = {}
+                local prefix = string.match(chord, "^(.-)%d") or ""
+                for digit in string.gmatch(entry.key, "%d") do
+                    chords[#chords + 1] = prefix .. digit
+                end
+            end
+            for _, value in chords do
+                local id = mesh.locale.lower(value)
+                local others = taken[id] or {}
+                for _, other in others do
+                    if sameScope(row, other) then
+                        row.conflict, other.conflict = true, true
+                    end
+                end
+                others[#others + 1] = row
+                taken[id] = others
+            end
+        end
+    end
+    return rows, taken
+end
+
+local occupied = {}
+effect(function()
+    local needle = mesh.locale.lower(query)
+    local by_id, order = {}, {}
+    local rows, taken = buildRows()
+    occupied = taken
+    for _, row in rows do
         if matches(needle, row) then
+            local id, title
+            if row.scope == "shell" then
+                id, title = "1-shell", t("help.shell")
+            elseif row.focused then
+                id, title = "0-here", t("help.here") .. " · " .. row.surface
+            else
+                id, title = "2-" .. row.surface_id, row.surface
+            end
             if not by_id[id] then
                 by_id[id] = { id = id, title = title, rows = {} }
                 order[#order + 1] = id
             end
-            local rows = by_id[id].rows
-            rows[#rows + 1] = row
+            local group_rows = by_id[id].rows
+            group_rows[#group_rows + 1] = row
         end
     end
     table.sort(order)
@@ -104,39 +204,110 @@ effect(function()
     has_rows = #list > 0
 end)
 
-local RESERVED = {
-    Tab = true, Enter = true, Return = true, Space = true, Escape = true, Backspace = true, Delete = true,
-    Home = true, End = true, PageUp = true, PageDown = true,
-    ArrowUp = true, ArrowDown = true, ArrowLeft = true, ArrowRight = true,
-    Shift = true, Control = true, Alt = true, Super = true, Meta = true,
-}
+function feedback()
+    if busy then return t("help.saving") end
+    if confirming then return t("help.confirm_copy") end
+    if message ~= "" then return message end
+    if capturing ~= "" then return t("help.capture") end
+    return t("help.edit")
+end
+
+local function failure(text)
+    failed, message = true, text
+end
+
+local function save(create, success)
+    if busy then return end
+    local ok, call = pcall(create)
+    if not ok or not call then failure(t("help.write_failed")) return end
+    busy, capturing, confirming, failed, message = true, "", false, false, ""
+    task.spawn(function()
+        local completed, response = pcall(function() return call:await() end)
+        busy = false
+        local result = completed and type(response) == "table" and response.result or nil
+        if type(result) == "table" and result.ok == true then
+            message = t(success)
+            return
+        end
+        local reason = type(result) == "table" and tostring(result.error) or ""
+        if string.find(reason, "shortcut_conflict", 1, true) then failure(t("help.conflict"))
+        elseif string.find(reason, "shortcut_reserved", 1, true) then failure(t("help.reserved"))
+        elseif string.find(reason, "shortcut_ordinal", 1, true) then failure(t("help.ordinal"))
+        elseif string.find(reason, "shortcut_invalid", 1, true) then failure(t("help.invalid"))
+        else failure(t("help.write_failed")) end
+    end)
+end
 
 function onCapture(id)
+    if busy then return end
+    confirming, failed, message = false, false, ""
     capturing = capturing == id and "" or id
 end
 
--- The next key pressed on the row being captured becomes its binding. Shell
--- actions keep modifiers (`ctrl+h`); surface actions take the bare key.
--- `onkeydown={onRowKey(row)}` calls this with the event appended.
-function onRowKey(row, event)
-    if capturing ~= row.id or not event or not event.key then return end
-    local key = event.key
-    if RESERVED[key] or string.sub(key, 1, 7) == "Shift_L" or string.find(key, "^Control") or string.find(key, "^Alt") then
-        return
-    end
-    local binding = string.lower(key)
-    if row.scope == "shell" then
-        local mods = event.modifiers or {}
-        if mods.shift then binding = "shift+" .. binding end
-        if mods.alt then binding = "alt+" .. binding end
-        if mods.ctrl then binding = "ctrl+" .. binding end
-    end
-    keybinds.remap(row.surface_id, row.action_id, binding)
-    capturing = ""
+function onBlur(id)
+    if capturing == id then capturing, failed, message = "", false, "" end
 end
 
-function onQuery(value) query = tostring(value or "") end
-function onClose() mesh.shell.hide_surface(SURFACE) end
+local RESERVED = { Tab = true, Enter = true, Return = true, Space = true, Backspace = true, Delete = true,
+    Home = true, End = true, PageUp = true, PageDown = true,
+    ArrowUp = true, ArrowDown = true, ArrowLeft = true, ArrowRight = true }
+local MODIFIER = { Shift = true, Ctrl = true, Control = true, Alt = true, Super = true, Meta = true, ISO_Level3_Shift = true }
+
+function onRowKey(row, event)
+    if capturing ~= row.id or not event or not event.key or busy then return end
+    local key, mods = event.key, event.modifiers or {}
+    if MODIFIER[(string.gsub(key, "_[LR]$", ""))] then return end
+    if key == "Escape" then onCancel() return end
+    if (RESERVED[key] and not mods.ctrl and not mods.alt)
+        or (mods.ctrl and not mods.alt and not mods.shift and mesh.locale.lower(key) == "c")
+    then
+        failure(t("help.reserved"))
+        return
+    end
+    if row.ordinal and not string.match(key, "^[1-9]$") then
+        failure(t("help.ordinal"))
+        return
+    end
+    local chord = mesh.locale.lower(modifiersText(mods) .. key)
+    for _, other in occupied[chord] or {} do
+        if other.id ~= row.id and not other.automatic and sameScope(row, other) then
+            failure(t("help.conflict_with", { name = other.label }))
+            return
+        end
+    end
+    save(function() return keybinds.remap(row.surface_id, row.action_id, chord) end, "help.saved")
+end
+
+function onReset(row)
+    if not row.can_reset then return end
+    save(function() return keybinds.clear(row.surface_id, row.action_id) end, "help.restored")
+end
+
+function onReassign()
+    capturing, confirming, failed, message = "", true, false, ""
+end
+
+function onConfirm()
+    if confirming then save(function() return keybinds.reassign() end, "help.reassigned") end
+end
+
+function onCancel()
+    capturing, confirming, failed, message = "", false, false, ""
+end
+
+function onQuery(value)
+    onCancel()
+    query = tostring(value or "")
+end
+
+function onDismiss()
+    if capturing ~= "" or confirming then onCancel() else onClose() end
+end
+
+function onClose()
+    onQuery("")
+    mesh.shell.hide_surface(SURFACE)
+end
 </script>
 
 <style>
@@ -145,7 +316,7 @@ function onClose() mesh.shell.hide_surface(SURFACE) end
     .scrim.mesh-surface-entering { opacity: 0; }
     .scrim.mesh-surface-exiting { opacity: 0; transition-duration: var(--animation-duration-fast); }
 
-    .panel { width: 640px; height: 560px; padding: 22px; gap: 14px; border-radius: var(--keybind-radius-panel); border: 1px solid var(--color-outline-variant); background: var(--color-surface); color: var(--color-on-surface); opacity: 1; transform: translateY(0px) scale(1); transition: transform var(--animation-duration-long) var(--animation-curves-bezier-emphasized-decelerate), opacity var(--animation-duration-short) var(--animation-curves-bezier-standard); }
+    .panel { width: 640px; max-width: 96%; height: 560px; max-height: 96%; padding: 22px; gap: 14px; border-radius: var(--keybind-radius-panel); border: 1px solid var(--color-outline-variant); background: var(--color-surface); color: var(--color-on-surface); opacity: 1; transform: translateY(0px) scale(1); transition: transform var(--animation-duration-long) var(--animation-curves-bezier-emphasized-decelerate), opacity var(--animation-duration-short) var(--animation-curves-bezier-standard); }
     .panel.mesh-surface-entering { opacity: 0; transform: translateY(20px) scale(0.96); }
     .panel.mesh-surface-exiting { opacity: 0; transform: translateY(10px) scale(0.98); transition-duration: var(--animation-duration-fast); }
 
@@ -157,17 +328,22 @@ function onClose() mesh.shell.hide_surface(SURFACE) end
     .close-glyph { width: 18px; height: 18px; color: var(--color-on-surface); }
     .search { width: 100%; height: 40px; padding: 0 14px; align-items: center; border-radius: var(--keybind-radius-search); border: 1px solid var(--color-outline-variant); background: var(--color-surface-variant); color: var(--color-on-surface); }
 
-    .body { width: 100%; flex-grow: 1; overflow-y: auto; }
+    .body { width: 100%; min-height: 0; flex-grow: 1; overflow-y: auto; }
     .groups { width: 100%; gap: 18px; padding: 4px; }
     .group { width: 100%; gap: 4px; }
     .group-title { height: 20px; font-size: 12px; font-weight: 700; color: var(--color-link); }
-    .row { width: 100%; padding: 8px 10px; gap: 12px; align-items: center; border-radius: var(--keybind-radius-row); }
-    .row:hover { background: var(--color-surface-variant); }
+    .binding-line, .footer { width: 100%; gap: 6px; align-items: center; }
+    .row { flex-grow: 1; min-width: 0; padding: 8px 10px; gap: 12px; align-items: center; border-radius: var(--keybind-radius-row); }
+    .row:hover, .row:focus-visible { background: var(--color-surface-variant); }
     .row-inactive { opacity: 0.75; }
     .row-capturing { background: var(--color-surface-variant); border: 1px solid var(--color-primary); }
     .row-copy { flex-grow: 1; min-width: 0; gap: 2px; }
-    .row-label { height: 20px; font-size: 14px; font-weight: 600; }
-    .row-description { height: 16px; font-size: 12px; color: var(--color-on-surface-variant); text-overflow: ellipsis; }
-    .keycap { height: 24px; padding: 2px 10px; font-size: 12px; font-weight: 700; border-radius: var(--keybind-radius-keycap); border: 1px solid var(--color-outline-variant); background: var(--color-surface-variant); }
+    .row-label { height: auto; font-size: 14px; font-weight: 600; }
+    .row-description { height: auto; font-size: 12px; color: var(--color-on-surface-variant); text-overflow: ellipsis; }
+    .keycap { flex-shrink: 0; min-height: 24px; padding: 2px 10px; font-size: 12px; font-weight: 700; border-radius: var(--keybind-radius-keycap); border: 1px solid var(--color-outline-variant); background: var(--color-surface-variant); }
     .empty { width: 100%; height: 40px; font-size: 13px; color: var(--color-on-surface-variant); }
+    .feedback { flex-grow: 1; min-width: 0; font-size: 12px; color: var(--color-on-surface-variant); }
+    .problem { font-size: 12px; color: var(--color-error); }
+    .action { flex-shrink: 0; min-height: 32px; padding: 5px 10px; align-items: center; justify-content: center; border-radius: var(--keybind-radius-row); background: var(--color-surface-variant); color: var(--color-on-surface); font-size: 12px; font-weight: 600; }
+    .action:hover, .action:focus-visible, .confirm { background: var(--color-primary); color: var(--color-on-primary); }
 </style>

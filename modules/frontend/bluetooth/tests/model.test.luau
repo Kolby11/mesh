@@ -27,6 +27,7 @@ test("unavailable service returns safe defaults and rejects actions", function(h
         icon = "bluetooth",
         connected = 0,
         device = "",
+        can_rename_device = false,
         adapter_name = "",
         adapter_address = "",
         discoverable = false,
@@ -42,6 +43,7 @@ test("unavailable service returns safe defaults and rejects actions", function(h
     h.expect(bluetooth.pair("AA")).equals(false)
     h.expect(bluetooth.forget("AA")).equals(false)
     h.expect(bluetooth.set_trusted("AA", true)).equals(false)
+    h.expect(bluetooth.set_device_name("AA", "Headphones")).equals(false)
     h.expect(bluetooth.set_adapter_name("desk")).equals(false)
     h.expect(bluetooth.set_discoverable(true)).equals(false)
     h.expect(bluetooth.set_pairable(true)).equals(false)
@@ -141,6 +143,8 @@ test("device and adapter actions validate arguments and dispatch", function(h)
         pair = function(id) calls[#calls + 1] = { "pair", id } end,
         forget = function(id) calls[#calls + 1] = { "forget", id } end,
         set_trusted = function(id, enabled) calls[#calls + 1] = { "set_trusted", id, enabled } end,
+        can_rename_device = true,
+        set_device_name = function(id, name) calls[#calls + 1] = { "set_device_name", id, name } end,
         set_adapter_name = function(name) calls[#calls + 1] = { "set_adapter_name", name } end,
         set_discoverable = function(enabled) calls[#calls + 1] = { "set_discoverable", enabled } end,
         set_pairable = function(enabled) calls[#calls + 1] = { "set_pairable", enabled } end,
@@ -158,6 +162,9 @@ test("device and adapter actions validate arguments and dispatch", function(h)
     h.expect(bluetooth.pair("CC")).equals(true)
     h.expect(bluetooth.forget("AA")).equals(true)
     h.expect(bluetooth.set_trusted("AA", true)).equals(true)
+    h.expect(bluetooth.status().can_rename_device).equals(true)
+    h.expect(bluetooth.set_device_name("AA", "Studio")).equals(true)
+    h.expect(bluetooth.set_device_name("AA", "  ")).equals(false)
     h.expect(bluetooth.set_adapter_name("workstation")).equals(true)
     h.expect(bluetooth.set_adapter_name("")).equals(false)
     h.expect(bluetooth.set_discoverable(true)).equals(true)
@@ -174,6 +181,7 @@ test("device and adapter actions validate arguments and dispatch", function(h)
         { "pair", "CC" },
         { "forget", "AA" },
         { "set_trusted", "AA", true },
+        { "set_device_name", "AA", "Studio" },
         { "set_adapter_name", "workstation" },
         { "set_discoverable", true },
         { "set_pairable", false },

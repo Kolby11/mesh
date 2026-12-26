@@ -146,6 +146,18 @@ bus, a missing accessibility bus or a bus that goes away stops publication
 until the shell restarts, and affects nothing else. `MESH_ACCESSIBILITY=0`
 turns it off.
 
+**Desktop controls (shipped).** Settings → Accessibility reads the session's
+AT-SPI status through the optional `mesh.accessibility` service.
+`@mesh/atspi-accessibility` subscribes to `org.a11y.Bus` while a consumer is
+present. Its `set_enabled` command writes only `org.a11y.Status.IsEnabled` and
+confirms the result by reading it back. The switch is unavailable without
+the service. It cannot turn support off while the desktop requests a screen
+reader through `ScreenReaderEnabled`. That preference does not establish
+whether a reader is running. A separate Launch action starts Orca through
+`mesh.apps` when its desktop entry is available. Neither action changes
+autostart entries. [Sticky shortcut keys](10-keyboard.md#4-settings-shapes)
+work independently of AT-SPI.
+
 **Limits.** A Wayland client cannot learn where its surface is on screen, so
 bounds are relative to the surface in logical pixels, and AT-SPI's screen
 coordinates equal its window coordinates: pointer review by screen position

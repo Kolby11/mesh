@@ -39,6 +39,7 @@
           }
         },
         "@mesh/prompt-shell#status": {
+          "role": "panel",
           "module": "@mesh/prompt-shell",
           "entrypoint": "main",
           "active": true,
@@ -50,6 +51,7 @@
           }
         },
         "@mesh/prompt-shell#line": {
+          "role": "panel",
           "module": "@mesh/prompt-shell",
           "entrypoint": "main",
           "active": true,
@@ -126,6 +128,7 @@
         "@mesh/wallpaper-directory",
         "@mesh/hyprland-display",
         "@mesh/hyprland-input",
+        "@mesh/atspi-accessibility",
         "@mesh/power-profiles-daemon",
         "@mesh/timedatectl-time",
         "@mesh/xdg-default-apps",

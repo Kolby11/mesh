@@ -44,6 +44,38 @@
         "@mesh/settings": ">=0.1.0",
         "@mesh/profile-switcher": ">=0.1.0"
       },
+      "iconRequirements": {
+        "required": [
+          "audio-x-generic",
+          "bluetooth",
+          "clock",
+          "display-brightness-high",
+          "document-edit",
+          "edit-clear-all",
+          "edit-delete",
+          "edit-paste",
+          "go-down",
+          "go-next",
+          "go-previous",
+          "go-up",
+          "input-keyboard",
+          "list-add",
+          "media-record",
+          "media-skip-backward",
+          "media-skip-forward",
+          "object-select",
+          "preferences-desktop-wallpaper",
+          "settings",
+          "stopwatch",
+          "system-search",
+          "timer",
+          "utilities-system-monitor",
+          "view-grid",
+          "view-refresh",
+          "weather-few-clouds",
+          "window-close"
+        ]
+      },
       "resources": {
         "icons": [
           "@mesh/icons-material-symbols"
@@ -90,6 +122,7 @@
       ]
     },
     "surface": {
+      "shell_role": "panel",
       "aliases": [
         "bar",
         "control-center",

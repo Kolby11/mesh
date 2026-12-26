@@ -706,10 +706,11 @@ impl From<AuthoredKeybindTrigger> for KeybindTrigger {
 impl KeybindTrigger {
     fn validate(&self, action_id: &str, field_path: &str) -> Result<(), String> {
         match self.kind {
-            KeybindTriggerKind::Auto => {
+            KeybindTriggerKind::Auto | KeybindTriggerKind::Ordinal => {
                 if self.key.is_some() {
+                    let kind = if self.kind == KeybindTriggerKind::Auto { "auto" } else { "ordinal" };
                     return Err(format!(
-                        "{field_path}.{action_id}.trigger.key must be omitted for an auto trigger"
+                        "{field_path}.{action_id}.trigger.key must be omitted for an {kind} trigger"
                     ));
                 }
             }
@@ -764,6 +765,8 @@ pub enum KeybindTriggerKind {
     AccessKey,
     /// No fixed key: the shell assigns one from the user's key priority list.
     Auto,
+    /// Number the first nine eligible subscribers in tree order.
+    Ordinal,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -927,7 +930,7 @@ pub struct SurfaceLayoutSection {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
     /// What the surface is to the user (`"dock"`, `"panel"`,
-    /// `"notifications"`, `"dashboard"`), as opposed to `role`, its protocol
+    /// `"notifications"`, `"dashboard"`, `"wallpaper"`), as opposed to `role`, its protocol
     /// role. A composition or profile root overrides it with its own `role`.
     /// Author-only: never a user setting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -953,7 +956,7 @@ pub struct SurfaceLayoutSection {
     /// never a user setting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exclusive_group: Option<String>,
-    /// Screen edge: "top" | "bottom" | "left" | "right"
+    /// Screen edge or fixed corner from [`SURFACE_EDGE_VALUES`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anchor: Option<String>,
     /// Layer-shell stacking layer: "background" | "bottom" | "top" | "overlay"
@@ -1044,7 +1047,9 @@ impl SurfaceLayoutSection {
 /// aliases and the normalized values.
 pub const SURFACE_ROLE_VALUES: &[&str] = &["layer", "window", "lock", "auth-prompt"];
 pub const WINDOW_DECORATIONS_VALUES: &[&str] = &["client", "server"];
-pub const SURFACE_EDGE_VALUES: &[&str] = &["top", "bottom", "left", "right"];
+pub const SURFACE_EDGE_VALUES: &[&str] = &[
+    "top", "bottom", "left", "right", "top-left", "top-right", "bottom-left", "bottom-right",
+];
 pub const SURFACE_LAYER_VALUES: &[&str] = &["background", "bottom", "top", "overlay"];
 pub const KEYBOARD_MODE_VALUES: &[&str] = &["none", "exclusive", "on_demand"];
 
@@ -1067,13 +1072,10 @@ pub fn canonical_window_decorations(value: &str) -> Option<&'static str> {
 }
 
 pub fn canonical_surface_edge(value: &str) -> Option<&'static str> {
-    match value.trim().to_ascii_lowercase().as_str() {
-        "top" => Some("top"),
-        "bottom" => Some("bottom"),
-        "left" => Some("left"),
-        "right" => Some("right"),
-        _ => None,
-    }
+    SURFACE_EDGE_VALUES
+        .iter()
+        .copied()
+        .find(|edge| edge.eq_ignore_ascii_case(value.trim()))
 }
 
 pub fn canonical_surface_layer(value: &str) -> Option<&'static str> {

@@ -252,6 +252,9 @@ impl WaylandSurfaceBackend {
             false
         };
         Self::mark_surface_state_committed(entry, prepared_state);
+        if state.idle_inhibition_enabled {
+            entry.inhibit_idle(state.idle_inhibit_manager.as_ref(), &qh);
+        }
         #[cfg(feature = "gpu")]
         if released_shm {
             state.release_idle_shm_pool();

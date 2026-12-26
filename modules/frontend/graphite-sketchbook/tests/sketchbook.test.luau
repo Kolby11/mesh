@@ -132,6 +132,10 @@ test("an empty scribbles card says so and has nothing to erase", function(h)
     local ui = mount(h, "page")
     h.service("mesh.notifications", { notifications = {} })
     h.expect(ui:text()).contains("a blank page, for now")
+    local blank = ui:find({ class = "gk-notes-empty-text" }).rect
+    local study = ui:find({ class = "gk-study-note", hidden = true }).rect
+    h.expect(blank.width >= 300 and blank.height >= 28).truthy()
+    h.expect(study.width >= 400 and study.height >= 26).truthy()
     h.expect(ui:find({ role = "button", name = "erase all" }).disabled).truthy()
     h.service("mesh.notifications", { available = false })
     h.expect(ui:text()).contains("a blank page, for now")
@@ -259,4 +263,12 @@ test("the margin reads in Slovak", function(h)
         "Upozornenia: 2. Kliknutím zapnete ticho", "Otvoriť Nastavenia",
     })
     h.expect(ui:diagnostics()).count(0)
+end)
+
+test("the margin shows a day period only on a twelve-hour clock", function(h)
+    local ui = mount(h, "margin", { settings = { shell = { i18n = { hour_cycle = "h12" } } } })
+    local period = tonumber(os.date("%H", h.now())) < 12 and "AM" or "PM"
+    h.expect(ui:find({ class = "gm-period" }).text).equals(period)
+    ui = mount(h, "margin", { settings = { shell = { i18n = { hour_cycle = "h23" } } } })
+    h.expect(ui:all({ class = "gm-period" })).count(0)
 end)

@@ -1,12 +1,14 @@
 {
   "name": "@mesh/hypridle-idle",
   "version": "0.1.0",
-  "description": "Idle dimming, screen off, lock and suspend through a MESH-owned hypridle instance, and a caffeine toggle that holds any idle daemon off.",
+  "description": "Idle dimming, screen off, lock and suspend through a MESH-owned hypridle instance, and Caffeine through Wayland idle inhibition.",
   "mesh": {
     "apiVersion": "0.1",
+    "minRuntime": 5,
     "kind": "backend",
     "uses": {
-      "capabilities": [
+      "optionalCapabilities": [
+        "wayland.inhibit_idle",
         "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$1\\\" > \\\"${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf\\\"\",\"sh\",\"*\"]",
         "exec.argv:sh:[\"-c\",\"exec hypridle -c \\\"${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf\\\"\"]",
         "exec.argv:systemd-inhibit:[\"--what=idle\",\"--who=MESH\",\"--why=Caffeine\",\"--mode=block\",\"sleep\",\"infinity\"]"
@@ -14,7 +16,8 @@
       "binaries": [
         {
           "name": "hypridle",
-          "reason": "Runs the idle timers.",
+          "optional": true,
+          "reason": "Runs the managed idle timers. Caffeine works independently.",
           "packages": {
             "arch": "hypridle",
             "nixos": "hypridle"
@@ -22,7 +25,8 @@
         },
         {
           "name": "systemd-inhibit",
-          "reason": "Holds idle off while caffeine is on.",
+          "optional": true,
+          "reason": "Provides the Caffeine fallback when native idle inhibition is unavailable.",
           "packages": {
             "arch": "systemd",
             "nixos": "systemd"

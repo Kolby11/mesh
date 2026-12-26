@@ -92,6 +92,26 @@ fn combined_keybind_strings_load_as_key_and_modifiers() {
 }
 
 #[test]
+fn ordinal_keybinds_accept_modifiers_and_reject_a_fixed_key() {
+    let source = r#"{ "name": "@mesh/panel", "version": "0.1.0",
+        "mesh": { "apiVersion": "0.1", "kind": "ui", "contributes": {
+            "keybinds": { "open": { "trigger": { "kind":"ordinal", "modifiers":["ctrl"] } } }
+        } } }"#;
+    let manifest = crate::package::ModuleManifest::from_json_str(source)
+        .unwrap()
+        .into_runtime_manifest();
+    let trigger = &manifest.keybinds.actions["open"].trigger;
+    assert_eq!(trigger.kind, KeybindTriggerKind::Ordinal);
+    assert_eq!(trigger.modifiers, ["ctrl"]);
+    assert!(trigger.key.is_none());
+    let invalid = source.replace(r#""modifiers":["ctrl"]"#, r#""key":"1""#);
+    let error = crate::package::ModuleManifest::from_json_str(&invalid)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("trigger.key must be omitted for an ordinal trigger"), "{error}");
+}
+
+#[test]
 fn invalid_keybind_declaration_is_rejected() {
     let input = r#"{
   "name": "@mesh/panel",

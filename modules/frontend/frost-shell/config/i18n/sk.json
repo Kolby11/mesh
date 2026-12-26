@@ -16,7 +16,7 @@
   "bar.offline": "Nepripojené",
   "bar.wired": "Káblová sieť",
   "bar.wifi": "{name}, signál {signal} %",
-  "bar.clear_notices": "Vymazať oznámenia: {count}",
+  "bar.notices": "Zobraziť oznámenia ({count})",
   "bar.shell": "Prepnúť predvoľbu",
   "menu.label": "Ponuka Štart",
   "menu.user": "Používateľ",

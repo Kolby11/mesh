@@ -31,6 +31,7 @@
           "active": true
         },
         "@mesh/draftboard-table#top": {
+          "role": "panel",
           "module": "@mesh/draftboard-table",
           "entrypoint": "main",
           "active": true,
@@ -136,6 +137,7 @@
       "backgroundServices": [
         "@mesh/hyprland-display",
         "@mesh/hyprland-input",
+        "@mesh/atspi-accessibility",
         "@mesh/timedatectl-time",
         "@mesh/xdg-default-apps",
         "@mesh/xdg-autostart",

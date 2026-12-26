@@ -108,3 +108,80 @@ test("a muted application can be unmuted and keeps its level", function(h)
     button:press("Enter")
     h.expect(ui:calls(DEVICES)[1].args).equals({ id = 71, muted = false })
 end)
+
+local function routable(available)
+    local environment = devices({
+        can_route = available,
+        streams = {
+            { id = 70, name = "Firefox", volume = 28, playback = true, output_id = 40 },
+            { id = 71, name = "Firefox", volume = 60, playback = true, output_id = 41 },
+            { id = 72, name = "Firefox", volume = 17 },
+            { id = 73, name = "Recorder", volume = 42 },
+        },
+    })
+    environment.props = { show_routes = true, show_outputs = false }
+    return environment
+end
+
+test("routing changes only the grouped playback streams and reports mixed outputs", function(h)
+    local ui = h.mount(routable(true))
+    h.expect(ui:query({ role = "button", name = "Output for Recorder" })).missing()
+    local toggle = ui:find({ role = "button", name = "Output for Firefox" })
+    h.expect(toggle.attrs["aria-description"]).equals("Multiple outputs")
+    toggle:press("Enter")
+    h.advance(100)
+    h.reply(DEVICES, "set_output", { ok = true })
+    ui:find({ role = "radio", name = "Headphones" }):click()
+    h.advance(200)
+    local calls = ui:calls(DEVICES)
+    h.expect(calls).count(1)
+    h.expect(calls[1].method).equals("set_output")
+    h.expect(calls[1].args).equals({ stream_ids = { 70, 71 }, sink_id = 41 })
+    h.expect(ui:text()).contains("Output changed.")
+    h.expect(ui:query({ role = "radio", name = "Headphones" })).missing()
+    h.service(DEVICES, { streams = { { id = 71, name = "Firefox", playback = true, output_id = 41, volume = 60 } } })
+    h.advance(100)
+    ui:find({ role = "button", name = "Output for Firefox" }):click()
+    h.advance(100)
+    h.expect(ui:find({ role = "radio", name = "Headphones" }).checked).equals(true)
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("routing follows the system default without changing the default itself", function(h)
+    local ui = h.mount(routable(true))
+    ui:find({ role = "button", name = "Output for Firefox" }):click()
+    h.advance(100)
+    h.reply(DEVICES, "set_output", { ok = true })
+    ui:find({ role = "button", name = "Follow system default" }):click()
+    h.advance(200)
+    local calls = ui:calls(DEVICES)
+    h.expect(calls).count(1)
+    h.expect(calls[1].method).equals("set_output")
+    h.expect(calls[1].args).equals({ stream_ids = { 70, 71 }, sink_id = 0 })
+    h.expect(ui:text()).contains("Using the system default.")
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("routing reports a partial move and leaves available outputs open for recovery", function(h)
+    local ui = h.mount(routable(true))
+    ui:find({ role = "button", name = "Output for Firefox" }):click()
+    h.advance(100)
+    h.reply(DEVICES, "set_output", { ok = false, error = "partial" })
+    ui:find({ role = "radio", name = "Headphones" }):click()
+    h.advance(200)
+    h.expect(ui:text()).contains("Only some streams moved.")
+    h.expect(ui:find({ role = "radio", name = "Speakers" }).disabled).equals(false)
+    h.service(DEVICES, { streams = {} })
+    h.advance(100)
+    h.expect(ui:query({ role = "button", name = "Output for Firefox" })).missing()
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("routing requires permission while grouped volume and mute stay available", function(h)
+    local ui = h.mount(routable(false))
+    h.expect(ui:query({ role = "button", name = "Output for Firefox" })).missing()
+    h.expect(ui:text()).contains("wpctl inspect")
+    ui:find({ role = "button", name = "Mute Firefox" }):click()
+    h.expect(ui:calls(DEVICES)).count(3)
+    h.expect(ui:diagnostics()).count(0)
+end)

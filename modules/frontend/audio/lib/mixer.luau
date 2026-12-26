@@ -14,6 +14,10 @@ function mixer.available()
     return devices ~= nil and devices.available == true
 end
 
+function mixer.can_route()
+    return mixer.available() and devices.can_route == true
+end
+
 local function list(value)
     return type(value) == "table" and value or {}
 end
@@ -23,6 +27,8 @@ end
 -- stream's level, muted only when all of its streams are.
 --   key    stable identity, the application's name
 --   ids    its stream ids
+--   playback_ids  only streams that send audio to an output
+--   output_id     common output, 0 when unknown, -1 when mixed
 --   level  whole percent, 0..150
 --   muted
 --   icon   semantic icon name
@@ -35,11 +41,20 @@ function mixer.applications()
         local name = tostring(stream.name or "")
         local entry = by_name[name]
         if entry == nil then
-            entry = { key = name, name = name, ids = {}, level = 0, muted = true }
+            entry = { key = name, name = name, ids = {}, playback_ids = {}, output_id = 0, level = 0, muted = true }
             by_name[name] = entry
             table.insert(entries, entry)
         end
         table.insert(entry.ids, stream.id)
+        if stream.playback == true then
+            local output = stream.output_id or 0
+            if #entry.playback_ids == 0 then
+                entry.output_id = output
+            elseif entry.output_id ~= output then
+                entry.output_id = -1
+            end
+            table.insert(entry.playback_ids, stream.id)
+        end
         entry.level = math.max(entry.level, rules.whole(stream.volume, 150))
         entry.muted = entry.muted and stream.muted == true
     end
@@ -101,6 +116,22 @@ function mixer.toggle_mute(key)
         devices.set_muted(id, not entry.muted)
     end
     return true
+end
+
+-- Returns a ticket so the caller can report a partial or failed group move.
+-- Zero restores the system default without changing the default itself.
+function mixer.route(key, id)
+    if not mixer.can_route() then return nil end
+    local entry = find(key)
+    if not entry or #entry.playback_ids == 0 then return nil end
+    if id ~= 0 then
+        local known = false
+        for _, output in mixer.outputs() do
+            if output.id == id then known = true; break end
+        end
+        if not known then return nil end
+    end
+    return devices.set_output(entry.playback_ids, id)
 end
 
 function mixer.select_output(id)

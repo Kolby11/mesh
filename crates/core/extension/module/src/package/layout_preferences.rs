@@ -6,12 +6,11 @@
 //! document, and a per-shell override in that profile's settings. Each key
 //! has an "as designed" value that hands the decision back to the layout.
 
-use mesh_core_config::{DockSide, LayoutSettings};
+use mesh_core_config::{BannerPosition, DockSide, LayoutSettings};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-/// What a root surface is to the user. Only [`ShellRole::Dock`] drives a
-/// rule; the others are published for pickers and later preferences.
+/// What a root surface is to the user, for placement rules and pickers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ShellRole {
@@ -19,6 +18,8 @@ pub enum ShellRole {
     Panel,
     Notifications,
     Dashboard,
+    /// A desktop root that paints the selected backdrop image.
+    Wallpaper,
 }
 
 impl ShellRole {
@@ -28,6 +29,7 @@ impl ShellRole {
             Self::Panel => "panel",
             Self::Notifications => "notifications",
             Self::Dashboard => "dashboard",
+            Self::Wallpaper => "wallpaper",
         }
     }
 }
@@ -86,6 +88,10 @@ fn mirrored(anchor: &'static str) -> &'static str {
     match anchor {
         "left" => "right",
         "right" => "left",
+        "top-left" => "top-right",
+        "top-right" => "top-left",
+        "bottom-left" => "bottom-right",
+        "bottom-right" => "bottom-left",
         other => other,
     }
 }
@@ -97,11 +103,29 @@ fn mirrored(anchor: &'static str) -> &'static str {
 /// mirrored, so a column designed opposite the dock stays opposite. Top and
 /// bottom anchors never move. Docks designed on both sides leave the layout
 /// alone and report `dock_side_ambiguous`.
+///
+/// `banner_position` then places unpinned layer roots with the notifications
+/// role in the requested corner, independent of the dock side.
 pub fn apply_layout_preferences(
-    mut roots: Vec<LayoutRoot>,
+    roots: Vec<LayoutRoot>,
     settings: &LayoutSettings,
 ) -> (Vec<LayoutRoot>, Vec<LayoutPreferenceDiagnostic>) {
-    let preferred = match settings.dock_side {
+    let (mut placed, diagnostics) = place_dock(roots, settings.dock_side);
+    if settings.banner_position != BannerPosition::Layout {
+        for root in &mut placed {
+            if !root.pinned && root.role == Some(ShellRole::Notifications) && root.anchor.is_some() {
+                root.anchor = Some(settings.banner_position.as_str());
+            }
+        }
+    }
+    (placed, diagnostics)
+}
+
+fn place_dock(
+    mut roots: Vec<LayoutRoot>,
+    side: DockSide,
+) -> (Vec<LayoutRoot>, Vec<LayoutPreferenceDiagnostic>) {
+    let preferred = match side {
         DockSide::Layout => return (roots, Vec::new()),
         DockSide::Left => "left",
         DockSide::Right => "right",
@@ -144,10 +168,19 @@ pub fn dock_side_source(
     shared_shell: &serde_json::Value,
     profile_shell: Option<&serde_json::Value>,
 ) -> LayoutPreferenceSource {
+    layout_preference_source("dock_side", shared_shell, profile_shell)
+}
+
+/// Which user layer supplied the layout preference, or the layout's own design.
+pub fn layout_preference_source(
+    key: &str,
+    shared_shell: &serde_json::Value,
+    profile_shell: Option<&serde_json::Value>,
+) -> LayoutPreferenceSource {
     let sets = |shell: &serde_json::Value| {
         shell
             .get("layout")
-            .and_then(|layout| layout.get("dock_side"))
+            .and_then(|layout| layout.get(key))
             .is_some()
     };
     if profile_shell.is_some_and(sets) {
@@ -177,7 +210,10 @@ mod tests {
     }
 
     fn prefer(side: DockSide) -> LayoutSettings {
-        LayoutSettings { dock_side: side }
+        LayoutSettings {
+            dock_side: side,
+            ..LayoutSettings::default()
+        }
     }
 
     fn rail_layout() -> Vec<LayoutRoot> {
@@ -192,6 +228,25 @@ mod tests {
                 pinned: false,
             },
         ]
+    }
+
+    #[test]
+    fn banner_position_places_only_unpinned_notification_layers_after_mirroring() {
+        let mut roots = rail_layout();
+        roots[3].role = Some(ShellRole::Notifications);
+        let mut pinned = root("pinned", Some(ShellRole::Notifications), "top-right");
+        pinned.pinned = true;
+        roots.push(pinned);
+        let settings = LayoutSettings {
+            dock_side: DockSide::Right,
+            banner_position: BannerPosition::BottomRight,
+        };
+        let (placed, diagnostics) = apply_layout_preferences(roots, &settings);
+        assert!(diagnostics.is_empty());
+        assert_eq!(
+            anchors(&placed),
+            [Some("right"), Some("bottom-right"), Some("top"), None, Some("top-right")]
+        );
     }
 
     #[test]

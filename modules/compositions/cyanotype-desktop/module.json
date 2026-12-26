@@ -60,6 +60,7 @@
           }
         },
         "@mesh/cyanotype-sheet#title": {
+          "role": "panel",
           "module": "@mesh/cyanotype-sheet",
           "entrypoint": "main",
           "active": true,
@@ -157,6 +158,7 @@
       "backgroundServices": [
         "@mesh/hyprland-display",
         "@mesh/hyprland-input",
+        "@mesh/atspi-accessibility",
         "@mesh/timedatectl-time",
         "@mesh/xdg-default-apps",
         "@mesh/xdg-autostart",

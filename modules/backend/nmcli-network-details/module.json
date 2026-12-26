@@ -26,6 +26,8 @@
         "exec.argv:nmcli:[\"connection\",\"down\",\"id\",\"*\"]"
       ],
       "optionalCapabilities": [
+        "exec.argv:nmcli:[\"-t\",\"-e\",\"no\",\"-f\",\"connection.type,ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns,ipv4.ignore-auto-dns,connection.metered\",\"connection\",\"show\",\"uuid\",\"*\"]",
+        "exec.argv:nmcli:[\"connection\",\"modify\",\"uuid\",\"*\",\"ipv4.method\",\"*\",\"ipv4.addresses\",\"*\",\"ipv4.gateway\",\"*\",\"ipv4.dns\",\"*\",\"ipv4.ignore-auto-dns\",\"*\",\"connection.metered\",\"*\"]",
         "exec.argv:nmcli:[\"device\",\"wifi\",\"connect\",\"*\",\"password\",\"*\"]",
         "exec.argv:nmcli:[\"device\",\"wifi\",\"hotspot\",\"ifname\",\"*\",\"ssid\",\"*\",\"password\",\"*\"]",
         "exec.stdin:nmcli:[\"--ask\",\"device\",\"wifi\",\"connect\",\"*\"]",
@@ -45,7 +47,7 @@
         }
       ],
       "modules": {
-        "@mesh/network-details-interface": "^1.0.0"
+        "@mesh/network-details-interface": "^1.1.0"
       }
     },
     "i18n": {
@@ -58,7 +60,7 @@
     "implements": [
       {
         "interface": "mesh.network-details",
-        "version": "1.0",
+        "version": "1.1",
         "provider": "nmcli-network-details",
         "label": "NetworkManager nmcli",
         "priority": 100,

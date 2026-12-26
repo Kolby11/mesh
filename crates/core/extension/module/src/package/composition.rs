@@ -613,6 +613,34 @@ mod tests {
     }
 
     #[test]
+    fn wallpaper_is_declared_per_root_without_changing_placement() {
+        let manifests = [
+            manifest(
+                r#"{"name":"@me/scenery","version":"1.0.0","mesh":{"apiVersion":"0.1",
+                    "kind":"ui","entry":"main.mesh","minRuntime":5,
+                    "surface":{"shell_role":"wallpaper","anchor":"top","layer":"background"}}}"#,
+            ),
+            composition(
+                "@me/desk",
+                None,
+                r#"{"roots":{
+                     "@me/scenery#desktop":{"module":"@me/scenery"},
+                     "@me/scenery#tools":{"module":"@me/scenery","role":"panel",
+                        "surface":{"anchor":"bottom","layer":"top"}}}}"#,
+            ),
+        ];
+        let design = resolve_composition(&profile_from("{}"), manifests.iter())
+            .unwrap()
+            .layout;
+        let roles = design
+            .roots
+            .iter()
+            .map(|root| (root.role.unwrap().as_str(), root.anchor))
+            .collect::<Vec<_>>();
+        assert_eq!(roles, [("wallpaper", Some("top")), ("panel", Some("bottom"))]);
+    }
+
+    #[test]
     fn designed_layout_reads_roles_and_anchors_through_the_composition() {
         let manifests = side_layout();
         let design = resolve_composition(&profile_from("{}"), manifests.iter())
@@ -677,6 +705,23 @@ mod tests {
             serde_json::json!({"shell":{"layout":{"dock_side":"left"}}}),
         );
         assert_eq!(anchor(&profile_right, "@me/rail#default").as_deref(), Some("right"));
+    }
+
+    #[test]
+    fn banner_position_respects_profile_values_and_explicit_surface_anchors() {
+        let manifests = side_layout();
+        let global = serde_json::json!({"shell":{"layout":{"banner_position":"bottom-left"}}});
+        for (profile, expected) in [
+            ("{}", "bottom-left"),
+            (r#"{"settings":{"shell":{"layout":{"banner_position":"layout"}}}}"#, "right"),
+            (r#"{"settings":{"shell":{"layout":{"banner_position":"top-right"}}}}"#, "top-right"),
+            (r#"{"roots":{"@me/notes#default":{"surface":{"anchor":"bottom-right"}}}}"#, "bottom-right"),
+            (r#"{"settings":{"@me/notes#default":{"surface":{"anchor":"top"}}}}"#, "top"),
+        ] {
+            let settings = placed(&manifests, profile, global.clone());
+            assert_eq!(anchor(&settings, "@me/notes#default").as_deref(), Some(expected));
+            assert_eq!(anchor(&settings, "@me/rail#default"), None);
+        }
     }
 
     #[test]

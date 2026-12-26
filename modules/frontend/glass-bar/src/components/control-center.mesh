@@ -1,9 +1,5 @@
-<props>
-{ rail = { type = "bool", default = false } }
-</props>
-
 <template>
-    <popover class="control-shell" open={open} anchor-ref="glassControls" anchor={props.rail and "right" or "bottom-right"} gravity={props.rail and "right" or "bottom-left"} offset-x={props.rail and 12 or 0} offset-y={props.rail and 0 or 12} open-on="click" grab="click" aria-label={t("controls.title")}>
+    <popover class="control-shell" open={open} anchor-ref="glassControls" anchor={popup_placement.anchor} gravity={popup_placement.gravity} offset-x={popup_placement.x} offset-y={popup_placement.y} open-on="click" grab="click" aria-label={t("controls.title")}>
         <column class="panel">
             <row class="heading">
                 <column class="heading-copy">
@@ -50,6 +46,11 @@
     </popover>
 </template>
 <script lang="luau">
+local placement = require("@mesh/overlay-kit/placement")
+popup_placement = computed(function()
+    return placement.popup(surface.edge, 12, surface.orientation == "horizontal" and "end" or nil)
+end)
+
 local audio = require("@mesh/audio/model")
 local brightness = require("@mesh/brightness/model")
 local network = require("@mesh/network/model")

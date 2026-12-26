@@ -101,6 +101,18 @@ pub static MESH_API_ENTRIES: &[MeshApiEntry] = &[
         backend_only: true,
     },
     MeshApiEntry {
+        path: "wayland_can_inhibit_idle",
+        signature: "mesh.wayland_can_inhibit_idle(): boolean",
+        description: "Whether this provider has wayland.inhibit_idle and the compositor supports idle inhibition.",
+        backend_only: true,
+    },
+    MeshApiEntry {
+        path: "wayland_inhibit_idle",
+        signature: "mesh.wayland_inhibit_idle(enabled: boolean): boolean",
+        description: "Set this provider's idle-inhibition request on mapped shell surfaces. Returns true if accepted. Requires wayland.inhibit_idle.",
+        backend_only: true,
+    },
+    MeshApiEntry {
         path: "json.decode",
         signature: "mesh.json.decode(source: string) -> any",
         description: "Decode up to 1 MiB of JSON. JSON null is mesh.json.null; invalid or overly nested input raises an error.",

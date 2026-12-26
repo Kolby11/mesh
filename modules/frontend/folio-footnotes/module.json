@@ -7,6 +7,11 @@
     "kind": "ui",
     "entry": "src/main.mesh",
     "uses": {
+      "iconRequirements": {
+        "required": [
+          "settings"
+        ]
+      },
       "interfaces": {
         "mesh.wm": ">=1.2"
       },
@@ -61,6 +66,7 @@
       }
     },
     "surface": {
+      "shell_role": "panel",
       "anchor": "bottom",
       "layer": "top",
       "keyboard_mode": "on_demand",

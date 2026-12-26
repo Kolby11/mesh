@@ -199,6 +199,35 @@ fn layer_geometry_change_requires_fresh_configure() {
 }
 
 #[test]
+fn corner_layers_keep_fixed_geometry_and_reconfigure_at_each_anchor() {
+    let mut previous = base_cfg();
+    previous.center = true;
+    for (edge, anchor) in [
+        (Edge::TopLeft, Anchor::TOP | Anchor::LEFT),
+        (Edge::TopRight, Anchor::TOP | Anchor::RIGHT),
+        (Edge::BottomRight, Anchor::BOTTOM | Anchor::RIGHT),
+        (Edge::BottomLeft, Anchor::BOTTOM | Anchor::LEFT),
+    ] {
+        let mut next = previous.clone();
+        next.edge = Some(edge);
+        next.margin_bottom = 30;
+        next.margin_right = 42;
+        assert_eq!(protocol::map_anchor(&next), anchor);
+        assert_eq!(layer_protocol_size(&next), (280, 164));
+        let diff = previous.semantic_diff(previous.keyboard_mode, &next, next.keyboard_mode);
+        assert_eq!(diff.change, SurfacePolicyChange::LayerConfigure);
+        let clamped = clamp_surface_config_to_output(next.clone(), Some((292, 169)));
+        assert_eq!((clamped.margin_left, clamped.margin_right), (12, 12));
+        if anchor.contains(Anchor::BOTTOM) {
+            assert_eq!(clamped.margin_bottom, 5);
+        } else {
+            assert_eq!(clamped.margin_top, 5);
+        }
+        previous = next;
+    }
+}
+
+#[test]
 fn centered_fixed_rail_reconfigures_without_recreating_the_role() {
     for edge in [Edge::Left, Edge::Right] {
         let mut previous = base_cfg();

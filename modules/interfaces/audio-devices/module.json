@@ -1,13 +1,13 @@
 {
   "name": "@mesh/audio-devices-interface",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Audio output and input devices and per-application streams, independent of its providers.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.audio-devices",
-      "version": "1.0",
+      "version": "1.1",
       "domain": "audio-devices",
       "relationship": "base",
       "contract": {
@@ -26,6 +26,11 @@
             "default": [],
             "description": "Input devices"
           },
+          "can_route": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether playing streams can be routed to an output"
+          },
           "streams": {
             "type": "AudioNode[]",
             "default": [],
@@ -33,6 +38,7 @@
           }
         },
         "methods": {
+          "set_output": "(stream_ids: int[], sink_id: int) -> Result",
           "set_default": "(id: int) -> Result",
           "set_volume": "(id: int, percent: int) -> Result",
           "set_muted": "(id: int, muted: boolean) -> Result"
@@ -44,7 +50,9 @@
             "name": "string",
             "default": "boolean",
             "volume": "int",
-            "muted": "boolean"
+            "muted": "boolean",
+            "playback": "boolean?",
+            "output_id": "int?"
           }
         },
         "capabilities": {
@@ -55,6 +63,9 @@
             "service.audio-devices.control"
           ],
           "methods": {
+            "set_output": [
+              "service.audio-devices.control"
+            ],
             "set_default": [
               "service.audio-devices.control"
             ],

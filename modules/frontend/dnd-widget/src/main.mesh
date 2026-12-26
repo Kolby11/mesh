@@ -3,7 +3,7 @@
     ink = { type = "color", default = "var(--color-on-surface-variant)", label = "Trigger foreground" },
     active_ink = { type = "color", default = "var(--color-primary)", label = "Foreground while do not disturb is on" },
     panel = { type = "bool", default = false, label = "Open a notification list instead of toggling do not disturb" },
-    side = { type = "enum", options = { "top", "bottom", "left", "right" }, default = "bottom", label = "Side the notification list opens on" },
+    side = { type = "enum", options = { "auto", "top", "bottom", "left", "right" }, default = "auto", label = "Side the notification list opens on" },
     surface = { type = "color", default = "var(--color-surface-container)", label = "Notification list background" },
 }
 </props>
@@ -22,43 +22,8 @@
       <icon class="dnd-icon" name={inbox.icon} size="18" />
       <text class="dnd-count" hidden={inbox.count == 0} aria-hidden="true">{inbox.count_text}</text>
     </button>
-    <popover open={open} class="dnd-popover-shell" anchor-ref="dndButton" anchor={props.side} gravity={props.side} open-on="click" grab="click" aria-label={t("dnd.title")}>
-      <column class="dnd-panel" style:background-color={props.surface}>
-        <row class="dnd-panel-head">
-          <text class="dnd-panel-title" role="heading" aria-level="2">{t("dnd.title")}</text>
-          <box class="dnd-spacer" />
-          <button class="dnd-clear" onclick={onClear} disabled={not inbox.available or inbox.count == 0}>
-            <text>{t("dnd.clear")}</text>
-          </button>
-        </row>
-        <row class="dnd-panel-row">
-          <column class="dnd-panel-copy">
-            <text class="dnd-panel-label">{t("dnd.mode")}</text>
-            <text class="dnd-panel-note">{inbox.available and t(inbox.dnd and "dnd.mode_on" or "dnd.mode_off") or t("dnd.unavailable")}</text>
-          </column>
-          <switch class="dnd-switch" checked={inbox.dnd} disabled={not inbox.available} onchange={onSetDnd} aria-label={t("dnd.mode")} />
-        </row>
-        <scroll class="dnd-list">
-          <column class="dnd-items">
-            <column class="dnd-empty" hidden={inbox.count > 0}>
-              <icon class="dnd-empty-glyph" name="notifications" size="28" />
-              <text class="dnd-panel-note">{inbox.available and t("dnd.empty") or t("dnd.unavailable")}</text>
-            </column>
-            {#for item in items key={item.id}}
-              <row class="dnd-item">
-                <column class="dnd-item-copy">
-                  <text class="dnd-item-app" hidden={item.app == ""}>{item.app}</text>
-                  <text class="dnd-item-summary">{item.summary}</text>
-                  <text class="dnd-item-body" hidden={item.body == ""}>{item.body}</text>
-                </column>
-                <button class="dnd-dismiss" onclick={onDismiss(item.id)} aria-label={t("dnd.dismiss")} title={t("dnd.dismiss")}>
-                  <icon class="dnd-dismiss-glyph" name="window-close" size="14" />
-                </button>
-              </row>
-            {/for}
-          </column>
-        </scroll>
-      </column>
+    <popover open={open} class="dnd-popover-shell" anchor-ref="dndButton" anchor={open_side} gravity={open_side} open-on="click" grab="click" onopenchange={onPanelOpenChange} aria-label={t("dnd.title")}>
+      <Inbox active={open} surface={props.surface} />
     </popover>
   </stack>
   {:else}
@@ -79,24 +44,19 @@
 </template>
 
 <script lang="luau">
+local Inbox = require("./inbox.mesh")
+local placement = require("@mesh/overlay-kit/placement")
+open_side = computed(function() return placement.side(surface.edge, props.side) end)
+
 local notifications = require("@mesh/notifications/model")
 
 open = false
 
 inbox = computed(notifications.status)
 
-items = computed(function()
-    local shown = {}
-    for _, item in notifications.list() do
-        shown[#shown + 1] = {
-            id = item.id,
-            app = item.app_name,
-            summary = item.summary,
-            body = item.body,
-        }
-    end
-    return shown
-end)
+function onPanelOpenChange(event)
+    open = event ~= nil and event.open == true
+end
 
 -- What the trigger says: the tooltip, the toggle's name and the panel
 -- trigger's name.
@@ -118,18 +78,6 @@ end)
 
 function onToggle()
     notifications.toggle_dnd()
-end
-
-function onSetDnd(value)
-    notifications.set_dnd(value == true)
-end
-
-function onClear()
-    if inbox.count > 0 then notifications.clear() end
-end
-
-function onDismiss(id)
-    notifications.dismiss(id)
 end
 </script>
 
@@ -202,155 +150,5 @@ ink (Halo) or the bell glyph barely changes. */
 
 .dnd-popover-shell.mesh-surface-exiting {
     opacity: 0;
-}
-
-.dnd-panel {
-    width: 340px;
-    max-height: 460px;
-    gap: var(--spacing-sm);
-    padding: var(--spacing-md);
-    border-radius: var(--radius-lg);
-    border: 1px solid var(--color-outline-variant);
-    color: var(--color-on-surface);
-    box-shadow: var(--shadow-umbra-md);
-}
-
-.dnd-panel-head,
-.dnd-panel-row {
-    width: 100%;
-    align-items: center;
-    gap: var(--spacing-sm);
-}
-
-.dnd-spacer {
-    flex-grow: 1;
-}
-
-.dnd-panel-title {
-    font-size: var(--typography-size-lg);
-    font-weight: 700;
-    color: var(--color-on-surface);
-}
-
-.dnd-clear {
-    padding: 4px 10px;
-    border-radius: var(--radius-full);
-    background: transparent;
-    color: var(--color-primary);
-    font-size: var(--typography-size-sm);
-    font-weight: 600;
-}
-
-.dnd-clear:hover {
-    background: var(--color-surface-container-high);
-}
-
-.dnd-clear:disabled {
-    color: var(--color-on-surface-variant);
-    opacity: 0.6;
-}
-
-.dnd-panel-row {
-    padding: var(--spacing-sm) var(--spacing-md);
-    border-radius: var(--radius-md);
-    background: var(--color-surface-container-high);
-}
-
-.dnd-panel-copy {
-    flex-grow: 1;
-    min-width: 0;
-    gap: 2px;
-}
-
-.dnd-panel-label {
-    font-weight: 600;
-    color: var(--color-on-surface);
-}
-
-.dnd-panel-note {
-    font-size: var(--typography-size-sm);
-    color: var(--color-on-surface-variant);
-}
-
-.dnd-list {
-    width: 100%;
-    height: fit;
-    flex-shrink: 1;
-    min-height: 0;
-    overflow-y: auto;
-    overflow-x: hidden;
-}
-
-.dnd-items {
-    width: 100%;
-    gap: var(--spacing-xs);
-}
-
-.dnd-empty {
-    width: 100%;
-    padding: var(--spacing-lg) 0;
-    gap: var(--spacing-xs);
-    align-items: center;
-    color: var(--color-on-surface-variant);
-}
-
-.dnd-empty-glyph {
-    width: 28px;
-    height: 28px;
-    color: inherit;
-}
-
-.dnd-item {
-    width: 100%;
-    flex-shrink: 0;
-    gap: var(--spacing-sm);
-    padding: var(--spacing-sm) var(--spacing-md);
-    align-items: flex-start;
-    border-radius: var(--radius-md);
-    background: var(--color-surface-container-high);
-}
-
-.dnd-item-copy {
-    flex-grow: 1;
-    min-width: 0;
-    gap: 2px;
-}
-
-.dnd-item-app {
-    font-size: var(--typography-size-xs);
-    color: var(--color-on-surface-variant);
-}
-
-.dnd-item-summary {
-    font-weight: 600;
-    color: var(--color-on-surface);
-}
-
-.dnd-item-body {
-    font-size: var(--typography-size-sm);
-    color: var(--color-on-surface-variant);
-}
-
-.dnd-dismiss {
-    width: 26px;
-    height: 26px;
-    flex-shrink: 0;
-    padding: 0;
-    justify-content: center;
-    align-items: center;
-    border-radius: var(--radius-full);
-    background: transparent;
-    color: var(--color-on-surface-variant);
-}
-
-.dnd-dismiss:hover {
-    background: var(--color-surface-container-highest);
-    color: var(--color-on-surface);
-}
-
-.dnd-dismiss-glyph {
-    width: 14px;
-    height: 14px;
-    color: inherit;
 }
 </style>

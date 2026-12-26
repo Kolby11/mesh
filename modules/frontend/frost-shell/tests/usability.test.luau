@@ -17,6 +17,21 @@ test("workspace buttons are announced with what they do", function(h)
     h.expect(ui:calls("mesh.wm")[1].args.id).equals(3)
 end)
 
+test("the active Slovak workspace has a check and a full spoken label", function(h)
+    local ui = h.mount({ width = 1366, services = wm(), settings = { shell = { i18n = { locale = "sk" } } } })
+    ui:find({ ref = "frStart" }):tap()
+    h.advance(500)
+    local active = ui:find({ class = "fr-link", name = "Pracovná plocha 2 (aktuálna)" })
+    local name = ui:find({ class = "fr-link-strong", text = "Pracovná plocha 2", hidden = true })
+    local check
+    for _, icon in ui:all({ class = "fr-link-check", hidden = true }) do
+        if icon.rect.width > 0 then check = icon end
+    end
+    h.expect(check ~= nil).truthy()
+    h.expect(name.rect.x + name.rect.width <= check.rect.x).truthy()
+    h.expect(check.rect.x + check.rect.width <= active.rect.x + active.rect.width).truthy()
+end)
+
 test("without a window manager no workspace claims to be current", function(h)
     local ui = h.mount({ width = 1366 })
     for _, desk in ui:all({ class = "fr-desk" }) do

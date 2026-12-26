@@ -1039,7 +1039,7 @@ impl KeyboardHandler for State {
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
         keyboard: &wl_keyboard::WlKeyboard,
-        _serial: u32,
+        serial: u32,
         event: KeyEvent,
     ) {
         let Some(seat_id) = self.seat_id_for_keyboard(keyboard) else {
@@ -1091,7 +1091,14 @@ impl KeyboardHandler for State {
             &seat_id,
             DevWindowEvent::Key {
                 surface_id: key_surface_id,
-                event: DevWindowKeyEvent::Pressed(name.into_owned(), mods),
+                event: DevWindowKeyEvent::PressedWithIdentity(
+                    name.into_owned(),
+                    mods,
+                    crate::InputPressIdentity {
+                        seat_id: seat_id.protocol_id(),
+                        serial,
+                    },
+                ),
             },
         );
         if let Some(text) = text {
@@ -1198,9 +1205,17 @@ impl KeyboardHandler for State {
 }
 
 fn keysym_name(sym: Keysym) -> Cow<'static, str> {
-    sym.name()
-        .map(normalize_keysym_name)
-        .unwrap_or_else(|| Cow::Owned(format!("{:#x}", sym.raw())))
+    let name = sym.name().map(normalize_keysym_name);
+    // XKB names printable punctuation and accented letters ("slash",
+    // "zcaron"). Logical shortcuts and their labels use the actual glyph.
+    if let Some(ch) = sym.key_char()
+        && !ch.is_whitespace()
+        && !ch.is_control()
+        && !name.as_deref().is_some_and(|name| name.starts_with("KP_") || name.len() == 1)
+    {
+        return Cow::Owned(ch.to_string());
+    }
+    name.unwrap_or_else(|| Cow::Owned(format!("{:#x}", sym.raw())))
 }
 
 /// Preserve the compositor's complete committed payload. `KeyEvent::utf8`
@@ -1883,6 +1898,7 @@ delegate_touch!(State);
 mod tests {
     use super::committed_text;
     use super::normalize_keysym_name;
+    use super::{Keysym, keysym_name};
     use super::normalized_axis_delta;
 
     #[test]
@@ -1940,6 +1956,16 @@ mod tests {
         assert_eq!(normalized_axis_delta(f64::NAN, 1), -15.0);
     }
     use std::borrow::Cow;
+
+    #[test]
+    fn keybinds_receive_logical_printable_keys_and_named_controls() {
+        for ch in ['a', 'Ž', 'ž', '/', '+', '1', 'š'] {
+            assert_eq!(keysym_name(Keysym::from_char(ch)), ch.to_string());
+        }
+        assert_eq!(keysym_name(Keysym::from_char(' ')), "Space");
+        assert_eq!(keysym_name(Keysym::KP_Enter), "Enter");
+        assert_eq!(keysym_name(Keysym::KP_1), "KP_1");
+    }
 
     #[test]
     fn normalize_keysym_name_maps_common_xkb_names_to_shell_names() {

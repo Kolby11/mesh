@@ -82,6 +82,72 @@ fn holding_a_shell_shortcut_acts_once() {
 }
 
 #[test]
+fn sticky_keys_latch_a_shortcut_once_and_consume_its_printable_commit() {
+    use mesh_core_presentation::{WindowEvent, WindowKeyEvent};
+    use std::sync::atomic::Ordering;
+
+    let mut shell = super::session_lock::test_shell("pw");
+    let (component, seen) =
+        super::session_lock::recording("@test/keys", mesh_core_wayland::SurfaceRole::Layer);
+    let masked = component.masked.clone();
+    masked.store(false, Ordering::SeqCst);
+    shell.register_component(component);
+    let chord = |shell: &mut Shell, change_focus| {
+        let surface_id = || "@test/keys".into();
+        let key = |event| WindowEvent::Key {
+            surface_id: surface_id(),
+            event,
+        };
+        let press = |name: &str| key(WindowKeyEvent::Pressed(name.into(), Default::default()));
+        let release = |name: &str| key(WindowKeyEvent::Released(name.into()));
+        for event in [
+            press("Control_L"),
+            release("Control_L"),
+            press("Shift_R"),
+            release("Shift_R"),
+        ] {
+            shell.presentation_engine.testing_push_event(event);
+        }
+        if change_focus {
+            shell.presentation_engine.testing_push_event(WindowEvent::KeyboardEnter {
+                surface_id: surface_id(),
+            });
+        }
+        let text = || WindowEvent::TextInput {
+            surface_id: surface_id(),
+            text: "d".into(),
+        };
+        for event in [
+            press("d"),
+            text(),
+            key(WindowKeyEvent::Repeated("d".into(), Default::default())),
+            text(),
+            release("d"),
+            press("d"),
+            text(),
+            release("d"),
+        ] {
+            shell.presentation_engine.testing_push_event(event);
+        }
+        shell.dispatch_wayland().unwrap();
+        let d_count = seen.lock().unwrap().iter().filter(|key| *key == "d").count();
+        seen.lock().unwrap().clear();
+        d_count
+    };
+
+    assert_eq!(chord(&mut shell, false), 6, "off by default");
+    assert!(!shell.debug.enabled);
+    shell.settings.keyboard.sticky_keys = true;
+    assert_eq!(chord(&mut shell, true), 6, "focus resets the latch");
+    masked.store(true, Ordering::SeqCst);
+    assert_eq!(chord(&mut shell, false), 6, "no latch in a masked field");
+    assert!(!shell.debug.enabled);
+    masked.store(false, Ordering::SeqCst);
+    assert_eq!(chord(&mut shell, false), 2, "only the final plain d reaches the field");
+    assert!(shell.debug.enabled);
+}
+
+#[test]
 fn the_shell_switch_chord_requests_the_next_profile_from_any_surface() {
     assert!(matches!(
         shell_global_shortcut_request("p", true, true),

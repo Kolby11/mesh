@@ -1,0 +1,314 @@
+<props>
+{
+    active = { type = "bool", default = true },
+    surface = { type = "color", default = "var(--color-surface-container)" },
+    ink = { type = "color", default = "var(--color-on-surface)" },
+    muted = { type = "color", default = "var(--color-on-surface-variant)" },
+    accent = { type = "color", default = "var(--color-primary)" },
+    outline = { type = "color", default = "var(--color-outline-variant)" },
+    card = { type = "color", default = "var(--color-surface-container-high)" },
+    radius = { type = "size", default = "var(--radius-lg)" },
+    card_radius = { type = "size", default = "var(--radius-md)" },
+}
+</props>
+
+<template>
+    <column class="dnd-panel" style:max-height={max_height} style:width={panel_width}>
+      <row class="dnd-panel-head">
+        <text class="dnd-panel-title" role="heading" aria-level="2">{t("dnd.title")}</text>
+        <box class="dnd-spacer" />
+        <button class="dnd-clear" onclick={onClear} disabled={not inbox.available or inbox.count == 0}>
+          <text>{t("dnd.clear")}</text>
+        </button>
+      </row>
+      <row class="dnd-panel-row">
+        <column class="dnd-panel-copy">
+          <text class="dnd-panel-label">{t("dnd.mode")}</text>
+          <text class="dnd-panel-note">{inbox.available and t(inbox.dnd and "dnd.mode_on" or "dnd.mode_off") or t("dnd.unavailable")}</text>
+        </column>
+        <switch ref="dndMode" class="dnd-switch" checked={inbox.dnd} disabled={not inbox.available} onchange={onSetDnd} aria-label={t("dnd.mode")} />
+      </row>
+      <scroll class="dnd-list">
+        <column class="dnd-items">
+          <column class="dnd-empty" hidden={inbox.count > 0}>
+            <icon class="dnd-empty-glyph" name="notifications" size="28" />
+            <text class="dnd-panel-note">{inbox.available and t("dnd.empty") or t("dnd.unavailable")}</text>
+          </column>
+          {#for item in items key={item.id}}
+            <row class="dnd-item">
+              <column class="dnd-item-copy">
+                <text class="dnd-item-app" hidden={item.app == ""}>{item.app}</text>
+                <text class="dnd-item-summary">{item.summary}</text>
+                <text class="dnd-item-body" hidden={item.body == ""}>{item.body}</text>
+                {#if item.has_actions or item.default_action}
+                  <row class="dnd-actions">
+                    {#if item.default_action}
+                      <button class="dnd-action" onclick={onInvoke(item.id, item.default_action)}><text>{t("dnd.open")}</text></button>
+                    {/if}
+                    {#for action in item.actions key={action.key}}
+                      <button class="dnd-action" onclick={onInvoke(item.id, action.key)}><text class="dnd-action-label">{action.label}</text></button>
+                    {/for}
+                  </row>
+                {/if}
+              </column>
+              <button ref={item.dismiss_ref} class="dnd-dismiss" onclick={onDismiss(item.id)} aria-label={t("dnd.dismiss")} title={t("dnd.dismiss")}>
+                <icon class="dnd-dismiss-glyph" name="window-close" size="14" />
+              </button>
+            </row>
+          {/for}
+        </column>
+      </scroll>
+    </column>
+</template>
+
+<script lang="luau">
+local notifications = require("@mesh/notifications/model")
+
+panel_width = computed(function()
+    local work = surface and surface.work_area
+    return tostring(work and math.clamp(work.width - 24, 1, 352) or 352) .. "px"
+end)
+
+max_height = computed(function()
+    local work = surface and surface.work_area
+    return tostring(work and math.clamp(work.height - 32, 1, 460) or 460) .. "px"
+end)
+
+inbox = computed(function()
+    if not props.active then return { count = 0, available = false, dnd = false } end
+    return notifications.status()
+end)
+
+items = computed(function()
+    if not props.active then return {} end
+    local list = notifications.list()
+    for _, item in list do
+        item.app = notifications.app_label(item)
+        item.dismiss_ref = "dismiss" .. tostring(item.id)
+    end
+    return list
+end)
+
+function onInvoke(id, key)
+    notifications.invoke(id, key)
+end
+
+function onSetDnd(value)
+    notifications.set_dnd(value == true)
+end
+
+function onClear()
+    if inbox.count == 0 then return end
+    -- The Clear button disables as soon as the last item leaves. Keep
+    -- keyboard focus in the popup so Escape still returns to the trigger.
+    refs.dndMode:focus()
+    notifications.clear()
+end
+
+function onDismiss(id)
+    for index, item in items do
+        if item.id == id then
+            local adjacent = items[index + 1] or items[index - 1]
+            local target = adjacent and refs[adjacent.dismiss_ref] or refs.dndMode
+            if target then target:focus() end
+            break
+        end
+    end
+    notifications.dismiss(id)
+end
+</script>
+
+<style>
+.dnd-panel {
+    background: prop(surface);
+    gap: var(--spacing-sm);
+    padding: var(--spacing-md);
+    border-radius: prop(radius);
+    border: 1px solid prop(outline);
+    color: prop(ink);
+    box-shadow: var(--shadow-umbra-md);
+}
+
+.dnd-panel-head,
+.dnd-panel-row {
+    width: 100%;
+    align-items: center;
+    gap: var(--spacing-sm);
+}
+
+.dnd-spacer {
+    flex-grow: 1;
+}
+
+.dnd-panel-title {
+    font-size: var(--typography-size-lg);
+    font-weight: 700;
+    color: prop(ink);
+}
+
+.dnd-clear {
+    padding: 4px 10px;
+    border-radius: var(--radius-full);
+    background: transparent;
+    color: prop(accent);
+    font-size: var(--typography-size-sm);
+    font-weight: 600;
+}
+
+.dnd-clear:hover {
+    background: prop(card);
+}
+
+.dnd-clear:disabled {
+    color: prop(muted);
+    opacity: 0.6;
+}
+
+.dnd-panel-row {
+    padding: var(--spacing-sm) var(--spacing-md);
+    border-radius: prop(card_radius);
+    background: prop(card);
+}
+
+.dnd-panel-copy {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    gap: 2px;
+}
+
+.dnd-panel-label {
+    font-weight: 600;
+    color: prop(ink);
+}
+
+.dnd-panel-note {
+    font-size: var(--typography-size-sm);
+    color: prop(muted);
+}
+
+.dnd-list {
+    width: 100%;
+    height: fit;
+    flex-shrink: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+.dnd-items {
+    width: 100%;
+    gap: var(--spacing-xs);
+}
+
+.dnd-empty {
+    width: 100%;
+    padding: var(--spacing-lg) 0;
+    gap: var(--spacing-xs);
+    align-items: center;
+    color: prop(muted);
+}
+
+.dnd-empty-glyph {
+    width: 28px;
+    height: 28px;
+    color: inherit;
+}
+
+.dnd-item {
+    width: 100%;
+    flex-shrink: 0;
+    gap: var(--spacing-sm);
+    padding: var(--spacing-sm) var(--spacing-md);
+    align-items: flex-start;
+    border-radius: prop(card_radius);
+    background: prop(card);
+}
+
+.dnd-item-copy {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    gap: 2px;
+}
+
+.dnd-item-app, .dnd-item-summary, .dnd-item-body {
+    width: 100%;
+    height: auto;
+    white-space: normal;
+    text-overflow: ellipsis;
+}
+
+.dnd-item-app {
+    line-clamp: 1;
+    font-size: var(--typography-size-xs);
+    color: prop(muted);
+}
+
+.dnd-item-summary {
+    line-clamp: 2;
+    font-weight: 600;
+    color: prop(ink);
+}
+
+.dnd-item-body {
+    line-clamp: 5;
+    font-size: var(--typography-size-sm);
+    color: prop(muted);
+}
+
+.dnd-dismiss {
+    width: 26px;
+    height: 26px;
+    flex-shrink: 0;
+    padding: 0;
+    justify-content: center;
+    align-items: center;
+    border-radius: var(--radius-full);
+    background: transparent;
+    color: prop(muted);
+}
+
+.dnd-dismiss:hover {
+    background: prop(surface);
+    color: prop(ink);
+}
+
+.dnd-dismiss-glyph {
+    width: 14px;
+    height: 14px;
+    color: inherit;
+}
+
+.dnd-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 4px;
+}
+
+.dnd-action {
+    max-width: 100%;
+    padding: 5px 9px;
+    border-radius: prop(card_radius);
+    background: prop(surface);
+    border: 1px solid prop(outline);
+    color: prop(accent);
+    font-size: var(--typography-size-sm);
+    font-weight: 600;
+}
+
+.dnd-action:hover {
+    border-color: prop(accent);
+}
+
+.dnd-action-label {
+    flex-shrink: 1;
+    min-width: 0;
+    height: auto;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+</style>

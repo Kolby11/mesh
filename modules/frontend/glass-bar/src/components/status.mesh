@@ -28,7 +28,7 @@
         </button>
         <button class="status-pill status-round control-trigger" class:compact-pill={props.compact} class:rail-pill={props.rail} ref="glassControls" title={t("controls.title")} aria-label={t("controls.title")} aria-haspopup="true">
             <icon class="status-glyph" name="configure" size="16" />
-            <ControlCenter rail={props.rail} bind:this={controls} />
+            <ControlCenter bind:this={controls} />
         </button>
     </row>
 </template>

@@ -115,7 +115,7 @@
                     </button>
                 </row>
             {/if}
-            {#if notificationCount() > 0}
+            {#if not props.forest and not props.modern and notification_preview.count > 0}
                 <row class="widget notifications" role="status">
                     <icon name="preferences-desktop-notification" size="16" />
                     <text class="notifications-text">{notificationText()}</text>
@@ -368,15 +368,12 @@ function onPlayPause()
     media.toggle()
 end
 
--- Only the count is shown: notification content stays private while locked.
-function notificationCount()
-    return notifications.status().count
-end
+notification_preview = computed(notifications.lock_preview)
 
 function notificationText()
-    local count = notificationCount()
-    if count == 1 then return t("lock.notifications.one") end
-    return t("lock.notifications", { count = tostring(count) })
+    local count, title = notification_preview.count, notification_preview.title
+    local label = count == 1 and t("lock.notifications.one") or t("lock.notifications", { count = tostring(count) })
+    return title ~= "" and (label .. " · " .. title) or label
 end
 </script>
 

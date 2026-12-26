@@ -6,7 +6,7 @@
     rounds = { type = "int", default = 4, min = 1, max = 12, label = "Rounds before a long break" },
     auto_start = { type = "bool", default = false, label = "Start the next phase by itself" },
     silence = { type = "bool", default = true, label = "Do not disturb while focusing" },
-    side = { type = "enum", options = { "top", "bottom", "left", "right" }, default = "bottom", label = "Side the panel opens on" },
+    side = { type = "enum", options = { "auto", "top", "bottom", "left", "right" }, default = "auto", label = "Side the panel opens on" },
     offset = { type = "int", default = 0, min = 0, max = 64, label = "Gap between the control and the panel" },
     ink = { type = "color", default = "var(--color-on-surface-variant)", label = "Control foreground" },
     accent = { type = "color", default = "var(--color-primary)", label = "Focus colour" },
@@ -25,9 +25,9 @@
             <icon class="focus-glyph" class:focus-glyph-on={running and focusing} class:focus-glyph-rest={running and not focusing} name="timer" size="16" />
             <text class="focus-left" hidden={pristine}>{short_label}</text>
         </button>
-        <popover class="focus-popover" open={open} anchor-ref="focusTrigger" anchor={props.side} gravity={props.side}
-            offset-x={props.side == "right" and props.offset or props.side == "left" and -props.offset or 0}
-            offset-y={props.side == "bottom" and props.offset or props.side == "top" and -props.offset or 0}
+        <popover class="focus-popover" open={open} anchor-ref="focusTrigger" anchor={open_side} gravity={open_side}
+            offset-x={open_side == "right" and props.offset or open_side == "left" and -props.offset or 0}
+            offset-y={open_side == "bottom" and props.offset or open_side == "top" and -props.offset or 0}
             open-on="click" grab="click" onopenchange={onOpenChange} aria-label={t("focus.title")}>
             <column class="focus-panel" class:focus-panel-rest={not focusing}>
                 <stack class="focus-dial">
@@ -54,6 +54,9 @@
 </template>
 
 <script lang="luau">
+local placement = require("@mesh/overlay-kit/placement")
+open_side = computed(function() return placement.side(surface.edge, props.side) end)
+
 local session = require("@mesh/focus-timer/session")
 
 local notifications = require("mesh.notifications")

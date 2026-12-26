@@ -5,8 +5,21 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
+    "minRuntime": 5,
     "entry": "src/main.mesh",
     "uses": {
+      "iconRequirements": {
+        "required": [
+          "applications-all",
+          "bluetooth",
+          "go-next",
+          "go-previous",
+          "settings",
+          "system-shutdown",
+          "view-dashboard",
+          "window-restore"
+        ]
+      },
       "interfaces": {
         "mesh.wm": ">=1.2",
         "mesh.network": ">=1.0",

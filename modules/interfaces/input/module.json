@@ -1,13 +1,13 @@
 {
   "name": "@mesh/input-interface",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Standard pointer, touchpad and keyboard layout contract, independent of its providers.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.input",
-      "version": "1.1",
+      "version": "1.2",
       "domain": "input",
       "relationship": "base",
       "contract": {
@@ -55,7 +55,32 @@
             "type": "int",
             "default": 0,
             "description": "How many layouts are configured"
+          },
+          "keyboard_sources": {
+            "type": "KeyboardLayout[]",
+            "default": [],
+            "description": "Ordered XKB layouts with their variants on the main keyboard"
+          },
+          "keyboard_index": {
+            "type": "int",
+            "default": -1,
+            "description": "Zero-based active position in keyboard_sources, or -1 if unknown"
+          },
+          "keyboard_toggle": {
+            "type": "string",
+            "default": "",
+            "description": "XKB group switching options, comma separated"
+          },
+          "keyboard_managed": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether a layout list or switching shortcut is saved by this provider"
           }
+        },
+        "types": {
+          "KeyboardLayout": { "layout": "string", "variant": "string" },
+          "KeyboardChoice": { "layout": "string", "variant": "string", "name": "string" },
+          "KeyboardCatalog": { "layouts": "KeyboardChoice[]", "issue": "string" }
         },
         "methods": {
           "set_pointer_speed": "(value: int) -> Result",
@@ -73,7 +98,12 @@
             "stateBinding": { "field": "left_handed", "fromArg": "enabled" }
           },
           "set_cursor_size": "(size: int) -> Result",
-          "next_keyboard_layout": "() -> Result"
+          "next_keyboard_layout": "() -> Result",
+          "keyboard_layout_catalog": "() -> KeyboardCatalog",
+          "select_keyboard_layout": "(index: int) -> Result",
+          "set_keyboard_layouts": "(layouts: KeyboardLayout[]) -> Result",
+          "set_keyboard_toggle": "(toggle: string) -> Result",
+          "reset_keyboard_layouts": "() -> Result"
         },
         "events": {},
         "capabilities": {
@@ -81,7 +111,8 @@
             "service.input.read"
           ],
           "optional": [
-            "service.input.control"
+            "service.input.control",
+            "service.input.configure"
           ],
           "methods": {
             "set_pointer_speed": [
@@ -104,11 +135,17 @@
             ],
             "next_keyboard_layout": [
               "service.input.control"
-            ]
+            ],
+            "keyboard_layout_catalog": ["service.input.read"],
+            "select_keyboard_layout": ["service.input.control"],
+            "set_keyboard_layouts": ["service.input.configure"],
+            "set_keyboard_toggle": ["service.input.configure"],
+            "reset_keyboard_layouts": ["service.input.configure"]
           },
           "permissions": {
             "service.input.read": "standard",
-            "service.input.control": "elevated"
+            "service.input.control": "elevated",
+            "service.input.configure": "elevated"
           }
         }
       }

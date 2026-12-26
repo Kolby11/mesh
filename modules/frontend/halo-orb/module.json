@@ -6,6 +6,12 @@
     "apiVersion": "0.1",
     "kind": "ui",
     "uses": {
+      "iconRequirements": {
+        "required": [
+          "settings",
+          "view-grid"
+        ]
+      },
       "resources": {
         "icons": [
           "@mesh/icons-material-symbols"
@@ -26,6 +32,7 @@
     },
     "entry": "src/main.mesh",
     "surface": {
+      "shell_role": "panel",
       "anchor": "bottom",
       "layer": "top",
       "keyboard_mode": "on_demand",

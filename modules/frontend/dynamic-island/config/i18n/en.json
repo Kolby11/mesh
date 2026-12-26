@@ -67,6 +67,7 @@
   "notifications.now": "now",
   "notifications.minutes": "{count} min ago",
   "notifications.app": "Notification",
+  "notifications.hidden": "Details hidden",
   "controls.more": "{name} settings",
   "controls.on": "On",
   "controls.off": "Off",

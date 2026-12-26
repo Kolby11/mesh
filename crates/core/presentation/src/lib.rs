@@ -67,7 +67,7 @@ pub enum LockIndicatorState {
     Failed,
 }
 
-/// The Wayland seat and button-press serial that authorize an `xdg_popup` grab.
+/// The Wayland seat and input press serial that authorize an `xdg_popup` grab.
 ///
 /// The protocol identity is deliberately separate from the button code carried
 /// by [`WindowEvent::PointerButton`]. Developer-window and test backends do not
@@ -75,10 +75,13 @@ pub enum LockIndicatorState {
 /// seat that delivered the triggering press rather than a process-global
 /// "active" seat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct PointerButtonIdentity {
+pub struct InputPressIdentity {
     pub seat_id: u32,
     pub serial: u32,
 }
+
+/// A pointer press carries the same credentials as a physical key press.
+pub type PointerButtonIdentity = InputPressIdentity;
 
 /// Linux input-event code for the primary pointer button (`BTN_LEFT`).
 pub use mesh_core_wayland::PRIMARY_POINTER_BUTTON;
@@ -1446,6 +1449,19 @@ impl PresentationEngine {
             // The testing backend records configures without creating compositor
             // objects, so role changes are always exercisable there.
             Backend::Testing(_) => true,
+        }
+    }
+
+    /// True when the compositor offers `zwp_idle_inhibit_manager_v1`.
+    pub fn idle_inhibition_supported(&self) -> bool {
+        matches!(&self.backend, Backend::WaylandSurface(bridge) if bridge.idle_inhibition_supported())
+    }
+
+    /// Request idle inhibition on mapped root surfaces. The compositor
+    /// determines visibility. A pending or held session lock takes precedence.
+    pub fn set_idle_inhibited(&mut self, enabled: bool) {
+        if let Backend::WaylandSurface(bridge) = &mut self.backend {
+            bridge.set_idle_inhibited(enabled);
         }
     }
 

@@ -7,6 +7,20 @@
     "kind": "ui",
     "entry": "src/main.mesh",
     "uses": {
+      "iconRequirements": {
+        "required": [
+          "applications-all",
+          "display-brightness-low",
+          "go-next",
+          "media-skip-backward",
+          "media-skip-forward",
+          "settings",
+          "system-reboot",
+          "system-shutdown",
+          "system-suspend",
+          "window-close"
+        ]
+      },
       "optionalInterfaces": {
         "mesh.wm": ">=1.2",
         "mesh.media": ">=1.0",
@@ -62,6 +76,14 @@
     },
     "theme": {
       "tokens": {
+        "moon.panel.shadow": "rgba(0, 0, 0, 0.6)",
+        "moon.panel.glow": "rgba(216, 204, 166, 0.05)",
+        "moon.selection": "rgba(216, 204, 166, 0.12)",
+        "moon.track": "rgba(255, 255, 255, 0.08)",
+        "moon.hover": "rgba(216, 204, 166, 0.10)",
+        "moon.halo": "rgba(120, 140, 200, 0.08)",
+        "moon.crater": "rgba(255, 255, 255, 0.025)",
+        "moon.crater.shadow": "rgba(0, 0, 0, 0.25)",
         "moon.light": "#d8cca6",
         "moon.light.soft": "rgba(216, 204, 166, 0.55)",
         "moon.glow": "rgba(216, 204, 166, 0.35)",

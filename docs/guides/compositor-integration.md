@@ -34,7 +34,22 @@ shipped aliases are `launcher`, `control-center`, `notifications`, `session`,
 command. `mesh-shell action <surface> <action>` runs an action a module
 declares, which reaches one panel of a surface that has many
 ([module actions](../spec/11-automation-ipc.md#44-module-actions)).
-`mesh-shell keys help` toggles the keybind help window.
+`mesh-shell keys help` toggles the keyboard shortcuts window. Select an
+action and press a chord to pin it. Escape cancels recording. Reset restores
+one shortcut. **Reassign automatic keys** keeps your custom shortcuts and
+chooses fresh keys from the order in Settings → Keyboard.
+
+For hints on a visible Settings window, a Hyprland Lua binding can run
+
+```lua
+hl.bind("SUPER + H", hl.dsp.exec_cmd("mesh-shell keys hints-toggle @mesh/settings"))
+```
+
+Omit the surface to target the MESH surface that already has the keyboard.
+For separate press and release actions use `mesh-shell keys hints show`
+and `mesh-shell keys hints hide`. Inside a MESH surface, Ctrl+H shows the
+same hints. Settings → Keyboard controls hold or toggle behavior and which
+corner of each control holds its key cap.
 
 ### Native action binds
 

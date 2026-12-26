@@ -42,6 +42,7 @@
           }
         },
         "@mesh/workbench-shelf#default": {
+          "role": "panel",
           "module": "@mesh/workbench-shelf",
           "entrypoint": "main",
           "active": true,
@@ -141,6 +142,7 @@
       "backgroundServices": [
         "@mesh/hyprland-display",
         "@mesh/hyprland-input",
+        "@mesh/atspi-accessibility",
         "@mesh/power-profiles-daemon",
         "@mesh/timedatectl-time",
         "@mesh/xdg-default-apps",

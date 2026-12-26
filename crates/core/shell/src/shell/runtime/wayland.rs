@@ -42,28 +42,7 @@ impl Shell {
         }
     }
 
-    fn remember_popup_grab(
-        &mut self,
-        surface_id: &str,
-        identity: mesh_core_presentation::PointerButtonIdentity,
-    ) {
-        self.pending_popup_grab = Some(PendingPopupGrab {
-            surface_id: surface_id.to_string(),
-            identity,
-            released_at: None,
-        });
-    }
-
-    fn release_popup_grab(&mut self, surface_id: &str) {
-        if let Some(pending) = self.pending_popup_grab.as_mut()
-            && pending.surface_id == surface_id
-            && pending.released_at.is_none()
-        {
-            pending.released_at = Some(std::time::Instant::now());
-        }
-    }
-
-    /// The click credential for a popup component `index` is creating. The
+    /// The input credential for a popup component `index` is creating. The
     /// press may have landed on the component's own surface or on one of its
     /// child surfaces: a popover nested in another is opened from the outer
     /// popup.
@@ -109,6 +88,7 @@ impl Shell {
                 break;
             };
             if let WindowEvent::KeyboardEnter { surface_id } = &event {
+                self.sticky_keys.clear();
                 if self.auth_agent.is_open()
                     && self.session_lock.phase() == crate::shell::session_lock::LockPhase::Unlocked
                     && !self.is_auth_prompt_surface(surface_id)
@@ -132,6 +112,7 @@ impl Shell {
                 interaction,
             } = &event
             {
+                self.sticky_keys.clear();
                 self.report_outside_interaction(surface_id, *interaction);
                 continue;
             }
@@ -149,6 +130,14 @@ impl Shell {
             );
             let (physical_surface_id, event) = split_window_event(event);
             let is_keyboard_event = event.is_keyboard();
+            if (!is_keyboard_event && event.is_user_action())
+                || (is_keyboard_event
+                    && (!self.settings.keyboard.sticky_keys
+                        || self.auth_agent.is_open()
+                        || self.session_lock.phase() != crate::shell::session_lock::LockPhase::Unlocked))
+            {
+                self.sticky_keys.clear();
+            }
             if event.is_user_action() {
                 self.schedule_heap_reclaim_after_input();
             }
@@ -255,7 +244,7 @@ impl Shell {
                 // alone would activate the focused button.
                 continue;
             }
-            let event = if protected
+            let mut event = if protected
                 && let Some(index) = self.component_index_for_surface(route_surface_id)
             {
                 let Some(event) = self.intercept_secret_input(index, event) else {
@@ -299,6 +288,38 @@ impl Shell {
             }
 
             let target_surface_id = route_surface_id;
+            let mut sticky = KeyModifiers::default();
+            if self.settings.keyboard.sticky_keys
+                && matches!(
+                    event,
+                    RoutedWindowEvent::KeyPressed { .. } | RoutedWindowEvent::KeyReleased { .. }
+                )
+            {
+                if protected
+                    || self.components[index]
+                        .component
+                        .text_input_state()
+                        .is_some_and(|state| state.masked)
+                {
+                    self.sticky_keys.clear();
+                } else if let RoutedWindowEvent::KeyPressed { key, mods, repeat, .. } = &mut event {
+                    sticky = self.sticky_keys.pressed(target_surface_id, key, mods, *repeat);
+                    // wl_keyboard queues a key and its printable commit together.
+                    // XKB did not see a synthetic Ctrl/Alt, so the latter would
+                    // type the shortcut into the focused field as well.
+                    if (sticky.ctrl || sticky.alt)
+                        && matches!(
+                            self.pending_wayland_events.front(),
+                            Some(WindowEvent::TextInput { surface_id, .. } | WindowEvent::Char { surface_id, .. })
+                                if surface_id == &physical_surface_id
+                        )
+                    {
+                        self.pending_wayland_events.pop_front();
+                    }
+                } else if let RoutedWindowEvent::KeyReleased { key } = &event {
+                    sticky = self.sticky_keys.released(target_surface_id, key);
+                }
+            }
             let target_is_popover = match target {
                 TargetRef::Parent => self.components[index].parent.popup_parent_surface.is_some(),
                 TargetRef::Child(child_index) => {
@@ -306,29 +327,10 @@ impl Shell {
                         == crate::shell::types::ChildSurfaceKind::Popover
                 }
             };
-            if let RoutedWindowEvent::PointerButtonWithIdentity {
-                button,
-                identity,
-                pressed: true,
-                ..
-            } = &event
-                && *button == mesh_core_presentation::PRIMARY_POINTER_BUTTON
-            {
-                self.remember_popup_grab(target_surface_id, *identity);
-            }
-            if let RoutedWindowEvent::PointerButton {
-                button,
-                pressed: false,
-                ..
-            }
-            | RoutedWindowEvent::PointerButtonWithIdentity {
-                button,
-                pressed: false,
-                ..
-            } = &event
-                && *button == mesh_core_presentation::PRIMARY_POINTER_BUTTON
-            {
-                self.release_popup_grab(target_surface_id);
+            if protected {
+                self.pending_popup_grab = None;
+            } else {
+                update_popup_grab(&mut self.pending_popup_grab, target_surface_id, &event);
             }
             if matches!(
                 event,
@@ -424,7 +426,7 @@ impl Shell {
                 });
 
             if !protected
-                && let RoutedWindowEvent::KeyPressed { key, mods, repeat } = &event
+                && let RoutedWindowEvent::KeyPressed { key, mods, repeat, .. } = &event
             {
                 if let Some(request) = shell_global_shortcut_request_with(
                     &self.settings.keyboard,
@@ -433,19 +435,16 @@ impl Shell {
                     mods.shift,
                     mods.alt,
                     || self.next_profile_id(),
-                ) {
+                ) && !self.components[index].component.recording_shortcut()
+                    && (mods.ctrl
+                    || mods.alt
+                    || key.chars().count() != 1
+                    || self.components[index].component.text_input_state().is_none())
+                {
                     // Shortcuts toggle or advance shell state, so holding the
                     // chord must act once.
                     if *repeat {
                         continue;
-                    }
-                    let help_surface_id = self.resolve_root_surface_id(KEYBIND_HELP_SURFACE.into());
-                    if matches!(&request, CoreRequest::ToggleSurface { surface_id } if surface_id == KEYBIND_HELP_SURFACE || surface_id == &help_surface_id)
-                        && self.keyboard_focus_surface.as_deref() != Some(KEYBIND_HELP_SURFACE)
-                        && self.keyboard_focus_surface.as_deref() != Some(help_surface_id.as_str())
-                    {
-                        self.keybind_help_context = self.keyboard_focus_surface.clone();
-                        self.invalidate_debug_snapshot_cache();
                     }
                     self.enqueue_effects(std::iter::once(request));
                     continue;
@@ -707,15 +706,22 @@ impl Shell {
                 RoutedWindowEvent::TouchCancel => ComponentInput::TouchCancel,
                 RoutedWindowEvent::KeyPressed { key, mods, .. } => {
                     self.active_key_modifiers = KeyModifiers {
-                        ctrl: mods.ctrl,
-                        shift: mods.shift,
-                        alt: mods.alt,
+                        ctrl: mods.ctrl && !sticky.ctrl,
+                        shift: mods.shift && !sticky.shift,
+                        alt: mods.alt && !sticky.alt,
                     };
                     component_key_pressed_input(key, mods.ctrl, mods.shift, mods.alt)
                 }
                 RoutedWindowEvent::KeyReleased { key } => {
                     update_modifiers_for_key_release(&mut self.active_key_modifiers, &key);
-                    component_key_released_input(key, self.active_key_modifiers)
+                    component_key_released_input(
+                        key,
+                        KeyModifiers {
+                            ctrl: self.active_key_modifiers.ctrl || sticky.ctrl,
+                            shift: self.active_key_modifiers.shift || sticky.shift,
+                            alt: self.active_key_modifiers.alt || sticky.alt,
+                        },
+                    )
                 }
                 RoutedWindowEvent::Char { ch } => ComponentInput::Char { ch },
                 RoutedWindowEvent::TextInput { text } => ComponentInput::TextInput { text },
@@ -1267,6 +1273,7 @@ pub(super) enum RoutedWindowEvent {
     KeyPressed {
         key: String,
         mods: mesh_core_presentation::KeyMods,
+        identity: Option<mesh_core_presentation::InputPressIdentity>,
         /// Auto-repeat of a key that is still held.
         repeat: bool,
     },
@@ -1409,12 +1416,22 @@ fn split_window_event(event: WindowEvent) -> (std::sync::Arc<str>, RoutedWindowE
             RoutedWindowEvent::TwoFingerScroll { x, y, dx, dy },
         ),
         WindowEvent::Key { surface_id, event } => match event {
+            WindowKeyEvent::PressedWithIdentity(key, mods, identity) => (
+                surface_id,
+                RoutedWindowEvent::KeyPressed {
+                    key,
+                    mods,
+                    repeat: false,
+                    identity: Some(identity),
+                },
+            ),
             WindowKeyEvent::Pressed(key, mods) => (
                 surface_id,
                 RoutedWindowEvent::KeyPressed {
                     key,
                     mods,
                     repeat: false,
+                    identity: None,
                 },
             ),
             WindowKeyEvent::Repeated(key, mods) => (
@@ -1423,6 +1440,7 @@ fn split_window_event(event: WindowEvent) -> (std::sync::Arc<str>, RoutedWindowE
                     key,
                     mods,
                     repeat: true,
+                    identity: None,
                 },
             ),
             WindowKeyEvent::Released(key) => (surface_id, RoutedWindowEvent::KeyReleased { key }),
@@ -1543,7 +1561,8 @@ fn traced_interaction(event: &WindowEvent) -> Option<(&'static str, &str)> {
         WindowEvent::PointerMove { surface_id, .. } => Some(("motion", surface_id)),
         WindowEvent::Key {
             surface_id,
-            event: mesh_core_presentation::WindowKeyEvent::Pressed(..),
+            event: mesh_core_presentation::WindowKeyEvent::Pressed(..)
+                | mesh_core_presentation::WindowKeyEvent::PressedWithIdentity(..),
         } => Some(("key", surface_id)),
         _ => None,
     }
@@ -1579,6 +1598,42 @@ fn profiling_trigger_for_event(event: &WindowEvent) -> &'static str {
     }
 }
 
+fn update_popup_grab(
+    pending: &mut Option<PendingPopupGrab>,
+    surface_id: &str,
+    event: &RoutedWindowEvent,
+) {
+    let (identity, held_button) = match *event {
+        RoutedWindowEvent::PointerButtonWithIdentity { button, identity, pressed: true, .. } =>
+            (identity, Some(button)),
+        RoutedWindowEvent::KeyPressed { identity: Some(identity), repeat: false, .. } =>
+            (identity, None),
+        RoutedWindowEvent::KeyPressed { repeat: false, .. }
+        | RoutedWindowEvent::PointerButton { pressed: true, .. } => {
+            *pending = None;
+            return;
+        }
+        RoutedWindowEvent::PointerButton { button, pressed: false, .. }
+        | RoutedWindowEvent::PointerButtonWithIdentity { button, pressed: false, .. } => {
+            if let Some(grab) = pending
+                && grab.held_button == Some(button)
+                && grab.surface_id == surface_id
+            {
+                grab.held_button = None;
+                grab.timestamp = std::time::Instant::now();
+            }
+            return;
+        }
+        _ => return,
+    };
+    *pending = Some(PendingPopupGrab {
+        surface_id: surface_id.to_string(),
+        identity,
+        held_button,
+        timestamp: std::time::Instant::now(),
+    });
+}
+
 fn take_pending_popup_grab_at(
     pending: &mut Option<PendingPopupGrab>,
     accepts: impl Fn(&str) -> bool,
@@ -1591,9 +1646,8 @@ fn take_pending_popup_grab_at(
         return None;
     }
     let pending = pending.take()?;
-    let live = pending.released_at.is_none_or(|released_at| {
-        now.saturating_duration_since(released_at) <= POPUP_GRAB_CLICK_WINDOW
-    });
+    let live = pending.held_button.is_some()
+        || now.saturating_duration_since(pending.timestamp) <= POPUP_GRAB_CLICK_WINDOW;
     live.then_some(pending.identity)
 }
 
@@ -1682,6 +1736,7 @@ mod tests {
                 ref key,
                 ref mods,
                 repeat: false,
+                identity: None,
             } if key == "Enter" && mods.ctrl && !mods.shift && mods.alt
         ));
 
@@ -1738,19 +1793,70 @@ mod tests {
     }
 
     #[test]
+    fn popup_grab_tracks_auxiliary_clicks_and_physical_keys_only() {
+        let mut pending = None;
+        let identity = mesh_core_presentation::InputPressIdentity {
+            seat_id: 7,
+            serial: 83,
+        };
+        let (surface, press) = split_window_event(WindowEvent::PointerButtonWithIdentity {
+            surface_id: "panel".into(),
+            x: 1.0,
+            y: 1.0,
+            button: 0x111,
+            pressed: true,
+            identity,
+        });
+        update_popup_grab(&mut pending, &surface, &press);
+        assert_eq!(pending.as_ref().unwrap().held_button, Some(0x111));
+        for button in [mesh_core_presentation::PRIMARY_POINTER_BUTTON, 0x111] {
+            update_popup_grab(&mut pending, &surface, &RoutedWindowEvent::PointerButton {
+                x: 1.0,
+                y: 1.0,
+                button,
+                pressed: false,
+            });
+            assert_eq!(pending.as_ref().unwrap().held_button.is_none(), button == 0x111);
+        }
+        let keyboard = mesh_core_presentation::InputPressIdentity { serial: 84, ..identity };
+        let key = |event| split_window_event(WindowEvent::Key {
+            surface_id: surface.clone(),
+            event,
+        }).1;
+        let press = key(WindowKeyEvent::PressedWithIdentity(
+            "Enter".into(), Default::default(), keyboard,
+        ));
+        update_popup_grab(&mut pending, &surface, &press);
+        let now = pending.as_ref().unwrap().timestamp;
+        assert_eq!(take_pending_popup_grab_at(&mut pending, |_| true, now), Some(keyboard));
+        for event in [
+            WindowKeyEvent::Repeated("Enter".into(), Default::default()),
+            WindowKeyEvent::Pressed("Enter".into(), Default::default()),
+        ] {
+            update_popup_grab(&mut pending, &surface, &key(event));
+            assert!(pending.is_none());
+        }
+        update_popup_grab(&mut pending, &surface, &press);
+        let expired = pending.as_ref().unwrap().timestamp + POPUP_GRAB_CLICK_WINDOW
+            + std::time::Duration::from_millis(1);
+        assert_eq!(take_pending_popup_grab_at(&mut pending, |_| true, expired), None);
+    }
+
+    #[test]
     fn popup_grab_identity_is_one_shot_and_bound_to_its_click() {
         let identity = mesh_core_presentation::PointerButtonIdentity {
             seat_id: 3,
             serial: 19,
         };
-        let pressed = |released_at| {
+        let now = std::time::Instant::now();
+        let pressed = |released_at: Option<std::time::Instant>| {
             Some(PendingPopupGrab {
                 surface_id: "panel".into(),
                 identity,
-                released_at,
+                held_button: released_at.is_none().then_some(mesh_core_presentation::PRIMARY_POINTER_BUTTON),
+                timestamp: released_at.unwrap_or(now),
             })
         };
-        let now = std::time::Instant::now();
 
         let mut pending = pressed(None);
         assert_eq!(

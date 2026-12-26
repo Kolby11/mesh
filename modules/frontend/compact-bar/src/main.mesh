@@ -78,7 +78,7 @@
                     </button>
                     {#if props.variant ~= "forest"}
                     <button ref="profileButton" aria-haspopup="true" aria-label={t("switch")} title={t("switch")}><icon name="view-dual" size="18" /></button>
-                    <ProfileMenu side="bottom-end" />
+                    <ProfileMenu side="auto-end" />
                     <button onclick={settings} title={t("settings")} aria-label={t("settings")}><icon name="settings" size="18" /></button>
                     {/if}
                     <button class="bell" onclick={dashboard} aria-label={t("notices") .. ", " .. tostring(inbox.count)}>

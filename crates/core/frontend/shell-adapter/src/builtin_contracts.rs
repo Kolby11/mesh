@@ -223,25 +223,26 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
             ],
         ),
     );
-    register_builtin_contract(
-        &mut builtin_interface_catalog,
-        builtin_contract(
-            "mesh.keybinds",
-            &[("entries", "any"), ("revision", "string")],
-            &[
-                (
-                    "remap",
-                    &[
-                        ("surface", "string"),
-                        ("action", "string"),
-                        ("key", "string"),
-                    ],
-                ),
-                ("set_option", &[("name", "string"), ("value", "string")]),
-                ("reassign", &[]),
-            ],
-        ),
+    let mut keybinds_contract = builtin_contract(
+        "mesh.keybinds",
+        &[("entries", "any"), ("revision", "string")],
+        &[
+            (
+                "remap",
+                &[
+                    ("surface", "string"),
+                    ("action", "string"),
+                    ("key", "string"),
+                ],
+            ),
+            ("set_option", &[("name", "string"), ("value", "string")]),
+            ("clear", &[("surface", "string"), ("action", "string")]),
+            ("reassign", &[]),
+        ],
     );
+    keybinds_contract.version = mesh_core_service::parse_contract_version("1.1")
+        .expect("built-in interface version must be valid");
+    register_builtin_contract(&mut builtin_interface_catalog, keybinds_contract);
     register_builtin_contract(
         &mut builtin_interface_catalog,
         builtin_contract(

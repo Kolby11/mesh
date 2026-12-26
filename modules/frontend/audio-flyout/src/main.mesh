@@ -6,7 +6,7 @@
 }
 </props>
 <template>
-    <popover open={open} anchor-ref={props.anchor_ref} open-on="click" grab="click" anchor="bottom-right" gravity="bottom-left" offset-x={props.offset_x} offset-y="1" onopenchange={onOpenChange} aria-label={t("title")}>
+    <popover open={open} anchor-ref={props.anchor_ref} open-on="click" grab="click" anchor={popup_placement.anchor} gravity={popup_placement.gravity} offset-x={popup_placement.x + props.offset_x} offset-y={popup_placement.y} onopenchange={onOpenChange} aria-label={t("title")}>
         <scroll class="panel">
             <column class="body">
                 {#for section in sections key={section.id}}
@@ -41,6 +41,11 @@
     </popover>
 </template>
 <script lang="luau">
+local placement = require("@mesh/overlay-kit/placement")
+popup_placement = computed(function()
+    return placement.popup(surface.edge, 1, "end")
+end)
+
 local t = import("mesh.i18n","t")
 local rules = require("@mesh/audio/level")
 local mixer = require("@mesh/audio/mixer")

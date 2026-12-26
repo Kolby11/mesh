@@ -830,7 +830,13 @@ fn compose_node() -> Node {
                                      `shell.layout.dock_side` preference moves the layout \
                                      around the root tagged `dock`.",
                                     "enum",
-                                    Kind::Enum(&["dock", "panel", "notifications", "dashboard"]),
+                                    Kind::Enum(&[
+                                        "dock",
+                                        "panel",
+                                        "notifications",
+                                        "dashboard",
+                                        "wallpaper",
+                                    ]),
                                 ),
                             ),
                             field(
@@ -1457,7 +1463,7 @@ fn keybind_node() -> Node {
                             "kind",
                             false,
                             scalar(
-                                "Trigger kind: `shortcut`, `access_key` or `auto` (the shell assigns a key from `shell.keyboard.key_priority`).",
+                                "Use `shortcut`, `access_key`, `auto` (assigned from `shell.keyboard.key_priority`) or `ordinal` (digits 1–9 for repeated controls).",
                                 "string",
                             ),
                         ),
@@ -1864,11 +1870,12 @@ fn surface_layout_node() -> Node {
                     "What the surface is to the user, as opposed to `role`, its \
                      protocol role: the bar, rail or dock the user thinks of as \
                      \"the dock\" (`dock`), another bar (`panel`), a notification \
-                     column (`notifications`) or a dashboard (`dashboard`). A \
+                     column (`notifications`), dashboard (`dashboard`), or desktop \
+                     backdrop image (`wallpaper`). A \
                      composition or profile root overrides it with `role`. The \
                      user's `shell.layout.dock_side` preference keys on `dock`.",
                     "enum",
-                    Kind::Enum(&["dock", "panel", "notifications", "dashboard"]),
+                    Kind::Enum(&["dock", "panel", "notifications", "dashboard", "wallpaper"]),
                 ),
             ),
             field(
@@ -1947,9 +1954,9 @@ fn surface_layout_node() -> Node {
                 "anchor",
                 false,
                 node(
-                    "Screen edge the surface anchors to.",
+                    "Screen edge or fixed corner the surface anchors to.",
                     "enum",
-                    Kind::Enum(&["top", "bottom", "left", "right"]),
+                    Kind::Enum(mesh_core_module::manifest::SURFACE_EDGE_VALUES),
                 ),
             ),
             field(

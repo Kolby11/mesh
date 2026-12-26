@@ -252,6 +252,22 @@ impl FrontendSurfaceComponent {
             Edge::Bottom => top = top.max(extra_h),
             Edge::Left => right = right.max(extra_w),
             Edge::Right => left = left.max(extra_w),
+            Edge::TopLeft => {
+                right = right.max(extra_w);
+                bottom = bottom.max(extra_h);
+            }
+            Edge::TopRight => {
+                left = left.max(extra_w);
+                bottom = bottom.max(extra_h);
+            }
+            Edge::BottomLeft => {
+                right = right.max(extra_w);
+                top = top.max(extra_h);
+            }
+            Edge::BottomRight => {
+                left = left.max(extra_w);
+                top = top.max(extra_h);
+            }
         }
         let overflow = PaintOverflow {
             left: base.left.saturating_add(left),
@@ -389,6 +405,8 @@ fn measured_surface_geometry(
         Edge::Bottom => css_extent_with_margin(content_size.1, margins[2]),
         Edge::Left => css_extent_with_margin(content_size.0, margins[3]),
         Edge::Right => css_extent_with_margin(content_size.0, margins[1]),
+        // A corner cannot reserve a strip on either of its incident edges.
+        Edge::TopLeft | Edge::TopRight | Edge::BottomLeft | Edge::BottomRight => 0,
     };
     let exclusive_zone = match root.computed_style.surface_exclusive_zone {
         SurfaceExclusiveZone::Auto => anchored_outer_extent,
@@ -705,6 +723,7 @@ impl ShellComponent for FrontendSurfaceComponent {
                 let was_visible = self.visible;
                 self.visible = *visible;
                 if !visible {
+                    self.set_key_hints_visible(Some(false));
                     self.surface_exiting = false;
                     self.open_motions.surface_hidden();
                     self.reset_style_animations();
@@ -1030,7 +1049,9 @@ impl ShellComponent for FrontendSurfaceComponent {
     }
 
     fn take_paint_requests(&mut self) -> Vec<CoreRequest> {
-        std::mem::take(&mut self.pending_paint_requests)
+        let mut requests = std::mem::take(&mut self.pending_paint_requests);
+        requests.extend(self.take_assigned_write());
+        requests
     }
 
     fn observes_service_event(&self, event: &ServiceEvent) -> bool {
@@ -1437,6 +1458,7 @@ impl ShellComponent for FrontendSurfaceComponent {
         self.snap_transitions_once = true;
         let windowed = role == mesh_core_wayland::SurfaceRole::Window;
         self.surface_layout.role = role;
+        self.republish_surface_descriptor();
         self.surface_policy = self
             .surface_policy_generation
             .update(self.surface_layout.policy_snapshot(0))
@@ -1751,6 +1773,7 @@ impl ShellComponent for FrontendSurfaceComponent {
         self.surface_layout = next_layout;
         self.settings_json = next_settings_json.clone();
         if edge_changed {
+            self.republish_surface_descriptor();
             self.reset_render_caches(true);
             self.surface_pixels_invalid = true;
             self.invalidate_script_state();
@@ -2291,7 +2314,6 @@ impl ShellComponent for FrontendSurfaceComponent {
         // subtree via `closing_child_keys` before style resolution runs, so
         // the popover's own CSS transition resolves and advances through the
         // normal per-node transition engine like any other animated style.
-        let _ = exiting;
         // The retained node is hidden in the parent display list, but the
         // promoted target owns the node's pixels and must paint its subtree.
         let mut child_root = node.clone();
@@ -2304,7 +2326,13 @@ impl ShellComponent for FrontendSurfaceComponent {
         // tree still tracks their animation, style and content changes.
         let retained_generation = self.retained_tree.generation();
         let mut child_display_lists = self.child_display_lists.borrow_mut();
-        let display_list = child_display_lists.get_or_insert(node.id);
+        let entry = child_display_lists.get_or_insert(node.id);
+        let hinted = self.key_hints_visible() && !exiting;
+        // The overlay can extend past the display-list damage (including
+        // into the popup padding). Erase the entire old cap on hide.
+        entry.hint_damage = entry.hinted || hinted;
+        entry.hinted = hinted;
+        let display_list = &mut entry.display_list;
         display_list.set_backdrop_blur_policy(self.paint_context.backdrop_policy);
         display_list.set_refraction_source(self.paint_context.backdrop.source_beneath);
         display_list.set_compositor_glass(self.paint_context.backdrop.compositor_glass);
@@ -2326,6 +2354,9 @@ impl ShellComponent for FrontendSurfaceComponent {
         trace_phase("display_list", phase_started);
         phase_started = self.profiling_enabled.then(std::time::Instant::now);
         let mut damage_rects = display_list.damage_rects().to_vec();
+        if entry.hint_damage {
+            damage_rects.clear();
+        }
         // A raster can be requested solely because the physical buffer was
         // replaced (for example after a scale change) while the logical
         // display list remains unchanged. Rebuild the whole fresh buffer in
@@ -2401,6 +2432,14 @@ impl ShellComponent for FrontendSurfaceComponent {
                     "child paint attribution");
             }
         }
+        if hinted {
+            self.paint_key_hints(
+                &mut session,
+                scale,
+                &child_root,
+                (-bounds.0 + content_offset.0 as f32, -bounds.1 + content_offset.1 as f32),
+            );
+        }
         trace_phase("command_replay", phase_started);
         phase_started = self.profiling_enabled.then(std::time::Instant::now);
         drop(session);
@@ -2414,8 +2453,9 @@ impl ShellComponent for FrontendSurfaceComponent {
         }
         let node = find_node_by_key(self.last_tree.as_ref()?, node_key)?;
         let child_display_lists = self.child_display_lists.borrow();
-        let display_list = child_display_lists.get(node.id)?;
-        if display_list.damage_rects().is_empty() {
+        let entry = child_display_lists.entries.get(&node.id)?;
+        let display_list = &entry.display_list;
+        if entry.hint_damage || display_list.damage_rects().is_empty() {
             return None;
         }
         let mut damage = display_list.damage_rects().to_vec();
@@ -2955,7 +2995,15 @@ impl ShellComponent for FrontendSurfaceComponent {
                 .map(tooltip::TooltipPopup::paint_generation);
         }
         find_node_by_key(self.last_tree.as_ref()?, node_key)?;
-        Some(self.retained_tree.generation())
+        Some(self.retained_tree.generation().wrapping_add(self.key_hints.generation))
+    }
+
+    fn recording_shortcut(&self) -> bool {
+        self.last_tree.as_ref().is_some_and(|tree| self.shortcut_recorder(tree).is_some())
+    }
+
+    fn set_key_hints(&mut self, enabled: Option<bool>) {
+        self.set_key_hints_visible(enabled);
     }
 
     fn debug_keybinds(&self) -> Vec<mesh_core_debug::DebugKeybindEntry> {
@@ -3756,7 +3804,7 @@ impl FrontendSurfaceComponent {
                     current_tooltip_damage,
                 );
                 if record_damage.full_surface && self.key_hints_visible() {
-                    self.paint_key_hints(session, scale, &tree);
+                    self.paint_key_hints(session, scale, &tree, (0.0, 0.0));
                 }
                 metrics
             })

@@ -6,7 +6,7 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
-    "minRuntime": 2,
+    "minRuntime": 5,
     "uses": {
       "modules": {
         "@mesh/sounds-pocket": ">=0.1.0",
@@ -124,6 +124,7 @@
           "active": true
         },
         "@mesh/atlas-desktop#default": {
+          "role": "wallpaper",
           "module": "@mesh/atlas-desktop",
           "entrypoint": "main",
           "active": true
@@ -190,6 +191,7 @@
         "@mesh/hyprland-display",
         "@mesh/hyprland-surface-geometry",
         "@mesh/hyprland-input",
+        "@mesh/atspi-accessibility",
         "@mesh/power-profiles-daemon",
         "@mesh/timedatectl-time",
         "@mesh/xdg-default-apps",

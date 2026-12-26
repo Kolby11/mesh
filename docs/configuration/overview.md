@@ -99,12 +99,40 @@ that profile's `settings`:
 | Key | Values | Meaning |
 | --- | --- | --- |
 | `dock_side` | `left`, `right`, `layout` (default) | Side for a dock the layout designed on a side edge. When it differs from the design the whole layout is mirrored left to right; `layout` keeps the design. In a profile, omit the key to follow your default |
+| `banner_position` | `top-left`, `top-right`, `bottom-left`, `bottom-right`, `layout` (default) | Corner for floating banners after mirroring. `layout` follows the preset. Pinned banners and popups attached to another surface stay in place. |
 
-A shell whose dock sits on the top or bottom edge, or that tags no root as its
-dock, is unaffected. A root you placed yourself (a `surface` block in the
+The dock preference leaves shells whose dock sits on the top or bottom edge,
+or that tag no root as their dock, unchanged. A root you placed yourself (a `surface` block in the
 profile) keeps its anchor. Settings › Desktop presets edits both layers and shows
 which one is in effect. See
 [08 §1.2](../spec/08-settings.md#12-user-layout-preferences).
+
+### Notifications
+
+In Settings → Notifications, pick the default banner position. Expand the
+banner section to override it for one preset. Glass banners stack from the
+selected corner. The Windows XP balloon stays attached to its tray icon.
+Opening the Windows XP or Frost tray bell shows the notification centre.
+Choose **Clear all** inside the centre to dismiss the entire list.
+
+Turn on **Group by app** to keep messages together. **Banner previews** can show
+the full message, just the app or a generic alert. These choices leave the
+unlocked inbox intact. **On lock screen** starts at **Count only**. Selecting
+**Latest title** makes that text visible to anyone near a supported lock screen.
+**Hide** removes the widget entirely.
+
+For example, the following settings group by app, keep just the app name on
+banners and hide notifications while locked.
+
+```json
+{
+  "@mesh/freedesktop-notifications": {
+    "group_by_app": true,
+    "banner_content": "app",
+    "lock_screen_content": "hide"
+  }
+}
+```
 
 ### Editor support
 
@@ -186,6 +214,21 @@ The shipped themes provide `--effect-backdrop-blur-*-radius` and
 elements emit compositor blur regions. Compositor-wide kernel quality (for
 example Hyprland's blur size and pass count) remains compositor configuration;
 the Wayland blur protocol carries regions but no per-surface kernel settings.
+
+## Keyboard layouts
+
+Open Settings → Keyboard to select the active keyboard layout. Add layout
+searches the installed XKB catalog by name, code or variant. Move a layout
+up or down to change the switching order. Keep at least one layout that
+can type your password. The supported switching shortcuts are Alt+Shift,
+Ctrl+Shift, Super+Space and Ctrl+Space. None removes the XKB group switch
+while preserving other options.
+
+On Hyprland these changes apply to the running compositor. MESH remembers
+the list and shortcut independently across restarts without editing the
+compositor configuration. Choose **Restore previous keyboard settings**
+to undo those overrides. A custom keymap file or a separate layout for
+the main keyboard is managed in Hyprland.
 
 ## Session lock
 

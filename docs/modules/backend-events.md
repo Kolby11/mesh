@@ -25,6 +25,29 @@ still fails at once.
 These APIs observe protocols. Providers keep domain interpretation, state reads,
 commands, and fallback policy in Luau. They do not grant domain control access.
 
+## Idle inhibition
+
+On runtime revision 5 or later, a backend with `wayland.inhibit_idle` can
+check `mesh.wayland_can_inhibit_idle()` for native support. After entering
+`start(self)`, call `mesh.wayland_inhibit_idle(true)` to request inhibition
+and `mesh.wayland_inhibit_idle(false)` to release it. Each returns a boolean
+indicating whether the host accepted the request. Repeating a value is safe.
+Missing grants and unsupported compositors return `false`.
+
+The host combines requests from active providers. Stopping, replacing or
+removing a provider releases its request even when its stop hook fails.
+The host creates a Wayland inhibitor on each mapped root surface and
+removes it on teardown or session lock. Active requests resume when a
+root maps again or the session unlocks. A request can remain enabled while
+no surface is visible. The compositor decides which inhibitors take effect.
+
+The bundled Caffeine provider prefers this mechanism and falls back to
+`systemd-inhibit --what=idle` where native inhibition is unavailable.
+The fallback depends on the system's idle daemon honoring logind inhibitors.
+The provider's command grants are optional. Without the matching `sh`
+grants, managed timers stay off and native Caffeine remains usable. Without
+native support or the exact fallback command, Caffeine is unavailable.
+
 ## Observing processes
 
 Declare an exact executable basename such as `process.observe:wf-recorder`.

@@ -14,7 +14,22 @@
         "exec.argv:wpctl:[\"set-volume\",\"*\",\"*\"]",
         "exec.argv:wpctl:[\"set-mute\",\"*\",\"*\"]"
       ],
+      "optionalCapabilities": [
+        "exec.argv:wpctl:[\"inspect\",\"*\"]",
+        "exec.argv:pw-metadata:[\"-n\",\"default\",\"--\",\"*\",\"target.object\",\"*\",\"Spa:Id\"]"
+      ],
       "binaries": [
+        {
+          "name": "pw-metadata",
+          "reason": "Move playback streams between PipeWire outputs.",
+          "optional": true,
+          "packages": {
+            "arch": "pipewire",
+            "debian": "pipewire-bin",
+            "fedora": "pipewire-utils",
+            "nixos": "pipewire"
+          }
+        },
         {
           "name": "wpctl",
           "reason": "Read and control the PipeWire graph.",
@@ -27,7 +42,7 @@
         }
       ],
       "modules": {
-        "@mesh/audio-devices-interface": "^1.0.0"
+        "@mesh/audio-devices-interface": "^1.1.0"
       }
     },
     "i18n": {
@@ -41,7 +56,7 @@
       {
         "demand": "consumers",
         "interface": "mesh.audio-devices",
-        "version": "1.0",
+        "version": "1.1",
         "provider": "wpctl-audio-devices",
         "label": "WirePlumber wpctl",
         "priority": 100

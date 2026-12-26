@@ -2458,12 +2458,14 @@ impl FrontendSurfaceComponent {
         resolution
     }
 
-    /// The read-only `surface` global: this surface's instance id, the
-    /// connector it is placed on (absent until placement resolves one), and
-    /// that output's safe-area insets and usable work area (when known).
+    /// The read-only surface identity, placed edge and output geometry.
+    /// The connector and work area are absent until placement resolves them.
     pub(super) fn surface_descriptor(&self) -> serde_json::Value {
+        let (edge, orientation) = self.placement_context();
         let mut descriptor = serde_json::json!({
             "id": self.surface_id,
+            "edge": edge,
+            "orientation": orientation,
             "safe_area": {
                 "top": self.safe_area.top,
                 "right": self.safe_area.right,
@@ -2631,6 +2633,7 @@ fn keybind_trigger_descriptor(trigger: &mesh_core_module::KeybindTrigger) -> ser
             mesh_core_module::KeybindTriggerKind::Shortcut => "shortcut",
             mesh_core_module::KeybindTriggerKind::AccessKey => "access_key",
             mesh_core_module::KeybindTriggerKind::Auto => "auto",
+            mesh_core_module::KeybindTriggerKind::Ordinal => "ordinal",
         },
         "key": trigger.key.clone(),
         "modifiers": trigger.modifiers.clone(),

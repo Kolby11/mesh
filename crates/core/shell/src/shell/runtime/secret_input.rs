@@ -71,6 +71,7 @@ impl Shell {
                 ref key,
                 ref mods,
                 repeat,
+                ..
             } => {
                 match key.as_str() {
                     "Enter" if focus == Focus::Password => {

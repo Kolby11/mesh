@@ -8,6 +8,9 @@ use std::ops::Range;
 
 use mesh_core_elements::ElementKind;
 
+mod control;
+pub use control::{ControlAction, ControlState, KeyPhase, MenuAction, MenuState, RovingStep};
+
 /// Keyboard input passed to per-element behavior handlers.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct KeyInput<'a> {
@@ -109,6 +112,8 @@ pub struct SliderState {
 pub enum ElementKeyBehavior {
     Input(fn(InputState<'_>, KeyInput<'_>) -> Option<InputEdit>),
     Slider(fn(SliderState, KeyInput<'_>) -> Option<f64>),
+    Control(fn(ControlState<'_>, KeyInput<'_>) -> Option<ControlAction>),
+    Menu(fn(MenuState, KeyInput<'_>) -> Option<MenuAction>),
 }
 
 /// One row in the static per-[`ElementKind`] keyboard behavior table.
@@ -123,6 +128,8 @@ pub struct ElementBehaviorEntry {
 pub enum ElementBehaviorState<'a> {
     Input(InputState<'a>),
     Slider(SliderState),
+    Control(ControlState<'a>),
+    Menu(MenuState),
 }
 
 /// Action envelope returned by [`dispatch_element_key`].
@@ -130,6 +137,18 @@ pub enum ElementBehaviorState<'a> {
 pub enum ElementBehaviorAction {
     Input(InputEdit),
     SliderValue(f64),
+    Control(ControlAction),
+    Menu(MenuAction),
+}
+
+const fn control_entry(
+    kind: ElementKind,
+    handler: fn(ControlState<'_>, KeyInput<'_>) -> Option<ControlAction>,
+) -> ElementBehaviorEntry {
+    ElementBehaviorEntry {
+        kind,
+        on_key: ElementKeyBehavior::Control(handler),
+    }
 }
 
 /// Static per-[`ElementKind`] keyboard behavior table.
@@ -182,6 +201,25 @@ pub const ELEMENT_BEHAVIOR_TABLE: &[ElementBehaviorEntry] = &[
         kind: ElementKind::Slider,
         on_key: ElementKeyBehavior::Slider(handle_slider_key),
     },
+    control_entry(ElementKind::Button, control::button),
+    control_entry(ElementKind::IconButton, control::button),
+    control_entry(ElementKind::ToggleButton, control::button),
+    control_entry(ElementKind::CommandButton, control::button),
+    control_entry(ElementKind::LinkButton, control::button),
+    control_entry(ElementKind::Shape, control::button),
+    control_entry(ElementKind::Checkbox, control::choice),
+    control_entry(ElementKind::Switch, control::choice),
+    control_entry(ElementKind::Radio, control::choice),
+    control_entry(ElementKind::Option, control::option),
+    control_entry(ElementKind::Tab, control::tab),
+    control_entry(ElementKind::ListItem, control::item),
+    control_entry(ElementKind::MenuItem, control::menu_item),
+    control_entry(ElementKind::CommandItem, control::menu_item),
+    control_entry(ElementKind::PreferenceRow, control::menu_item),
+    ElementBehaviorEntry {
+        kind: ElementKind::Menu,
+        on_key: ElementKeyBehavior::Menu(control::menu),
+    },
 ];
 
 /// Look up the static keyboard behavior registered for `kind`.
@@ -206,6 +244,12 @@ pub fn dispatch_element_key(
         }
         (ElementKeyBehavior::Slider(handler), ElementBehaviorState::Slider(slider_state)) => {
             handler(slider_state, input).map(ElementBehaviorAction::SliderValue)
+        }
+        (ElementKeyBehavior::Control(handler), ElementBehaviorState::Control(control)) => {
+            handler(control, input).map(ElementBehaviorAction::Control)
+        }
+        (ElementKeyBehavior::Menu(handler), ElementBehaviorState::Menu(menu)) => {
+            handler(menu, input).map(ElementBehaviorAction::Menu)
         }
         _ => None,
     }
@@ -427,18 +471,16 @@ fn step_slider_value(current: f64, delta: f64, min: f64, max: f64, step: f64) ->
     (((raw_next - min) / step).round() * step + min).clamp(min, max)
 }
 
-fn key_matches_any_binding(key: &str, bindings: &[String]) -> bool {
-    let normalized = normalize_key_name(key);
-    bindings
-        .iter()
-        .any(|binding| normalize_key_name(binding) == normalized)
+/// Match a configured key name, accepting a literal space for `Space`.
+pub fn key_matches_binding(key: &str, binding: &str) -> bool {
+    let name = |value| if value == " " { "Space" } else { value };
+    let (key, binding) = (name(key), name(binding));
+    key.eq_ignore_ascii_case(binding)
+        || ((!key.is_ascii() || !binding.is_ascii()) && key.to_lowercase() == binding.to_lowercase())
 }
 
-fn normalize_key_name(value: &str) -> String {
-    match value {
-        " " => "space".into(),
-        other => other.to_ascii_lowercase(),
-    }
+pub fn key_matches_any_binding(key: &str, bindings: &[String]) -> bool {
+    bindings.iter().any(|binding| key_matches_binding(key, binding))
 }
 
 fn caret_move(
@@ -567,6 +609,12 @@ fn next_word_boundary(s: &str, byte: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn key_names_match_printable_non_ascii_letters_case_insensitively() {
+        assert!(super::key_matches_binding("Ž", "ž"));
+        assert!(!super::key_matches_binding("Ž", "z"));
+    }
+
     use super::*;
 
     fn state(value: &str, cursor_byte: usize, selection_anchor_byte: Option<usize>) -> InputState<'_> {

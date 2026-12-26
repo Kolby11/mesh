@@ -16,7 +16,7 @@
   "bar.offline": "Not connected",
   "bar.wired": "Wired network",
   "bar.wifi": "{name}, signal {signal}%",
-  "bar.clear_notices": "Clear {count} notifications",
+  "bar.notices": "View notifications ({count})",
   "bar.shell": "Switch preset",
   "menu.label": "Start menu",
   "menu.user": "User",

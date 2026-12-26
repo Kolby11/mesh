@@ -8,6 +8,8 @@ use mlua::{Function, Table};
 use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod desktop_controls;
+
 fn temp_storage_root(name: &str) -> std::path::PathBuf {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -1508,6 +1510,74 @@ end
 }
 
 #[test]
+fn bundled_idle_provider_prefers_wayland_and_releases_without_a_stop_hook() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let count = wakes.clone();
+    let request = IdleInhibition::new(move || {
+        count.fetch_add(1, Ordering::Relaxed);
+    });
+    let observer = Arc::downgrade(&request);
+    let mut ctx = BackendScriptContext::new_with_capabilities(
+        "@test/idle-native",
+        ["wayland.inhibit_idle".to_string()],
+    );
+    ctx.set_idle_inhibition(request);
+    ctx.load_script(&bundled_backend_script(
+        "../../../../modules/backend/hypridle-idle/src/main.luau",
+    ))
+    .unwrap();
+    let initial = ctx.call_init().unwrap().unwrap();
+    assert_eq!(initial["inhibit_available"], true);
+    assert_eq!(initial["inhibited"], false);
+    let mut set = |enabled| {
+        ctx.run_command_finished("set_inhibited", &serde_json::json!({ "enabled": enabled }))
+            .unwrap();
+        assert_eq!(observer.upgrade().unwrap().requested(), enabled);
+        assert_eq!(ctx.stream_state().active_stream_count(), 0);
+    };
+    set(true);
+    set(true);
+    set(false);
+    set(true);
+    assert_eq!(wakes.load(Ordering::Relaxed), 3);
+    ctx.call_stop().unwrap();
+    assert!(observer.upgrade().is_none());
+    assert_eq!(wakes.load(Ordering::Relaxed), 4);
+    drop(ctx);
+    assert_eq!(wakes.load(Ordering::Relaxed), 4);
+}
+
+#[test]
+fn idle_inhibition_needs_an_explicit_grant_and_a_live_compositor() {
+    for (granted, supported) in [(false, true), (true, false), (true, true)] {
+        let mut ctx = BackendScriptContext::new_with_capabilities(
+            "@test/inhibit",
+            granted.then(|| "wayland.inhibit_idle".to_string()),
+        );
+        if supported {
+            ctx.set_idle_inhibition(IdleInhibition::new(|| {}));
+        }
+        ctx.load_script(
+            r#"
+            state = {}
+            function start(self)
+                state.available = mesh.wayland_can_inhibit_idle()
+                state.accepted = mesh.wayland_inhibit_idle(true)
+                state.malformed = pcall(mesh.wayland_inhibit_idle, "false")
+            end
+            "#,
+        )
+        .unwrap();
+        let state = ctx.call_init().unwrap().unwrap();
+        assert_eq!(state["available"], granted && supported);
+        assert_eq!(state["accepted"], granted && supported);
+        assert_eq!(state["malformed"], false);
+    }
+}
+
+#[test]
 fn bundled_idle_provider_preserves_replacement_stream_and_retries_failed_spawn() {
     let mut ctx = BackendScriptContext::new("@mesh/hypridle-idle");
     ctx.load_script(&bundled_backend_script(
@@ -1521,6 +1591,7 @@ fn bundled_idle_provider_preserves_replacement_stream_and_retries_failed_spawn()
 launches = 0
 closed_id = nil
 spawn_fails = false
+mesh.service.can_exec = function() return true end
 mesh.exec = function() return { success = true } end
 mesh.exec_stream = function(program)
     launches += 1
@@ -1585,6 +1656,7 @@ async fn bundled_idle_provider_launches_only_the_latest_managed_config() {
 writes = {}
 launches = {}
 local host_exec = mesh.exec
+mesh.service.can_exec = function() return true end
 mesh.exec = function(_, args)
     table.insert(writes, args[4])
     return host_exec("true", {})
@@ -5199,6 +5271,7 @@ fn native_event_sources_require_grants_and_startup() {
         "mesh.pipewire_subscribe()",
         "mesh.netlink_subscribe({'link'})",
         "mesh.wayland_subscribe('foreign-toplevel')",
+        "mesh.wayland_inhibit_idle(true)",
     ];
     for call in calls {
         let mut ctx = BackendScriptContext::new("@test/native-denied");
@@ -6651,6 +6724,7 @@ fn bundled_mpris_publishes_playback_before_art_and_keeps_latest_track() {
 #[test]
 fn bundled_demand_sources_close_and_reopen_without_accepting_stale_events() {
     for directory in [
+        "atspi-accessibility",
         "cava-visualizer",
         "wpctl-audio-devices",
         "bluetoothctl-bluetooth",
@@ -7945,6 +8019,7 @@ fn bundled_providers_pass_their_mocked_host_checks() {
     for (provider, check) in [
         ("networkmanager-network", "network-ssid-bytes"),
         ("nmcli-network-details", "network-ssid-bytes"),
+        ("nmcli-network-details", "network-ipv4"),
         ("hyprland-display", "display-colour-preset"),
         ("hypridle-idle", "idle-missing-daemon"),
         ("xdg-default-apps", "default-apps-listing"),
@@ -7957,9 +8032,11 @@ fn bundled_providers_pass_their_mocked_host_checks() {
         ("pulseaudio-audio", "audio-volume-limit"),
         ("bluetoothctl-bluetooth", "bluetooth-scan-start"),
         ("bluetoothctl-bluetooth", "bluetooth-bus-read"),
+        ("bluetoothctl-bluetooth", "bluetooth-rename"),
         ("hyprland-apps", "apps-window-events"),
         ("hyprland-wm", "wm-window-list"),
         ("hypridle-idle", "idle-caffeine-field"),
+        ("hypridle-idle", "idle-caffeine-native"),
         ("hyprland-apps", "hyprland-stream-reopens"),
         ("hyprland-wm", "hyprland-stream-reopens"),
         ("hyprland-input", "hyprland-stream-reopens"),
@@ -7971,6 +8048,7 @@ fn bundled_providers_pass_their_mocked_host_checks() {
         ("open-meteo-weather", "weather-start"),
         ("sysfs-hardware", "first-poll-after-start"),
         ("wpctl-audio-devices", "first-poll-after-start"),
+        ("wpctl-audio-devices", "audio-routes"),
         ("proc-system", "system-first-sample"),
         ("coinbase-quotes", "quotes-states"),
         ("modern-insights", "insights-lines"),

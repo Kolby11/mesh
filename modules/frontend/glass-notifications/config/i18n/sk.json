@@ -1,5 +1,6 @@
 {
   "toasts.label": "Upozornenia",
+  "toasts.hidden": "Podrobnosti upozornenia sú skryté",
   "toasts.dismiss": "Zavrieť upozornenie",
   "toasts.open": "Otvoriť",
   "toasts.now": "Práve teraz",

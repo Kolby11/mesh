@@ -95,7 +95,7 @@ clock_label = computed(function() return t("clock.label", { time = time.time, da
         padding: 12px;
         border-radius: 9999px;
         background: linear-gradient(to bottom, #d8402a, #a92d19); /* mesh-allow-literal */
-        box-shadow: 4px 10px 14px rgba(50, 25, 5, 0.45), inset 0 2px 0 rgba(255, 255, 255, 0.35);
+        box-shadow: 4px 10px 14px var(--peg-wood-shadow), inset 0 2px 0 var(--peg-shine);
         transform: rotate(-1deg);
     }
 
@@ -104,7 +104,7 @@ clock_label = computed(function() return t("clock.label", { time = time.time, da
         height: 196px;
         border-radius: 9999px;
         background: radial-gradient(circle at 45% 35%, #fffdf6, #f1ecdc 70%, #dcd4bc); /* mesh-allow-literal */
-        box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.25);
+        box-shadow: inset 0 3px 8px var(--peg-shade-light);
     }
 
     .clock-mark {
@@ -160,7 +160,7 @@ clock_label = computed(function() return t("clock.label", { time = time.time, da
         height: 14px;
         border-radius: 9999px;
         background: #a92d19; /* mesh-allow-literal */
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+        box-shadow: 0 1px 2px var(--peg-shade-deep);
     }
 
     .clock-tape { margin-top: -10px; }

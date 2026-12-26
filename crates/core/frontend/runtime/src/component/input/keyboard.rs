@@ -1,6 +1,20 @@
 use super::super::*;
 use super::is_bare_printable_key;
 use mesh_core_elements::Prop;
+use mesh_core_interaction::{
+    ControlAction, ControlState, ElementBehaviorAction, ElementBehaviorState, KeyInput, KeyPhase,
+    dispatch_element_key,
+};
+
+fn keyboard_input(key: &str, modifiers: KeyModifiers) -> KeyInput<'_> {
+    KeyInput {
+        key,
+        ctrl: modifiers.ctrl,
+        shift: modifiers.shift,
+        alt: modifiers.alt,
+        meta: false,
+    }
+}
 
 #[derive(Debug, Clone)]
 pub(in crate::component) struct ResolvedSurfaceShortcut {
@@ -36,10 +50,13 @@ struct ResolvedInputTarget<'a> {
 }
 
 #[derive(Debug, Clone)]
-pub(in crate::component) struct KeybindSubscriber {
-    pub(in crate::component) keybind_id: String,
-    pub(in crate::component) node_key: String,
-    pub(in crate::component) handler: HandlerTarget,
+pub(in crate::component) struct KeybindSubscriber<'a> {
+    pub(in crate::component) keybind_id: &'a str,
+    pub(in crate::component) node_key: &'a str,
+    #[cfg(test)]
+    pub(in crate::component) handler: &'a HandlerTarget,
+    node: &'a WidgetNode,
+    ordinal_eligible: bool,
 }
 
 impl FrontendSurfaceComponent {
@@ -53,14 +70,42 @@ impl FrontendSurfaceComponent {
         Some(ResolvedInputTarget { node, bounds })
     }
 
+    pub(in crate::component) fn shortcut_recorder<'a>(&'a self, tree: &WidgetNode) -> Option<&'a str> {
+        let focused = self.focused_key.as_deref()?;
+        let node = find_node_by_key(tree, focused)?;
+        if node.attributes.get(Prop::Command).is_none_or(|value| value != "record-shortcut")
+            || node.attributes.get(Prop::Pressed).is_none_or(|value| value != "true")
+            || source_element_tag(node) != "button"
+            || Self::resolve_keyboard_target(tree, focused).is_none()
+        {
+            return None;
+        }
+        // Check the handler's own module. A nested component cannot borrow
+        // the host's ability to intercept shell shortcuts.
+        let owner = keyboard_handler(node, "keydown")?.instance_key().unwrap_or_else(|| self.root_instance_key());
+        let runtimes = self.runtimes.lock().ok()?;
+        let grants = &runtimes.get(owner)?.script_ctx.capabilities;
+        grants.granted().iter().any(|grant| grant.id() == "service.keybinds.control").then_some(focused)
+    }
+
     pub(super) fn handle_key_pressed(
         &mut self,
         tree: &WidgetNode,
         key: String,
         modifiers: KeyModifiers,
     ) -> Result<Vec<CoreRequest>, ComponentError> {
+        if (key != "Tab" || modifiers.ctrl || modifiers.alt)
+            && let Some(focused) = self.shortcut_recorder(tree).map(str::to_owned)
+        {
+            return self.dispatch_focused_keyboard_handler(
+                tree, &focused, "keydown", "keydown", &key, modifiers,
+            );
+        }
         let keyboard_settings = self.current_keyboard_settings();
-        if self.key_hint_press(&keyboard_settings, &key, modifiers) {
+        if !(is_bare_printable_key(&key, modifiers)
+            && self.focused_key.as_deref().is_some_and(|focused| is_input_key(tree, focused)))
+            && self.key_hint_press(&keyboard_settings, &key, modifiers)
+        {
             return Ok(Vec::new());
         }
         let mut requests = self.handle_key_pressed_inner(tree, key, modifiers)?;
@@ -94,7 +139,7 @@ impl FrontendSurfaceComponent {
                 return Ok(requests);
             }
         }
-        if modifiers.ctrl
+        if modifiers.ctrl && !modifiers.alt && !modifiers.shift
             && key.eq_ignore_ascii_case("c")
             && let Some(text) = self.selection_copy_payload(tree)
         {
@@ -134,13 +179,7 @@ impl FrontendSurfaceComponent {
                 &key,
                 modifiers,
             )?;
-            let key_input = mesh_core_interaction::KeyInput {
-                key: &key,
-                ctrl: modifiers.ctrl,
-                shift: modifiers.shift,
-                alt: modifiers.alt,
-                meta: false,
-            };
+            let key_input = keyboard_input(&key, modifiers);
             if is_input_key(tree, &focused_key) {
                 self.clear_selection();
                 let input_node = find_node_by_key(tree, &focused_key)
@@ -154,14 +193,11 @@ impl FrontendSurfaceComponent {
                     contract.kind
                 });
                 self.ensure_input_value_seeded(input_node);
-                if let Some(mesh_core_interaction::ElementBehaviorAction::Input(edit)) =
-                    mesh_core_interaction::dispatch_element_key(
-                        kind,
-                        mesh_core_interaction::ElementBehaviorState::Input(
-                            self.input_behavior_state(input_id),
-                        ),
-                        key_input,
-                    )
+                if let Some(ElementBehaviorAction::Input(edit)) = dispatch_element_key(
+                    kind,
+                    ElementBehaviorState::Input(self.input_behavior_state(input_id)),
+                    key_input,
+                )
                 {
                     let is_delete_key = matches!(key.as_str(), "Backspace" | "Delete");
                     if editable || (!edit.text_changed() && !is_delete_key) {
@@ -192,37 +228,14 @@ impl FrontendSurfaceComponent {
                 return Ok(requests);
             }
 
-            if let Some(focused_node) = find_node_by_key(tree, &focused_key)
-                && matches!(focused_node.tag.as_str(), "button" | "shape")
-                && Self::key_matches_any_binding(&key, &keyboard_settings.button_activation_keys)
-            {
-                self.clear_selection();
-                self.keyboard_button_press_activations
-                    .insert((focused_node.id, key.clone()));
-                requests.extend(self.dispatch_keyboard_button_activation(
-                    tree,
-                    &focused_key,
-                    &key,
-                )?);
-                return Ok(requests);
-            }
-
-            if let Some(next_key) = tab_roving_target(tree, &focused_key, &key) {
-                self.clear_selection();
-                requests.extend(self.set_focus_target(tree, Some(next_key.clone()), true)?);
-                // Automatic activation: the focused tab is the shown one.
-                let click_event = self.build_click_event(tree, &next_key, 0.0, 0.0);
-                requests.extend(self.dispatch_activation_handlers(tree, &next_key, click_event)?);
-                self.invalidate_interaction_restyle();
-                return Ok(requests);
-            }
-
-            if matches!(key.as_str(), "ArrowDown" | "ArrowUp")
-                && let Some(next_key) =
-                    self.rove_focus_within_parent(tree, &focused_key, key == "ArrowUp")
-            {
-                requests.extend(self.set_focus_target(tree, Some(next_key), true)?);
-                self.invalidate_interaction_restyle();
+            if let Some(handled) = self.handle_control_key(
+                tree,
+                &focused_key,
+                KeyPhase::Press,
+                key_input,
+                &keyboard_settings,
+            )? {
+                requests.extend(handled);
                 return Ok(requests);
             }
 
@@ -348,43 +361,14 @@ impl FrontendSurfaceComponent {
                 return Ok(requests);
             }
 
-            if let Some(focused_node) = find_node_by_key(tree, &focused_key)
-                && matches!(focused_node.tag.as_str(), "button" | "shape")
-                && Self::key_matches_any_binding(&key, &keyboard_settings.button_activation_keys)
-            {
-                self.clear_selection();
-                if self
-                    .keyboard_button_press_activations
-                    .remove(&(focused_node.id, key.clone()))
-                {
-                    return Ok(requests);
-                }
-                requests.extend(self.dispatch_keyboard_button_activation(
-                    tree,
-                    &focused_key,
-                    &key,
-                )?);
-                return Ok(requests);
-            }
-
-            if Self::key_matches_any_binding(&key, &keyboard_settings.toggle_activation_keys)
-                && (self.is_choice_key(tree, &focused_key)
-                    || self.is_menu_item_key(tree, &focused_key)
-                    || self.is_container_collection_item_key(tree, &focused_key))
-            {
-                self.clear_selection();
-                self.invalidate_interaction_restyle();
-                if self.is_choice_key(tree, &focused_key) {
-                    requests.extend(self.activate_choice(tree, &focused_key)?);
-                } else {
-                    let click_event = self.build_click_event(tree, &focused_key, 0.0, 0.0);
-                    requests.extend(self.dispatch_activation_handlers(
-                        tree,
-                        &focused_key,
-                        click_event,
-                    )?);
-                }
-                return Ok(requests);
+            if let Some(handled) = self.handle_control_key(
+                tree,
+                &focused_key,
+                KeyPhase::Release,
+                keyboard_input(&key, modifiers),
+                &keyboard_settings,
+            )? {
+                requests.extend(handled);
             }
 
             if !requests.is_empty() {
@@ -393,6 +377,104 @@ impl FrontendSurfaceComponent {
         }
 
         Ok(Vec::new())
+    }
+
+    pub(in crate::component) fn control_key_action(
+        node: &WidgetNode,
+        phase: KeyPhase,
+        input: KeyInput<'_>,
+        settings: &mesh_core_config::KeyboardSettings,
+    ) -> Option<ControlAction> {
+        let state = ElementBehaviorState::Control(ControlState {
+            phase,
+            button_keys: &settings.button_activation_keys,
+            toggle_keys: &settings.toggle_activation_keys,
+            rtl: node.computed_style.text_direction == mesh_core_elements::style::TextDirection::Rtl,
+        });
+        let contract = mesh_core_elements::element_contract_for_tag(source_element_tag(node))
+            .or_else(|| mesh_core_elements::element_contract_for_tag(node.tag.as_str()));
+        let kind = if node.attributes.get(Prop::Role).is_some_and(|role| role.starts_with("menuitem"))
+            && contract.is_none_or(|entry| mesh_core_interaction::element_behavior(entry.kind).is_none())
+        {
+            mesh_core_elements::ElementKind::MenuItem
+        } else {
+            contract?.kind
+        };
+        match dispatch_element_key(kind, state, input) {
+            Some(ElementBehaviorAction::Control(action)) => Some(action),
+            _ => None,
+        }
+    }
+
+    fn handle_control_key(
+        &mut self,
+        tree: &WidgetNode,
+        focused: &str,
+        phase: KeyPhase,
+        input: KeyInput<'_>,
+        settings: &mesh_core_config::KeyboardSettings,
+    ) -> Result<Option<Vec<CoreRequest>>, ComponentError> {
+        let Some(node) = find_node_by_key(tree, focused) else {
+            return Ok(None);
+        };
+        let phase = if phase == KeyPhase::Release
+            && !self.keyboard_button_press_activations.is_empty()
+            && self.keyboard_button_press_activations.remove(&(node.id, input.key.to_owned()))
+        {
+            KeyPhase::ReleaseAfterActivation
+        } else {
+            phase
+        };
+        let Some(action) = Self::control_key_action(node, phase, input, settings) else {
+            return Ok(None);
+        };
+        let requests = match action {
+            ControlAction::ActivateButton => {
+                self.clear_selection();
+                if phase == KeyPhase::Press {
+                    self.keyboard_button_press_activations.insert((node.id, input.key.to_owned()));
+                }
+                self.dispatch_keyboard_button_activation(tree, focused, input.key)?
+            }
+            ControlAction::ConsumeRelease => Vec::new(),
+            ControlAction::ActivateChoice => {
+                self.clear_selection();
+                self.activate_choice(tree, focused)?
+            }
+            ControlAction::ActivateItem => {
+                self.clear_selection();
+                self.invalidate_interaction_restyle();
+                let click = self.build_click_event(tree, focused, 0.0, 0.0);
+                self.dispatch_activation_handlers(tree, focused, click)?
+            }
+            ControlAction::SelectTab(step) => {
+                let Some((tabs, index)) = mesh_core_interaction::tab_group_items(tree, focused) else {
+                    return Ok(None);
+                };
+                let Some(next) = step.wrapped_index(index, tabs.len()) else {
+                    return Ok(None);
+                };
+                if next == index {
+                    return Ok(Some(Vec::new()));
+                }
+                let next_key = &tabs[next];
+                self.clear_selection();
+                let mut requests = self.set_focus_target(tree, Some(next_key.clone()), true)?;
+                let click = self.build_click_event(tree, next_key, 0.0, 0.0);
+                requests.extend(self.dispatch_activation_handlers(tree, next_key, click)?);
+                self.invalidate_interaction_restyle();
+                requests
+            }
+            ControlAction::FocusSibling(step) => {
+                let Some(next) = self.rove_focus_within_parent(tree, focused, step) else {
+                    return Ok(None);
+                };
+                let requests = self.set_focus_target(tree, Some(next), true)?;
+                self.invalidate_interaction_restyle();
+                requests
+            }
+        };
+        Ok(Some(requests))
     }
 
     pub(super) fn build_keyboard_event(
@@ -568,13 +650,7 @@ impl FrontendSurfaceComponent {
     }
 
     pub(super) fn key_matches_binding(key: &str, binding: &str) -> bool {
-        normalize_key_name(key) == normalize_key_name(binding)
-    }
-
-    pub(super) fn key_matches_any_binding(key: &str, bindings: &[String]) -> bool {
-        bindings
-            .iter()
-            .any(|binding| Self::key_matches_binding(key, binding))
+        mesh_core_interaction::key_matches_binding(key, binding)
     }
 
     pub(in crate::component) fn resolved_surface_shortcuts(
@@ -611,34 +687,54 @@ impl FrontendSurfaceComponent {
             return Vec::new();
         }
 
+        use mesh_core_module::KeybindTriggerKind;
         let mut resolved = Vec::new();
         let mut auto_actions = Vec::new();
+        let mut ordinals = Vec::new();
         for declaration in declarations {
             let override_key = overrides
                 .and_then(|surface| surface.get(&declaration.keybind_id))
                 .and_then(|shortcut| shortcut.key.clone());
-            if declaration.generic_trigger.kind == mesh_core_module::KeybindTriggerKind::Auto
-                && override_key.is_none()
-            {
-                auto_actions.push(declaration.keybind_id);
-                continue;
-            }
-            resolved.extend(self.resolve_surface_shortcut_declaration(
+            let shortcut = self.resolve_surface_shortcut_declaration(
                 &declaration,
                 override_key,
                 &active_locale,
                 keyboard_settings,
-            ));
+            );
+            match shortcut {
+                Some(shortcut) if shortcut.trigger_kind == KeybindTriggerKind::Ordinal => {
+                    ordinals.push(shortcut);
+                }
+                Some(shortcut) => resolved.push(shortcut),
+                None if declaration.generic_trigger.kind == KeybindTriggerKind::Auto => {
+                    auto_actions.push(declaration.keybind_id);
+                }
+                None => {}
+            }
         }
+        self.assign_ordinal_shortcuts(&mut resolved, ordinals, keyboard_settings);
         self.assign_auto_shortcuts(&mut resolved, &auto_actions, keyboard_settings);
 
         self.record_duplicate_surface_shortcut_diagnostics(&resolved);
         let mut shortcuts_by_keybind = HashMap::with_capacity(resolved.len());
+        let mut ordinal_labels = HashMap::new();
         for shortcut in &resolved {
+            if shortcut.trigger_kind == KeybindTriggerKind::Ordinal {
+                let labels = shortcut.key.chars().map(|digit| {
+                    let mut individual = shortcut.clone();
+                    individual.key = digit.to_string();
+                    format_shortcut_for_accessibility(&individual)
+                }).collect();
+                ordinal_labels.insert(shortcut.keybind_id.clone(), labels);
+                continue;
+            }
             shortcuts_by_keybind
                 .entry(shortcut.keybind_id.clone())
                 .or_insert_with(Vec::new)
                 .push(format_shortcut_for_accessibility(shortcut));
+        }
+        for id in auto_actions {
+            shortcuts_by_keybind.entry(id).or_default();
         }
         static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         *self.resolved_surface_shortcuts_cache.borrow_mut() = Some(ResolvedSurfaceShortcutsCache {
@@ -647,8 +743,49 @@ impl FrontendSurfaceComponent {
             locale: active_locale,
             shortcuts: resolved.clone(),
             shortcuts_by_keybind,
+            ordinal_labels,
         });
         resolved
+    }
+
+    fn assign_ordinal_shortcuts(
+        &self,
+        resolved: &mut Vec<ResolvedSurfaceShortcut>,
+        ordinals: Vec<ResolvedSurfaceShortcut>,
+        keyboard: &mesh_core_config::KeyboardSettings,
+    ) {
+        use mesh_core_config::keybinds::shell_action_for_key;
+        if ordinals.is_empty() {
+            return;
+        }
+        let mut taken: HashSet<_> = resolved
+            .iter()
+            .map(|shortcut| format_binding(&shortcut.key, &shortcut.modifiers))
+            .collect();
+        for mut shortcut in ordinals {
+            let mods = normalized_modifiers(&shortcut.modifiers);
+            let held = |name| mods.iter().any(|modifier| modifier == name);
+            let first = shortcut.key.as_bytes()[0];
+            shortcut.key = (first..=b'9')
+                .map(char::from)
+                .filter(|digit| {
+                    let key = digit.to_string();
+                    shell_action_for_key(
+                        &keyboard.shell_shortcuts,
+                        &key,
+                        held("ctrl"),
+                        held("shift"),
+                        held("alt"),
+                    )
+                    .is_none()
+                        && taken.insert(format_binding(&key, &mods))
+                })
+                .collect();
+            if shortcut.key.is_empty() {
+                self.record_keybind_diagnostic(&shortcut.keybind_id, "no free digits for ordinal action");
+            }
+            resolved.push(shortcut);
+        }
     }
 
     /// Gives each auto action the first free key of the user's priority list
@@ -661,14 +798,27 @@ impl FrontendSurfaceComponent {
         keyboard_settings: &mesh_core_config::KeyboardSettings,
     ) {
         use mesh_core_config::keybinds::{assign_auto_keys, normalize_key, parse_key_priority};
-        if auto_actions.is_empty() {
+        self.pending_assigned_write.borrow_mut().take();
+        if auto_actions.is_empty() && !keyboard_settings.assigned.contains_key(self.surface_id()) {
             return;
         }
-        let taken = resolved
-            .iter()
-            .filter(|shortcut| shortcut.modifiers.is_empty())
-            .map(|shortcut| normalize_key(&shortcut.key))
-            .collect::<HashSet<_>>();
+        let mut taken = HashSet::new();
+        for shortcut in resolved.iter().filter(|shortcut| shortcut.modifiers.is_empty()) {
+            if shortcut.trigger_kind == mesh_core_module::KeybindTriggerKind::Ordinal {
+                taken.extend(shortcut.key.chars().map(|key| key.to_string()));
+            } else {
+                taken.insert(normalize_key(&shortcut.key));
+            }
+        }
+        for action in mesh_core_config::keybinds::SHELL_ACTIONS {
+            let chord = mesh_core_config::keybinds::shell_action_chord(
+                action,
+                &keyboard_settings.shell_shortcuts,
+            );
+            if !chord.ctrl && !chord.shift && !chord.alt {
+                taken.insert(chord.key);
+            }
+        }
         let cached = keyboard_settings
             .assigned
             .get(self.surface_id())
@@ -699,6 +849,8 @@ impl FrontendSurfaceComponent {
         }
         if assignment.keys != cached {
             *self.pending_assigned_write.borrow_mut() = Some(assignment.keys);
+        } else {
+            self.last_assigned_write.borrow_mut().take();
         }
     }
 
@@ -791,12 +943,12 @@ impl FrontendSurfaceComponent {
                 .is_empty()
     }
 
-    pub(in crate::component) fn keybind_subscribers(
+    pub(in crate::component) fn keybind_subscribers<'a>(
         &self,
-        tree: &WidgetNode,
-    ) -> Vec<KeybindSubscriber> {
+        tree: &'a WidgetNode,
+    ) -> Vec<KeybindSubscriber<'a>> {
         let mut subscribers = Vec::new();
-        collect_keybind_subscribers(tree, &mut subscribers);
+        collect_keybind_subscribers(tree, mesh_core_elements::NodeEligibility::ROOT, &mut subscribers);
         subscribers
     }
 
@@ -812,8 +964,12 @@ impl FrontendSurfaceComponent {
             .resolved_surface_shortcuts(keyboard_settings)
             .into_iter()
             .filter(|shortcut| {
-                Self::key_matches_binding(key, &shortcut.key)
-                    && shortcut_modifiers_match(&shortcut.modifiers, modifiers)
+                shortcut_modifiers_match(&shortcut.modifiers, modifiers)
+                    && if shortcut.trigger_kind == mesh_core_module::KeybindTriggerKind::Ordinal {
+                        key.len() == 1 && shortcut.key.contains(key)
+                    } else {
+                        Self::key_matches_binding(key, &shortcut.key)
+                    }
             })
             .collect::<Vec<_>>();
         // The narrowest scope answers first: a binding limited to the focused
@@ -824,29 +980,34 @@ impl FrontendSurfaceComponent {
         }
 
         let mut chosen = None;
+        let modal = mesh_core_interaction::active_modal_scope(tree);
+        let all = self.keybind_subscribers(tree);
         for shortcut in candidates {
             let focus_scoped = self.keybind_is_focus_scoped(&shortcut.keybind_id);
-            let subscribers = self
-                .keybind_subscribers(tree)
-                .into_iter()
+            let ordinal = shortcut.trigger_kind == mesh_core_module::KeybindTriggerKind::Ordinal;
+            let position = ordinal.then(|| shortcut.key.find(key)).flatten();
+            let subscribers = all
+                .iter()
                 .filter(|subscriber| subscriber.keybind_id == shortcut.keybind_id)
+                .filter(|subscriber| !ordinal || subscriber.ordinal_eligible)
+                .enumerate()
+                .filter(|(index, _)| position.is_none_or(|position| position == *index))
+                .map(|(_, subscriber)| subscriber)
                 .filter(|subscriber| {
-                    mesh_core_interaction::active_modal_scope(tree).is_none_or(|scope| {
-                        mesh_core_interaction::scope_contains(scope, &subscriber.node_key)
-                    })
+                    modal.is_none_or(|scope| mesh_core_interaction::scope_contains(scope, subscriber.node_key))
                 })
                 .filter(|subscriber| {
                     !focus_scoped
                         || focused_key
                             .as_deref()
-                            .is_some_and(|focused| focus_is_within(focused, &subscriber.node_key))
+                            .is_some_and(|focused| focus_is_within(focused, subscriber.node_key))
                 })
                 .collect::<Vec<_>>();
             if !subscribers.is_empty() {
                 chosen = Some((shortcut, subscribers));
                 break;
             }
-            if !focus_scoped {
+            if !focus_scoped && !ordinal {
                 self.record_keybind_diagnostic(
                     &shortcut.keybind_id,
                     "resolved keybind has no runtime subscribers on focused surface",
@@ -860,7 +1021,7 @@ impl FrontendSurfaceComponent {
         let mut requests = Vec::new();
         for subscriber in subscribers {
             let mut event =
-                self.build_keyboard_event(tree, &subscriber.node_key, "keybind", key, modifiers);
+                self.build_keyboard_event(tree, subscriber.node_key, "keybind", key, modifiers);
             if let Some(object) = event.as_object_mut() {
                 object.insert(
                     "keybind".into(),
@@ -870,6 +1031,7 @@ impl FrontendSurfaceComponent {
                             mesh_core_module::KeybindTriggerKind::Shortcut => "shortcut",
                             mesh_core_module::KeybindTriggerKind::AccessKey => "access_key",
                             mesh_core_module::KeybindTriggerKind::Auto => "auto",
+                            mesh_core_module::KeybindTriggerKind::Ordinal => "ordinal",
                         },
                         "source": match shortcut.source.clone() {
                             KeybindResolutionSource::UserOverride => "user_override".to_string(),
@@ -877,17 +1039,76 @@ impl FrontendSurfaceComponent {
                                 format!("locale:{locale}")
                             }
                             KeybindResolutionSource::ModuleDefault => "module_default".to_string(),
-                        KeybindResolutionSource::Auto => "auto".to_string(),
+                            KeybindResolutionSource::Auto => "auto".to_string(),
                         },
                     }),
                 );
             }
-            let args = self
-                .events_in_script_units(std::slice::from_ref(&event))
-                .into_owned();
-            requests.extend(self.call_handler_target(&subscriber.handler, &args)?);
+            requests.extend(self.call_resolved_node_handler(subscriber.node, "keybind", &[event])?);
         }
         Ok(Some(requests))
+    }
+
+    /// Each rendered list owns its numbering. Retained trees may reorder or
+    /// hide items without changing the shortcut declarations.
+    pub(in crate::component) fn annotate_ordinal_shortcuts(
+        &self,
+        tree: &mut WidgetNode,
+        changed: &mut HashSet<NodeId>,
+    ) {
+        let cache = self.resolved_surface_shortcuts_cache.borrow();
+        let Some(cache) = cache.as_ref().filter(|cache| !cache.ordinal_labels.is_empty()) else {
+            return;
+        };
+        fn visit(
+            node: &WidgetNode,
+            path: &mut Vec<usize>,
+            parent: mesh_core_elements::NodeEligibility,
+            labels: &HashMap<String, Vec<String>>,
+            positions: &mut HashMap<String, usize>,
+            updates: &mut Vec<(Vec<usize>, Option<String>)>,
+        ) {
+            let policy = parent.target_child(node);
+            if let Some(id) = node.attributes.get(Prop::Keybind)
+                && let Some(digits) = labels.get(id)
+            {
+                let shortcut = if ordinal_eligible(policy) && keyboard_handler(node, "keybind").is_some() {
+                    let next = positions.entry(id.clone()).or_default();
+                    let shortcut = digits.get(*next);
+                    *next += 1;
+                    shortcut
+                } else {
+                    None
+                };
+                if node.accessibility.keyboard_shortcut.as_ref() != shortcut {
+                    updates.push((path.clone(), shortcut.cloned()));
+                }
+            }
+            for (index, child) in node.children.iter().enumerate() {
+                path.push(index);
+                visit(child, path, policy, labels, positions, updates);
+                path.pop();
+            }
+        }
+        // Walking mutably would detach every shared branch on a retained
+        // frame, even when no row moved or changed eligibility.
+        let mut updates = Vec::new();
+        visit(
+            tree,
+            &mut Vec::new(),
+            mesh_core_elements::NodeEligibility::ROOT,
+            &cache.ordinal_labels,
+            &mut HashMap::new(),
+            &mut updates,
+        );
+        for (path, shortcut) in updates {
+            let mut node = &mut *tree;
+            for index in path {
+                node = &mut node.children[index];
+            }
+            node.accessibility.keyboard_shortcut = shortcut;
+            changed.insert(node.id);
+        }
     }
 
     #[cfg(test)]
@@ -903,6 +1124,7 @@ impl FrontendSurfaceComponent {
         let cache = self.resolved_surface_shortcuts_cache.borrow();
         if let Some(cached) = cache.as_ref() {
             annotate_nodes_by_keybind(tree, &cached.shortcuts_by_keybind);
+            self.annotate_ordinal_shortcuts(tree, &mut HashSet::new());
         }
     }
 
@@ -910,8 +1132,24 @@ impl FrontendSurfaceComponent {
         &self,
     ) -> Vec<mesh_core_debug::DebugKeybindEntry> {
         let keyboard_settings = self.current_keyboard_settings();
-        self.resolved_surface_shortcuts(&keyboard_settings)
-            .into_iter()
+        let mut shortcuts = self.resolved_surface_shortcuts(&keyboard_settings);
+        for declaration in self.surface_shortcut_declarations() {
+            if declaration.generic_trigger.kind == mesh_core_module::KeybindTriggerKind::Auto
+                && !shortcuts.iter().any(|s| s.keybind_id == declaration.keybind_id)
+            {
+                shortcuts.push(ResolvedSurfaceShortcut {
+                    keybind_id: declaration.keybind_id,
+                    key: String::new(),
+                    modifiers: Vec::new(),
+                    trigger_kind: mesh_core_module::KeybindTriggerKind::Auto,
+                    source: KeybindResolutionSource::Auto,
+                });
+            }
+        }
+        let subscribers = self.last_tree.as_ref()
+            .filter(|_| shortcuts.iter().any(|shortcut| self.keybind_is_focus_scoped(&shortcut.keybind_id)))
+            .map(|tree| self.keybind_subscribers(tree)).unwrap_or_default();
+        shortcuts.into_iter()
             .map(|shortcut| {
                 let (declaring_module, action) = self
                     .keybind_declaration(&shortcut.keybind_id)
@@ -919,14 +1157,11 @@ impl FrontendSurfaceComponent {
                 let module_id = declaring_module
                     .unwrap_or_else(|| self.compiled.manifest.package.id.clone());
                 let focus_scoped = self.keybind_is_focus_scoped(&shortcut.keybind_id);
-                let focus_active = self.last_tree.as_ref().is_some_and(|tree| {
-                    self.keybind_subscribers(tree).iter().any(|subscriber| {
-                        subscriber.keybind_id == shortcut.keybind_id
-                            && self
-                                .focused_key
-                                .as_deref()
-                                .is_some_and(|key| focus_is_within(key, &subscriber.node_key))
-                    })
+                let focus_active = focus_scoped && subscribers.iter().any(|subscriber| {
+                    subscriber.keybind_id == shortcut.keybind_id
+                        && self.focused_key.as_deref().is_some_and(|key| {
+                            focus_is_within(key, subscriber.node_key)
+                        })
                 });
                 let action = action.as_ref();
                 let label = action.and_then(|action| {
@@ -975,6 +1210,7 @@ impl FrontendSurfaceComponent {
                         mesh_core_module::KeybindTriggerKind::Shortcut => "shortcut".to_string(),
                         mesh_core_module::KeybindTriggerKind::AccessKey => "access_key".to_string(),
                         mesh_core_module::KeybindTriggerKind::Auto => "auto".to_string(),
+                        mesh_core_module::KeybindTriggerKind::Ordinal => "ordinal".to_string(),
                     },
                     source: match shortcut.source.clone() {
                         KeybindResolutionSource::UserOverride => "user_override".to_string(),
@@ -984,9 +1220,16 @@ impl FrontendSurfaceComponent {
                         KeybindResolutionSource::ModuleDefault => "module_default".to_string(),
                         KeybindResolutionSource::Auto => "auto".to_string(),
                     },
-                    accessibility_shortcut: format_shortcut_for_accessibility(&shortcut),
+                    accessibility_shortcut: if shortcut.trigger_kind == mesh_core_module::KeybindTriggerKind::Ordinal {
+                        self.resolved_surface_shortcuts_cache.borrow().as_ref()
+                            .and_then(|cache| cache.ordinal_labels.get(&shortcut.keybind_id))
+                            .map(|labels| labels.join(" "))
+                            .unwrap_or_default()
+                    } else {
+                        format_shortcut_for_accessibility(&shortcut)
+                    },
                     scope: if focus_scoped { "focus" } else { "surface" }.to_string(),
-                    active: !focus_scoped || focus_active,
+                    active: !shortcut.key.is_empty() && (!focus_scoped || focus_active),
                     focused: false,
                 }
             })
@@ -1000,27 +1243,47 @@ impl FrontendSurfaceComponent {
         active_locale: &str,
         keyboard_settings: &mesh_core_config::KeyboardSettings,
     ) -> Option<ResolvedSurfaceShortcut> {
+        use mesh_core_config::keybinds::KeyChord;
+        use mesh_core_module::KeybindTriggerKind;
+        let kind = declaration.generic_trigger.kind;
         if let Some(key) = override_key {
-            let kind = declaration.generic_trigger.kind;
-            let modifiers = declaration.generic_trigger.modifiers.clone();
-            if let Some(reason) = unsafe_override_reason(&key, &modifiers, keyboard_settings) {
+            let parsed = KeyChord::parse(&key);
+            let error = match &parsed {
+                None => Some("invalid shortcut chord"),
+                Some(chord) if kind == KeybindTriggerKind::Ordinal
+                    && !matches!(chord.key.as_bytes(), [b'1'..=b'9']) =>
+                {
+                    Some("ordinal bindings start at a digit from 1 to 9")
+                }
+                Some(chord) => chord.override_error(keyboard_settings),
+            };
+            if let Some(reason) = error {
                 self.record_keybind_diagnostic(&declaration.keybind_id, reason);
-                return resolve_surface_shortcut_declaration_without_override(
+            } else if let Some(chord) = parsed {
+                let modifiers = chord.modifiers();
+                return resolved_surface_shortcut(
                     declaration,
-                    active_locale,
+                    if modifiers.is_empty() { key.trim().to_owned() } else { chord.key },
+                    modifiers,
+                    kind,
+                    KeybindResolutionSource::UserOverride,
                     self,
                 );
             }
+        }
+        if kind == KeybindTriggerKind::Ordinal {
             return resolved_surface_shortcut(
                 declaration,
-                key,
-                modifiers,
+                "1".into(),
+                declaration.generic_trigger.modifiers.clone(),
                 kind,
-                KeybindResolutionSource::UserOverride,
+                KeybindResolutionSource::ModuleDefault,
                 self,
             );
         }
-
+        if kind == KeybindTriggerKind::Auto {
+            return None;
+        }
         resolve_surface_shortcut_declaration_without_override(declaration, active_locale, self)
     }
 
@@ -1054,7 +1317,10 @@ impl FrontendSurfaceComponent {
             return true;
         }
         match keyboard_settings.hint_mode.as_str() {
-            "toggle" => self.key_hints.sticky = !self.key_hints.sticky,
+            "toggle" => {
+                self.key_hints.sticky = !self.key_hints.sticky;
+                self.key_hints.down_at = Some(mesh_core_scripting::clock::now());
+            }
             "hold" => {
                 self.key_hints.held = true;
                 self.key_hints.down_at = Some(mesh_core_scripting::clock::now());
@@ -1110,7 +1376,20 @@ impl FrontendSurfaceComponent {
         self.key_hints.sticky || self.key_hints.held
     }
 
+    pub(in crate::component) fn set_key_hints_visible(&mut self, enabled: Option<bool>) {
+        let was_visible = self.key_hints_visible();
+        self.key_hints.sticky = enabled.unwrap_or(!was_visible);
+        self.key_hints.held = false;
+        self.key_hints.down_at = None;
+        if self.key_hints.sticky != was_visible {
+            self.mark_key_hints_changed();
+        }
+    }
+
     fn mark_key_hints_changed(&mut self) {
+        // Badges sit outside the retained display list. A promoted popup
+        // needs a new generation and a full repaint to erase them too.
+        self.key_hints.generation = self.key_hints.generation.wrapping_add(1);
         self.key_hints.repaint = true;
         self.invalidate_interaction_restyle();
     }
@@ -1147,11 +1426,12 @@ impl FrontendSurfaceComponent {
     }
 
     fn record_duplicate_surface_shortcut_diagnostics(&self, shortcuts: &[ResolvedSurfaceShortcut]) {
-        let mut seen = HashMap::<(String, Vec<String>), String>::new();
+        let mut seen = HashMap::<(String, Vec<String>, bool), String>::new();
         for shortcut in shortcuts {
             let key = (
                 normalize_key_name(shortcut.key.trim()),
                 normalized_modifiers(&shortcut.modifiers),
+                self.keybind_is_focus_scoped(&shortcut.keybind_id),
             );
             if let Some(first_action_id) = seen.get(&key) {
                 self.record_keybind_diagnostic(
@@ -1180,6 +1460,7 @@ pub(in crate::component) struct KeyHintState {
     pub(in crate::component) held: bool,
     pub(in crate::component) down_at: Option<std::time::Instant>,
     pub(in crate::component) repaint: bool,
+    pub(in crate::component) generation: u64,
     /// Per-input UTF-8 byte selection anchors paired with `input_cursors`.
     pub(in crate::component) input_selection_anchors: HashMap<NodeId, usize>,
 }
@@ -1339,40 +1620,6 @@ fn format_binding(key: &str, modifiers: &[String]) -> String {
     parts.join("+")
 }
 
-fn unsafe_override_reason(
-    key: &str,
-    modifiers: &[String],
-    settings: &mesh_core_config::KeyboardSettings,
-) -> Option<&'static str> {
-    let key = normalize_key_name(key.trim());
-    let modifiers = normalized_modifiers(modifiers);
-    let has_ctrl = modifiers.iter().any(|modifier| modifier == "ctrl");
-    let has_alt = modifiers.iter().any(|modifier| modifier == "alt");
-    let shell_owned_without_modifier = !has_ctrl && !has_alt;
-
-    if shell_owned_without_modifier && matches!(key.as_str(), "tab" | "escape" | "enter" | "space")
-    {
-        return Some("user override uses a shell-owned traversal, cancel, or activation key");
-    }
-    if has_ctrl && key == "c" {
-        return Some("user override uses reserved selection-copy shortcut");
-    }
-    if [
-        &settings.button_activation_keys,
-        &settings.toggle_activation_keys,
-        &settings.slider_decrement_keys,
-        &settings.slider_increment_keys,
-    ]
-    .into_iter()
-    .flatten()
-    .any(|binding| normalize_key_name(binding) == key)
-    {
-        return Some("user override uses a configured native control key");
-    }
-
-    None
-}
-
 fn shortcut_modifiers_match(required: &[String], active: KeyModifiers) -> bool {
     let mut required_ctrl = false;
     let mut required_shift = false;
@@ -1423,25 +1670,42 @@ fn keybind_locale_candidates(locale: &str) -> Vec<String> {
 fn normalize_key_name(value: &str) -> String {
     match value {
         " " => "space".into(),
-        other => other.to_ascii_lowercase(),
+        other => other.to_lowercase(),
     }
 }
 
-fn collect_keybind_subscribers(node: &WidgetNode, subscribers: &mut Vec<KeybindSubscriber>) {
-    if let (Some(keybind_id), Some(node_key), Some(handler)) = (
+fn ordinal_eligible(policy: mesh_core_elements::NodeEligibility) -> bool {
+    policy.is_visible() && !policy.is_disabled() && !policy.is_inert()
+}
+
+fn keyboard_handler<'a>(node: &'a WidgetNode, event: &str) -> Option<&'a HandlerTarget> {
+    node.event_handler_calls.get(event).map(|call| &call.handler)
+        .or_else(|| node.event_handlers.get(event))
+}
+
+fn collect_keybind_subscribers<'a>(
+    node: &'a WidgetNode,
+    parent: mesh_core_elements::NodeEligibility,
+    subscribers: &mut Vec<KeybindSubscriber<'a>>,
+) {
+    let policy = parent.target_child(node);
+    if let (Some(keybind_id), Some(node_key), Some(_handler)) = (
         node.attributes.get(Prop::Keybind),
         node.mesh_key(),
-        node.event_handlers.get("keybind"),
+        keyboard_handler(node, "keybind"),
     ) {
         subscribers.push(KeybindSubscriber {
-            keybind_id: keybind_id.clone(),
-            node_key: node_key.to_owned(),
-            handler: handler.clone(),
+            keybind_id,
+            node_key,
+            #[cfg(test)]
+            handler: _handler,
+            node,
+            ordinal_eligible: ordinal_eligible(policy),
         });
     }
 
     for child in &node.children {
-        collect_keybind_subscribers(child, subscribers);
+        collect_keybind_subscribers(child, policy, subscribers);
     }
 }
 
@@ -1460,39 +1724,22 @@ pub(in crate::component) fn annotate_node_by_keybind(
     node: &mut WidgetNode,
     shortcuts_by_keybind: &HashMap<String, Vec<String>>,
 ) {
-    let (mut replace_keybind_label, shortcuts) = match node.attributes.get(Prop::Keybind) {
-        Some(keybind_id) => (
-            node.accessibility.keyboard_shortcut.as_deref() == Some(keybind_id),
-            shortcuts_by_keybind.get(keybind_id),
-        ),
-        None => (false, None),
+    let Some(shortcuts) = node.attributes.get(Prop::Keybind)
+        .and_then(|id| shortcuts_by_keybind.get(id))
+    else {
+        return;
     };
-    if let Some(shortcuts) = shortcuts {
-        for shortcut in shortcuts {
-            apply_accessibility_shortcut(node, replace_keybind_label, shortcut);
-            replace_keybind_label = false;
-        }
-    }
-}
-
-fn apply_accessibility_shortcut(
-    node: &mut WidgetNode,
-    replace_keybind_label: bool,
-    accessibility_shortcut: &str,
-) {
-    match node.accessibility.keyboard_shortcut.as_deref() {
-        Some(existing) if existing == accessibility_shortcut => {}
-        Some(_) if replace_keybind_label => {
-            node.accessibility.keyboard_shortcut = Some(accessibility_shortcut.to_string());
-        }
-        Some(existing) => {
-            node.accessibility.keyboard_shortcut =
-                Some(format!("{existing}, {accessibility_shortcut}"));
-        }
-        None => {
-            node.accessibility.keyboard_shortcut = Some(accessibility_shortcut.to_string());
-        }
-    }
+    let authored = node.attributes.get(Prop::AriaKeyshortcuts).filter(|label| !label.is_empty());
+    let resolved = match (authored, shortcuts.as_slice()) {
+        (None, []) => None,
+        (None, [only]) if node.accessibility.keyboard_shortcut.as_ref() == Some(only) => return,
+        (None, [only]) => Some(only.clone()),
+        _ => Some(authored.into_iter()
+            .chain(shortcuts.iter().filter(|label| Some(*label) != authored))
+            .map(String::as_str)
+            .collect::<Vec<_>>().join(", ")),
+    };
+    node.accessibility.keyboard_shortcut = resolved;
 }
 
 #[cfg(test)]
@@ -1549,36 +1796,4 @@ fn is_modifier_key(key: &str) -> bool {
     ];
     PREFIXES.iter().any(|prefix| key.starts_with(prefix))
         || matches!(key, "Caps_Lock" | "Num_Lock" | "Scroll_Lock")
-}
-
-/// The tab that an arrow, `Home` or `End` key moves to from the focused tab,
-/// wrapping at the ends. Both arrow axes rove, so the group works whatever
-/// way it is laid out; left and right swap in a right-to-left group.
-fn tab_roving_target(tree: &WidgetNode, focused_key: &str, key: &str) -> Option<String> {
-    if !matches!(
-        key,
-        "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "Home" | "End"
-    ) {
-        return None;
-    }
-    let focused = find_node_by_key(tree, focused_key)?;
-    if !node_is_source(focused, &["tab"]) {
-        return None;
-    }
-    let (tabs, index) = mesh_core_interaction::tab_group_items(tree, focused_key)?;
-    let rtl =
-        focused.computed_style.text_direction == mesh_core_elements::style::TextDirection::Rtl;
-    let backward = match key {
-        "ArrowUp" => true,
-        "ArrowLeft" => !rtl,
-        "ArrowRight" => rtl,
-        _ => false,
-    };
-    let next = match key {
-        "Home" => 0,
-        "End" => tabs.len() - 1,
-        _ if backward => (index + tabs.len() - 1) % tabs.len(),
-        _ => (index + 1) % tabs.len(),
-    };
-    (next != index).then(|| tabs[next].clone())
 }

@@ -492,6 +492,25 @@ impl NodeEligibility {
         Self::for_node(node, self)
     }
 
+    /// Resolve a key-addressed target across child-surface boundaries.
+    /// A popup owns its own clipping geometry. Visibility, disability and
+    /// inertness still come from the entire ownership chain.
+    pub fn target_child(mut self, node: &WidgetNode) -> Self {
+        if node.is_popover() && node.attributes.get(crate::Prop::Open).is_some() {
+            if !node.is_popover_open() {
+                self.visual_visible = false;
+                self.semantic_visible = false;
+            }
+            self.shows_contents = true;
+        } else if node.is_promoted_window() {
+            self.shows_contents = true;
+        }
+        if node.is_promoted_popover() || node.is_promoted_window() {
+            return Self::promoted_surface_root(node, self);
+        }
+        self.child(node)
+    }
+
     /// Resolve a node whose subtree is presented on its own child surface.
     /// Its `hidden` marker and collapsed box only exclude it from the parent
     /// surface's paint and hit testing; the child surface still delivers
@@ -561,19 +580,9 @@ pub fn node_can_receive_target(
     if !find(root, target, &mut path) {
         return false;
     }
-    let mut policy = NodeEligibility::ROOT;
-    path.into_iter().all(|node| {
-        policy = if node.is_promoted_popover() || node.is_promoted_window() {
-            NodeEligibility::promoted_surface_root(node, policy)
-        } else {
-            policy.child(node)
-        };
-        if node.id == target {
-            policy.allows(interaction)
-        } else {
-            policy.admits(interaction)
-        }
-    })
+    path.into_iter()
+        .fold(NodeEligibility::ROOT, NodeEligibility::target_child)
+        .allows(interaction)
 }
 
 /// Apply the transform used by the retained painter to an incoming screen
@@ -1214,6 +1223,38 @@ mod tests {
             child_id,
             InteractionTarget::Pointer
         ));
+    }
+
+    #[test]
+    fn a_popup_escapes_its_owners_empty_clip_but_keeps_its_interaction_policy() {
+        let mut root = WidgetNode::new("box");
+        root.computed_style.overflow_x = crate::style::Overflow::Hidden;
+        let mut popup = WidgetNode::new("popover");
+        attr(&mut popup, "open", "true");
+        popup.layout.width = 100.0;
+        popup.layout.height = 100.0;
+        let mut button = WidgetNode::new("button");
+        button.layout.width = 40.0;
+        button.layout.height = 20.0;
+        let id = button.id;
+        popup.children.push(button);
+        root.children.push(popup);
+        for interaction in [InteractionTarget::Focus, InteractionTarget::Pointer] {
+            assert!(node_can_receive_target(&root, id, interaction));
+            attr(&mut root.children[0], "open", "false");
+            assert!(!node_can_receive_target(&root, id, interaction));
+            root.layout.width = 120.0;
+            root.layout.height = 120.0;
+            assert!(!node_can_receive_target(&root, id, interaction));
+            root.layout.width = 0.0;
+            root.layout.height = 0.0;
+            attr(&mut root.children[0], "open", "true");
+            for flag in ["hidden", "disabled", "inert"] {
+                attr(&mut root, flag, "true");
+                assert!(!node_can_receive_target(&root, id, interaction));
+                attr(&mut root, flag, "false");
+            }
+        }
     }
 
     #[test]

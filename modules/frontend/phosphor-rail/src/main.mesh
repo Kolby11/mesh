@@ -87,7 +87,7 @@
         </button>
 
         <box class="pr-key pr-switcher">
-            <Switcher side="right" trigger_color="var(--color-primary)" trigger_hover="var(--color-surface-container-high)" />
+            <Switcher trigger_color="var(--color-primary)" trigger_hover="var(--color-surface-container-high)" />
         </box>
 
         <button class="pr-key pr-key-power" ref="phosphorPower" title={t("rail.power")} aria-label={t("rail.power")} aria-haspopup="true">

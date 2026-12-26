@@ -40,9 +40,11 @@ pub(super) fn surface_geometry_with_overlay_reserve(
             if spans.0 { 0 } else { extra_w },
             if spans.1 { 0 } else { extra_h },
         );
+        use mesh_core_wayland::Edge;
         match surface.edge {
-            Some(mesh_core_wayland::Edge::Bottom) => (extra_w, 0),
-            Some(mesh_core_wayland::Edge::Right) => (0, extra_h),
+            Some(Edge::BottomRight) => (0, 0),
+            Some(Edge::Bottom | Edge::BottomLeft) => (extra_w, 0),
+            Some(Edge::Right | Edge::TopRight) => (0, extra_h),
             _ => (extra_w, extra_h),
         }
     };
@@ -81,6 +83,10 @@ fn surface_anchors(surface: &StubSurface) -> (bool, bool, bool, bool) {
         Some(Edge::Right) if spans_height || surface.center => (false, true, true, true),
         Some(Edge::Left) => (true, true, false, false),
         Some(Edge::Right) => (false, true, true, false),
+        Some(Edge::TopLeft) => (true, true, false, false),
+        Some(Edge::TopRight) => (false, true, true, false),
+        Some(Edge::BottomLeft) => (true, false, false, true),
+        Some(Edge::BottomRight) => (false, false, true, true),
         None => (false, false, false, false),
     }
 }
@@ -223,7 +229,7 @@ pub(super) fn margins_after_reserve(
             Some(mesh_core_wayland::Edge::Right) => given[1],
             Some(mesh_core_wayland::Edge::Bottom) => given[2],
             Some(mesh_core_wayland::Edge::Left) => given[3],
-            None => 0,
+            _ => 0,
         };
         surface.exclusive_zone.saturating_add(edge_given)
     } else {

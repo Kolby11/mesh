@@ -69,7 +69,7 @@ test("buttons call the service with the toast's id", function(h)
     h.expect(ui:diagnostics()).count(0)
 end)
 
-test("a busy inbox pops up at most four of its newest popup notifications", function(h)
+test("a provider without a limit pops up at most four of its newest notifications", function(h)
     local list = {}
     for id = 30, 1, -1 do
         -- Every third notification was already seen and is listed only.
@@ -81,6 +81,53 @@ test("a busy inbox pops up at most four of its newest popup notifications", func
         summaries[#summaries + 1] = el.text
     end
     h.expect(summaries).equals({ "Message 29", "Message 28", "Message 26", "Message 25" })
+end)
+
+test("the configured limit, group order and sender counts reach banners", function(h)
+    local ui = h.mount({ services = {
+        ["mesh.notifications"] = { group_by_app = true, max_popups = 3, notifications = {
+            note(5), note(4, { app_name = "Calendar" }), note(3), note(2, { app_name = "Chat" }),
+        } },
+    } })
+    local labels = {}
+    for i, app in ui:all({ class = "toast-app" }) do labels[i] = app.text end
+    h.expect(labels).equals({ "Mail · 1/2", "Mail · 2/2", "Calendar" })
+    ui:all({ class = "toast-close" })[2]:click()
+    h.expect(ui:calls("mesh.notifications")[1].args.id).equals(3)
+end)
+
+test("stricter privacy clears current and departing cards before the next animation", function(h)
+    local secret = note(7, { body = "Secret text", image = "/secret.png", app_icon = "/sender.png",
+        actions = { { key = "default", label = "Open" }, { key = "reply", label = "Reply" } } })
+    local ui = mount(h, { secret, note(6) })
+    h.service("mesh.notifications", { notifications = { secret } })
+    h.advance(32)
+    h.expect(ui:text()).contains("Message 6")
+    h.service("mesh.notifications", { banner_content = "app" })
+    h.advance(32)
+    h.expect(ui:text()).contains("Notification details hidden").contains("Mail")
+    h.expect(ui:text()).lacks("Message 6").lacks("Secret text").lacks("Reply")
+    h.expect(ui:find({ class = "toast-copy" }).attrs["aria-label"]).equals("Notification details hidden")
+    h.expect(ui:all({ class = "toast-action", hidden = true })).count(0)
+    h.service("mesh.notifications", { banner_content = "hide" })
+    h.advance(32)
+    h.expect(ui:text()).lacks("Mail")
+    ui:find({ class = "toast-copy" }):click()
+    h.expect(ui:calls("mesh.notifications")[1].method).equals("hide_popup")
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("bottom edge banners rise from the edge and keep the newest nearest it", function(h)
+    local ui = h.mount({
+        settings = { ["@mesh/glass-notifications#test"] = { surface = { anchor = "bottom" } } },
+        services = { ["mesh.notifications"] = { notifications = { note(2), note(1) } } },
+    })
+    h.advance(600)
+    local items = ui:all({ class = "toast-summary" })
+    h.expect(items[1].text).equals("Message 1")
+    h.expect(items[2].text).equals("Message 2")
+    h.expect(items[1].rect.y).below(items[2].rect.y)
+    h.expect(ui:diagnostics()).count(0)
 end)
 
 test("odd senders and long text still render a usable card", function(h)

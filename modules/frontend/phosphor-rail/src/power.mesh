@@ -1,5 +1,5 @@
 <template>
-    <popover class="pp-shell" open={open} anchor-ref="phosphorPower" anchor="right" gravity="top-right" offset-x={14} open-on="click" grab="click" aria-label={t("power.title")}>
+    <popover class="pp-shell" open={open} anchor-ref="phosphorPower" anchor={popup_placement.anchor} gravity={popup_placement.gravity} offset-x={popup_placement.x} offset-y={popup_placement.y} open-on="click" grab="click" aria-label={t("power.title")}>
         <column class="pp-panel pp-power">
             <row class="pp-head">
                 <box class="pp-head-led pp-head-led-alarm" />
@@ -25,6 +25,11 @@
 </template>
 
 <script lang="luau">
+local placement = require("@mesh/overlay-kit/placement")
+popup_placement = computed(function()
+    return placement.popup(surface.edge, 14, "grow-start", "right")
+end)
+
 local session = require("mesh.session")
 
 open = false

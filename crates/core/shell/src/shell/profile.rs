@@ -2152,19 +2152,24 @@ impl Shell {
         scope: &str,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
         let rejected = |message: String| ShellRunError::Package(message);
-        if key != "dock_side" {
-            return Err(rejected(format!(
-                "unknown layout preference '{key}'; known preferences: dock_side"
-            )));
-        }
+        let allowed = match key {
+            "dock_side" => mesh_core_config::DOCK_SIDES,
+            "banner_position" => mesh_core_config::BANNER_POSITIONS,
+            _ => {
+                return Err(rejected(format!(
+                    "unknown layout preference '{key}'; known preferences: dock_side, banner_position"
+                )));
+            }
+        };
         let value = value
             .map(|value| {
-                mesh_core_config::canonical_dock_side(value).ok_or_else(|| {
-                    rejected(format!(
-                        "shell.layout.{key} must be one of: {}",
-                        mesh_core_config::DOCK_SIDES.join(", ")
-                    ))
-                })
+                allowed
+                    .iter()
+                    .copied()
+                    .find(|candidate| *candidate == value.trim())
+                    .ok_or_else(|| {
+                        rejected(format!("shell.layout.{key} must be one of: {}", allowed.join(", ")))
+                    })
             })
             .transpose()?;
         self.write_shell_preference("layout", key, value.map(Into::into), scope)

@@ -592,20 +592,24 @@ impl FrontendSurfaceComponent {
         self.build_tree_with_surface_css_props_inner(theme, width, height, surface_css_props, None)
     }
 
+    pub(super) fn placement_context(&self) -> (&'static str, &'static str) {
+        use mesh_core_wayland::{Edge, SurfaceRole};
+        match (self.surface_layout.role, self.surface_layout.edge) {
+            (SurfaceRole::Layer, Edge::Top | Edge::TopLeft | Edge::TopRight) => ("top", "horizontal"),
+            (SurfaceRole::Layer, Edge::Bottom | Edge::BottomLeft | Edge::BottomRight) => ("bottom", "horizontal"),
+            (SurfaceRole::Layer, Edge::Left) => ("left", "vertical"),
+            (SurfaceRole::Layer, Edge::Right) => ("right", "vertical"),
+            _ => ("none", "horizontal"),
+        }
+    }
+
     /// What the surface root writes into its context set: the keys the
     /// theme carries (design language, user, composition), the edge the
     /// surface is really anchored to (`none` for a window or lock surface)
     /// with the orientation it implies, and reduced motion. Everything in the
     /// tree inherits them.
     fn root_context_writes(&self, theme: &Theme) -> mesh_core_theme::ContextWritesId {
-        use mesh_core_wayland::{Edge, SurfaceRole};
-        let (edge, orientation) = match (self.surface_layout.role, self.surface_layout.edge) {
-            (SurfaceRole::Layer, Edge::Top) => ("top", "horizontal"),
-            (SurfaceRole::Layer, Edge::Bottom) => ("bottom", "horizontal"),
-            (SurfaceRole::Layer, Edge::Left) => ("left", "vertical"),
-            (SurfaceRole::Layer, Edge::Right) => ("right", "vertical"),
-            _ => ("none", "horizontal"),
-        };
+        let (edge, orientation) = self.placement_context();
         let mut writes = (*theme.root_context().get()).clone();
         let motion = self
             .settings
@@ -1038,6 +1042,7 @@ impl FrontendSurfaceComponent {
             }
             changed
         };
+        self.annotate_ordinal_shortcuts(tree, &mut annotation_dirty);
         if relaid_frame {
             self.relaid_changed_nodes = Some(annotation_dirty.clone());
         }
@@ -2414,6 +2419,10 @@ fn layer_surface_request_size(
             (measured_size.0, 0)
         }
         mesh_core_wayland::Edge::Left | mesh_core_wayland::Edge::Right => measured_size,
+        mesh_core_wayland::Edge::TopLeft
+        | mesh_core_wayland::Edge::TopRight
+        | mesh_core_wayland::Edge::BottomLeft
+        | mesh_core_wayland::Edge::BottomRight => measured_size,
     }
 }
 

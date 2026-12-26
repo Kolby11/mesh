@@ -5,7 +5,13 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
+    "minRuntime": 5,
     "uses": {
+      "iconRequirements": {
+        "required": [
+          "display-brightness-high"
+        ]
+      },
       "capabilities": [
         "locale.read",
         "service.power.read",
@@ -15,6 +21,7 @@
         "service.brightness.control"
       ],
       "modules": {
+        "@mesh/overlay-kit": ">=0.1.0",
         "@mesh/power": ">=0.1.0",
         "@mesh/brightness": ">=0.1.0",
         "@mesh/power-profile-interface": ">=0.1.0"

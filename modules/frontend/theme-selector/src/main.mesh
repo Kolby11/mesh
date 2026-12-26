@@ -12,8 +12,7 @@
         class="theme-float-shell"
         aria-label={t("theme.choose")}
         anchor-ref="themeButton"
-        anchor="bottom"
-        gravity="bottom"
+        anchor={popup_placement.anchor} gravity={popup_placement.gravity}
         open-on="hover"
     >
         <column class="theme-picker-content">
@@ -35,6 +34,11 @@
 </template>
 
 <script lang="luau">
+local placement = require("@mesh/overlay-kit/placement")
+popup_placement = computed(function()
+    return placement.popup(surface.edge, 0)
+end)
+
 local theme = require("mesh.theme")
 local catalog = require("@mesh/theme-catalog/model")
 

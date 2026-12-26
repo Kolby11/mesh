@@ -6,6 +6,12 @@
     "apiVersion": "0.1",
     "kind": "ui",
     "uses": {
+      "iconRequirements": {
+        "required": [
+          "finance",
+          "utilities-system-monitor"
+        ]
+      },
       "optionalInterfaces": {
         "mesh.notifications": ">=1.0",
         "mesh.weather": ">=1.0",

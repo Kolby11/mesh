@@ -326,7 +326,7 @@ icon {
 }
 
 text {
-  height: 22;
+  height: auto;
   font-size: 14;
   background: transparent;
 }

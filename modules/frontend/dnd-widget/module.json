@@ -5,8 +5,10 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
+    "minRuntime": 5,
     "uses": {
       "modules": {
+        "@mesh/overlay-kit": ">=0.1.0",
         "@mesh/notifications": ">=0.1.0",
         "@mesh/notifications-interface": ">=1.0.0"
       },
@@ -50,6 +52,9 @@
       ]
     },
     "provides": {
+      "components": {
+        "inbox": { "entry": "src/inbox.mesh" }
+      },
       "extensionPoints": {
         "mesh.navigation.item": [
           {

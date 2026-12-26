@@ -7,6 +7,25 @@
     "kind": "ui",
     "entry": "src/main.mesh",
     "uses": {
+      "iconRequirements": {
+        "required": [
+          "applications-all",
+          "audio-x-generic",
+          "bluetooth",
+          "display-brightness-high",
+          "go-next",
+          "media-skip-backward",
+          "media-skip-forward",
+          "notifications",
+          "settings",
+          "system-reboot",
+          "system-shutdown",
+          "system-suspend",
+          "video-display",
+          "weather-clear-night",
+          "window-close"
+        ]
+      },
       "modules": {
         "@mesh/workspaces": ">=0.1.0",
         "@mesh/media": ">=0.1.0",
@@ -67,6 +86,7 @@
     },
     "theme": {
       "tokens": {
+        "pocket.launcher.shadow": "rgba(0, 0, 0, 0.45)",
         "pocket.night": "#0b0c11",
         "pocket.card": "#16171f",
         "pocket.card.raised": "#20222d",

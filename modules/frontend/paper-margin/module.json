@@ -5,6 +5,7 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
+    "minRuntime": 5,
     "entry": "src/main.mesh",
     "uses": {
       "interfaces": {
@@ -19,6 +20,7 @@
         "mesh.power": ">=1.0"
       },
       "modules": {
+        "@mesh/overlay-kit": ">=0.1.0",
         "@mesh/workspaces": ">=0.1.0",
         "@mesh/media": ">=0.1.0",
         "@mesh/network": ">=0.1.0",

@@ -25,11 +25,23 @@
         "exec.argv:bluetoothctl:[\"system-alias\",\"*\"]"
       ],
       "optionalCapabilities": [
+        "exec.argv:busctl:[\"--system\",\"--\",\"set-property\",\"org.bluez\",\"/org/bluez/hci*/dev_*\",\"org.bluez.Device1\",\"Alias\",\"s\",\"*\"]",
         "dbus.read:system:org.bluez:org.bluez.Adapter1",
         "dbus.read:system:org.bluez:org.bluez.Device1",
         "dbus.read:system:org.bluez:org.bluez.Battery1"
       ],
       "binaries": [
+        {
+          "name": "busctl",
+          "reason": "Set a local name on one paired Bluetooth device.",
+          "optional": true,
+          "packages": {
+            "arch": "systemd",
+            "debian": "systemd",
+            "fedora": "systemd",
+            "nixos": "systemd"
+          }
+        },
         {
           "name": "bluetoothctl",
           "reason": "Read and control the BlueZ adapter and devices.",
@@ -42,7 +54,7 @@
         }
       ],
       "modules": {
-        "@mesh/bluetooth-interface": "^1.0.0"
+        "@mesh/bluetooth-interface": "^1.1.0"
       }
     },
     "i18n": {
@@ -56,7 +68,7 @@
       {
         "demand": "consumers",
         "interface": "mesh.bluetooth",
-        "version": "1.0",
+        "version": "1.1",
         "provider": "bluetoothctl-bluetooth",
         "label": "BlueZ bluetoothctl",
         "priority": 100

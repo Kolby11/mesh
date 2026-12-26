@@ -6,7 +6,7 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 
 ## Now
 - Desktop integration in progress in an isolated worktree. Priorities are reliable idle inhibition and interaction, working Settings controls, profile customization, module packaging and verification on Hyprland.
-- **Runtime revision 4** adds profile previews and history, package review, process observation, Luau jobs, collection and event APIs, frame materials and inspection. The Layout Editor, Settings, inspector and recorder use scripts. The live GPU shell runs revision 4 with the existing grants.
+- **Runtime revision 5** is under integration. Native idle inhibition, keyboard and accessibility controls, new network, Bluetooth and audio settings, shortcut editing, notification privacy, shared controls and placement-aware panels are being exercised before deployment. The live GPU shell runs revision 4.
 - **Module library:** on `main`; the public site waits for the owner to enable Pages.
 - **Verification** in a private nested Hyprland session covered layout and style rollback, shortcuts, text and file drops, presentation feedback and a local package registry. The real desktop, profile and grants were left alone.
 - **Window previews** can use a renderer-owned GPU image with implicit or explicit synchronization. A private PipeWire server covered shared memory and hardware tests exercised GPU replay on an RX 6800.
@@ -18,12 +18,12 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 - Listen to the sound packs; try the administrator dialog, window looks and Wi-Fi passphrase entry on the live session.
 - Confirm on live Hyprland: a dock moved to another side responds, Island seek slider with Spotifast after pointer release, window maps and scrollbars.
 - Try the Windows XP desktop and its title bars on a physical Hyprland session.
-- Try the volume mixer against real PipeWire streams; only fake streams have been used.
+- Verify the physical mixer after the private PipeWire routing test.
 - Live Hyprland verification of landed features: Display arrangement/orientation/profiles (`mesh.display` 1.4), `mesh-shell lock` (multi-output), `@mesh/hyprland-config` & `hyprglass` load/unload, and multi-output Dynamic Island.
 - Verify translated subtree damage and release timings on a quiet machine. Broad display-list collection still touches descendants.
 - Verify the picker, active stream, fallback and retirement together on a consenting portal-selected window.
 - Continue manual review beyond the [16-section sample](codebase/audits/2026-12-26-whole-codebase/FINAL.md).
-- Owner decisions in `todos/pending/2026-12-16-module-system-rethink.md` §8 before steps 3, 5–7, 9–14.
+- Bundle review and atomic lifecycle are in flight. Keep gallery shells in tree while implementing the distribution format.
 
 ## Blocked / known baselines
 - D1 compound-table write tracking remains deferred pending supported runtime observation.

@@ -1,5 +1,6 @@
 {
   "toasts.label": "Notifications",
+  "toasts.hidden": "Notification details hidden",
   "toasts.dismiss": "Dismiss notification",
   "toasts.open": "Open",
   "toasts.now": "Just now",

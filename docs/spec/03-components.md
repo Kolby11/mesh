@@ -280,7 +280,15 @@ compositor size replies resize content while preserving those paint reserves.
 When the popup's content resizes, its layout animation
 ([04 §10](04-styling.md)) starts where the old content was on screen; the
 popup keeps its final content size and anchoring, and the room the animated
-box needs joins those transparent reserves until it settles. Small
+box needs joins those transparent reserves until it settles. The edge
+selected by gravity stays pinned even when another resize interrupts the
+animation. An upward-opening popup keeps its bottom edge at the trigger.
+Closed popovers contribute no scroll extent to their ancestors.
+
+On an `xdg_popup` grab, the core uses the matching seat and serial from the
+pointer button or physical key that opened the popup. Each credential works
+once, only for the owning component. It expires 500 ms after button release
+or key press. Repeats and simulated events cannot issue credentials. Small
 menus are embeddable `ui` modules with no surface geometry; only
 true top-level surfaces own `mesh.surface` placement.
 
@@ -323,6 +331,10 @@ measured geometry from `refs.*`, computes a **value**, assigns it to a prop;
 CSS re-consumes it next frame — one shared named value, no geometry fight.
 Imperative `refs` geometry writes are the documented last-writer-wins escape
 hatch, not the default path.
+
+Material and themes inheriting its text rule use `height: auto` for text.
+Each label is sized by its font, line height and wrapping unless a component
+or a theme overrides that height.
 
 For a top-level layer surface, the component root's measured border box is also
 the compositor geometry. Its resolved CSS `margin` edges become layer-shell

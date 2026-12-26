@@ -15,7 +15,7 @@
             {:else}
                 <text>{compact_label}</text>
             {/if}
-            <DatePanel rail={props.rail} compact={true} />
+            <DatePanel compact={true} />
         </button>
     {:else}
         <button class="clock-group" ref="glassCalendar" title={full_label} aria-label={full_label} aria-haspopup="true">

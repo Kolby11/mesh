@@ -56,7 +56,36 @@ local function normalize_urgency(value)
     return math.clamp(math.floor(number + 0.5), 0, 2)
 end
 
-local function normalize_notification(item, max_actions)
+-- Older providers expose neither field. Unrecognized values never opt in
+-- to showing message text.
+function model.policy()
+    local banner, lock, grouped
+    if ready() then
+        banner, lock, grouped = notifications.banner_content, notifications.lock_screen_content, notifications.group_by_app
+    end
+    return {
+        group_by_app = grouped == true,
+        max_popups = ready() and positive_int(notifications.max_popups) or 4,
+        banner_content = (banner == nil or banner == "show") and "show" or banner == "app" and "app" or "hide",
+        lock_screen_content = (lock == nil or lock == "count") and "count" or lock == "show" and "show" or "hide",
+    }
+end
+
+function model.app_label(item, fallback)
+    if item.app_name == "" then return fallback or "" end
+    if not item.group_count then return item.app_name end
+    return string.format("%s · %d/%d", item.app_name, item.group_index, item.group_count)
+end
+
+local function normalize_notification(item, max_actions, privacy)
+    if privacy ~= "show" then
+        -- Construct a fresh allowlist. Icons, images, action labels and the
+        -- accessibility tree can otherwise disclose the sender or message.
+        item = {
+            id = item.id, time = item.time, popup = item.popup,
+            app_name = privacy == "app" and item.app_name or "",
+        }
+    end
     local actions, default_action = {}, nil
     if type(item.actions) == "table" then
         for _, action in item.actions do
@@ -96,6 +125,7 @@ local function normalize_notification(item, max_actions)
         actions = actions,
         has_actions = #actions > 0,
         default_action = default_action,
+        redacted = privacy ~= "show" or nil,
     }
 end
 
@@ -157,8 +187,49 @@ function model.status()
     }
 end
 
--- Normalized open notifications, newest first; empty when unavailable.
+-- Returns only the lock widget's allowed data. An application-supplied
+-- title must stay on one line and cannot reverse surrounding prompt text.
+function model.lock_preview()
+    local policy = model.policy().lock_screen_content
+    local preview = { count = 0, title = "" }
+    if not ready() or policy == "hide" or type(notifications.notifications) ~= "table" then
+        return preview
+    end
+    for _, item in notifications.notifications do
+        if type(item) == "table" then
+            preview.count += 1
+            if policy == "show" and preview.count == 1 and type(item.summary) == "string" then
+                local title = item.summary:gsub("%c", " "):gsub("\226\128[\168-\174]", ""):gsub("\226\129[\166-\169]", "")
+                local cut = utf8.offset(title, 97)
+                preview.title = cut and cut <= #title and (title:sub(1, cut - 1) .. "…") or title
+            end
+        end
+    end
+    return preview
+end
+
+-- Group by first appearance without losing the newest-first order within
+-- each app. Unnamed senders may be unrelated and always stand alone.
+local function grouped_items(raw, popup_only)
+    local groups, by_app = {}, {}
+    for _, item in raw do
+        if type(item) == "table" and (not popup_only or item.popup == true) then
+            local key = type(item.app_name) == "string" and item.app_name:match("^%s*(.-)%s*$"):lower() or ""
+            local group = by_app[key]
+            if not group then
+                group = {}
+                groups[#groups + 1] = group
+                if key ~= "" then by_app[key] = group end
+            end
+            group[#group + 1] = item
+        end
+    end
+    return groups
+end
+
+-- Normalized open notifications, newest group first; empty when unavailable.
 --   opts.popup_only   when true, returns only notifications with `popup == true`
+--   opts.preview      apply banner privacy to an ambient preview (always on for popups)
 --   opts.limit        optional maximum number of entries to return
 --   opts.max_actions  optional cap on non-default action buttons per entry
 function model.list(opts)
@@ -176,12 +247,29 @@ function model.list(opts)
         cap = math.floor(n)
     end
     local max_actions = type(opts) == "table" and positive_int(opts.max_actions) or nil
+    local policy = model.policy()
+    local preview = popup_only or type(opts) == "table" and opts.preview == true
+    local privacy = preview and policy.banner_content or "show"
+    if policy.group_by_app and privacy ~= "hide" then
+        for _, group in grouped_items(notifications.notifications, popup_only) do
+            for index, item in group do
+                if cap ~= nil and #items >= cap then return items end
+                local entry = normalize_notification(item, max_actions, privacy)
+                if #group > 1 then
+                    entry.group_count = #group
+                    entry.group_index = index
+                end
+                items[#items + 1] = entry
+            end
+        end
+        return items
+    end
     for _, item in notifications.notifications do
         if cap ~= nil and #items >= cap then
             break
         end
         if type(item) == "table" and (not popup_only or item.popup == true) then
-            items[#items + 1] = normalize_notification(item, max_actions)
+            items[#items + 1] = normalize_notification(item, max_actions, privacy)
         end
     end
     return items

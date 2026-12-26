@@ -7,6 +7,11 @@
     "kind": "ui",
     "entry": "src/main.mesh",
     "uses": {
+      "iconRequirements": {
+        "required": [
+          "applications-all"
+        ]
+      },
       "modules": {
         "@mesh/profile-switcher": ">=0.1.0",
         "@mesh/app-launcher": ">=0.1.0",

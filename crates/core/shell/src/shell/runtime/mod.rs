@@ -7,6 +7,7 @@ use std::os::unix::io::AsFd;
 mod action;
 mod debug;
 mod hover_bridge;
+mod keybinds;
 pub(in crate::shell) use hover_bridge::HoverBridge;
 pub(crate) mod profiling;
 mod reload;
@@ -15,11 +16,13 @@ mod request;
 pub(in crate::shell) mod secret_input;
 mod service_state;
 mod shortcuts;
+mod sticky_keys;
 pub(in crate::shell) mod theme;
 mod wayland;
 
 pub(in crate::shell) use debug::{DebugSnapshotCache, module_graph_entry_json};
 pub(in crate::shell) use service_state::SeededServiceState;
+pub(in crate::shell) use sticky_keys::StickyKeys;
 pub(in crate::shell) use render::{AppearanceFade, BackdropScans};
 pub(in crate::shell) use request::{
     EffectScheduler, ScheduledEffect, UserActivation, UserActivationSource,
@@ -854,6 +857,7 @@ impl Shell {
                 self.finish_automation_turn();
                 self.yield_overflow_copies();
                 self.sync_outside_dismissal_surfaces();
+                self.sync_idle_inhibition();
                 self.presentation_engine
                     .finish_frame()
                     .map_err(ShellRunError::Presentation)?;
@@ -977,6 +981,7 @@ impl Shell {
         }
 
         self.advance_shutdown_phase(ShellShutdownPhase::StoppingProviders);
+        self.presentation_engine.set_idle_inhibited(false);
         self.backend_ingress.close();
         self.shutdown_backend_runtimes(runtime);
         self.backend_supervision.clear();

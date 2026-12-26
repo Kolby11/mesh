@@ -1,0 +1,85 @@
+<props>
+{
+    device_id = { type = "string", default = "" },
+    name = { type = "string", default = "" },
+    can_edit = { type = "bool", default = false },
+}
+</props>
+
+<template>
+    <SettingsGroup>
+        <SettingsRow stacked={true} first={true} title={t("pref.device_name")}
+            description={t(props.can_edit and "pref.device_name.hint" or "pref.device_name.permission")}>
+            {#if props.can_edit}
+                <row class="alias-controls">
+                    <input class="pref-input alias-input" aria-label={t("pref.device_name")} value={draft} placeholder={props.name}
+                        disabled={busy} oninput={onInput} onkeydown={onKey} />
+                    <button class="kit-button" disabled={busy or not valid} onclick={onRename}><text>{t("pref.device_name.rename")}</text></button>
+                    <button class="kit-button" disabled={busy or draft == ""} onclick={onCancel}><text>{t("pref.device_name.cancel")}</text></button>
+                </row>
+            {/if}
+        </SettingsRow>
+        <text class="alias-status" role="status" hidden={notice == ""}>{notice}</text>
+    </SettingsGroup>
+</template>
+
+<script lang="luau">
+local SettingsGroup = require("@mesh/settings-kit/group")
+local SettingsRow = require("@mesh/settings-kit/row")
+local t = import("mesh.i18n", "t")
+local bluetooth = require("mesh.bluetooth@>=1.0")
+local outcome = require("@mesh/settings/outcome")
+
+draft = ""
+notice = ""
+valid = false
+busy = false
+
+function onInput(value)
+    draft = tostring(value or "")
+    local name = draft:match("^%s*(.-)%s*$")
+    local invalid = #draft > 248 or draft:find("%c") or (utf8.len(name) or 65) > 64
+    valid = not invalid and name ~= "" and name ~= props.name
+    notice = invalid and t("pref.device_name.invalid") or ""
+end
+
+function onRename()
+    if busy or not valid or not props.can_edit then return end
+    local id = props.device_id
+    local name = draft:match("^%s*(.-)%s*$")
+    busy = true
+    notice = t("pref.device_name.saving")
+    task.spawn(function()
+        local ok, completion = pcall(function() return bluetooth.set_device_name(id, name):await() end)
+        if id ~= props.device_id then return end
+        busy = false
+        if not ok or outcome.failed(completion) then
+            notice = t("pref.device_name.failed")
+        else
+            draft, valid = "", false
+            notice = t("pref.device_name.saved", { name = name })
+        end
+    end)
+end
+
+function onCancel()
+    if not busy then onInput("") end
+end
+
+function onKey(event)
+    if event and event.key == "Enter" then onRename() end
+    if event and event.key == "Escape" then onCancel() end
+end
+</script>
+
+<style>
+    .alias-controls { width: 100%; height: auto; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .alias-input { flex-grow: 1; min-width: 120px; }
+    .alias-status {
+        width: 100%;
+        height: auto;
+        padding: 8px var(--glass-settings-group-inset);
+        color: var(--glass-settings-text-muted);
+        font-size: var(--typography-size-sm);
+    }
+</style>

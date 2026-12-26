@@ -1,5 +1,5 @@
 <template>
-    <popover class="kiln-pop" open={volume_open} anchor-ref="kilnVolume" anchor="top" gravity="top" offset-y="-14" open-on="hover" onopenchange={onVolumeOpen} aria-label={t("volume.label")}>
+    <popover class="kiln-pop" open={volume_open} anchor-ref="kilnVolume" anchor={popup_placement.anchor} gravity={popup_placement.gravity} offset-x={popup_placement.x} offset-y={popup_placement.y} open-on="hover" onopenchange={onVolumeOpen} aria-label={t("volume.label")}>
         <column class="kiln-slab kiln-slab-celadon kiln-volume-slab">
             <row class="kiln-slab-head">
                 <text class="kiln-slab-title" role="heading" aria-level="2">{t("volume.label")}</text>
@@ -17,6 +17,11 @@
 </template>
 
 <script lang="luau">
+local placement = require("@mesh/overlay-kit/placement")
+popup_placement = computed(function()
+    return placement.popup(surface.edge, 14, nil, "top")
+end)
+
 local audio = require("@mesh/audio/model")
 local VolumeMixer = require("@mesh/volume-mixer")
 volume_open = false

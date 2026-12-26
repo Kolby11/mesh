@@ -6,6 +6,16 @@
     "apiVersion": "0.1",
     "kind": "ui",
     "uses": {
+      "iconRequirements": {
+        "required": [
+          "audio-x-generic",
+          "edit-clear-all",
+          "media-skip-backward",
+          "media-skip-forward",
+          "notifications",
+          "window-close"
+        ]
+      },
       "optionalInterfaces": {
         "mesh.system": ">=1.0",
         "mesh.media": ">=1.0",

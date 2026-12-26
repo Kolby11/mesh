@@ -168,7 +168,7 @@ end
         border-radius: 34px;
         background: var(--pocket-night);
         border: 1px solid var(--pocket-card-edge);
-        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+        box-shadow: 0 24px 60px var(--pocket-launcher-shadow);
         font-family: "Rubik", sans-serif;
         color: var(--pocket-ink);
     }

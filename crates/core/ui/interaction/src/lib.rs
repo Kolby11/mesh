@@ -20,10 +20,11 @@ pub use accessibility_audit::{
 };
 pub use arrow::{ArrowDirection, arrow_focus_target, scroll_containers_around};
 pub use behavior::{
-    ELEMENT_BEHAVIOR_TABLE, ElementBehaviorAction, ElementBehaviorEntry, ElementBehaviorState,
-    ElementKeyBehavior, InputEdit, InputState, KeyInput, SliderState, apply_text_insert,
+    ControlAction, ControlState, ELEMENT_BEHAVIOR_TABLE, ElementBehaviorAction, ElementBehaviorEntry,
+    ElementBehaviorState, ElementKeyBehavior, InputEdit, InputState, KeyInput, KeyPhase, MenuAction,
+    MenuState, RovingStep, SliderState, apply_text_insert,
     dispatch_element_key, element_behavior, handle_input_key, handle_slider_key,
-    handle_slider_key_with_bindings,
+    handle_slider_key_with_bindings, key_matches_any_binding, key_matches_binding,
 };
 
 pub use scope::{

@@ -1,5 +1,15 @@
 local test = require("mesh.test")
 
+test("the Slovak volume label keeps its diacritics", function(h)
+    local ui = h.mount({
+        settings = { shell = { i18n = { locale = "sk" } } },
+        services = { ["mesh.audio"] = { percent = 42, muted = false } },
+    })
+    h.expect(ui:find({ ref = "volumeButton" }).name).contains("Hlasitosť")
+    h.service("mesh.audio", { muted = true })
+    h.expect(ui:find({ ref = "volumeButton" }).name).contains("Hlasitosť stlmená")
+end)
+
 test("shows the level in the button's name and icon", function(h)
     local ui = h.mount({ services = { ["mesh.audio"] = { percent = 42, muted = false } } })
     local button = ui:find({ ref = "volumeButton" })

@@ -630,7 +630,25 @@ pub(super) fn parse_ipc_command(command: &str) -> Option<CoreRequest> {
             profile_id: profile_id.to_string(),
         });
     }
+    if let Some(args) = command.strip_prefix("shell:keys_hints:") {
+        let (mode, surface_id) = match args.split_once(':') {
+            Some((_, id)) if id.is_empty() || id.contains(char::is_whitespace) || id.contains(char::is_control) => {
+                return None;
+            }
+            Some((mode, id)) => (mode, Some(id.to_owned())),
+            None => (args, None),
+        };
+        let enabled = match mode {
+            "show" => Some(true),
+            "hide" => Some(false),
+            "toggle" => None,
+            _ => return None,
+        };
+        return Some(CoreRequest::SetKeyHints { surface_id, enabled });
+    }
     match command {
+        "shell:keys_hints" => Some(CoreRequest::SetKeyHints { surface_id: None, enabled: Some(true) }),
+        "shell:keys_hints_toggle" => Some(CoreRequest::SetKeyHints { surface_id: None, enabled: None }),
         "shell:keys_help" => Some(CoreRequest::ToggleSurface {
             surface_id: crate::shell::KEYBIND_HELP_SURFACE.into(),
         }),
@@ -678,6 +696,19 @@ mod tests {
     fn test_wake_handle() -> WakeHandle {
         let eventfd = test_eventfd();
         WakeHandle::from_fd(&eventfd).unwrap()
+    }
+
+    #[test]
+    fn keybind_hint_ipc_selects_focus_or_a_specific_surface() {
+        assert!(matches!(parse_ipc_command("shell:keys_hints"), Some(CoreRequest::SetKeyHints { surface_id: None, enabled: Some(true) })));
+        assert!(matches!(parse_ipc_command("shell:keys_hints_toggle"), Some(CoreRequest::SetKeyHints { surface_id: None, enabled: None })));
+        assert!(matches!(parse_ipc_command("shell:keys_hints:toggle:@mesh/settings:1"),
+            Some(CoreRequest::SetKeyHints { surface_id: Some(id), enabled: None }) if id == "@mesh/settings:1"));
+        assert!(matches!(parse_ipc_command("shell:keys_hints:hide"),
+            Some(CoreRequest::SetKeyHints { surface_id: None, enabled: Some(false) })));
+        for invalid in ["shell:keys_hints:rain", "shell:keys_hints:hide:", "shell:keys_hints:toggle:bad id"] {
+            assert!(parse_ipc_command(invalid).is_none());
+        }
     }
 
     #[test]

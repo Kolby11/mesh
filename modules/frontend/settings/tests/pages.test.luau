@@ -258,3 +258,50 @@ test("Privacy turns the administrator access dialog off and on", function(h)
     h.expect(calls[#calls].method).equals("set_auth_agent_enabled")
     h.expect(calls[#calls].args.enabled).equals(false)
 end)
+
+test("the sound page routes an application independently of the default output", function(h)
+    local ui = open(h, "Sound", {
+        ["mesh.audio"] = { percent = 40, muted = false },
+        ["mesh.audio-devices"] = {
+            available = true, can_route = true, sources = {},
+            sinks = { { id = 40, name = "Speakers", default = true, volume = 40, muted = false }, { id = 41, name = "Headset", default = false, volume = 40, muted = false } },
+            streams = { { id = 70, name = "Firefox", default = false, volume = 30, muted = false, playback = true, output_id = 40 } },
+        },
+    })
+    local route = ui:find({ role = "button", name = "Output for Firefox" })
+    h.expect(route.attrs["aria-description"]).equals("Speakers")
+    route:click()
+    h.advance(100)
+    h.reply("mesh.audio-devices", "set_output", { ok = true })
+    ui:find({ role = "radio", name = "Headset" }):click()
+    h.advance(200)
+    local calls = ui:calls("mesh.audio-devices")
+    h.expect(calls).count(1)
+    h.expect(calls[1].method).equals("set_output")
+    h.expect(calls[1].args).equals({ stream_ids = { 70 }, sink_id = 41 })
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("keyboard priority is saved before reassigning automatic shortcuts", function(h)
+    local ui = open(h, "Keyboard", {}, { shell = { keyboard = { key_priority = "" } } })
+    local field = ui:find({ role = "text-input", name = "Key priority" })
+    field:type("zxy")
+    ui:find({ role = "button", name = "Reassign automatic keys" }):click()
+    h.advance(500)
+    local calls = ui:calls("mesh.keybinds")
+    h.expect(calls).count(2)
+    h.expect(calls[1].method).equals("set_option")
+    h.expect(calls[1].args).equals({ name = "key_priority", value = "zxy" })
+    h.expect(calls[2].method).equals("reassign")
+    h.expect(ui:text()).contains("Automatic keys reassigned.")
+end)
+
+test("keyboard priority rejects a list made only of separators", function(h)
+    local ui = open(h, "Keyboard", {}, { shell = { keyboard = { key_priority = "" } } })
+    local field = ui:find({ role = "text-input", name = "Key priority" })
+    field:type("  ,,")
+    ui:find({ role = "button", name = "Reassign automatic keys" }):click()
+    h.advance(200)
+    h.expect(ui:calls("mesh.keybinds")).count(0)
+    h.expect(ui:text()).contains("Enter at least one key.")
+end)

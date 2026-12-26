@@ -22,7 +22,6 @@
         "global": {
           "high_contrast": false,
           "low_battery_percent": 15.0,
-          "reduce_motion": false,
           "show_battery_percent": false
         }
       }

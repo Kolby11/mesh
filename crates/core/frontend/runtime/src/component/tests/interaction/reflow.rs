@@ -2,6 +2,37 @@ use super::*;
 use mesh_core_elements::Prop;
 
 #[test]
+fn material_gives_wrapped_text_and_large_type_their_full_line_height() {
+    for mode in ["dark", "light"] {
+        let theme = crate::component::testing::shipped_default_theme_mode(mode);
+        let mut component = test_frontend_component(
+            r#"
+<template>
+    <column>
+        <text class="short">Line</text>
+        <text class="wrapped">Line one and two and three and four</text>
+        <text class="large">Typography</text>
+    </column>
+</template>
+<style>
+column { width: 240px; height: 320px; }
+.wrapped { width: 72px; text-wrap: wrap; }
+.large { font-size: 32px; }
+</style>
+"#,
+        );
+        let mut buffer = PixelBuffer::new(240, 320);
+        component
+            .paint_raster(&theme, SurfaceExtent::unpadded(240, 320), &mut buffer, 1.0)
+            .unwrap();
+        let tree = component.last_tree.as_ref().unwrap();
+        let height = |name| first_node_by_class(tree, name).unwrap().layout.height;
+        assert!(height("wrapped") >= height("short") * 2.0, "{mode}");
+        assert!(height("large") >= 32.0, "{mode}");
+    }
+}
+
+#[test]
 fn hidden_child_surface_tracks_retained_tree_changes() {
     let mut component = test_frontend_component("<template><box /></template>");
     let mut child = event_node("box", "root/popup", 0.0, 0.0, 40.0, 30.0, &[]);

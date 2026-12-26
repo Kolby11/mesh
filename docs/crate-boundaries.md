@@ -25,7 +25,10 @@ This workspace keeps browser-like concerns split by crate:
 - `mesh-core-interaction` queries `WidgetNode` trees for hit testing, focus, tooltip, and scroll behavior.
 - `mesh-core-render` paints `WidgetNode` trees into `PixelBuffer`s and converts
   frame snapshots into AccessKit tree updates. It talks to no bus.
-- `mesh-core-presentation` presents `PixelBuffer`s and normalizes surface input events.
+- `mesh-core-presentation` presents `PixelBuffer`s, normalizes surface input events
+  and owns Wayland protocol objects such as per-surface idle inhibitors.
+  The shell combines active provider requests. The provider chooses when to
+  inhibit idle and how to handle unsupported compositors.
   It owns the AT-SPI adapter, Wayland data-device transfers and the optional
   Hyprland shortcut connection. It reports input and action identifiers to the shell.
 - `mesh-core-surface-policy` owns role-field metadata plus the policy compiler

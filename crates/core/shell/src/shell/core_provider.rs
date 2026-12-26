@@ -78,7 +78,7 @@ impl CoreServiceRegistry {
                 },
                 CoreServiceProvider {
                     interface: "mesh.keybinds",
-                    version: "1.0",
+                    version: "1.1",
                     base_module: "@mesh/keybinds-interface",
                     provider_module: "@mesh/shell",
                     backend_name: "Shell Keybinds",
@@ -230,14 +230,40 @@ const DEBUG_COMMANDS: [CoreServiceCommand; 6] = [
     },
 ];
 
-const KEYBIND_COMMANDS: [CoreServiceCommand; 3] = [
+fn shortcut_override(payload: &Value, value: Value) -> Option<CoreRequest> {
+    let surface = required_text(payload, "surface")?;
+    let action = required_text(payload, "action")?;
+    Some(if surface == "shell" {
+        CoreRequest::SetKeyboardSetting {
+            field: "shell_shortcuts".into(),
+            value: serde_json::json!({ action: value }),
+        }
+    } else {
+        CoreRequest::SetKeyboardSetting {
+            field: "surface_shortcuts".into(),
+            value: serde_json::json!({ surface: { action: value } }),
+        }
+    })
+}
+
+const KEYBIND_COMMANDS: [CoreServiceCommand; 4] = [
     CoreServiceCommand {
         name: "set_option",
         translate: |payload| {
             let name = required_text(payload, "name")?;
             let value = required_text(payload, "value")?;
+            if name == "sticky_keys" {
+                return Some(CoreRequest::SetKeyboardSetting {
+                    field: name,
+                    value: serde_json::Value::Bool(value.parse().ok()?),
+                });
+            }
             let allowed = match name.as_str() {
-                "key_priority" => !value.trim().is_empty(),
+                "key_priority" => {
+                    value.len() <= 1024
+                        && !value.chars().any(char::is_control)
+                        && !mesh_core_config::keybinds::parse_key_priority(&value).is_empty()
+                }
                 "hint_mode" => matches!(value.as_str(), "hold" | "toggle" | "both"),
                 "hint_corner" => matches!(
                     value.as_str(),
@@ -265,21 +291,13 @@ const KEYBIND_COMMANDS: [CoreServiceCommand; 3] = [
     CoreServiceCommand {
         name: "remap",
         translate: |payload| {
-            let surface = required_text(payload, "surface")?;
-            let action = required_text(payload, "action")?;
             let key = required_text(payload, "key")?;
-            Some(if surface == "shell" {
-                CoreRequest::SetKeyboardSetting {
-                    field: "shell_shortcuts".into(),
-                    value: serde_json::json!({ action: { "key": key } }),
-                }
-            } else {
-                CoreRequest::SetKeyboardSetting {
-                    field: "surface_shortcuts".into(),
-                    value: serde_json::json!({ surface: { action: { "key": key } } }),
-                }
-            })
+            shortcut_override(payload, serde_json::json!({ "key": key.trim() }))
         },
+    },
+    CoreServiceCommand {
+        name: "clear",
+        translate: |payload| shortcut_override(payload, Value::Null),
     },
 ];
 
@@ -445,6 +463,20 @@ mod tests {
             request("set_option", serde_json::json!({ "name": "hint_mode", "value": "hold" })),
             Some(CoreRequest::SetKeyboardSetting { field, .. }) if field == "hint_mode"
         ));
+        for enabled in [true, false] {
+            assert!(matches!(
+                request("set_option", serde_json::json!({ "name": "sticky_keys", "value": enabled.to_string() })),
+                Some(CoreRequest::SetKeyboardSetting { field, value })
+                    if field == "sticky_keys" && value.as_bool() == Some(enabled)
+            ));
+        }
+        assert!(
+            request(
+                "set_option",
+                serde_json::json!({ "name": "sticky_keys", "value": "sometimes" })
+            )
+            .is_none()
+        );
         assert!(
             request(
                 "set_option",
@@ -458,6 +490,19 @@ mod tests {
                 serde_json::json!({ "name": "shell_shortcuts", "value": "x" })
             )
             .is_none()
+        );
+        assert!(matches!(
+            request("clear", serde_json::json!({"surface":"shell", "action":"help"})),
+            Some(CoreRequest::SetKeyboardSetting { field, value })
+                if field == "shell_shortcuts" && value == serde_json::json!({"help":null})
+        ));
+        assert!(matches!(
+            request("clear", serde_json::json!({"surface":"@mesh/dock", "action":"radial"})),
+            Some(CoreRequest::SetKeyboardSetting { field, value })
+                if field == "surface_shortcuts" && value == serde_json::json!({"@mesh/dock":{"radial":null}})
+        ));
+        assert!(
+            request("set_option", serde_json::json!({"name":"key_priority", "value":" , ,"})).is_none()
         );
         assert!(matches!(
             request("reassign", serde_json::json!({})),

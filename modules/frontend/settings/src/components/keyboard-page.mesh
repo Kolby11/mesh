@@ -3,8 +3,11 @@
         <SettingsPageHead title={t('page.keyboard.title')} subtitle={t('page.keyboard.subtitle')} />
         <WriteNotice message={write_notice} ondismiss={onDismissNotice} />
 
-        <SettingsGroup first={true} title={t('keyboard.hints')}>
-            <SettingsRow first={true} stacked={true} icon="input-keyboard" title={t('keyboard.hint_mode')} description={t('keyboard.hint_mode.copy')}>
+        <KeyboardLayouts />
+
+        <SettingsGroup title={t('keyboard.hints')}>
+            <SettingsRow first={true} command={true} icon="input-keyboard" title={t('keyboard.shortcuts')} description={t(shortcut_surface ~= "" and 'keyboard.shortcuts.copy' or 'keyboard.shortcuts.missing')} disabled={shortcut_surface == ""} onactivate={onShortcuts} />
+            <SettingsRow stacked={true} icon="input-keyboard" title={t('keyboard.hint_mode')} description={t('keyboard.hint_mode.copy')}>
                 <column class="keyboard-choice">
                     <SettingsChoices label={t('keyboard.hint_mode')} choices={hint_mode_choices} onpick={onHintMode} />
                     <text class="keyboard-choice-detail">{hint_mode_detail}</text>
@@ -16,10 +19,10 @@
             <SettingsRow stacked={true} icon="document-edit" title={t('keyboard.priority')} description={t('keyboard.priority.copy')}>
                 <column class="keyboard-choice">
                     <row class="keyboard-priority">
-                        <input class="settings-input" value={priority_draft} oninput={onPriorityInput} onkeydown={onPriorityKey} placeholder="asdfqwert" aria-label={t('keyboard.priority')} />
-                        <button class="kit-button" onclick={onReassign}><text>{t('keyboard.reassign')}</text></button>
+                        <input class="settings-input" disabled={saving_priority} value={priority_draft} oninput={onPriorityInput} onkeydown={onPriorityKey} placeholder="asdfqwert" aria-label={t('keyboard.priority')} />
+                        <button class="kit-button" disabled={saving_priority} onclick={onReassign}><text>{t('keyboard.reassign')}</text></button>
                     </row>
-                    <text class="keyboard-choice-detail">{t('keyboard.priority.hint')}</text>
+                    <text class="keyboard-choice-detail" aria-live="polite" role="status">{priority_feedback ~= "" and priority_feedback or t('keyboard.priority.hint')}</text>
                 </column>
             </SettingsRow>
         </SettingsGroup>
@@ -60,6 +63,7 @@ local SettingsGroup = require("@mesh/settings-kit/group")
 local SettingsPageHead = require("@mesh/settings-kit/page-head")
 local SettingsRow = require("@mesh/settings-kit/row")
 local WriteNotice = require("./write-notice.mesh")
+local KeyboardLayouts = require("./keyboard-layouts.mesh")
 local outcome = require("@mesh/settings/outcome")
 hidden = false
 
@@ -96,6 +100,9 @@ local function save(call)
     end)
 end
 
+shortcut_surface = ""
+priority_feedback = ""
+saving_priority = false
 priority_draft = "asdfqwertzxcvbnm"
 -- The stored order the draft started from: other keyboard settings change
 -- while the user is still typing, and must not take the draft away.
@@ -132,13 +139,65 @@ effect(function()
     end
 end)
 
-function onPriorityInput(value) priority_draft = tostring(value or "") end
-function onPriorityKey(event)
-    if event and event.key == "Enter" and priority_draft ~= "" then
-        save(keybinds.set_option("key_priority", priority_draft))
+effect(function()
+    if hidden then return end
+    local id = ""
+    for _, entry in keybinds.entries or {} do
+        if entry.module_id == "@mesh/keybind-help" then
+            id = entry.surface_id
+            break
+        end
+    end
+    shortcut_surface = id
+end)
+
+function onShortcuts()
+    if shortcut_surface ~= "" and not pcall(mesh.shell.show_surface, shortcut_surface) then
+        write_notice = t("keyboard.shortcuts.missing")
     end
 end
-function onReassign() save(keybinds.reassign()) end
+
+function onPriorityInput(value)
+    priority_feedback = ""
+    priority_draft = tostring(value or "")
+end
+
+local function applyPriority(reassign)
+    if saving_priority then return end
+    local draft = priority_draft
+    if not string.find(draft, "[^%s,]") or #draft > 1024 or string.find(draft, "%c") then
+        priority_feedback = t("keyboard.priority.invalid")
+        return
+    end
+    saving_priority, write_notice, priority_feedback = true, "", t("keyboard.priority.saving")
+    task.spawn(function()
+        local ok, saved = pcall(function()
+            -- Clearing the cache before the durable priority edit settles
+            -- could immediately give every action its old key again.
+            if draft ~= stored_priority then
+                local edit = keybinds.set_option("key_priority", draft)
+                if outcome.failed(edit:await()) then return false end
+            end
+            if reassign then
+                local reset = keybinds.reassign()
+                if outcome.failed(reset:await()) then return false end
+            end
+            return true
+        end)
+        saving_priority = false
+        if not ok or not saved then
+            priority_feedback = ""
+            write_notice = t("pref.write_failed")
+        else
+            priority_feedback = t(reassign and "keyboard.priority.reassigned" or "keyboard.priority.saved")
+        end
+    end)
+end
+
+function onPriorityKey(event)
+    if event and event.key == "Enter" then applyPriority(false) end
+end
+function onReassign() applyPriority(true) end
 
 -- Compositor integration: the provider's state is the effective view; edits
 -- are its provider settings, written through mesh.settings.

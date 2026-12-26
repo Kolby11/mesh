@@ -459,6 +459,10 @@ impl SurfaceConfig {
                 Edge::Bottom => SurfacePolicyEdge::Bottom,
                 Edge::Left => SurfacePolicyEdge::Left,
                 Edge::Right => SurfacePolicyEdge::Right,
+                Edge::TopLeft => SurfacePolicyEdge::TopLeft,
+                Edge::TopRight => SurfacePolicyEdge::TopRight,
+                Edge::BottomLeft => SurfacePolicyEdge::BottomLeft,
+                Edge::BottomRight => SurfacePolicyEdge::BottomRight,
             }),
             center: self.center,
             layer: match self.layer {
@@ -569,7 +573,7 @@ pub(super) fn clamp_surface_config_to_output(
             cfg.margin_right = cfg.margin_right.clamp(0, max_right.max(0));
             cfg.margin_top = cfg.margin_top.clamp(0, max_top.max(0));
         }
-        Some(Edge::Top) => {
+        Some(Edge::Top | Edge::TopLeft | Edge::TopRight) => {
             let max_left = max_width.saturating_sub(width) as i32;
             let max_right = max_width.saturating_sub(width) as i32;
             let max_top = max_height.saturating_sub(height) as i32;
@@ -577,7 +581,7 @@ pub(super) fn clamp_surface_config_to_output(
             cfg.margin_right = cfg.margin_right.clamp(0, max_right.max(0));
             cfg.margin_top = cfg.margin_top.clamp(0, max_top.max(0));
         }
-        Some(Edge::Bottom) => {
+        Some(Edge::Bottom | Edge::BottomLeft | Edge::BottomRight) => {
             let max_left = max_width.saturating_sub(width) as i32;
             let max_right = max_width.saturating_sub(width) as i32;
             let max_bottom = max_height.saturating_sub(height) as i32;

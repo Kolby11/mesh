@@ -1,5 +1,5 @@
 <template>
-    <popover class="popup" open={open} anchor-ref="prismControls" anchor="top" gravity="top" offset-y="-8" open-on="click" grab="click" onopenchange={onOpen} aria-label={t("controls")}>
+    <popover class="popup" open={open} anchor-ref="prismControls" anchor={popup_placement.anchor} gravity={popup_placement.gravity} offset-x={popup_placement.x} offset-y={popup_placement.y} open-on="click" grab="click" onopenchange={onOpen} aria-label={t("controls")}>
         <column class="panel" style:width={panel_width}>
             <row class="tiles" class:stacked={compact}>
                 <column class="left" class:clock-row={compact}>
@@ -59,6 +59,11 @@
 </template>
 
 <script lang="luau">
+local placement = require("@mesh/overlay-kit/placement")
+popup_placement = computed(function()
+    return placement.popup(surface.edge, 8, nil, "top")
+end)
+
 local t = import("mesh.i18n", "t")
 local system_model = require("@mesh/system/model")
 local network = require("@mesh/network/model")

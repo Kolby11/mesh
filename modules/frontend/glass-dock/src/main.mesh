@@ -42,7 +42,7 @@
                     <button class="tile glyph-tile" class:midnight-tile={props.tone == "midnight"} aria-label={t("launcher.switch")} title={t("launcher.switch")} ref="profileButton" aria-haspopup="true">
                         <icon class="launcher-glyph" class:midnight-glyph={props.tone == "midnight"} name="view-dual" size="30" />
                     </button>
-                    <ProfileMenu side="top-end" />
+                    <ProfileMenu side="auto-end" />
                     <box class="dot" />
                 </column>
             {/if}
@@ -53,7 +53,7 @@
                 <column class="slot launcher-slot" class:compact-slot={props.desktop_layout ~= "shelf"}>
                     <button class="tile glyph-tile launcher-tile" class:midnight-tile={props.tone == "midnight"} class:compact-tile={props.desktop_layout ~= "shelf"} class:rail-tile={props.desktop_layout == "rail"} class:floating-tile={props.desktop_layout == "floating"} class:paper-tile={props.desktop_layout == "paper"} ref="glassLauncher" aria-label={t("launcher.title")} title={t("launcher.title")}>
                         <icon class="launcher-glyph" class:midnight-glyph={props.tone == "midnight"} class:rail-glyph={props.desktop_layout == "rail"} class:compact-glyph={props.desktop_layout ~= "shelf"} name="system-search" size="30" />
-                        <Launcher side={props.desktop_layout == "rail" and "left" or "top"} onopenchange={onLauncherOpenChange} />
+                        <Launcher onopenchange={onLauncherOpenChange} />
                     </button>
                     <box class="dot" class:rail-dot={props.desktop_layout == "rail"} />
                 </column>

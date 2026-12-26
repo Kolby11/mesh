@@ -55,7 +55,7 @@
                         <box class="ct-dim-ext" class:ct-alert-fill={vol_meter.alert} />
                     </row>
                 </column>
-                <AudioPopover side="top" blur_background="var(--sheet-paper)" />
+                <AudioPopover blur_background="var(--sheet-paper)" />
             </button>
             {#for meter in meters key={meter.id}}
                 <row class="ct-dim ct-dim-static" class:ct-dim-alert={meter.alert} title={meter.hint} aria-label={meter.hint}>
@@ -115,20 +115,20 @@
                 <button class="tb-cell tb-index" ref="glassLauncher" aria-haspopup="true" title={t("tb.index_hint")} aria-label={t("tb.index_hint")}>
                     <text class="tb-label">{t("tb.index")}</text>
                     <text class="tb-value">{t("tb.index_open")}</text>
-                    <Launcher side="top" />
+                    <Launcher />
                 </button>
                 <column class="tb-cell tb-grow tb-last tb-profile">
                     <text class="tb-label">{t("tb.issue")}</text>
                     <row class="tb-profile-row">
                         <text class="tb-value">{t("tb.issue_value")}</text>
                         <box class="ct-grow" />
-                        <box class="tb-slot"><BrightnessControl side="top" ink="var(--sheet-ink)" surface="var(--sheet-paper)" /></box>
+                        <box class="tb-slot"><BrightnessControl ink="var(--sheet-ink)" surface="var(--sheet-paper)" /></box>
                         <box class="tb-slot"><DndControl ink="var(--sheet-ink)" /></box>
                         <button class="tb-gear" onclick={openSettings} title={t("tb.settings")} aria-label={t("tb.settings")}>
                             <icon class="tb-gear-glyph" name="settings" size="18" />
                         </button>
                         <ProfileSwitcher
-                            side="top-end"
+                            side="auto-end"
                             menu_accent="var(--sheet-ink)"
                             menu_on_accent="var(--sheet-paper)"
                             trigger_color="var(--sheet-ink)"

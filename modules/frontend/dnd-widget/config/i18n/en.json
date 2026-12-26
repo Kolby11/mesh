@@ -7,6 +7,7 @@
   "dnd.unavailable": "Notifications unavailable",
   "dnd.title": "Notifications",
   "dnd.clear": "Clear all",
+  "dnd.open": "Open",
   "dnd.mode": "Do not disturb",
   "dnd.mode_on": "Popups are held until you turn it off",
   "dnd.mode_off": "New notifications pop up",

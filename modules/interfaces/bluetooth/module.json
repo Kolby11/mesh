@@ -1,13 +1,13 @@
 {
   "name": "@mesh/bluetooth-interface",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Standard Bluetooth adapter and device contract, independent of its providers.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.bluetooth",
-      "version": "1.0",
+      "version": "1.1",
       "domain": "bluetooth",
       "relationship": "base",
       "contract": {
@@ -25,6 +25,11 @@
             "type": "boolean",
             "default": false,
             "description": "Whether discovery is running"
+          },
+          "can_rename_device": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether paired devices can be given a local alias"
           },
           "adapter_name": {
             "type": "string",
@@ -67,6 +72,7 @@
           "set_trusted": "(id: string, enabled: boolean) -> Result",
           "set_discoverable": "(enabled: boolean) -> Result",
           "set_pairable": "(enabled: boolean) -> Result",
+          "set_device_name": "(id: string, name: string) -> Result",
           "set_adapter_name": "(name: string) -> Result"
         },
         "events": {},
@@ -120,6 +126,9 @@
               "service.bluetooth.control"
             ],
             "set_pairable": [
+              "service.bluetooth.control"
+            ],
+            "set_device_name": [
               "service.bluetooth.control"
             ],
             "set_adapter_name": [

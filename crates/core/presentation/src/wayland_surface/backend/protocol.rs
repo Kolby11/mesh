@@ -125,6 +125,10 @@ pub(super) fn map_anchor(cfg: &SurfaceConfig) -> Anchor {
         Some(Edge::Right) if cfg.center => Anchor::TOP | Anchor::BOTTOM | Anchor::RIGHT,
         Some(Edge::Left) => Anchor::TOP | Anchor::LEFT,
         Some(Edge::Right) => Anchor::TOP | Anchor::RIGHT,
+        Some(Edge::TopLeft) => Anchor::TOP | Anchor::LEFT,
+        Some(Edge::TopRight) => Anchor::TOP | Anchor::RIGHT,
+        Some(Edge::BottomLeft) => Anchor::BOTTOM | Anchor::LEFT,
+        Some(Edge::BottomRight) => Anchor::BOTTOM | Anchor::RIGHT,
         None => Anchor::empty(),
     }
 }

@@ -5,8 +5,20 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
+    "minRuntime": 5,
     "entry": "src/main.mesh",
     "uses": {
+      "iconRequirements": {
+        "required": [
+          "media-skip-backward",
+          "media-skip-forward",
+          "settings",
+          "system-reboot",
+          "system-shutdown",
+          "system-suspend",
+          "window-close"
+        ]
+      },
       "optionalInterfaces": {
         "mesh.wm": ">=1.2",
         "mesh.media": ">=1.0",
@@ -18,6 +30,7 @@
         "mesh.apps": ">=1.0"
       },
       "modules": {
+        "@mesh/overlay-kit": ">=0.1.0",
         "@mesh/workspaces": ">=0.1.0",
         "@mesh/media": ">=0.1.0",
         "@mesh/network": ">=0.1.0",
@@ -56,6 +69,28 @@
     },
     "theme": {
       "tokens": {
+        "deck.key.edge": "#6e7277",
+        "deck.window.tint": "rgba(10, 10, 12, 0.85)",
+        "deck.meter.shadow": "rgba(120, 60, 0, 0.55)",
+        "deck.record.glow": "rgba(255, 75, 58, 0.55)",
+        "deck.shade.5": "rgba(0, 0, 0, 0.05)",
+        "deck.shade.8": "rgba(0, 0, 0, 0.08)",
+        "deck.shade.10": "rgba(0, 0, 0, 0.1)",
+        "deck.shade.12": "rgba(0, 0, 0, 0.12)",
+        "deck.shade.28": "rgba(0, 0, 0, 0.28)",
+        "deck.shade.30": "rgba(0, 0, 0, 0.3)",
+        "deck.shade.35": "rgba(0, 0, 0, 0.35)",
+        "deck.shade.40": "rgba(0, 0, 0, 0.4)",
+        "deck.shade.45": "rgba(0, 0, 0, 0.45)",
+        "deck.shade.50": "rgba(0, 0, 0, 0.5)",
+        "deck.shade.55": "rgba(0, 0, 0, 0.55)",
+        "deck.shade.80": "rgba(0, 0, 0, 0.8)",
+        "deck.shade.90": "rgba(0, 0, 0, 0.9)",
+        "deck.shine.8": "rgba(255, 255, 255, 0.08)",
+        "deck.shine.12": "rgba(255, 255, 255, 0.12)",
+        "deck.shine.60": "rgba(255, 255, 255, 0.6)",
+        "deck.shine.70": "rgba(255, 255, 255, 0.7)",
+        "deck.shine.90": "rgba(255, 255, 255, 0.9)",
         "deck.metal": "linear-gradient(to bottom, #e8eaec 0.0%, #e1e3e6 1.8%, #d2d5d7 3.0%, #d0d3d6 4.2%, #ced1d5 5.4%, #c1c4c8 7.2%, #cacdd1 8.4%, #c3c6ca 11.5%, #c4c7cb 13.3%, #c5c8cc 16.4%, #c7cace 17.6%, #d0d3d7 18.8%, #c7cace 21.9%, #c8cbce 23.7%, #cdd0d4 25.5%, #cccfd2 28.6%, #d4d7da 29.8%, #d5d8db 32.3%, #cccfd2 34.1%, #d1d4d8 35.9%, #d7dadd 37.1%, #d7dadd 38.3%, #d8dbde 39.5%, #d5d8db 41.3%, #d1d4d7 44.4%, #d4d7da 47.5%, #cdd0d4 50.6%, #c9cccf 53.1%, #c8cbcf 54.9%, #cfd2d6 56.1%, #ced1d5 58.6%, #c7cace 61.7%, #c6c9cd 64.8%, #c0c3c7 66.0%, #c0c3c7 69.1%, #bfc2c6 71.6%, #c3c6cb 74.7%, #bbbec2 75.9%, #bec1c6 78.4%, #c2c5ca 80.9%, #c0c3c8 84.0%, #b4b7bc 87.1%, #b8bbc0 88.3%, #a8acb1 91.4%, #a9adb2 92.6%, #9fa2a8 95.7%, #94989e 98.8%, #93979d 100.0%)",
         "deck.metal.dark": "linear-gradient(to bottom, #2a2b2e, #1a1b1d)",
         "deck.wood": "linear-gradient(to right, #3b2314, #6b4128 30%, #5a3520 55%, #7a4a2c 80%, #3b2314)",

@@ -730,10 +730,20 @@ impl FrontendSurfaceComponent {
         if !node_can_receive_activation(tree, node_key) {
             return Ok(Vec::new());
         }
-        let (cx, cy) = find_node_bounds_by_key(tree, node_key, 0.0, 0.0)
-            .map(|(left, top, right, bottom)| ((left + right) / 2.0, (top + bottom) / 2.0))
-            .unwrap_or((0.0, 0.0));
-        let click_event = self.build_click_event(tree, node_key, cx, cy);
+        let Some((target, bounds)) = mesh_core_interaction::find_node_with_bounds_by_key(tree, node_key)
+            .or_else(|| mesh_core_interaction::find_focus_node_with_bounds_by_key(tree, node_key))
+        else {
+            return Ok(Vec::new());
+        };
+        let (left, top, right, bottom) = bounds;
+        let click_event = self.build_click_event_for(
+            tree,
+            node_key,
+            Some(target),
+            bounds,
+            (left + right) / 2.0,
+            (top + bottom) / 2.0,
+        );
         if self.is_choice_key(tree, node_key) {
             let mut requests = if find_click_handler(tree, node_key).is_some() {
                 self.call_node_handler(tree, node_key, "click", &[click_event])?

@@ -34,7 +34,6 @@
                     <column class="deck-small-key-col">
                         <box class="deck-switcher-slot">
                             <ProfileSwitcher
-                                side="top"
                                 trigger_color="var(--deck-ink)"
                                 trigger_hover="transparent"
                                 menu_surface="var(--deck-metal)"
@@ -114,7 +113,7 @@
                             <box class="deck-eject-bar" />
                         </column>
                         <text class="deck-tkey-caption" aria-hidden="true">{t("deck.eject_caption")}</text>
-                        <Launcher side="top" gap={144} />
+                        <Launcher gap={144} />
                     </button>
                 </row>
             </column>
@@ -411,7 +410,7 @@ end
         background: var(--deck-metal);
         border-top-width: 3px;
         border-color: var(--deck-ink);
-        box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.45);
+        box-shadow: 0 -6px 18px var(--deck-shade-45);
         color: var(--deck-ink);
         font-family: "TeX Gyre Heros Cn";
     }
@@ -420,10 +419,10 @@ end
         width: 30px;
         height: 100%;
         background: var(--deck-wood);
-        box-shadow: inset -2px 0 0 rgba(0, 0, 0, 0.35);
+        box-shadow: inset -2px 0 0 var(--deck-shade-35);
     }
 
-    .deck-cheek-right { box-shadow: inset 2px 0 0 rgba(0, 0, 0, 0.35); }
+    .deck-cheek-right { box-shadow: inset 2px 0 0 var(--deck-shade-35); }
 
     .deck-plate {
         flex-grow: 1;
@@ -442,7 +441,7 @@ end
         align-items: center;
         border-radius: 9999px;
         background: radial-gradient(circle at 35% 30%, #f4f5f6, #9da1a6 60%, #5f6368); /* mesh-allow-literal */
-        box-shadow: 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+        box-shadow: 0 1px 0 var(--deck-shine-70), inset 0 0 0 1px var(--deck-shade-35);
     }
 
     .deck-screw-tl { left: 29px; top: 21px; }
@@ -453,7 +452,7 @@ end
     .deck-screw-slot {
         width: 9px;
         height: 2px;
-        background: rgba(0, 0, 0, 0.55);
+        background: var(--deck-shade-55);
         transform: rotate(35deg);
     }
 
@@ -462,8 +461,8 @@ end
     .deck-divider {
         width: 2px;
         height: 100%;
-        background: linear-gradient(to bottom, transparent, rgba(0, 0, 0, 0.28) 15%, rgba(0, 0, 0, 0.28) 85%, transparent);
-        box-shadow: 1px 0 0 rgba(255, 255, 255, 0.6);
+        background: linear-gradient(to bottom, transparent, var(--deck-shade-28) 15%, var(--deck-shade-28) 85%, transparent);
+        box-shadow: 1px 0 0 var(--deck-shine-60);
     }
 
     .deck-section {
@@ -531,8 +530,8 @@ end
         border-radius: 9999px;
         background: var(--deck-key);
         border-width: 1px;
-        border-color: rgba(0, 0, 0, 0.45);
-        box-shadow: 0 3px 0 rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+        border-color: var(--deck-shade-45);
+        box-shadow: 0 3px 0 var(--deck-shade-35), inset 0 1px 0 var(--deck-shine-90);
         transform: translate(0px, 0px);
         transition: transform 90ms ease-out, background-color 120ms ease-out;
     }
@@ -551,7 +550,7 @@ end
         border-color: var(--deck-lamp-red);
         background: var(--deck-ink);
         color: var(--deck-lamp-red);
-        box-shadow: 0 0 8px rgba(255, 75, 58, 0.55);
+        box-shadow: 0 0 8px var(--deck-record-glow);
     }
 
     .deck-power-glyph { width: 16px; height: 16px; color: inherit; }
@@ -568,8 +567,8 @@ end
         border-radius: 3px;
         background: var(--deck-key);
         border-width: 1px;
-        border-color: rgba(0, 0, 0, 0.4);
-        box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+        border-color: var(--deck-shade-40);
+        box-shadow: 0 2px 0 var(--deck-shade-35);
         color: var(--deck-ink);
         transform: translate(0px, 0px);
         transition: transform 80ms ease-out, background-color 120ms ease-out;
@@ -615,7 +614,7 @@ end
         border-width: 2px;
         border-color: var(--deck-ink);
         border-radius: 4px;
-        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+        box-shadow: 0 10px 28px var(--deck-shade-50);
     }
 
     .deck-session-title {
@@ -640,8 +639,8 @@ end
         border-radius: 3px;
         background: var(--deck-key);
         border-width: 1px;
-        border-color: rgba(0, 0, 0, 0.45);
-        box-shadow: 0 3px 0 rgba(0, 0, 0, 0.35);
+        border-color: var(--deck-shade-45);
+        box-shadow: 0 3px 0 var(--deck-shade-35);
         color: var(--deck-ink);
         transform: translate(0px, 0px);
         transition: transform 80ms ease-out, background-color 120ms ease-out;
@@ -690,8 +689,8 @@ end
         border-radius: 2px 2px 5px 5px;
         background: var(--deck-key);
         border-width: 1px;
-        border-color: rgba(0, 0, 0, 0.5);
-        box-shadow: 0 5px 0 #6e7277, 0 6px 2px rgba(0, 0, 0, 0.5);
+        border-color: var(--deck-shade-50);
+        box-shadow: 0 5px 0 var(--deck-key-edge), 0 6px 2px var(--deck-shade-50);
         transform: translate(0px, 0px);
         transition: transform 90ms ease-out, background-color 120ms ease-out, box-shadow 90ms ease-out;
     }
@@ -702,7 +701,7 @@ end
     .deck-ws-key-down {
         transform: translate(0px, 4px);
         background: var(--deck-key-pressed);
-        box-shadow: 0 1px 0 #6e7277, 0 2px 1px rgba(0, 0, 0, 0.5);
+        box-shadow: 0 1px 0 var(--deck-key-edge), 0 2px 1px var(--deck-shade-50);
     }
 
     .deck-ws-num {
@@ -725,7 +724,7 @@ end
         background: var(--deck-window);
         border-width: 2px;
         border-color: #0a0a0b; /* mesh-allow-literal */
-        box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.9), 0 1px 0 rgba(255, 255, 255, 0.7);
+        box-shadow: inset 0 0 18px var(--deck-shade-90), 0 1px 0 var(--deck-shine-70);
     }
 
     .deck-cassette {
@@ -735,7 +734,7 @@ end
         gap: 4px;
         border-radius: 5px 5px 2px 2px;
         background: var(--deck-cassette-shell);
-        box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
+        box-shadow: 0 0 0 1px var(--deck-shine-8);
         opacity: 1;
         transition: opacity 240ms ease-out;
     }
@@ -795,9 +794,9 @@ end
         justify-content: space-between;
         align-items: center;
         border-radius: 3px;
-        background: rgba(10, 10, 12, 0.85);
+        background: var(--deck-window-tint);
         border-width: 1px;
-        border-color: rgba(255, 255, 255, 0.12);
+        border-color: var(--deck-shine-12);
         overflow: hidden;
     }
 
@@ -850,22 +849,22 @@ end
         border-radius: 2px 2px 4px 4px;
         background: var(--deck-key);
         border-width: 1px;
-        border-color: rgba(0, 0, 0, 0.5);
-        box-shadow: 0 4px 0 #6e7277;
+        border-color: var(--deck-shade-50);
+        box-shadow: 0 4px 0 var(--deck-key-edge);
         color: var(--deck-ink);
         transform: translate(0px, 0px);
         transition: transform 80ms ease-out, background-color 120ms ease-out, box-shadow 80ms ease-out;
     }
 
     .deck-tkey:hover { background: var(--deck-key-pressed); }
-    .deck-tkey:active { transform: translate(0px, 3px); box-shadow: 0 1px 0 #6e7277; }
+    .deck-tkey:active { transform: translate(0px, 3px); box-shadow: 0 1px 0 var(--deck-key-edge); }
     .deck-tkey:disabled { color: var(--deck-ink-soft); }
-    .deck-tkey:expanded { transform: translate(0px, 3px); box-shadow: 0 1px 0 #6e7277; background: var(--deck-key-pressed); }
+    .deck-tkey:expanded { transform: translate(0px, 3px); box-shadow: 0 1px 0 var(--deck-key-edge); background: var(--deck-key-pressed); }
     .deck-tkey-play { color: #1f6b2c; /* mesh-allow-literal */ }
 
     .deck-tkey-down {
         transform: translate(0px, 3px);
-        box-shadow: 0 1px 0 #6e7277;
+        box-shadow: 0 1px 0 var(--deck-key-edge);
         background: var(--deck-key-pressed);
     }
 
@@ -895,7 +894,7 @@ end
         align-items: center;
         border-radius: 3px;
         background: var(--deck-ink);
-        box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.7);
+        box-shadow: inset 0 2px 4px var(--deck-shade-80), 0 1px 0 var(--deck-shine-70);
         transition: background-color 120ms ease-out;
     }
 
@@ -925,7 +924,7 @@ end
         padding: 2px 10px;
         border-radius: 2px;
         background: var(--deck-lcd);
-        box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.9);
+        box-shadow: inset 0 1px 3px var(--deck-shade-90);
     }
 
     .deck-lcd-text {
@@ -946,8 +945,8 @@ end
         transition: background-color 120ms ease-out;
     }
 
-    .deck-memo:hover { background: rgba(0, 0, 0, 0.08); }
-    .deck-memo:expanded { background: rgba(0, 0, 0, 0.12); }
+    .deck-memo:hover { background: var(--deck-shade-8); }
+    .deck-memo:expanded { background: var(--deck-shade-12); }
 
     .deck-memo-text,
     .deck-memo-count {
@@ -967,7 +966,7 @@ end
         border-radius: 9999px;
         background: var(--deck-lamp-off);
         border-width: 1px;
-        border-color: rgba(0, 0, 0, 0.5);
+        border-color: var(--deck-shade-50);
     }
 
     .deck-lamp-small { width: 8px; height: 8px; }
@@ -985,7 +984,7 @@ end
         border-width: 2px;
         border-color: var(--deck-ink);
         border-radius: 3px;
-        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+        box-shadow: 0 10px 28px var(--deck-shade-50);
     }
 
     .deck-mixer { width: 320px; font-family: "TeX Gyre Heros Cn"; }
@@ -1008,7 +1007,7 @@ end
         border-radius: 2px;
         background: var(--deck-key);
         border-width: 1px;
-        border-color: rgba(0, 0, 0, 0.4);
+        border-color: var(--deck-shade-40);
     }
 
     .deck-notes-clear:hover { background: var(--deck-key-pressed); }
@@ -1031,7 +1030,7 @@ end
         gap: 8px;
         border-left-width: 3px;
         border-color: var(--deck-cassette-stripe);
-        background: rgba(0, 0, 0, 0.05);
+        background: var(--deck-shade-5);
     }
 
     .deck-note-copy { gap: 1px; flex-grow: 1; flex-shrink: 1; min-width: 0; }
@@ -1073,7 +1072,7 @@ end
         color: var(--deck-ink-soft);
     }
 
-    .deck-note-x:hover { background: rgba(0, 0, 0, 0.1); color: var(--deck-ink); }
+    .deck-note-x:hover { background: var(--deck-shade-10); color: var(--deck-ink); }
     .deck-note-x-glyph { width: 14px; height: 14px; color: inherit; }
 
     .deck-notes-empty {
@@ -1095,7 +1094,7 @@ end
         padding: 5px;
         border-radius: 4px;
         background: var(--deck-ink);
-        box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.9), 0 1px 0 rgba(255, 255, 255, 0.7);
+        box-shadow: inset 0 2px 5px var(--deck-shade-90), 0 1px 0 var(--deck-shine-70);
         transition: background-color 120ms ease-out;
     }
 
@@ -1109,7 +1108,7 @@ end
         border-radius: 2px;
         background: var(--deck-meter-face);
         overflow: hidden;
-        box-shadow: inset 0 0 14px rgba(120, 60, 0, 0.55);
+        box-shadow: inset 0 0 14px var(--deck-meter-shadow);
     }
 
     .deck-meter-arc {
@@ -1207,8 +1206,8 @@ end
         border-radius: 2px;
         background: var(--deck-key);
         border-width: 1px;
-        border-color: rgba(0, 0, 0, 0.4);
-        box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
+        border-color: var(--deck-shade-40);
+        box-shadow: 0 2px 0 var(--deck-shade-30);
         transform: translate(0px, 0px);
         transition: transform 80ms ease-out, background-color 120ms ease-out;
     }

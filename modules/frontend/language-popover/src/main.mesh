@@ -12,8 +12,7 @@
         class="language-popover-shell"
         aria-label={t('language.choose')}
         anchor-ref="languageButton"
-        anchor="bottom"
-        gravity="bottom"
+        anchor={popup_placement.anchor} gravity={popup_placement.gravity}
         open-on="hover"
     >
         <column class="language-stack">
@@ -30,6 +29,11 @@
 </template>
 
 <script lang="luau">
+local placement = require("@mesh/overlay-kit/placement")
+popup_placement = computed(function()
+    return placement.popup(surface.edge, 0)
+end)
+
 local t = import("mesh.i18n", "t")
 local BubbleOptions = require("@mesh/bubble-options")
 

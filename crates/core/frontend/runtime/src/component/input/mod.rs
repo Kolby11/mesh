@@ -465,7 +465,7 @@ impl FrontendSurfaceComponent {
                 } else if let Some(focused_key) = self.normalized_focused_key(tree) {
                     // Enter and Space are text entry in a field.
                     let activation = !is_input_key(tree, &focused_key)
-                        && Self::key_matches_any_binding(
+                        && mesh_core_interaction::key_matches_any_binding(
                             key,
                             &self.current_keyboard_settings().button_activation_keys,
                         );
@@ -483,7 +483,7 @@ impl FrontendSurfaceComponent {
             ComponentInput::KeyReleased { key, modifiers }
                 if !modifiers.ctrl
                     && !modifiers.alt
-                    && Self::key_matches_any_binding(
+                    && mesh_core_interaction::key_matches_any_binding(
                         key,
                         &self.current_keyboard_settings().button_activation_keys,
                     ) =>

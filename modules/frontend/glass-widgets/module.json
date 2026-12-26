@@ -6,6 +6,23 @@
     "apiVersion": "0.1",
     "kind": "ui",
     "uses": {
+      "iconRequirements": {
+        "required": [
+          "audio-x-generic",
+          "document-edit",
+          "edit-undo",
+          "list-add",
+          "media-skip-backward",
+          "media-skip-forward",
+          "object-select",
+          "settings",
+          "utilities-system-monitor",
+          "view-grid",
+          "view-refresh",
+          "window-close",
+          "window-restore"
+        ]
+      },
       "interfaces": {
         "mesh.settings": ">=1.0"
       },

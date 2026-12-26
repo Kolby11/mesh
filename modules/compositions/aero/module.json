@@ -6,7 +6,7 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
-    "minRuntime": 2,
+    "minRuntime": 5,
     "uses": {
       "modules": {
         "@mesh/sounds-glass": ">=0.1.0",
@@ -29,6 +29,7 @@
     "compose": {
       "roots": {
         "@mesh/frost-shell#desktop": {
+          "role": "wallpaper",
           "module": "@mesh/frost-shell",
           "entrypoint": "main",
           "active": true,
@@ -40,6 +41,7 @@
           }
         },
         "@mesh/frost-shell#taskbar": {
+          "role": "panel",
           "module": "@mesh/frost-shell",
           "entrypoint": "main",
           "active": true,
@@ -116,6 +118,7 @@
         "@mesh/wallpaper-directory",
         "@mesh/hyprland-display",
         "@mesh/hyprland-input",
+        "@mesh/atspi-accessibility",
         "@mesh/power-profiles-daemon",
         "@mesh/timedatectl-time",
         "@mesh/xdg-default-apps",

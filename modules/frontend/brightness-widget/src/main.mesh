@@ -1,7 +1,7 @@
 <props>
 {
     scroll_sensitivity = { type = "number", default = 5, min = 1, max = 100, step = 1 },
-    side = { type = "enum", options = { "top", "bottom", "left", "right" }, default = "bottom" },
+    side = { type = "enum", options = { "auto", "top", "bottom", "left", "right" }, default = "auto" },
     surface = { type = "color", default = "var(--color-surface-container)" },
     ink = { type = "color", default = "var(--color-on-surface-variant)", label = "Trigger foreground" },
 }
@@ -22,7 +22,7 @@
     >
       <icon class="brightness-icon" name={backlight.icon} size="18" />
     </button>
-    <popover open={open} class="brightness-popover-shell" anchor-ref="brightnessButton" anchor={props.side} gravity={props.side} open-on="hover" aria-label={t('nav.brightness')}>
+    <popover open={open} class="brightness-popover-shell" anchor-ref="brightnessButton" anchor={open_side} gravity={open_side} open-on="hover" aria-label={t('nav.brightness')}>
       <column class="brightness-popover">
         {#if backlight.available}
           <text class="brightness-caption">{t('nav.brightness')}</text>
@@ -38,6 +38,9 @@
 </template>
 
 <script lang="luau">
+local placement = require("@mesh/overlay-kit/placement")
+open_side = computed(function() return placement.side(surface.edge, props.side) end)
+
 local brightness = require("@mesh/brightness/model")
 
 -- Until a mesh.brightness provider publishes a level (or with no backlight at

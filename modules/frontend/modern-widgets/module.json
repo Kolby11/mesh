@@ -6,6 +6,11 @@
     "apiVersion": "0.1",
     "kind": "ui",
     "uses": {
+      "iconRequirements": {
+        "required": [
+          "finance"
+        ]
+      },
       "modules": {
         "@mesh/insights-interface": "^2.0.0",
         "@mesh/quotes-interface": "^1.0.0"

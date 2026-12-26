@@ -1,6 +1,6 @@
 <props>
 {
-    side = { type = "enum", options = { "top", "bottom", "left", "right" }, default = "bottom" },
+    side = { type = "enum", options = { "auto", "top", "bottom", "left", "right" }, default = "auto" },
     ink = { type = "color", default = "var(--color-on-surface-variant)", label = t("var.ink", "Trigger foreground") },
     surface = { type = "string", default = "linear-gradient(var(--color-surface-container), var(--color-surface-container))", label = t("var.surface_trigger", "Panel background image") },
 }

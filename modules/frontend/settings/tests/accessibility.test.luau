@@ -1,7 +1,7 @@
 local test = require("mesh.test")
 
-local function mount(h, settings)
-    local ui = h.mount({ settings = settings, width = 1200, output = { width = 1320, height = 900 } })
+local function mount(h, settings, services)
+    local ui = h.mount({ settings = settings, services = services, width = 1200, output = { width = 1320, height = 900 } })
     h.advance(200)
     ui:find({ role = "tab", name = "Accessibility" }):click()
     h.advance(300)
@@ -47,8 +47,51 @@ test("a stored reduced motion shows as on", function(h)
     h.expect(ui:find({ role = "switch", name = "Reduce motion" }).checked).equals(true)
 end)
 
+test("sticky keys show the saved setting and write only the keyboard option", function(h)
+    local ui = mount(h, { shell = { keyboard = { sticky_keys = true } } })
+    local row = ui:find({ role = "switch", name = "Sticky keys for MESH shortcuts" })
+    h.expect(row.checked).equals(true)
+    row:click()
+    h.advance(300)
+    local call = last_call(ui, "mesh.keybinds")
+    h.expect(call.method).equals("set_option")
+    h.expect(call.args).equals({ name = "sticky_keys", value = "false" })
+end)
+
 test("the page has no accessibility defects", function(h)
     h.expect(table.concat(defects(mount(h), { keyboard = true }), "\n")).equals("")
+end)
+
+test("screen reader support only changes AT-SPI and launching Orca is separate", function(h)
+    local ui = mount(h, nil, {
+        ["mesh.accessibility"] = { available = true, enabled = false },
+        ["mesh.apps"] = { available = true, installed = { { id = "org.gnome.Orca", name = "Orca" } } },
+    })
+    ui:find({ role = "switch", name = "Screen reader support" }):click()
+    h.advance(200)
+    local call = last_call(ui, "mesh.accessibility")
+    h.expect(call.method).equals("set_enabled")
+    h.expect(call.args).equals({ enabled = true })
+    h.expect(#ui:calls("mesh.apps")).equals(0)
+    ui:find({ role = "button", name = "Launch Orca" }):click()
+    h.advance(200)
+    h.expect(last_call(ui, "mesh.apps").args).equals({ id = "org.gnome.Orca" })
+end)
+
+test("screen reader support explains a missing service", function(h)
+    local ui = mount(h, nil, { ["mesh.accessibility"] = { available = false } })
+    h.expect(ui:find({ role = "switch", name = "Screen reader support" }).disabled).equals(true)
+    h.expect(string.find(table.concat(ui:text(), "\n"), "AT-SPI service is unavailable", 1, true) ~= nil).equals(true)
+    h.expect(ui:query({ role = "button", name = "Launch Orca" }) == nil).equals(true)
+end)
+
+test("screen reader support stays on when requested by the desktop", function(h)
+    local ui = mount(h, nil, {
+        ["mesh.accessibility"] = { available = true, enabled = true, screen_reader_requested = true },
+    })
+    local row = ui:find({ role = "switch", name = "Screen reader support" })
+    h.expect(row.checked).equals(true)
+    h.expect(row.disabled).equals(true)
 end)
 
 for _, theme in { "@mesh/material", "@mesh/liquid-glass", "@mesh/tapedeck", "@mesh/sorbet", "@mesh/paper" } do

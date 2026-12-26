@@ -338,6 +338,8 @@ fn shipped_frontend_colors_and_icons_follow_module_contracts() {
         "settings",
         "monitor-identify",
         "lock-screen",
+        "dynamic-island",
+        "debug-inspector",
     ] {
         let module_dir = workspace_root.join("modules/frontend").join(module);
         let loaded = load_module_manifest(&module_dir).unwrap();

@@ -355,6 +355,7 @@ pub(super) enum BufferSlot {
 }
 
 pub(in crate::wayland_surface) struct SurfaceEntry {
+    pub(in crate::wayland_surface) idle_inhibitor: Option<ZwpIdleInhibitorV1>,
     pub(in crate::wayland_surface) role: WaylandRole,
     pub(in crate::wayland_surface) cfg: SurfaceConfig,
     pub(super) layer_namespace: Option<String>,
@@ -423,6 +424,7 @@ impl SurfaceEntry {
         object_generation: u64,
     ) -> Self {
         Self {
+            idle_inhibitor: None,
             role,
             width: cfg.surface_size().0,
             height: cfg.surface_size().1,
@@ -538,6 +540,9 @@ impl SurfaceEntry {
     }
 
     pub(in crate::wayland_surface) fn destroy_auxiliary_protocol_objects(&self) {
+        if let Some(inhibitor) = self.idle_inhibitor.as_ref() {
+            inhibitor.destroy();
+        }
         if let Some(viewport) = self.viewport.as_ref() {
             viewport.destroy();
         }

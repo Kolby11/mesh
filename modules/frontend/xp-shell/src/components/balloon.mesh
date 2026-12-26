@@ -1,12 +1,16 @@
 <props>
 {
     anchor = { type = "string", default = "" },
+    suppressed = { type = "bool", default = false },
 }
 </props>
 
 <template>
-    <popover class="xp-balloon-pop" open={open} anchor-ref={props.anchor} anchor="top" gravity="top-left" offset-x="14" offset-y="4" aria-label={t("balloon.label")}>
+    <popover class="xp-balloon-pop" open={open and not props.suppressed} anchor-ref={props.anchor} anchor={position.anchor} gravity={position.gravity} offset-x={position.x} offset-y={position.y} aria-label={t("balloon.label")}>
         <column class="xp-balloon-frame">
+            {#if position.anchor == "bottom"}
+                <shape class="xp-balloon-tail xp-balloon-tail-top" type="path" view-box="0 0 20 20" d="M 0.5 20 L 19.5 1 L 19.5 20" aria-hidden="true" />
+            {/if}
             <column class="xp-balloon" role={note.critical and "alert" or "status"}>
                 <row class="xp-balloon-head">
                     <image class="xp-balloon-icon" src={note.icon_path} alt="" hidden={note.icon_path == ""} />
@@ -26,13 +30,22 @@
                     {/for}
                 </row>
             </column>
-            <shape class="xp-balloon-tail" type="path" view-box="0 0 20 20" d="M 0.5 0 L 19.5 19 L 19.5 0" aria-hidden="true" />
+            {#if position.anchor == "top"}
+                <shape class="xp-balloon-tail" type="path" view-box="0 0 20 20" d="M 0.5 0 L 19.5 19 L 19.5 0" aria-hidden="true" />
+            {/if}
         </column>
     </popover>
 </template>
 
 <script lang="luau">
 local notifications = require("@mesh/notifications/model")
+local placement = require("@mesh/overlay-kit/placement")
+position = computed(function()
+    local vertical = surface.orientation == "vertical"
+    local popup = placement.popup(surface.edge, vertical and 4 or -4, "grow-start", "top")
+    if not vertical then popup.x = 14 end
+    return popup
+end)
 local found, diagnostics = pcall(require, "mesh.diagnostics")
 if not found then diagnostics = nil end
 
@@ -40,30 +53,47 @@ local SETTINGS = "@mesh/settings"
 local ISSUE_MS = 12000
 
 -- The balloon keeps its last note while it closes.
-note = { id = nil, title = "", body = "", label = "", icon_path = "", icon_name = "dialog-information", picture = "", critical = false, actions = {} }
+local empty = { id = nil, title = "", body = "", label = "", icon_path = "", icon_name = "dialog-information", picture = "", critical = false, actions = {} }
+note = empty
 open = false
 
 local notices = {}
 local issues = {}
 local announced = {}
+local privacy = "show"
 
 -- One balloon at a time, as in the notification area it points at: shell
 -- errors first, then the newest notification.
 local function show_next()
     local item = issues[1] or notices[1]
-    if item then note = item end
+    if item and item.issue_id and privacy ~= "show" then
+        note = {
+            id = item.id, issue_id = item.issue_id,
+            title = t("balloon.label"), body = t("balloon.hidden"), label = t("balloon.hidden"),
+            icon_path = "", icon_name = "dialog-information", picture = "", critical = false, actions = {},
+        }
+    elseif item then
+        note = item
+    end
     open = item ~= nil
 end
 
 effect(function()
+    local content = notifications.policy().banner_content
+    if content ~= privacy then
+        privacy = content
+        note = empty
+    end
     local list = {}
     for _, item in notifications.list({ popup_only = true, max_actions = 3 }) do
-        local title = item.summary ~= "" and item.summary or item.app_name
+        local app = notifications.app_label(item, t("balloon.label"))
+        local title = item.summary ~= "" and item.summary or app
+        local body = item.redacted and t("balloon.hidden") or (item.body ~= "" and item.body or app)
         list[#list + 1] = {
             id = item.id,
             title = title,
-            body = item.body ~= "" and item.body or item.app_name,
-            label = item.body ~= "" and title .. ". " .. item.body or title,
+            body = body,
+            label = body ~= title and title .. ". " .. body or title,
             icon_path = item.icon_path,
             icon_name = item.critical and "dialog-error" or item.icon_name == "notifications" and "dialog-information" or item.icon_name,
             picture = item.picture,
@@ -128,6 +158,7 @@ function onAction(key)
     if note.issue_id then
         local id = note.issue_id
         close_issue(id)
+        if privacy ~= "show" then return end
         diagnostics.reveal(id)
         mesh.shell.show_surface(SETTINGS)
     elseif key then
@@ -212,4 +243,5 @@ end
 
     /* Covers the balloon's bottom border where the two meet. */
     .xp-balloon-tail { width: 20px; height: 20px; margin: -1px 16px 0 0; background: var(--xp-balloon); border: 1px solid var(--xp-balloon-line); }
+    .xp-balloon-tail-top { margin: 0 16px -1px 0; }
 </style>

@@ -39,13 +39,16 @@
       },
       "iconRequirements": {
         "required": [
-          "weather-clear",
+          "audio-x-generic",
+          "computer",
+          "media-skip-backward",
+          "media-skip-forward",
+          "preferences-desktop-wallpaper",
           "settings",
           "system-search",
-          "preferences-desktop-wallpaper",
-          "audio-x-generic",
           "system-shutdown",
-          "computer",
+          "view-grid",
+          "weather-clear",
           "wifi"
         ]
       }

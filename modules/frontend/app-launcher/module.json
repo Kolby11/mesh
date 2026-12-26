@@ -5,12 +5,14 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
+    "minRuntime": 5,
     "entry": "src/main.mesh",
     "uses": {
       "interfaces": {
         "mesh.apps": ">=1.0"
       },
       "modules": {
+        "@mesh/overlay-kit": ">=0.1.0",
         "@mesh/glass-material": ">=0.1.0"
       },
       "resources": {
@@ -53,7 +55,10 @@
     },
     "iconRequirements": {
       "required": [
-        "applications-all"
+        "application-x-executable",
+        "applications-all",
+        "view-grid",
+        "view-list"
       ]
     }
   }

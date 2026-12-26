@@ -170,6 +170,31 @@ local function note(id, fields)
     return item
 end
 
+test("the tray opens the inbox without dismissing or exposing private banners", function(h)
+    local ui = mount(h, "taskbar")
+    h.service("mesh.notifications", { banner_content = "hide", group_by_app = true, notifications = {
+        note(7, { body = "Confidential", actions = { { key = "reply", label = "Reply" } } }),
+        note(5),
+    } })
+    h.advance(500)
+    h.expect(ui:text()).contains("Notification details hidden").lacks("Confidential").lacks("Reply")
+    ui:find({ ref = "xpNotices" }):tap()
+    h.advance(500)
+    h.expect(ui:popups()).count(1)
+    h.expect(ui:calls("mesh.notifications")).count(0)
+    h.expect(ui:text()).contains("Mail · 1/2").contains("Confidential")
+    ui:find({ role = "button", name = "Reply" }):click()
+    h.expect(ui:calls("mesh.notifications")[1].args).equals({ id = 7, action = "reply" })
+    ui:find({ role = "button", name = "Clear all" }):click()
+    h.expect(ui:calls("mesh.notifications")[2].method).equals("clear")
+    h.service("mesh.notifications", { notifications = {} })
+    h.advance(300)
+    ui:press("Escape")
+    h.advance(500)
+    h.expect(ui:popups()).count(0)
+    h.expect(ui:diagnostics()).count(0)
+end)
+
 test("a notification opens one balloon over its tray icon", function(h)
     local ui = mount(h, "taskbar")
     h.expect(#ui:popups()).equals(0)

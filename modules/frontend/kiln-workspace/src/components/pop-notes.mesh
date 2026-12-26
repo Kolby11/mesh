@@ -1,5 +1,5 @@
 <template>
-    <popover class="kiln-pop" open={notes_open} anchor-ref="kilnNotes" anchor="top" gravity="top" offset-y="-14" open-on="click" grab="click" onopenchange={onNotesOpen} aria-label={t("notes.label")}>
+    <popover class="kiln-pop" open={notes_open} anchor-ref="kilnNotes" anchor={popup_placement.anchor} gravity={popup_placement.gravity} offset-x={popup_placement.x} offset-y={popup_placement.y} open-on="click" grab="click" onopenchange={onNotesOpen} aria-label={t("notes.label")}>
         <column class="kiln-slab kiln-slab-tenmoku kiln-notes-slab">
             <row class="kiln-slab-head">
                 <text class="kiln-slab-title kiln-on-dark">{t("notes.label")}</text>
@@ -32,6 +32,11 @@
 </template>
 
 <script lang="luau">
+local placement = require("@mesh/overlay-kit/placement")
+popup_placement = computed(function()
+    return placement.popup(surface.edge, 14, nil, "top")
+end)
+
 local notifications = require("@mesh/notifications/model")
 notes_open = false
 

@@ -1,7 +1,7 @@
 <props>
 {
     flat = { type = "bool", default = true },
-    side = { type = "enum", options = { "bottom", "top", "right", "left", "bottom-end", "top-end" }, default = "bottom" },
+    side = { type = "enum", options = { "auto", "auto-end", "bottom", "top", "right", "left", "bottom-end", "top-end" }, default = "auto" },
     surface = { type = "color", default = "var(--color-surface)", label = t("var.surface", "Menu background") },
     outline = { type = "color", default = "var(--color-outline-variant)", label = t("var.outline", "Menu border") },
     radius = { type = "size", default = "var(--radius-lg)", label = t("var.radius", "Menu corner radius") },
@@ -20,10 +20,10 @@
         class="menu-shell"
         aria-label={t("switch")}
         anchor-ref="profileButton"
-        anchor={anchor_for(props.side)}
-        gravity={gravity_for(props.side)}
-        offset-x={props.side == "right" and 8 or props.side == "left" and -8 or 0}
-        offset-y={props.side:find("^bottom") and 8 or props.side:find("^top") and -8 or 0}
+        anchor={anchor_for(open_side)}
+        gravity={gravity_for(open_side)}
+        offset-x={open_side:find("^right") and 8 or open_side:find("^left") and -8 or 0}
+        offset-y={open_side:find("^bottom") and 8 or open_side:find("^top") and -8 or 0}
         open-on="click"
     >
         <column
@@ -66,13 +66,24 @@
 </template>
 
 <script lang="luau">
+local placement = require("@mesh/overlay-kit/placement")
+open_side = computed(function() return placement.side(surface.edge, props.side) end)
+
 local packages = require("mesh.packages")
 
 -- The "-end" sides grow toward the start edge from the trigger's end edge, so
 -- a trigger beside the screen's end edge keeps its menu inside the output
 -- instead of leaving the compositor to slide it flush against that edge.
-local ANCHORS = { bottom = "bottom", top = "top", right = "top-right", left = "top-left", ["bottom-end"] = "bottom-right", ["top-end"] = "top-right" }
-local GRAVITIES = { bottom = "bottom", top = "top", right = "bottom-right", left = "bottom-left", ["bottom-end"] = "bottom-left", ["top-end"] = "top-left" }
+local ANCHORS = {
+    bottom = "bottom", top = "top", right = "top-right", left = "top-left",
+    ["bottom-end"] = "bottom-right", ["top-end"] = "top-right",
+    ["right-end"] = "bottom-right", ["left-end"] = "bottom-left",
+}
+local GRAVITIES = {
+    bottom = "bottom", top = "top", right = "bottom-right", left = "bottom-left",
+    ["bottom-end"] = "bottom-left", ["top-end"] = "top-left",
+    ["right-end"] = "top-right", ["left-end"] = "top-left",
+}
 function anchor_for(side) return ANCHORS[side] or "bottom" end
 function gravity_for(side) return GRAVITIES[side] or "bottom" end
 

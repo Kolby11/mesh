@@ -1,6 +1,6 @@
 <props>
 {
-    side = { type = "enum", options = { "top", "bottom", "left", "right" }, default = "top" },
+    side = { type = "enum", options = { "auto", "top", "bottom", "left", "right" }, default = "auto" },
     -- Distance from the trigger to the panel, along `side`; a trigger set into
     -- a larger panel can push the launcher clear of that panel.
     gap = { type = "number", default = 12, min = 0, max = 400, step = 1 },
@@ -9,7 +9,7 @@
 </props>
 
 <template>
-    <popover class="launcher-shell" open={open} anchor-ref="glassLauncher" anchor={props.side} gravity={props.side} offset-x={props.side == "left" and -props.gap or props.side == "right" and props.gap or 0} offset-y={props.side == "top" and -props.gap or props.side == "bottom" and props.gap or 0} open-on="click" grab="click" onopenchange={onOpenChange} aria-label={t("launcher.title")}>
+    <popover class="launcher-shell" open={open} anchor-ref="glassLauncher" anchor={open_side} gravity={open_side} offset-x={open_side == "left" and -props.gap or open_side == "right" and props.gap or 0} offset-y={open_side == "top" and -props.gap or open_side == "bottom" and props.gap or 0} open-on="click" grab="click" onopenchange={onOpenChange} aria-label={t("launcher.title")}>
         <column class="launcher" class:launcher-grid={grid} style:background-image={props.surface}>
             <row class="heading">
                 <text class="title">{t("launcher.title")}</text>
@@ -61,6 +61,9 @@
     </popover>
 </template>
 <script lang="luau">
+local placement = require("@mesh/overlay-kit/placement")
+open_side = computed(function() return placement.side(surface.edge, props.side, "top") end)
+
 local t = import("mesh.i18n", "t")
 local apps_service = require("mesh.apps")
 open = false

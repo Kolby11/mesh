@@ -21,6 +21,8 @@
       "iconRequirements": {
         "required": [
           "object-select",
+          "go-up",
+          "go-down",
           "audio-volume-muted",
           "audio-volume-low",
           "audio-volume-medium",

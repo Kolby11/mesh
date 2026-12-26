@@ -7,6 +7,7 @@ use mesh_core_scripting::{
     StreamEventKind, StreamHandle,
 };
 pub use mesh_core_scripting::ServiceObservation;
+use mesh_core_scripting::backend::IdleInhibition;
 pub use observe::ServiceInbox;
 use serde_json::Value as JsonValue;
 use std::collections::HashMap;
@@ -423,6 +424,7 @@ pub async fn spawn_backend_service(
         )),
         None,
         None,
+        None,
     )
     .await;
 }
@@ -486,6 +488,7 @@ pub async fn spawn_backend_service_bounded_with_events(
         std::sync::Arc::new(std::sync::RwLock::new(
             mesh_core_runtime::BackendIdentity::default(),
         )),
+        None,
         None,
         None,
     )
@@ -572,6 +575,7 @@ pub async fn spawn_backend_service_bounded_with_events_and_queue_with_identity(
         identity_handle,
         None,
         None,
+        None,
     )
     .await;
 }
@@ -582,6 +586,7 @@ pub async fn spawn_backend_service_bounded_with_events_and_queue_with_identity(
 /// and each change calls `on_demand(self, active)`; a rise also refreshes at
 /// once. `None` keeps the provider polling unconditionally. `observed` queues
 /// the other interfaces the provider observes for `on_service_event`.
+/// `idle_inhibition` is scoped to this provider generation and compositor.
 pub async fn spawn_backend_service_with_demand(
     module_id: String,
     service_name: String,
@@ -598,6 +603,7 @@ pub async fn spawn_backend_service_with_demand(
     identity_handle: std::sync::Arc<std::sync::RwLock<mesh_core_runtime::BackendIdentity>>,
     demand: Option<tokio::sync::watch::Receiver<bool>>,
     observed: Option<ServiceInbox>,
+    idle_inhibition: Option<Arc<IdleInhibition>>,
 ) {
     spawn_backend_service_inner(
         module_id,
@@ -615,6 +621,7 @@ pub async fn spawn_backend_service_with_demand(
         identity_handle,
         demand,
         observed,
+        idle_inhibition,
     )
     .await;
 }
@@ -656,6 +663,7 @@ async fn spawn_backend_service_inner(
     identity_handle: std::sync::Arc<std::sync::RwLock<mesh_core_runtime::BackendIdentity>>,
     demand: Option<tokio::sync::watch::Receiver<bool>>,
     observed: Option<ServiceInbox>,
+    idle_inhibition: Option<Arc<IdleInhibition>>,
 ) {
     let module_id: Arc<str> = Arc::from(module_id);
     let service_name: Arc<str> = Arc::from(service_name);
@@ -681,6 +689,9 @@ async fn spawn_backend_service_inner(
         ctx.set_script_name(name);
     }
     ctx.set_generation(generation);
+    if let Some(request) = idle_inhibition {
+        ctx.set_idle_inhibition(request);
+    }
     ctx.set_backend_identity_handle(identity_handle.clone());
     *identity_handle
         .write()
@@ -2328,6 +2339,7 @@ mod tests {
             0,
             identity,
             Arc::new(std::sync::RwLock::new(identity)),
+            None,
             None,
             None,
         ));
@@ -4154,6 +4166,7 @@ mod demand_tests {
             identity,
             Arc::new(std::sync::RwLock::new(identity)),
             demand,
+            None,
             None,
         ));
         Provider {

@@ -123,21 +123,21 @@
         "@mesh/zenith-frame#top": {
           "props": {
             "global": {
-              "edge": "top"
+              "strip": true
             }
           }
         },
         "@mesh/zenith-frame#right": {
           "props": {
             "global": {
-              "edge": "right"
+              "strip": true
             }
           }
         },
         "@mesh/zenith-frame#bottom": {
           "props": {
             "global": {
-              "edge": "bottom"
+              "strip": true
             }
           }
         },
@@ -176,6 +176,7 @@
       "backgroundServices": [
         "@mesh/hyprland-display",
         "@mesh/hyprland-input",
+        "@mesh/atspi-accessibility",
         "@mesh/power-profiles-daemon",
         "@mesh/timedatectl-time",
         "@mesh/xdg-default-apps",

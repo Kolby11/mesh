@@ -19,7 +19,7 @@
           "inhibit_available": {
             "type": "boolean",
             "default": true,
-            "description": "Whether set_inhibited can hold idle off; independent of available"
+            "description": "Whether the provider can request idle inhibition, independently of the managed idle daemon"
           },
           "managed": {
             "type": "boolean",
@@ -59,7 +59,7 @@
           "inhibited": {
             "type": "boolean",
             "default": false,
-            "description": "Whether idle actions (dim, screen off, lock, suspend) are held off, as with a caffeine toggle"
+            "description": "Whether Caffeine has an active request for this session. A compositor may suspend inhibition while locked or when all shell surfaces are hidden."
           }
         },
         "methods": {

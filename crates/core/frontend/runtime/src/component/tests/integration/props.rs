@@ -503,7 +503,10 @@ const PROP_CHILD_ID: &str = "@mesh/test-prop-child";
 
 /// A parent surface from `PROP_PARENT_ID` embedding the child module
 /// `PROP_CHILD_ID` as `<Child … />`.
-fn cross_module_component(parent_source: &str, child_source: &str) -> FrontendSurfaceComponent {
+pub(super) fn cross_module_component(
+    parent_source: &str,
+    child_source: &str,
+) -> FrontendSurfaceComponent {
     use crate::component::catalog::{FrontendCatalog, FrontendCatalogEntry};
     use mesh_core_frontend::CompiledFrontendModule;
 
@@ -781,6 +784,42 @@ end)
     assert_eq!(painted(&mut component), ["DP-1 unknown"]);
     component.set_surface_safe_area(Default::default(), Some((1366, 768)));
     assert_eq!(painted(&mut component), ["DP-1 1366"]);
+}
+
+#[test]
+fn scripts_follow_the_same_placed_edge_as_context_rules() {
+    let mut component = test_frontend_component(
+        r#"
+<template><text>{label}</text></template>
+<script lang="luau">
+label = computed(function() return surface.edge .. " " .. surface.orientation end)
+</script>
+"#,
+    );
+    let theme = default_theme();
+    let mut buffer = PixelBuffer::new(200, 80);
+    for (edge, orientation) in [
+        ("left", "vertical"),
+        ("right", "vertical"),
+        ("bottom", "horizontal"),
+        ("top", "horizontal"),
+    ] {
+        let settings = test_settings_store_with(
+            "@test/reactive-surface",
+            serde_json::json!({ "surface": { "anchor": edge } }),
+        );
+        component.apply_settings(&settings).unwrap();
+        component
+            .paint_raster(&theme, SurfaceExtent::unpadded(200, 80), &mut buffer, 1.0)
+            .unwrap();
+        assert_eq!(rendered_text(&component), [format!("{edge} {orientation}")]);
+    }
+    component.surface_layout.promotable = true;
+    assert!(component.surface_role_changed(mesh_core_wayland::SurfaceRole::Window));
+    component
+        .paint_raster(&theme, SurfaceExtent::unpadded(200, 80), &mut buffer, 1.0)
+        .unwrap();
+    assert_eq!(rendered_text(&component), ["none horizontal"]);
 }
 
 #[test]

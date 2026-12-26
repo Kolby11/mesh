@@ -5,9 +5,27 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
+    "minRuntime": 5,
     "entry": "src/main.mesh",
     "uses": {
+      "iconRequirements": {
+        "required": [
+          "applications-all",
+          "audio-x-generic",
+          "edit-clear-all",
+          "go-next",
+          "go-previous",
+          "media-skip-backward",
+          "media-skip-forward",
+          "settings",
+          "system-reboot",
+          "system-shutdown",
+          "system-suspend",
+          "window-close"
+        ]
+      },
       "modules": {
+        "@mesh/overlay-kit": ">=0.1.0",
         "@mesh/workspaces": ">=0.1.0",
         "@mesh/media": ">=0.1.0",
         "@mesh/network": ">=0.1.0",

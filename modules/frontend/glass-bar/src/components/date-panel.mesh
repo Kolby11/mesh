@@ -1,15 +1,12 @@
 <props>
 {
-    rail = { type = "bool", default = false },
     compact = { type = "bool", default = false },
 }
 </props>
 
 <template>
     <popover class="date-shell" open={open} anchor-ref="glassCalendar"
-        anchor={props.rail and "right" or props.compact and "bottom" or "bottom-left"}
-        gravity={props.rail and "right" or props.compact and "bottom" or "bottom-right"}
-        offset-x={props.rail and 12 or 0} offset-y={props.rail and 0 or 12}
+        anchor={popup_placement.anchor} gravity={popup_placement.gravity} offset-x={popup_placement.x} offset-y={popup_placement.y}
         open-on="click" grab="click" onopenchange={onOpenChange} aria-label={t("calendar.panel")}>
         <row class="date-panel">
             <NotificationCenter />
@@ -51,6 +48,11 @@
 </template>
 
 <script lang="luau">
+local placement = require("@mesh/overlay-kit/placement")
+popup_placement = computed(function()
+    return placement.popup(surface.edge, 12, not props.compact and surface.orientation == "horizontal" and "start" or nil)
+end)
+
 local NotificationCenter = require("./notification-center.mesh")
 local clock_model = require("@mesh/clock/model")
 local settings_service = require("mesh.settings")

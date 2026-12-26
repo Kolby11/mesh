@@ -51,6 +51,8 @@ surface** (`keyboard_mode` + runtime focus transfers, shell-owned).
   own visual order even when its host clips the popup's layout rectangle.
   Focused controls in a promoted popup receive keyboard events within the
   popup’s own clipping boundaries, independent of the host’s clip.
+  A clipped, zero-size owner still allows focus and scripted activation
+  inside an open popup. Hidden, disabled or inert ancestors still block them.
   Managed popups with `grab="click"` wrap keyboard traversal at either end
   until dismissed. Other managed popups resume normal surface traversal.
 - In a managed popup, Down from a search field followed by a menu focuses
@@ -65,7 +67,8 @@ surface** (`keyboard_mode` + runtime focus transfers, shell-owned).
 - Nest a `<menu open={variable}>` inside its parent command row. `ArrowRight`
   opens it and focuses its first enabled row; `ArrowLeft` or `Escape` closes
   that level and returns to the parent row. Left/right reverse for RTL menus;
-  Enter/Space also open a submenu. Open proposals use the same binding
+  the command's activation keys (Enter and Space by default) also open a submenu.
+  Open proposals use the same binding
   write-back and `openchange` event as popovers.
 - Open `dialog`/`sheet` elements establish a focus scope, move focus inside,
   and restore the previous eligible target when closed or removed. They are
@@ -80,10 +83,16 @@ surface** (`keyboard_mode` + runtime focus transfers, shell-owned).
   visible; explicit false removes dialog/sheet/menu layout, paint and semantics.
 - `onkeydown` / `onkeyup` fire only on the focused element (never
   surface-global); handlers receive `event.key` + `event.modifiers`.
-- Activation keys are shell props with user overrides in the settings store
-  (`shell.keyboard.*`): `button_activation_keys` (Enter, Space),
-  `toggle_activation_keys`, `slider_decrement_keys` /
-  `slider_increment_keys`.
+- The shared `mesh-core-interaction` behavior table resolves keyboard actions
+  for focused controls. The component applies them to eligible nodes and
+  tracks held keys across focus changes. Under `shell.keyboard`,
+  `button_activation_keys` applies to buttons, their source aliases and
+  actionable shapes. A press activates once. A release activates only if
+  the corresponding press did not already do so and focus stayed put.
+  `toggle_activation_keys` applies on release to switches, checkboxes,
+  radios, options, tabs, list items and command rows. Both lists default to
+  Enter and Space. Matches ignore ASCII case and accept a literal space.
+  Sliders use `slider_decrement_keys` and `slider_increment_keys`.
 - `Ctrl+C` copies the current selection on `selectable` text while the
   surface owns keyboard input.
 - Shell-owned traversal, activation, cancel, and selection-copy behavior
@@ -204,7 +213,9 @@ Modules declare actions; controls subscribe; users remap.
   defaults (applied to `access_key` declarations; `shortcut` declarations
   keep their generic key unless the user overrides).
 - A control subscribes by setting `keybind="mute"` (or
-  `{this.keybinds.mute.id}`) with an `onkeybind` handler.
+  `{this.keybinds.mute.id}`) with an `onkeybind` handler. A call such as
+  `onkeybind={select(item.id)}` receives its authored arguments followed by the
+  keyboard event, including `event.keybind.id`, `trigger_kind` and `source`.
 - A surface resolves the keybinds its own module declares, then those of the
   contribution modules it hosts, so a navigation item ships its own shortcut.
   The host's declaration wins an id both declare; labels resolve through the
@@ -260,8 +271,29 @@ auto actions hold. Actions are taken in action-id order. Assignments are saved
 to `shell.keyboard.assigned[surface][action]` and reused while still valid, so
 adding an action never moves existing keys. An action that finds no free key is
 left unbound with a diagnostic and is listed as such in the help window.
-Single unmodified printable keys never fire while an editable text control has
-focus.
+Single printable keys without Ctrl or Alt never fire while an editable text
+control has focus. Printable key names use the logical character from the
+keyboard layout, including accented letters and punctuation. Ctrl, Alt and
+Shift must match exactly. A literal plus with Ctrl is written `Ctrl++`.
+
+A repeated control can declare `"trigger": {"kind":"ordinal"}`. Omit `key`
+and optionally supply `modifiers`. For example, each row in this list has a
+separate digit and receives its own argument.
+
+```mesh
+{#for item in items key={item.id}}
+    <button keybind="select" onkeybind={select(item.id)}>{item.name}</button>
+{/for}
+```
+
+For each action, eligible rows receive digits 1 through 9 in tree order.
+Hidden, inert and disabled rows consume no digit. Shell and fixed chords
+take precedence. Remaining digits are reserved before automatic assignment.
+Rows after the last free digit get no shortcut. The number changes with
+row order and appears both on the key cap and in accessibility metadata.
+Remapping the action to `Alt+3` starts the series at Alt+3 and ends at Alt+9.
+The service entry supplies the free digits as `key` and the individual chords
+as a space-separated `accessibility_shortcut`.
 
 ### 2.3 Shell actions
 
@@ -298,18 +330,45 @@ binding on the focused surface, styled like a tooltip so any theme restyles it.
 keep them on). `Escape` clears sticky hints. `shell.keyboard.hint_corner` is
 `top-left`, `top-right` (default), `bottom-left` or `bottom-right`. A
 `focus`-scoped action is hinted only while focus is inside its component. Hints
-repaint the whole surface and cost nothing while off.
+repaint the surface and its promoted popups. Each popup paints its own caps
+in popup coordinates. Closing the surface or transferring keyboard ownership
+clears the hints. Repeated press events never flip a held toggle.
 
 ### 2.5 Help window
 
 **Status: shipped.**
 
 `F1` opens `@mesh/keybind-help`, an ordinary module reading the core
-`mesh.keybinds` service (`entries`, `revision`; method `remap(surface, action,
-key)`). It lists the surface that held the keyboard when it opened first
+`mesh.keybinds` service. It lists the surface that held the keyboard when it opened first
 ("Here"), then the shell actions, then every other surface, with label,
 description and binding, and filters by name or key. Focus-scoped actions whose
-component is not focused are dimmed.
+component is not focused are dimmed. Empty keys are marked unassigned.
+A user can select a row, press a shortcut, cancel with Escape, reset a
+custom shortcut or confirm reassignment of all automatic keys. The editor
+identifies conflicting actions and reports rejected or failed writes.
+
+A focused button with `command="record-shortcut"`, `pressed={true}` and
+`onkeydown` records a chord before ordinary shortcut dispatch when the
+handler's module has `service.keybinds.control`. Plain Tab and Shift+Tab
+still move focus. The editor ends recording on blur. The control receives
+Escape while recording so the user can cancel without closing the surface.
+
+The `mesh.keybinds` 1.1 state provides `entries` and `revision`. Reading it
+requires `service.keybinds.read`. The control grant permits these methods.
+
+| Method | Effect |
+| ------ | ------ |
+| `remap(surface, action, key)` | Pin a declared action, using `shell` for shell actions. An override replaces the entire chord, including modifiers. |
+| `clear(surface, action)` | Remove that override and restore the next applicable binding. Added in 1.1. |
+| `reassign()` | Clear the automatic assignment cache. Explicit user bindings remain pinned. |
+| `set_option(name, value)` | Set `key_priority`, `hint_mode`, `hint_corner` or `sticky_keys`. |
+
+A remap rejects unknown actions, unusable chords, reserved control keys and
+collisions with shell or same-scope explicit bindings. Automatic assignments
+can move aside for a new override. A focus-scoped action can shadow a
+surface-wide action. Rejections include `shortcut_unknown_action`,
+`shortcut_invalid`, `shortcut_reserved`, `shortcut_conflict` or
+`shortcut_ordinal` in the failed call's error.
 
 `mesh.keybinds` is published to any component that reads it while its surface
 is visible, and refreshed at most every 100 ms. A hidden surface receives the
@@ -448,6 +507,7 @@ All keyboard user configuration lives in the settings store
     "key_priority": "qwertasd",
     "hint_mode": "both",
     "hint_corner": "top-right",
+    "sticky_keys": false,
     "shell_shortcuts": { "help": { "key": "F1" } },
     "assigned": { "@mesh/glass-dock": { "radial": "a" } }
   }
@@ -458,6 +518,36 @@ All keyboard user configuration lives in the settings store
 shell. The generated settings UI lists every module's declared actions (label,
 category, current effective binding, conflicts) and writes
 `surface_shortcuts` entries.
+
+**Shipped.** Settings → Accessibility can enable `sticky_keys` for shortcuts
+on MESH surfaces. Tap and release Ctrl, Alt or Shift to add that modifier to
+the next key, including repeats and its release. Tap the modifier again to
+remove it. A physical chord does not arm a future shortcut. Escape, a pointer
+press and keyboard focus changes clear the latch. Password fields, session
+lock and authentication prompts bypass it. This leaves compositor shortcuts,
+other applications and the keyboard layout's text composition unchanged.
+
+### 4.1 Desktop keyboard layouts
+
+**Shipped.** Settings → Keyboard manages the main keyboard through
+`mesh.input` 1.2. The consumer reads the ordered `keyboard_sources` pairs
+(`layout`, `variant`), zero-based `keyboard_index`, `keyboard_toggle` and
+`keyboard_managed`. The available layout names and variants come from
+`keyboard_layout_catalog()` on demand. A caller with `service.input.control`
+can select a zero-based index through `select_keyboard_layout`. Saving
+`set_keyboard_layouts`, `set_keyboard_toggle` or `reset_keyboard_layouts`
+requires `service.input.configure`.
+
+`@mesh/hyprland-input` accepts one to four distinct pairs from the installed
+XKB catalog. It keeps empty variant slots, preserves the active pair when
+possible and leaves unrelated XKB options alone. A custom keymap or a
+per-device override keeps the global editor unavailable. Changes go to
+Hyprland at runtime. The provider verifies the new values against both the
+compositor options and the main device before saving them in its storage.
+Failure triggers an attempt to restore the previous values and a warning
+if that restoration cannot be confirmed. Saved preferences apply again on
+startup and compositor configuration reload. Reset restores the previously
+managed fields and clears their saved overrides.
 
 ## 5. Global hotkeys
 
@@ -478,8 +568,14 @@ shell's IPC socket:
 | `mesh-shell surface toggle\|show\|hide\|focus <name>` | Drive a surface by instance id, module id or alias ([01 §3.3](01-module-system.md#33-surface-placement-meshsurface)) |
 | `mesh-shell action <surface> <action>` | Run an action the module declares in `mesh.contributes.actions`, such as one panel of the dynamic island ([11 §4.4](11-automation-ipc.md#44-module-actions)) |
 | `mesh-shell keys help` | Toggle the keybind help window |
+| `mesh-shell keys hints [show\|hide\|toggle [surface]]` | Show, hide or toggle hints on the focused or named surface. The default is show. |
+| `mesh-shell keys hints-toggle [surface]` | Toggle persistent hints until the next toggle, dismissal or change of focus. |
 | `mesh-shell profile next` | Switch to the next profile |
 | `mesh-shell focus <surface>` | Give a visible surface the keyboard |
+
+An explicit hint target must already be visible and keyboard-capable. Showing
+or toggling gives that surface focus. Hiding never moves focus. Unknown,
+hidden and protected targets are ignored, as are hint commands during lock.
 
 Binding an alias (`mesh-shell surface toggle launcher`) rather than a module
 id keeps a bind working across profiles. For example, `mesh-shell surface

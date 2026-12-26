@@ -76,7 +76,7 @@ function onQuiet() notifications.toggle_dnd() end
         align-items: center;
         border-radius: 12px;
         background: linear-gradient(to bottom, #8a5a2b, #7a4c22); /* mesh-allow-literal */
-        box-shadow: 4px 12px 14px rgba(50, 25, 5, 0.45);
+        box-shadow: 4px 12px 14px var(--peg-wood-shadow);
     }
 
     .clip-clamp {
@@ -87,7 +87,7 @@ function onQuiet() notifications.toggle_dnd() end
         align-items: center;
         border-radius: 6px 6px 14px 14px;
         background: var(--peg-aluminium);
-        box-shadow: 0 3px 4px rgba(0, 0, 0, 0.35);
+        box-shadow: 0 3px 4px var(--peg-shade-medium);
     }
 
     .clip-clamp-ring {
@@ -106,7 +106,7 @@ function onQuiet() notifications.toggle_dnd() end
         padding: 22px 16px 12px;
         gap: 8px;
         background: var(--peg-paper);
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+        box-shadow: 0 1px 2px var(--peg-shade-light);
     }
 
     .clip-head { gap: 8px; align-items: center; }
@@ -128,7 +128,7 @@ function onQuiet() notifications.toggle_dnd() end
         background: transparent;
     }
 
-    .clip-quiet:hover { background: rgba(0, 0, 0, 0.06); }
+    .clip-quiet:hover { background: var(--peg-shade-faint); }
     .clip-quiet-on, .clip-quiet-on:hover { background: #2a2522; /* mesh-allow-literal */ }
 
     .clip-quiet-text {
@@ -169,7 +169,7 @@ function onQuiet() notifications.toggle_dnd() end
         color: #d6cfbf; /* mesh-allow-literal */
     }
 
-    .clip-check:hover { background: rgba(58, 160, 74, 0.15); }
+    .clip-check:hover { background: var(--peg-check-hover); }
 
     .clip-copy { gap: 0; flex-grow: 1; flex-shrink: 1; min-width: 0; }
 

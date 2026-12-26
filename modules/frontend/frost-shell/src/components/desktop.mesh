@@ -260,7 +260,7 @@ end
     .fr-meter-bar, .fr-meter-bar::fill { transition: none; }
     .fr-meter-bar::fill { border-radius: 3px; background: var(--frost-meter-fill); }
 
-    .fr-desktop.meadow { background: #245edb; }
+    .fr-desktop.meadow { background: var(--frost-meadow-sky); }
     .fr-wallpaper {
         position: absolute;
         left: 0;
@@ -269,17 +269,17 @@ end
         height: 100%;
         backdrop-filter: refract(0px 0px);
     }
-    .meadow .fr-gadget { background: linear-gradient(to bottom,#e8fbff8c,#38a2ff74 49%,#0765b7a3 51%,#126abb70); }
-    .fr-desktop.aurora { background: linear-gradient(112deg,#014949,#00b09e 45%,#087fac 83%,#062c60); }
-    .aurora .fr-glow { background: radial-gradient(ellipse at 9% 105%,#ffff98,#bdda24 16%,#24c76788 32%,#00adad00 54%); }
+    .meadow .fr-gadget { background: var(--frost-meadow-gadget); }
+    .fr-desktop.aurora { background: var(--frost-aurora-sky); }
+    .aurora .fr-glow { background: var(--frost-aurora-glow); }
     .aurora .fr-ribbon-a, .aurora .fr-ribbon-b, .aurora .fr-ribbon-c { opacity: 0.19; }
-    .flare { background: linear-gradient(to right,#a7ff5380,#fbffbdab,#a8ffed91,#40dafa20); }
+    .flare { background: var(--frost-aurora-flare); }
     .aurora .fr-gadgets { width: 168px; align-items: center; }
-    .aurora .fr-gadget { background: #101927be; border-radius: 5px; }
-    .dial { width: 136px; height: 136px; border: 6px solid #25313d; border-radius: 68px; background: radial-gradient(circle at 55% 40%,#fff,#fff9e4,#958d7a); box-shadow: 0 4px 12px #00253798; }
+    .aurora .fr-gadget { background: var(--frost-aurora-gadget); border-radius: 5px; }
+    .dial { width: 136px; height: 136px; border: 6px solid var(--frost-clock-rim); border-radius: 68px; background: var(--frost-clock-dial); box-shadow: 0 4px 12px var(--frost-clock-shadow); }
     .axis { position: absolute; width: 124px; height: 124px; align-items: center; }
-    .minute { position: absolute; left: 61px; top: 5px; width: 2px; height: 10px; background: #242328; }
-    .hand { position: absolute; left: 61px; top: 12px; height: 54px; width: 2px; background: #1d232c; }
+    .minute { position: absolute; left: 61px; top: 5px; width: 2px; height: 10px; background: var(--frost-clock-mark); }
+    .hand { position: absolute; left: 61px; top: 12px; height: 54px; width: 2px; background: var(--frost-clock-hand); }
     .short { left: 60px; top: 29px; width: 4px; height: 36px; }
-    .hub { position: absolute; left: 58px; top: 58px; width: 8px; height: 8px; border-radius: 4px; background: #b34332; }
+    .hub { position: absolute; left: 58px; top: 58px; width: 8px; height: 8px; border-radius: 4px; background: var(--frost-clock-hub); }
 </style>

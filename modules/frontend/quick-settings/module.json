@@ -5,8 +5,16 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
+    "minRuntime": 5,
     "uses": {
+      "iconRequirements": {
+        "required": [
+          "go-next",
+          "weather-clear"
+        ]
+      },
       "modules": {
+        "@mesh/overlay-kit": ">=0.1.0",
         "@mesh/theme-catalog": ">=0.1.0",
         "@mesh/brightness": ">=0.1.0",
         "@mesh/glass-material": ">=0.1.0",

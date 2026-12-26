@@ -628,25 +628,27 @@ impl Shell {
     /// that supplied it (`layout`, `global` or `profile`) and what each user
     /// layer holds (`null` when that layer leaves it alone).
     fn layout_preferences_payload(&self) -> serde_json::Value {
-        let dock_side = |shell: &serde_json::Value| {
-            shell
-                .get("layout")
-                .and_then(|layout| layout.get("dock_side"))
-                .and_then(serde_json::Value::as_str)
-                .and_then(mesh_core_config::canonical_dock_side)
-        };
         let (shared_shell, profile_shell) = self.shell_preference_layers();
-        let profile = profile_shell.and_then(dock_side);
-        let global = dock_side(&shared_shell);
-        let source = mesh_core_module::package::dock_side_source(&shared_shell, profile_shell);
-        serde_json::json!({
-            "dock_side": {
-                "value": self.settings.layout.dock_side.as_str(),
+        let entry = |key: &str, value: &str, parse: fn(&str) -> Option<&'static str>| {
+            let read = |shell: &serde_json::Value| {
+                shell
+                    .get("layout")
+                    .and_then(|layout| layout.get(key))
+                    .and_then(serde_json::Value::as_str)
+                    .and_then(parse)
+            };
+            let source = mesh_core_module::package::layout_preference_source(key, &shared_shell, profile_shell);
+            serde_json::json!({
+                "value": value,
                 "source": source.as_str(),
-                "global": global,
-                "profile": profile,
+                "global": read(&shared_shell),
+                "profile": profile_shell.and_then(read),
                 "has_profile": self.active_profile_id.is_some(),
-            },
+            })
+        };
+        serde_json::json!({
+            "dock_side": entry("dock_side", self.settings.layout.dock_side.as_str(), mesh_core_config::canonical_dock_side),
+            "banner_position": entry("banner_position", self.settings.layout.banner_position.as_str(), mesh_core_config::canonical_banner_position),
         })
     }
 
@@ -1431,54 +1433,6 @@ impl Shell {
         let mut watch = self.theme_watch.clone();
         watch.revision = theme.active_snapshot().revision;
         self.commit_control_plane_settings(candidate, Some((theme, watch)), None, true, false)
-    }
-
-    /// Merge a patch into `shell.keyboard.<field>`. Losing the write to a
-    /// concurrent settings commit only delays it: the component derives the same
-    /// value again, so the failure is logged rather than raised.
-    pub(in crate::shell) fn apply_set_keyboard_setting(
-        &mut self,
-        field: &str,
-        value: serde_json::Value,
-    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
-        let remove = value.is_null();
-        let patch = serde_json::json!({ "keyboard": { field: value } });
-        let candidate = match self.prepare_control_plane_settings(|shared, profile| {
-            if let Some(profile) = profile {
-                let target = profile
-                    .settings
-                    .entry(mesh_core_config::SHELL_NAMESPACE.to_string())
-                    .or_insert_with(|| serde_json::json!({}));
-                if remove {
-                    if let Some(keyboard) = target
-                        .get_mut("keyboard")
-                        .and_then(serde_json::Value::as_object_mut)
-                    {
-                        keyboard.remove(field);
-                    }
-                } else {
-                    mesh_core_config::merge_json(target, &patch);
-                }
-            } else if remove {
-                shared.unset_namespace_field(mesh_core_config::SHELL_NAMESPACE, "keyboard", field);
-            } else {
-                shared.merge_namespace(mesh_core_config::SHELL_NAMESPACE, &patch);
-            }
-            Ok(())
-        }) {
-            Ok(candidate) => candidate,
-            Err(error) => {
-                tracing::warn!("keyboard setting '{field}' not saved: {error}");
-                return Ok(VecDeque::new());
-            }
-        };
-        match self.commit_control_plane_settings(candidate, None, None, false, false) {
-            Ok(requests) => Ok(requests),
-            Err(error) => {
-                tracing::warn!("keyboard setting '{field}' not saved: {error}");
-                Ok(VecDeque::new())
-            }
-        }
     }
 
     /// Select the image `refract()` samples and the glass wallpaper paints.

@@ -5,6 +5,7 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
+    "minRuntime": 5,
     "uses": {
       "capabilities": [
         "locale.read",
@@ -12,6 +13,7 @@
         "service.audio-devices.control"
       ],
       "modules": {
+        "@mesh/overlay-kit": ">=0.1.0",
         "@mesh/audio": ">=0.1.0"
       },
       "optionalInterfaces": {

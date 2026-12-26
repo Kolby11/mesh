@@ -251,29 +251,15 @@ local dragging = false
 local composition_ok, composition = pcall(require, "mesh.composition")
 if not composition_ok then composition = nil end
 
--- The shipped surfaces that paint `theme.backdrop_image` across the desktop.
--- A shell without one still uses the choice on its lock screen.
-local WALLPAPER_SURFACES = {
-    ["@mesh/glass-wallpaper"] = true,
-    ["@mesh/glass-wallpapers"] = true,
-    ["@mesh/wallpaper-carousel"] = true,
-    ["@mesh/wallpaper-parallax"] = true,
-}
-draws_wallpaper = true
-effect(function()
+draws_wallpaper = computed(function()
     local roots = composition and composition.roots
-    if type(roots) ~= "table" or #roots == 0 then
-        draws_wallpaper = true
-        return
-    end
-    local found = false
+    if type(roots) ~= "table" or #roots == 0 then return true end
     for _, root in ipairs(roots) do
-        if type(root) == "table" and root.active ~= false and WALLPAPER_SURFACES[tostring(root.module)] then
-            found = true
-            break
+        if type(root) == "table" and root.active ~= false and root.role == "wallpaper" then
+            return true
         end
     end
-    draws_wallpaper = found
+    return false
 end)
 
 local wallpapers_ok, wallpapers = pcall(require, "mesh.wallpapers")

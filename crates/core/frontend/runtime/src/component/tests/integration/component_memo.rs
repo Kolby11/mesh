@@ -1555,6 +1555,105 @@ fn missing_instance_storage_dense_directory_allocation_gate() {
     );
 }
 
+fn forwarded_label(imported: bool, siblings: usize) -> FrontendSurfaceComponent {
+    let parent = r#"
+<template><column class="frame"><Child count={count} /></column></template>
+<script lang="luau">
+local Child = require("./components/child.mesh")
+count = 100
+function step() count += 1 end
+</script>
+<style>.frame { width: 224px; height: 128px; }</style>
+"#;
+    let child = r#"
+<props>{ count = { type = "number", default = 0 } }</props>
+<template><column class="card"><Value count={props.count} /><row class="strip">SIBLINGS</row></column></template>
+<script lang="luau">
+local Value = require("./components/value.mesh")
+</script>
+<style>
+.card { width: 220px; height: 60px; }
+.strip { width: 210px; height: 10px; padding: 0; gap: 0; }
+.tick { width: 2px; height: 10px; background: #347d90; }
+</style>
+"#
+    .replace("SIBLINGS", &r#"<box class="tick" />"#.repeat(siblings));
+    if imported {
+        return super::props::cross_module_component(
+            &parent.replace("./components/child.mesh", "@mesh/test-prop-child"),
+            &child
+                .replace(r#"<Value count={props.count} />"#, "<text>{props.count}</text>")
+                .replace(r#"local Value = require("./components/value.mesh")"#, ""),
+        );
+    }
+    memo_surface(
+        parent,
+        &[
+            ("Child", &child),
+            (
+                "Value",
+                r#"<props>{ count = { type = "number", default = 0 } }</props>
+<template><text>{props.count}</text></template>"#,
+            ),
+        ],
+    )
+}
+
+#[test]
+#[ignore = "CPU and visit profile for dynamically bound component props"]
+fn forwarded_label_update_profile() {
+    let cpu_ns = || {
+        std::fs::read_to_string("/proc/thread-self/schedstat")
+            .unwrap()
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap()
+    };
+    let theme = default_theme();
+    let extent = SurfaceExtent::unpadded(224, 128);
+    for imported in [false, true] {
+        for siblings in [8, 96] {
+            let mut component = forwarded_label(imported, siblings);
+            let handler = format!("__mesh_embed__::{}::step", component.root_instance_key());
+            let mut pixels = rebuild(&mut component, 224, 128);
+            component.set_profiling_enabled(true);
+            let mut counts = std::collections::BTreeMap::<String, u64>::new();
+            let mut queued = 0;
+            let frames = 64;
+            let mut elapsed = 0;
+            for frame in 0..frames + 4 {
+                let start = cpu_ns();
+                component.call_namespaced_handler(&handler, &[]).unwrap();
+                let pending = component.pending_component_prop_refreshes.len();
+                component.paint_raster(&theme, extent, &mut pixels, 1.0).unwrap();
+                let duration = cpu_ns() - start;
+                let snapshot = component.take_invalidation_snapshot().unwrap();
+                component.take_profiling_records();
+                if frame < 4 {
+                    continue;
+                }
+                elapsed += duration;
+                queued += pending;
+                for (pass, count) in snapshot.node_visits {
+                    *counts.entry(pass.to_string()).or_default() += count;
+                }
+            }
+            assert!(node_with_content(component.last_tree.as_ref().unwrap(), "168").is_some());
+            let per_frame = |pass: &str| counts[pass] / frames;
+            println!(
+                "MESH_PERF metric=forwarded_label_update imported={imported} siblings={siblings} frames={frames} cpu_us={:.2} queued={queued} discovery={} annotation={} style={} sync={}",
+                elapsed as f64 / frames as f64 / 1000.0,
+                per_frame("binding_target_discovery"),
+                per_frame("annotation"),
+                per_frame("style_resolve"),
+                per_frame("retained_sync"),
+            );
+        }
+    }
+}
+
 #[test]
 fn computed_component_props_refresh_child_without_rebuilding_parent() {
     let mut component = memo_surface(

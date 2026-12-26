@@ -5,9 +5,24 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
+    "minRuntime": 5,
     "entry": "src/main.mesh",
     "uses": {
+      "iconRequirements": {
+        "required": [
+          "applications-all",
+          "notifications",
+          "settings",
+          "system-reboot",
+          "system-search",
+          "system-shutdown",
+          "system-suspend",
+          "utilities-system-monitor",
+          "window-close"
+        ]
+      },
       "modules": {
+        "@mesh/overlay-kit": ">=0.1.0",
         "@mesh/workspaces": ">=0.1.0",
         "@mesh/network": ">=0.1.0",
         "@mesh/clock": ">=0.1.0",

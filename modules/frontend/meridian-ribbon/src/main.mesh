@@ -4,7 +4,7 @@
         <button class="apps" ref="glassLauncher" aria-haspopup="true" title={t("apps_hint")} aria-label={t("apps_hint")}>
             <icon class="apps-glyph" name="applications-all" size="18" />
             <text class="apps-label">{t("apps")}</text>
-            <Launcher side="bottom" gap={6} surface="linear-gradient(var(--color-surface-container), var(--color-surface-container))" />
+            <Launcher gap={6} surface="linear-gradient(var(--color-surface-container), var(--color-surface-container))" />
         </button>
         <scroll-area class="task-scroll" aria-orientation="horizontal" aria-label={t("tasks")}>
             <Tasks />

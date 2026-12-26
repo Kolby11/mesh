@@ -346,115 +346,115 @@ end
     }
 
     .bubble-option-core-default {
-        background-color: #1d1b20;
-        color: #6750a4;
-        border-color: #49454f;
+        background-color: var(--bubble-preview-default-background);
+        color: var(--bubble-preview-default-accent);
+        border-color: var(--bubble-preview-default-border);
         animation-name: bubble-option-float-left;
         animation-delay: 360ms;
     }
 
     .bubble-option-core-default-active {
-        border-color: #6750a4;
+        border-color: var(--bubble-preview-default-active-border);
     }
 
     .bubble-option-core-default:hover {
-        border-color: #ccc2dc;
+        border-color: var(--bubble-preview-default-hover-border);
     }
 
     .bubble-option-core-gruvbox {
-        background-color: #282828;
-        color: #fabd2f;
-        border-color: #504945;
+        background-color: var(--bubble-preview-gruvbox-background);
+        color: var(--bubble-preview-gruvbox-accent);
+        border-color: var(--bubble-preview-gruvbox-border);
         animation-name: bubble-option-float-right;
         animation-delay: 500ms;
     }
 
     .bubble-option-core-gruvbox-active {
-        border-color: #fabd2f;
+        border-color: var(--bubble-preview-gruvbox-active-border);
     }
 
     .bubble-option-core-gruvbox:hover {
-        border-color: #83a598;
+        border-color: var(--bubble-preview-gruvbox-hover-border);
     }
 
     .bubble-option-core-nord {
-        background-color: #2e3440;
-        color: #88c0d0;
-        border-color: #4c566a;
+        background-color: var(--bubble-preview-nord-background);
+        color: var(--bubble-preview-nord-accent);
+        border-color: var(--bubble-preview-nord-border);
         animation-name: bubble-option-float-left;
         animation-delay: 360ms;
     }
 
     .bubble-option-core-nord-active {
-        border-color: #ebcb8b;
+        border-color: var(--bubble-preview-nord-active-border);
     }
 
     .bubble-option-core-nord:hover {
-        border-color: #8fbcbb;
+        border-color: var(--bubble-preview-nord-hover-border);
     }
 
     .bubble-option-core-mocha {
-        background-color: #1e1e2e;
-        color: #cba6f7;
-        border-color: #45475a;
+        background-color: var(--bubble-preview-mocha-background);
+        color: var(--bubble-preview-mocha-accent);
+        border-color: var(--bubble-preview-mocha-border);
         animation-name: bubble-option-float-center;
         animation-delay: 430ms;
     }
 
     .bubble-option-core-mocha-active {
-        border-color: #f9e2af;
+        border-color: var(--bubble-preview-mocha-active-border);
     }
 
     .bubble-option-core-mocha:hover {
-        border-color: #89b4fa;
+        border-color: var(--bubble-preview-mocha-hover-border);
     }
 
     .bubble-option-core-tokyo {
-        background-color: #1a1b26;
-        color: #7aa2f7;
-        border-color: #414868;
+        background-color: var(--bubble-preview-tokyo-background);
+        color: var(--bubble-preview-tokyo-accent);
+        border-color: var(--bubble-preview-tokyo-border);
         animation-name: bubble-option-float-right;
         animation-delay: 500ms;
     }
 
     .bubble-option-core-tokyo-active {
-        border-color: #e0af68;
+        border-color: var(--bubble-preview-tokyo-active-border);
     }
 
     .bubble-option-core-tokyo:hover {
-        border-color: #bb9af7;
+        border-color: var(--bubble-preview-tokyo-hover-border);
     }
 
     .bubble-option-core-liquid {
-        background-color: #1b3a63;
-        color: #ffffff;
-        border-color: #7fb4ff;
+        background-color: var(--bubble-preview-liquid-background);
+        color: var(--bubble-preview-liquid-accent);
+        border-color: var(--bubble-preview-liquid-border);
         animation-name: bubble-option-float-center;
         animation-delay: 400ms;
     }
 
     .bubble-option-core-liquid-active {
-        border-color: #ffffff;
+        border-color: var(--bubble-preview-liquid-active-border);
     }
 
     .bubble-option-core-liquid:hover {
-        border-color: #0a84ff;
+        border-color: var(--bubble-preview-liquid-hover-border);
     }
 
     .bubble-option-core-vitrum {
-        background-color: #2a2150;
-        color: #ffffff;
-        border-color: #8b7cf6;
+        background-color: var(--bubble-preview-vitrum-background);
+        color: var(--bubble-preview-vitrum-accent);
+        border-color: var(--bubble-preview-vitrum-border);
         animation-name: bubble-option-float-center;
         animation-delay: 400ms;
     }
 
     .bubble-option-core-vitrum-active {
-        border-color: #8decb9;
+        border-color: var(--bubble-preview-vitrum-active-border);
     }
 
     .bubble-option-core-vitrum:hover {
-        border-color: #8decb9;
+        border-color: var(--bubble-preview-vitrum-hover-border);
     }
 
     .bubble-option-core-generic {

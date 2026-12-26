@@ -1,13 +1,13 @@
 {
   "name": "@mesh/network-details-interface",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Detailed Wi-Fi, saved-network, VPN and hotspot information and control, independent of its providers.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.network-details",
-      "version": "1.0",
+      "version": "1.1",
       "domain": "network-details",
       "relationship": "base",
       "contract": {
@@ -35,6 +35,11 @@
             "default": [],
             "description": "Saved Wi-Fi, Ethernet and VPN connections"
           },
+          "can_configure_ipv4": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether saved Wi-Fi and Ethernet profiles can be edited"
+          },
           "hotspot_active": {
             "type": "boolean",
             "default": false,
@@ -49,6 +54,8 @@
           "set_autoconnect": "(name: string, enabled: boolean) -> Result",
           "connection_up": "(name: string) -> Result",
           "connection_down": "(name: string) -> Result",
+          "read_ipv4": "(uuid: string) -> ProfileResult",
+          "set_ipv4": "(uuid: string, revision: string, method: string, addresses: string, gateway: string, dns: string, ignore_auto_dns: boolean, metered: string) -> ProfileResult",
           "set_hotspot": "(enabled: boolean, ssid: string, password: string) -> Result"
         },
         "events": {},
@@ -85,6 +92,20 @@
             "saved": "boolean",
             "active": "boolean"
           },
+          "ProfileResult": {
+            "ok": "boolean",
+            "error": "string?",
+            "profile": "IpProfile?"
+          },
+          "IpProfile": {
+            "revision": "string",
+            "method": "string",
+            "addresses": "string",
+            "gateway": "string",
+            "dns": "string",
+            "ignore_auto_dns": "boolean",
+            "metered": "string"
+          },
           "Saved": {
             "name": "string",
             "uuid": "string",
@@ -120,6 +141,12 @@
               "service.network-details.control"
             ],
             "connection_down": [
+              "service.network-details.control"
+            ],
+            "read_ipv4": [
+              "service.network-details.read"
+            ],
+            "set_ipv4": [
               "service.network-details.control"
             ],
             "set_hotspot": [

@@ -351,6 +351,11 @@ impl Shell {
             mpsc::channel::<BackendServiceEvent>(mesh_core_backend::BACKEND_EVENT_QUEUE_CAPACITY);
         let bridge_interface = interface.clone();
         let bridge_provider_id = provider_id.clone();
+        let idle_inhibition = (self.presentation_engine.idle_inhibition_supported()
+            && candidate
+                .capabilities
+                .is_granted(&mesh_core_capability::Capability::new("wayland.inhibit_idle")))
+        .then(|| self.idle_inhibitors.register(&interface, generation, wake.clone()));
         let bridge_wake = wake;
         let bridge_task = runtime.spawn(async move {
             while let Some(event) = backend_rx.recv().await {
@@ -534,6 +539,7 @@ impl Shell {
                 identity_handle,
                 demand,
                 observer.as_ref().map(|observer| observer.inbox()),
+                idle_inhibition,
             ),
         );
         BackendRuntimeSlot {

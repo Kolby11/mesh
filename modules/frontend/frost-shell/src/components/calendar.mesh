@@ -179,13 +179,13 @@ function onNext() shift += 1 end
         height: 124px;
         border: 2px solid var(--frost-menu-pane-edge);
         border-radius: 62px;
-        background: radial-gradient(circle at 50% 35%, #ffffff, #e3ebf1);
+        background: var(--frost-calendar-dial);
     }
 
     .fr-cal-axis { position: absolute; left: 0; top: 0; width: 120px; height: 120px; }
-    .fr-cal-mark { position: absolute; left: 59px; top: 5px; width: 2px; height: 7px; background: #4b5a66; }
-    .fr-cal-hand { position: absolute; left: 59px; top: 16px; width: 2px; height: 48px; border-radius: 1px; background: #1d232c; }
+    .fr-cal-mark { position: absolute; left: 59px; top: 5px; width: 2px; height: 7px; background: var(--frost-calendar-mark); }
+    .fr-cal-hand { position: absolute; left: 59px; top: 16px; width: 2px; height: 48px; border-radius: 1px; background: var(--frost-clock-hand); }
     .fr-cal-hour { left: 58px; top: 30px; width: 4px; height: 34px; border-radius: 2px; }
-    .fr-cal-hub { position: absolute; left: 56px; top: 56px; width: 8px; height: 8px; border-radius: 4px; background: #1d232c; }
+    .fr-cal-hub { position: absolute; left: 56px; top: 56px; width: 8px; height: 8px; border-radius: 4px; background: var(--frost-clock-hand); }
     .fr-cal-time { font-size: 15px; color: var(--frost-menu-pane-ink); }
 </style>

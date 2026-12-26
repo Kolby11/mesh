@@ -20,9 +20,9 @@
         </button>
         <button class="apps" ref="glassLauncher" title={t("apps")} aria-label={t("apps")} aria-haspopup="true">
             <icon name="view-grid" size="14" />
-            <Launcher side="top" />
+            <Launcher />
         </button>
-        <ProfileSwitcher side="top" trigger_color="var(--color-on-surface)" />
+        <ProfileSwitcher trigger_color="var(--color-on-surface)" />
     </row>
 </template>
 

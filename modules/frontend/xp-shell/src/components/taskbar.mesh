@@ -51,7 +51,7 @@
         </row>
 
         <row class="xp-tray" aria-label={t("bar.tray")}>
-            <button class="xp-tray-item" ref="xpNotices" hidden={notice_count == 0 and not balloon_open} onclick={onClearNotices} title={notice_label} aria-label={notice_label}>
+            <button class="xp-tray-item" ref="xpNotices" hidden={notice_count == 0 and not balloon_open and not notices_open} aria-haspopup="true" aria-expanded={notices_open} title={notice_label} aria-label={notice_label}>
                 <icon class="xp-tray-glyph" name="notifications" size="16" />
                 <text aria-hidden="true" class="xp-tray-text" hidden={notice_count == 0}>{tostring(notice_count)}</text>
             </button>
@@ -70,11 +70,11 @@
             </button>
         </row>
 
-        <popover class="xp-pop" open={menu_open} anchor-ref="xpStart" anchor="top-left" gravity="top-right" open-on="click" grab="click" onopenchange={onMenuOpenChange} aria-label={t("menu.label")}>
+        <popover class="xp-pop" open={menu_open} anchor-ref="xpStart" anchor={start_placement.anchor} gravity={start_placement.gravity} open-on="click" grab="click" onopenchange={onMenuOpenChange} aria-label={t("menu.label")}>
             <StartMenu bind:this={start_menu} onchoose={closeMenu} />
         </popover>
 
-        <popover class="xp-pop" open={volume_open} anchor-ref="xpVolume" anchor="top" gravity="top" offset-y="-4" open-on="click" grab="click" onopenchange={onVolumeOpenChange} aria-label={t("volume.title")}>
+        <popover class="xp-pop" open={volume_open} anchor-ref="xpVolume" anchor={volume_placement.anchor} gravity={volume_placement.gravity} offset-x={volume_placement.x} offset-y={volume_placement.y} open-on="click" grab="click" onopenchange={onVolumeOpenChange} aria-label={t("volume.title")}>
             <column class="xp-volume">
                 <text class="xp-volume-title" role="heading" aria-level="2">{t("volume.title")}</text>
                 <slider class="xp-volume-slider" value="{level}" min="0" max="100" step="1" onchange={onLevel} aria-label={t("volume.title")} aria-valuetext={volume.label} />
@@ -86,11 +86,15 @@
             </column>
         </popover>
 
-        <popover class="xp-pop" open={calendar_open} anchor-ref="xpClock" anchor="top-right" gravity="top-left" offset-y="-4" open-on="click" grab="click" onopenchange={onCalendarOpenChange} aria-label={t("calendar.title")}>
+        <popover class="xp-pop" open={calendar_open} anchor-ref="xpClock" anchor={tray_placement.anchor} gravity={tray_placement.gravity} offset-x={tray_placement.x} offset-y={tray_placement.y} open-on="click" grab="click" onopenchange={onCalendarOpenChange} aria-label={t("calendar.title")}>
             <Calendar now={now} />
         </popover>
 
-        <Balloon bind:this={balloon} anchor="xpNotices" />
+        <popover class="xp-pop" open={notices_open} anchor-ref="xpNotices" anchor={tray_placement.anchor} gravity={tray_placement.gravity} offset-x={tray_placement.x} offset-y={tray_placement.y} open-on="click" grab="click" onopenchange={onNoticesOpenChange} aria-label={notice_label}>
+            <Inbox active={notices_open} surface="var(--xp-menu-pane)" ink="var(--xp-menu-pane-ink)" muted="var(--xp-menu-pane-muted)" accent="var(--xp-menu-side-ink)" outline="var(--xp-menu-line)" card="var(--xp-menu-side)" radius="1px" card_radius="2px" />
+        </popover>
+
+        <Balloon bind:this={balloon} anchor="xpNotices" suppressed={notices_open} />
 
         <ContextMenu bind:this={menu} onrefocus={onRefocus} name="xpTaskMenu" label={menu_label} items={menu_items} onpick={onMenuPick} />
     </row>
@@ -102,6 +106,8 @@ local PlaceIcon = require("./place-icon.mesh")
 local StartMenu = require("./start-menu.mesh")
 local Calendar = require("./calendar.mesh")
 local Balloon = require("./balloon.mesh")
+local Inbox = require("@mesh/dnd-widget/inbox")
+local placement = require("@mesh/overlay-kit/placement")
 local ContextMenu = require("@mesh/overlay-kit/menu")
 
 local apps = require("mesh.apps")
@@ -117,6 +123,10 @@ local QUICK = 6
 local SECONDARY = 0x111
 
 menu_open = false
+notices_open = false
+start_placement = computed(function() return placement.popup(surface.edge, 0, "start", "top") end)
+tray_placement = computed(function() return placement.popup(surface.edge, 4, "end", "top") end)
+volume_placement = computed(function() return placement.popup(surface.edge, 4, nil, "top") end)
 volume_open = false
 calendar_open = false
 start_menu = nil
@@ -192,7 +202,7 @@ notice_count = computed(function()
 end)
 
 notice_label = computed(function()
-    return t("bar.clear_notices", { count = tostring(notice_count) })
+    return t("bar.notices", { count = tostring(notice_count) })
 end)
 
 net = computed(function()
@@ -369,8 +379,8 @@ function onVolumeScroll(event)
     if dy > 0 then audio.raise() elseif dy < 0 then audio.lower() end
 end
 
-function onClearNotices()
-    notifications.clear()
+function onNoticesOpenChange(event)
+    notices_open = event ~= nil and event.open == true
 end
 
 -- The shared menu and dialog hand focus back through their host.

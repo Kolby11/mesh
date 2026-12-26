@@ -23,7 +23,7 @@
                 <box class="shelf-toolbox-body">
                     <text aria-hidden="true" class="shelf-toolbox-text">{t("shelf.tools")}</text>
                 </box>
-                <Launcher side="bottom" />
+                <Launcher />
             </button>
 
             <box class="shelf-fill" />
@@ -52,7 +52,7 @@
                 <icon class="shelf-key-glyph" name="settings" size="16" />
             </button>
             <box class="shelf-key shelf-switcher">
-                <ProfileSwitcher side="bottom" trigger_color="var(--shelf-marker)" trigger_hover="transparent" />
+                <ProfileSwitcher trigger_color="var(--shelf-marker)" trigger_hover="transparent" />
             </box>
             <button class="shelf-breaker" ref="shelfBreaker" aria-haspopup="true" title={t("shelf.power")} aria-label={t("shelf.power")}>
                 <box class="shelf-breaker-lever" aria-hidden="true" />
@@ -165,7 +165,7 @@ end
     .shelf-shadow {
         width: 100%;
         height: 12px;
-        background: linear-gradient(to bottom, rgba(40, 22, 8, 0.45), transparent);
+        background: linear-gradient(to bottom, var(--shelf-board-shadow), transparent);
     }
 
     .shelf-toolbox {
@@ -201,7 +201,7 @@ end
         align-items: center;
         border-radius: 4px;
         background: var(--shelf-toolbox);
-        box-shadow: 0 3px 4px rgba(40, 20, 0, 0.45), inset 0 -6px 0 rgba(0, 0, 0, 0.15);
+        box-shadow: 0 3px 4px var(--shelf-wood-shadow), inset 0 -6px 0 var(--shelf-shade);
     }
 
     .shelf-toolbox-text {
@@ -222,7 +222,7 @@ end
         align-items: center;
         border-radius: 3px 3px 7px 7px;
         background: var(--shelf-bin);
-        box-shadow: 0 3px 3px rgba(40, 20, 0, 0.4), inset 0 3px 0 rgba(255, 255, 255, 0.2);
+        box-shadow: 0 3px 3px var(--shelf-board-shade), inset 0 3px 0 var(--shelf-edge-glint);
         transform: translate(0px, 0px);
         transition: transform 220ms cubic-bezier(0.3, 1.4, 0.5, 1), background-color 200ms ease-out;
     }
@@ -257,7 +257,7 @@ end
         border-left-width: 3px;
         border-right-width: 3px;
         border-color: #d9c88c; /* mesh-allow-literal */
-        box-shadow: 0 1px 2px rgba(60, 40, 10, 0.3);
+        box-shadow: 0 1px 2px var(--shelf-label-shadow);
         transform: rotate(-1deg);
     }
 
@@ -277,9 +277,9 @@ end
         gap: 5px;
         align-items: center;
         border-radius: 4px;
-        background: rgba(255, 255, 255, 0.35);
+        background: var(--shelf-glint);
         border-width: 1px;
-        border-color: rgba(90, 60, 20, 0.35);
+        border-color: var(--shelf-label-rim);
     }
 
     .shelf-tag-glyph { width: 15px; height: 15px; color: var(--shelf-marker); }
@@ -319,7 +319,7 @@ end
         gap: 3px;
         border-radius: 4px;
         background: #2a2a2c; /* mesh-allow-literal */
-        box-shadow: 0 3px 4px rgba(40, 20, 0, 0.45);
+        box-shadow: 0 3px 4px var(--shelf-wood-shadow);
     }
 
     .shelf-breaker-lever {

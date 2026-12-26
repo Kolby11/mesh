@@ -1,5 +1,6 @@
 <props>
 {
+    show_routes = { type = "bool", default = false, label = "Show output routing per application" },
     show_outputs = { type = "bool", default = true, label = "Show output devices" },
     max_level = { type = "int", default = 100, min = 100, max = 150, label = "Loudest level" },
     accent = { type = "color", default = "var(--color-primary)", label = "Level and selection" },
@@ -25,6 +26,7 @@
         <column class="section" role="group" aria-label={t("mixer.applications")} hidden={not available}>
             <text class="heading" role="heading" aria-level="2">{t("mixer.applications")}</text>
             <text class="note" hidden={#applications > 0}>{t("mixer.empty")}</text>
+            <text class="note" hidden={not routing_unavailable}>{t("mixer.permission")}</text>
             {#for app in applications key={app.key}}
                 <row class="app" class:app-muted={app.muted}>
                     <button class="mute" onclick={onMute(app.key)} aria-pressed={app.muted} aria-label={app.mute_label} title={app.mute_label}>
@@ -39,7 +41,31 @@
                             onchange={onLevel(app.key)} onrelease={onLevelCommit(app.key)} aria-label={app.volume_label} />
                     </column>
                 </row>
+                {#if app.routable}
+                    <button class="route" aria-expanded={app.open} aria-label={app.route_label} aria-description={app.output}
+                        disabled={routing} onclick={onToggleRoute(app.key)}>
+                        <icon class="output-glyph" name="audio-volume-high" size="16" aria-hidden="true" />
+                        <text class="output-name" aria-hidden="true">{app.output}</text>
+                        <icon class="output-glyph" name={app.open and "go-up" or "go-down"} size="16" aria-hidden="true" />
+                    </button>
+                    {#if app.open}
+                        <column class="route-list" role="radiogroup" aria-label={app.route_label}>
+                            {#for sink in outputs key={sink.id}}
+                                <button class="output" class:output-active={app.output_id == sink.id}
+                                    role="radio" aria-checked={app.output_id == sink.id} aria-label={sink.label}
+                                    disabled={routing} onclick={onRoute(app.key, sink.id)}>
+                                    <icon class="output-glyph" name={app.output_id == sink.id and "object-select" or "audio-volume-high"} size="16" aria-hidden="true" />
+                                    <text class="output-name">{sink.label}</text>
+                                </button>
+                            {/for}
+                        </column>
+                        <button class="output" disabled={routing} onclick={onRoute(app.key, 0)}>
+                            <text class="output-name">{t("mixer.follow")}</text>
+                        </button>
+                    {/if}
+                {/if}
             {/for}
+            <text class="note" role="status" hidden={route_notice == ""}>{route_notice}</text>
         </column>
     </column>
 </template>
@@ -58,6 +84,11 @@ available = false
 outputs = {}
 outputs_shown = false
 applications = {}
+routing = false
+routing_unavailable = false
+open_route = ""
+route_notice = ""
+
 -- Levels dragged or written here that the service has not published yet, as
 -- { level, stream }. `stream` ties one to the playback it was set on, so an
 -- application that stops and starts again opens at its own level.
@@ -67,8 +98,16 @@ effect(function()
     available = mixer.available()
     outputs = mixer.outputs()
     outputs_shown = props.show_outputs and #outputs > 1
-    local rows = {}
+    local rows, selected, counts = {}, {}, {}
+    local can_route = props.show_routes and mixer.can_route()
+    local has_playback = false
+    for _, output in outputs do counts[output.name] = (counts[output.name] or 0) + 1 end
+    for _, output in outputs do
+        output.label = counts[output.name] > 1 and (output.name .. " · " .. output.id) or output.name
+        selected[output.id] = output.label
+    end
     for _, app in mixer.applications() do
+        has_playback = has_playback or #app.playback_ids > 0
         local pending = held[app.key]
         local level = pending and pending.stream == app.ids[1] and pending.level or app.level
         local name = app.name ~= "" and app.name or t("mixer.unnamed")
@@ -79,11 +118,17 @@ effect(function()
             text = mesh.locale.format_percent(level),
             muted = app.muted,
             icon = app.icon,
+            routable = can_route and #app.playback_ids > 0 and #outputs > 0,
+            route_label = t("mixer.route", { name = name }),
+            open = open_route == "app:" .. app.key,
+            output_id = app.output_id,
+            output = selected[app.output_id] or t(app.output_id == -1 and "mixer.mixed" or "mixer.choose"),
             volume_label = t("mixer.volume", { name = name }),
             mute_label = t(app.muted and "mixer.unmute" or "mixer.mute", { name = name }),
         })
     end
     applications = rows
+    routing_unavailable = props.show_routes and has_playback and #outputs > 0 and not can_route
 end)
 
 local queued, sending, release = {}, {}, {}
@@ -149,6 +194,34 @@ function onMute(key)
     mixer.toggle_mute(key)
 end
 
+function onToggleRoute(key)
+    if routing then return end
+    local row = "app:" .. key
+    open_route = open_route == row and "" or row
+    route_notice = ""
+end
+
+function onRoute(key, id)
+    if routing or open_route ~= "app:" .. key then return end
+    routing = true
+    route_notice = t("mixer.moving")
+    task.spawn(function()
+        local ok, completion = pcall(function() return mixer.route(key, id):await() end)
+        routing = false
+        local result = ok and type(completion) == "table" and completion.result or nil
+        if type(result) == "table" and result.ok == true then
+            open_route = ""
+            route_notice = t(id == 0 and "mixer.following" or "mixer.moved")
+        elseif type(result) == "table" and result.error == "partial" then
+            route_notice = t("mixer.partial")
+        elseif type(result) == "table" and result.error == "unconfirmed" then
+            route_notice = t("mixer.unconfirmed")
+        else
+            route_notice = t("mixer.failed")
+        end
+    end)
+end
+
 function onOutput(id)
     mixer.select_output(id)
 end
@@ -193,6 +266,25 @@ end
         color: prop(ink);
     }
 
+    .route {
+        width: 100%;
+        height: auto;
+        min-height: 32px;
+        padding: 4px var(--spacing-sm);
+        gap: var(--spacing-sm);
+        align-items: center;
+        border-radius: var(--radius-md);
+        background: prop(fill);
+        color: prop(ink);
+    }
+
+    .route-list {
+        width: 100%;
+        height: auto;
+        gap: var(--spacing-xs);
+    }
+
+    .route:hover,
     .output:hover {
         background: prop(fill);
     }

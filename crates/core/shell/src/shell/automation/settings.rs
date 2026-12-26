@@ -23,6 +23,7 @@ const WRITABLE_SHELL_KEYS: &[&str] = &[
     "fonts.base_size",
     "fonts.shell_scale",
     "layout.dock_side",
+    "layout.banner_position",
     "outputs.mode",
     "outputs.primary",
     "render.backdrop.image",
@@ -407,8 +408,8 @@ fn shell_setting_request(key: &str, value: Option<&Value>) -> Result<CoreRequest
         "fonts.ui_family" => CoreRequest::SetFontFamily { family: text()? },
         "fonts.base_size" => CoreRequest::SetFontSize { size: number()? },
         "fonts.shell_scale" => CoreRequest::SetShellScale { scale: number()? },
-        "layout.dock_side" => CoreRequest::SetLayoutPreference {
-            key: "dock_side".into(),
+        "layout.dock_side" | "layout.banner_position" => CoreRequest::SetLayoutPreference {
+            key: key.trim_start_matches("layout.").into(),
             value: optional_text()?,
             scope: "global".into(),
         },
@@ -552,5 +553,6 @@ mod tests {
         assert!(shell_setting_request("keyboard.bindings", Some(&json!("x"))).is_err());
         assert!(shell_setting_request("theme.mode", None).is_err());
         assert!(shell_setting_request("layout.dock_side", None).is_ok());
+        assert!(shell_setting_request("layout.banner_position", None).is_ok());
     }
 }

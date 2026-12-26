@@ -957,14 +957,36 @@ fn automation_listing(answer: &serde_json::Value) -> String {
     text
 }
 
-fn cmd_keys(args: &[String]) {
-    match args.first().map(String::as_str) {
-        Some("help") => send_ipc_command("shell:keys_help"),
-        _ => {
-            eprintln!("usage: mesh-shell keys help");
-            std::process::exit(1);
-        }
+fn keys_command(args: &[String]) -> Option<String> {
+    let (mode, surface) = match args {
+        [cmd] if cmd == "help" => return Some("shell:keys_help".into()),
+        [cmd] if cmd == "hints" => return Some("shell:keys_hints".into()),
+        [cmd] if cmd == "hints-toggle" => return Some("shell:keys_hints_toggle".into()),
+        [cmd, id] if cmd == "hints-toggle" => ("toggle", Some(id)),
+        [cmd, mode] if cmd == "hints" => (mode.as_str(), None),
+        [cmd, mode, id] if cmd == "hints" => (mode.as_str(), Some(id)),
+        _ => return None,
+    };
+    if !matches!(mode, "show" | "hide" | "toggle") {
+        return None;
     }
+    let mut command = format!("shell:keys_hints:{mode}");
+    if let Some(id) = surface {
+        if id.is_empty() || id.contains(char::is_whitespace) || id.contains(char::is_control) {
+            return None;
+        }
+        command.push(':');
+        command.push_str(id);
+    }
+    Some(command)
+}
+
+fn cmd_keys(args: &[String]) {
+    let Some(command) = keys_command(args) else {
+        eprintln!("usage: mesh-shell keys help | hints [show|hide|toggle [surface]] | hints-toggle [surface]");
+        std::process::exit(1);
+    };
+    send_ipc_command(&command);
 }
 
 fn send_ipc_command(command: &str) {
@@ -3470,6 +3492,8 @@ fn cmd_help() {
     println!("                                 also operate the shell");
     println!("            revoke <client>      take its access away");
     println!("  keys help           Toggle the keybind help window");
+    println!("  keys hints [show|hide|toggle [surface]]   Control shortcut hints");
+    println!("  keys hints-toggle [surface]               Toggle shortcut hints");
     println!("  ipc       Send an IPC command to the running shell (shell:restart restarts");
     println!("            it into the binary on disk)");
     println!("  ipc-socket-path  Print the shell IPC socket path");
@@ -3555,6 +3579,20 @@ fn cmd_help() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keybind_ipc_commands_validate_the_mode_and_target() {
+        let command = |input: &str| keys_command(&input.split_whitespace().map(str::to_string).collect::<Vec<_>>());
+        assert_eq!(command("help").as_deref(), Some("shell:keys_help"));
+        assert_eq!(command("hints").as_deref(), Some("shell:keys_hints"));
+        assert_eq!(command("hints-toggle").as_deref(), Some("shell:keys_hints_toggle"));
+        assert_eq!(command("hints-toggle @mesh/bar").as_deref(), Some("shell:keys_hints:toggle:@mesh/bar"));
+        assert_eq!(command("hints hide @mesh/settings").as_deref(), Some("shell:keys_hints:hide:@mesh/settings"));
+        assert!(command("help extra").is_none());
+        assert!(command("hints unsupported").is_none());
+        assert!(command("hints show @mesh/bar extra").is_none());
+        assert!(keys_command(&["hints-toggle".into(), "hide\nshutdown".into()]).is_none());
+    }
 
     #[test]
     fn doctor_checks_backend_fields_in_both_schema_forms() {

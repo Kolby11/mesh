@@ -69,6 +69,16 @@ fn assert_focus(component: &FrontendSurfaceComponent, reference: &str) {
     assert_eq!(component.focused_key, Some(key_for(component, reference)));
 }
 
+fn release(component: &mut FrontendSurfaceComponent, key: &str) {
+    input(
+        component,
+        ComponentInput::KeyReleased {
+            key: key.into(),
+            modifiers: KeyModifiers::default(),
+        },
+    );
+}
+
 const DIALOG: &str = r#"
 <button ref="trigger" onclick={show}>Open</button>
 <dialog class="panel" ref="dialog" open={opened} aria-label="Test" onopenchange={changed}>
@@ -222,6 +232,94 @@ const MENU: &str = r#"
   </menu-item>
 </menu>
 "#;
+
+#[test]
+fn configured_activation_respects_control_kind_and_submenu_focus() {
+    let mut component = host(
+        r#"
+        <switch ref="wifi" class="item" onchange={toggle} aria-label="Wi-Fi"/>
+        <menu class="panel" ref="menu" aria-label="Commands">
+          <button role="menuitem" ref="button" onclick={click}>Button</button>
+          <command-item ref="row" class="item" onactivate={activate} aria-label="Command"/>
+          <menu-item ref="parent" class="panel" aria-label="More">
+            <menu class="panel" open={submenu} aria-label="More commands">
+              <menu-item ref="child" class="item" onactivate={activate} aria-label="Child"/>
+            </menu>
+          </menu-item>
+        </menu>"#,
+        r#"
+        submenu = false
+        clicks = 0
+        changes = 0
+        commands = 0
+        function click() clicks += 1 end
+        function toggle() changes += 1 end
+        function activate() commands += 1 end
+        "#,
+    );
+    component.apply_settings(&crate::component::testing::test_settings_store_with(
+        "shell",
+        serde_json::json!({"keyboard": {
+            "button_activation_keys": ["F6"],
+            "toggle_activation_keys": ["F7", "m"]
+        }}),
+    )).unwrap();
+    paint(&mut component);
+    focus(&mut component, "button");
+    key(&mut component, "F7", false);
+    release(&mut component, "F7");
+    assert_eq!(runtime_number(&component, "clicks"), 0.0);
+    key(&mut component, "F6", false);
+    assert_eq!(runtime_number(&component, "clicks"), 1.0);
+    release(&mut component, "F6");
+    assert_eq!(runtime_number(&component, "clicks"), 1.0);
+    for (reference, counter) in [("wifi", "changes"), ("row", "commands")] {
+        focus(&mut component, reference);
+        key(&mut component, "F7", false);
+        assert_eq!(runtime_number(&component, counter), 0.0);
+        release(&mut component, "F7");
+        assert_eq!(runtime_number(&component, counter), 1.0);
+    }
+    key(&mut component, "m", false);
+    input(&mut component, ComponentInput::Char { ch: 'm' });
+    assert_focus(&component, "row");
+    release(&mut component, "m");
+    assert_eq!(runtime_number(&component, "commands"), 2.0);
+    focus(&mut component, "parent");
+    key(&mut component, "Enter", false);
+    release(&mut component, "Enter");
+    assert!(!runtime_bool(&component, "submenu"));
+    key(&mut component, "F7", false);
+    assert!(runtime_bool(&component, "submenu"));
+    assert_focus(&component, "child");
+    release(&mut component, "F7");
+    assert_eq!(runtime_number(&component, "commands"), 2.0);
+}
+
+#[test]
+fn tabs_skip_disabled_rows_and_activate_the_new_panel_once() {
+    let mut component = host(
+        r#"
+        <tabs class="panel" aria-label="Sections">
+          <tab ref="first" class="item" selected="true" onactivate={activate}>One</tab>
+          <tab ref="disabled" class="item" disabled="true" onactivate={activate}>Two</tab>
+          <tab ref="last" class="item" onactivate={activate}>Three</tab>
+        </tabs>"#,
+        "count = 0\nfunction activate() count += 1 end",
+    );
+    focus(&mut component, "first");
+    for (number, (binding, reference)) in [
+        ("ArrowRight", "last"),
+        ("ArrowDown", "first"),
+        ("End", "last"),
+        ("Home", "first"),
+    ].into_iter().enumerate() {
+        key(&mut component, binding, false);
+        release(&mut component, binding);
+        assert_focus(&component, reference);
+        assert_eq!(runtime_number(&component, "count"), (number + 1) as f64);
+    }
+}
 
 #[test]
 fn menu_typeahead_accumulates_cycles_skips_disabled_and_expires() {

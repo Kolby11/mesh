@@ -23,7 +23,6 @@
                 <box class="dos-key-switcher">
                     <Switcher
                         bind:this={switcher}
-                        side="top"
                         label={t("key.shell")}
                         trigger_color="var(--dos-select-ink)"
                         trigger_hover="transparent"

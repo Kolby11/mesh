@@ -18,6 +18,11 @@
       "modules": {
         "@mesh/glass-material": ">=0.1.0"
       },
+      "iconRequirements": {
+        "required": [
+          "window-close"
+        ]
+      },
       "resources": {
         "icons": ["@mesh/icons-material-symbols"]
       }
@@ -25,6 +30,15 @@
     "icons": {
       "overrides": {
         "window-close": "material-rounded/window-close"
+      }
+    },
+    "theme": {
+      "tokens": {
+        "inspector.box.ink": "#172026",
+        "inspector.box.margin": "#f9cc9d",
+        "inspector.box.border": "#fddd9b",
+        "inspector.box.padding": "#c4d69b",
+        "inspector.box.content": "#8cb6c0"
       }
     },
     "entry": "src/main.mesh",

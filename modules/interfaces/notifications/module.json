@@ -1,13 +1,13 @@
 {
   "name": "@mesh/notifications-interface",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Desktop notification contract: the current notification list, which ones are popped up, and do-not-disturb.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.notifications",
-      "version": "1.4",
+      "version": "1.5",
       "domain": "notifications",
       "relationship": "base",
       "contract": {
@@ -20,6 +20,26 @@
             "type": "Notification[]",
             "default": [],
             "description": "Open notifications, newest first"
+          },
+          "group_by_app": {
+            "type": "boolean",
+            "default": false,
+            "description": "Group notifications by application in presentation order. History stays newest first."
+          },
+          "max_popups": {
+            "type": "int",
+            "default": 4,
+            "description": "Maximum simultaneous popup count. Surfaces may fit fewer in their work area."
+          },
+          "banner_content": {
+            "type": "string",
+            "default": "show",
+            "description": "Banner previews show full content (show), just the application (app), or a generic alert (hide)."
+          },
+          "lock_screen_content": {
+            "type": "string",
+            "default": "count",
+            "description": "Show just a count (count), include the newest title (show), or hide the lock screen notification widget (hide)."
           },
           "dnd_until": {
             "type": "int",

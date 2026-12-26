@@ -9,6 +9,7 @@ mod exec_stream;
 mod host_events;
 mod host_sources;
 mod http;
+mod idle_inhibition;
 mod launch_app;
 mod logging;
 mod pipewire_source;
@@ -26,6 +27,7 @@ pub use command::{
     BackendCommandSpec,
 };
 pub use errors::BackendScriptError;
+pub use idle_inhibition::IdleInhibition;
 pub use event::{BackendEventRegistry, BackendEventSpec};
 pub use exec_stream::{
     StreamEvent, StreamEventKind, StreamExitStatus, StreamHandle, StreamId, StreamLine,

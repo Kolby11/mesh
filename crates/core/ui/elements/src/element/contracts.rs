@@ -450,7 +450,7 @@ macro_rules! schema_attributes {
             attr("pressed", ElementAttributeType::Boolean, "Pressed state"),
             attr("invalid", ElementAttributeType::Boolean, "Invalid state"),
             attr("keybind", ElementAttributeType::String, "Associated keybind id or display shortcut"),
-            attr("command", ElementAttributeType::String, "Command intent metadata"),
+            attr("command", ElementAttributeType::String, "Command intent. A pressed record-shortcut button routes chords to its focused keydown handler with service.keybinds.control"),
             attr("href", ElementAttributeType::String, "Link intent metadata"),
             attr("value", ElementAttributeType::String, "Current value")
         )

@@ -63,3 +63,27 @@ test("no match says so, in Slovak too", function(h)
     h.expect(ui:find({ class = "empty", hidden = true }).attrs.content).differs("No matching applications")
     h.expect(ui:diagnostics()).count(0)
 end)
+
+for edge, side in { top = "bottom", bottom = "top", right = "left", left = "right" } do
+    test("launcher opens inward from " .. edge .. " and keeps the configured gap", function(h)
+        local ui = h.mount({
+            props = { gap = 17 },
+            settings = { ["@mesh/app-launcher#test"] = { surface = { anchor = edge } } },
+        })
+        local popup = ui:find({ class = "launcher-shell", hidden = true }).attrs
+        h.expect(popup.anchor).equals(side)
+        h.expect(popup.gravity).equals(side)
+        h.expect(tonumber(popup["offset-x"])).equals(edge == "left" and 17 or edge == "right" and -17 or 0)
+        h.expect(tonumber(popup["offset-y"])).equals(edge == "top" and 17 or edge == "bottom" and -17 or 0)
+    end)
+end
+
+test("an explicit launcher side stays in effect on a mirrored host", function(h)
+    local ui = h.mount({
+        props = { side = "bottom" },
+        settings = { ["@mesh/app-launcher#test"] = { surface = { anchor = "left" } } },
+    })
+    local popup = ui:find({ class = "launcher-shell", hidden = true }).attrs
+    h.expect(popup.anchor).equals("bottom")
+    h.expect(popup.gravity).equals("bottom")
+end)

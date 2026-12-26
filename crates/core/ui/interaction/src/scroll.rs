@@ -358,7 +358,10 @@ pub fn annotate_overflow_node(
         node.layout.y + node.layout.height.max(0.0),
     );
     // A promoted popover or window paints into a surface of its own.
-    if node.is_promoted_popover() || node.is_promoted_window() {
+    if node.is_promoted_popover()
+        || node.is_promoted_window()
+        || (node.is_popover() && !node.is_popover_open())
+    {
         None
     } else if node_clips_children(node) {
         Some(own_bounds)
@@ -806,6 +809,28 @@ mod scroll_into_view_tests {
         tree.children[0].children.push(popover);
 
         assert_eq!(annotate(&mut tree), expected);
+    }
+
+    #[test]
+    fn a_closed_inline_popover_contributes_no_scrollable_bounds() {
+        let mut tree = list_tree();
+        let annotate = |tree: &mut WidgetNode| {
+            annotate_overflow_tree(tree, &mut HashMap::new());
+            tree.children[0].scroll_metrics.unwrap()
+        };
+        let expected = annotate(&mut tree);
+        for tag in ["popover", "box"] {
+            let mut popup = WidgetNode::new(tag);
+            if tag == "box" {
+                popup.attributes.insert(mesh_core_elements::Prop::DataMeshElement, "popover".into());
+            }
+            popup.attributes.insert(mesh_core_elements::Prop::Open, "false".into());
+            popup.layout.width = 1000.0;
+            popup.layout.y = 5000.0;
+            popup.layout.height = 1200.0;
+            tree.children[0].children.push(popup);
+            assert_eq!(annotate(&mut tree), expected);
+        }
     }
 
     #[test]

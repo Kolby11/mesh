@@ -8,8 +8,10 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
+    "minRuntime": 5,
     "uses": {
       "modules": {
+        "@mesh/overlay-kit": ">=0.1.0",
         "@mesh/bubble-options": ">=0.1.0"
       },
       "resources": {
@@ -29,11 +31,7 @@
       ]
     },
     "i18n": {
-      "defaultLocale": "en",
-      "supportedLocales": [
-        "en",
-        "sk"
-      ]
+      "defaultLocale": "en"
     },
     "entry": "src/main.mesh",
     "contributes": {

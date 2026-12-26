@@ -13,6 +13,7 @@ state = {
     networks = {},
     saved = {},
     hotspot_active = false,
+    can_configure_ipv4 = false,
 }
 
 local POLL_MS = 10000
@@ -341,6 +342,132 @@ local function read_connection(networks)
     return connection
 end
 
+local PROFILE_FIELDS = "connection.type,ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns,ipv4.ignore-auto-dns,connection.metered"
+
+local function read_args(uuid)
+    return { "-t", "-e", "no", "-f", PROFILE_FIELDS, "connection", "show", "uuid", uuid }
+end
+
+local function write_args(uuid, profile)
+    return {
+        "connection", "modify", "uuid", uuid,
+        "ipv4.method", profile.method, "ipv4.addresses", profile.addresses, "ipv4.gateway", profile.gateway,
+        "ipv4.dns", profile.dns, "ipv4.ignore-auto-dns", profile.ignore_auto_dns and "yes" or "no",
+        "connection.metered", profile.metered,
+    }
+end
+
+local function can_configure_ipv4()
+    local probe = "00000000-0000-0000-0000-000000000000"
+    return mesh.service.can_exec("nmcli", read_args(probe))
+        and mesh.service.can_exec("nmcli", write_args(probe, { method = "auto", addresses = "", gateway = "", dns = "", metered = "unknown" }))
+end
+
+local function profile_kind(uuid)
+    if type(uuid) ~= "string" or #uuid ~= 36 or not uuid:match("^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x+$") then return nil end
+    for _, saved in ipairs(state.saved) do
+        if saved.uuid == uuid and (saved.kind == "wifi" or saved.kind == "ethernet") then return saved.kind end
+    end
+    return nil
+end
+
+local function trim(value)
+    return value:match("^%s*(.-)%s*$")
+end
+
+local function ipv4(value)
+    local a, b, c, d = value:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+    if not a then return false end
+    for _, octet in ipairs({ a, b, c, d }) do
+        if #octet > 3 or octet:match("^0%d") or tonumber(octet) > 255 then return false end
+    end
+    return tonumber(a) > 0 and tonumber(a) < 224
+end
+
+local function ip_list(value, cidr)
+    if type(value) ~= "string" or #value > 1024 or value:find("%c") then return nil end
+    if trim(value) == "" then return "" end
+    local items, seen = {}, {}
+    for part in (value .. ","):gmatch("(.-),") do
+        local entry = trim(part)
+        local ip = entry
+        if cidr then
+            local address, prefix = entry:match("^(.+)/([1-9]%d?)$")
+            if not prefix or tonumber(prefix) > 32 then return nil end
+            ip = address
+        end
+        if seen[ip] or not ipv4(ip) then return nil end
+        seen[ip] = true
+        items[#items + 1] = entry
+    end
+    return table.concat(items, ",")
+end
+
+local function validate_profile(input)
+    if input.method ~= "auto" and input.method ~= "manual" then return nil, "invalid_method" end
+    local addresses = ip_list(input.addresses, true)
+    if not addresses or (input.method == "manual" and addresses == "") then return nil, "invalid_addresses" end
+    local gateway = type(input.gateway) == "string" and #input.gateway <= 32 and not input.gateway:find("%c") and trim(input.gateway)
+    if not gateway or (gateway ~= "" and not ipv4(gateway)) then return nil, "invalid_gateway" end
+    local dns = ip_list(input.dns, false)
+    if not dns or type(input.ignore_auto_dns) ~= "boolean" then return nil, "invalid_dns" end
+    if input.metered ~= "yes" and input.metered ~= "no" and input.metered ~= "unknown" then return nil, "invalid_metered" end
+    return {
+        method = input.method, addresses = addresses, gateway = gateway,
+        dns = dns, ignore_auto_dns = input.ignore_auto_dns, metered = input.metered,
+    }
+end
+
+-- Read only saved settings. Runtime IP4.* fields can contain DHCP leases
+-- that should never become static settings when changing the metered flag.
+local function read_ipv4(uuid)
+    if not state.can_configure_ipv4 then return { ok = false, error = "not_permitted" } end
+    local kind = profile_kind(uuid)
+    if not kind then return { ok = false, error = "unavailable" } end
+    local result = nmcli(read_args(uuid))
+    if not result.success then return { ok = false, error = "unavailable" } end
+    local fields = {}
+    for line in result.stdout:gmatch("[^\n]+") do
+        local key, value = line:match("^([^:]+):(.*)$")
+        if not key or fields[key] ~= nil then return { ok = false, error = "unsupported" } end
+        fields[key] = value
+    end
+    if SAVED_KINDS[fields["connection.type"]] ~= kind then return { ok = false, error = "unavailable" } end
+    local ignore = fields["ipv4.ignore-auto-dns"]
+    if ignore ~= "yes" and ignore ~= "no" then return { ok = false, error = "unsupported" } end
+    local profile = validate_profile({
+        method = fields["ipv4.method"], addresses = fields["ipv4.addresses"], gateway = fields["ipv4.gateway"],
+        dns = fields["ipv4.dns"], ignore_auto_dns = ignore == "yes", metered = fields["connection.metered"],
+    })
+    -- Reject unsupported methods and extended DNS syntax rather than
+    -- flattening them into an incomplete set of editable values.
+    if not profile then return { ok = false, error = "unsupported" } end
+    profile.revision = table.concat(write_args(uuid, profile), "|")
+    return { ok = true, profile = profile }
+end
+
+function on_command_read_ipv4(self)
+    return read_ipv4(mesh.service.payload().uuid)
+end
+
+function on_command_set_ipv4(self)
+    local payload = mesh.service.payload()
+    local profile, err = validate_profile(payload)
+    if not profile then return { ok = false, error = err } end
+    local current = read_ipv4(payload.uuid)
+    if not current.ok then return current end
+    if current.profile.revision ~= payload.revision then return { ok = false, error = "changed" } end
+    local result = nmcli(write_args(payload.uuid, profile))
+    if not result.success then return { ok = false, error = "write_failed" } end
+    -- Do not cycle the active link. A reconnect is under the user's control.
+    local saved = read_ipv4(payload.uuid)
+    if not saved.ok then return { ok = false, error = "unconfirmed" } end
+    for key, value in pairs(profile) do
+        if saved.profile[key] ~= value then return { ok = false, error = "unconfirmed" } end
+    end
+    return saved
+end
+
 local function refresh()
     local saved, by_name, hotspot_active = read_saved()
     local networks = read_networks(by_name)
@@ -350,6 +477,7 @@ local function refresh()
         networks = networks,
         saved = saved,
         hotspot_active = hotspot_active,
+        can_configure_ipv4 = can_configure_ipv4(),
     }
 end
 
@@ -374,6 +502,7 @@ local function refresh_scan()
         networks = networks,
         saved = state.saved,
         hotspot_active = state.hotspot_active,
+        can_configure_ipv4 = state.can_configure_ipv4,
     }
 end
 

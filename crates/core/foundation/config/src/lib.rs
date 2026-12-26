@@ -71,13 +71,22 @@ pub const SHELL_SETTINGS_FIELDS: &[FieldSpec] = &[
     ),
     FieldSpec::new(
         "layout",
-        FieldKind::Section(&[FieldSpec::new(
-            "dock_side",
-            FieldKind::Enum {
-                canonicalize: canonical_dock_side,
-                values: DOCK_SIDES,
-            },
-        )]),
+        FieldKind::Section(&[
+            FieldSpec::new(
+                "dock_side",
+                FieldKind::Enum {
+                    canonicalize: canonical_dock_side,
+                    values: DOCK_SIDES,
+                },
+            ),
+            FieldSpec::new(
+                "banner_position",
+                FieldKind::Enum {
+                    canonicalize: canonical_banner_position,
+                    values: BANNER_POSITIONS,
+                },
+            ),
+        ]),
     ),
     FieldSpec::new(
         "outputs",
@@ -124,6 +133,7 @@ pub const SHELL_SETTINGS_FIELDS: &[FieldSpec] = &[
             FieldSpec::new("toggle_activation_keys", FieldKind::StrArray),
             FieldSpec::new("slider_decrement_keys", FieldKind::StrArray),
             FieldSpec::new("slider_increment_keys", FieldKind::StrArray),
+            FieldSpec::new("sticky_keys", FieldKind::Bool),
             // module id -> action name -> { key }; both levels are the user's
             // own vocabulary, so only the leaf shape is checked.
             FieldSpec::new("key_priority", FieldKind::Str),
@@ -310,6 +320,9 @@ pub struct KeyboardSettings {
     pub slider_decrement_keys: Vec<String>,
     #[serde(default = "default_slider_increment_keys")]
     pub slider_increment_keys: Vec<String>,
+    /// Tap modifiers in sequence to build a shortcut on one MESH surface.
+    #[serde(default)]
+    pub sticky_keys: bool,
     #[serde(default)]
     pub surface_shortcuts: HashMap<String, HashMap<String, SurfaceShortcutOverride>>,
     /// Keys for `auto` actions, most preferred first (`"qwertasd"`).
@@ -334,6 +347,7 @@ impl Default for KeyboardSettings {
             toggle_activation_keys: default_toggle_activation_keys(),
             slider_decrement_keys: default_slider_decrement_keys(),
             slider_increment_keys: default_slider_increment_keys(),
+            sticky_keys: false,
             surface_shortcuts: HashMap::new(),
             key_priority: default_key_priority(),
             hint_mode: default_hint_mode(),
@@ -402,6 +416,41 @@ impl Default for ThemeSettings {
 pub struct LayoutSettings {
     #[serde(default)]
     pub dock_side: DockSide,
+    #[serde(default)]
+    pub banner_position: BannerPosition,
+}
+
+/// A preferred corner for an unpinned notifications root.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BannerPosition {
+    #[default]
+    Layout,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+impl BannerPosition {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Layout => "layout",
+            Self::TopLeft => "top-left",
+            Self::TopRight => "top-right",
+            Self::BottomLeft => "bottom-left",
+            Self::BottomRight => "bottom-right",
+        }
+    }
+}
+
+pub const BANNER_POSITIONS: &[&str] = &["layout", "top-left", "top-right", "bottom-left", "bottom-right"];
+
+pub fn canonical_banner_position(value: &str) -> Option<&'static str> {
+    BANNER_POSITIONS
+        .iter()
+        .copied()
+        .find(|candidate| *candidate == value.trim())
 }
 
 /// The screen side for a dock a layout designed on a side edge.

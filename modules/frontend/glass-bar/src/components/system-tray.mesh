@@ -8,7 +8,7 @@
         {/for}
         <button class="tray-item" ref="glassTray" title={t("tray.title")} aria-label={t("tray.title")} aria-haspopup="true">
             <icon class="tray-icon" name="pan-down-symbolic" size="16" />
-            <popover class="tray-popup" open={open} anchor-ref="glassTray" anchor="bottom" gravity="bottom" offset-y="12" open-on="click" onopenchange={onDisclosure} grab="click" aria-label={t("tray.title")}>
+            <popover class="tray-popup" open={open} anchor-ref="glassTray" anchor={popup_placement.anchor} gravity={popup_placement.gravity} offset-x={popup_placement.x} offset-y={popup_placement.y} open-on="click" onopenchange={onDisclosure} grab="click" aria-label={t("tray.title")}>
                 <column class="tray-panel">
                     <text class="tray-heading" role="heading" aria-level="2">{menu_title ~= "" and menu_title or t("tray.title")}</text>
                     {#if menu_id ~= ""}
@@ -52,6 +52,11 @@
 </template>
 
 <script lang="luau">
+local placement = require("@mesh/overlay-kit/placement")
+popup_placement = computed(function()
+    return placement.popup(surface.edge, 12)
+end)
+
 local tray = require("mesh.tray")
 open = false
 available = false

@@ -1,5 +1,5 @@
 <template>
-    <popover class="breaker-pop" open={open} anchor-ref="shelfBreaker" anchor="bottom" gravity="bottom-left" offset-y={12} open-on="click" grab="click" aria-label={t("breaker.title")}>
+    <popover class="breaker-pop" open={open} anchor-ref="shelfBreaker" anchor={popup_placement.anchor} gravity={popup_placement.gravity} offset-x={popup_placement.x} offset-y={popup_placement.y} open-on="click" grab="click" aria-label={t("breaker.title")}>
         <column class="breaker">
             <text class="breaker-title" role="heading" aria-level="2">{t("breaker.title")}</text>
             {#if pending == ""}
@@ -34,6 +34,11 @@
 </template>
 
 <script lang="luau">
+local placement = require("@mesh/overlay-kit/placement")
+popup_placement = computed(function()
+    return placement.popup(surface.edge, 12, "grow-start")
+end)
+
 local session = require("mesh.session")
 
 open = false
@@ -84,7 +89,7 @@ end
         background: #2a2a2c; /* mesh-allow-literal */
         border-width: 3px;
         border-color: #e0b93a; /* mesh-allow-literal */
-        box-shadow: 0 12px 24px rgba(20, 10, 0, 0.55);
+        box-shadow: 0 12px 24px var(--shelf-breaker-shadow);
         font-family: "FantasqueSansM Nerd Font";
     }
 

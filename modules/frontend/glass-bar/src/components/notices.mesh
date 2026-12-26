@@ -4,7 +4,7 @@
         <icon class="notices-glyph" name={dnd and "notifications-disabled" or "notifications"} size="20" />
         <text class="notices-count" hidden={count == 0}>{count_text}</text>
         <popover class="notices-shell" open={open} anchor-ref="glassNotices"
-            anchor="bottom" gravity="bottom-left" offset-y={12}
+            anchor={popup_placement.anchor} gravity={popup_placement.gravity} offset-x={popup_placement.x} offset-y={popup_placement.y}
             open-on="click" grab="click" aria-label={t("notifications.title")}>
             <column class="notices-panel">
                 <text class="notices-title" role="heading" aria-level="2">{t("notifications.title")}</text>
@@ -15,6 +15,11 @@
 </template>
 
 <script lang="luau">
+local placement = require("@mesh/overlay-kit/placement")
+popup_placement = computed(function()
+    return placement.popup(surface.edge, 12, "grow-start")
+end)
+
 local NotificationCenter = require("./notification-center.mesh")
 local notifications = require("@mesh/notifications/model")
 

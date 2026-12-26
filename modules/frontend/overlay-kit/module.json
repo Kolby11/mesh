@@ -62,6 +62,9 @@
       }
     },
     "provides": {
+      "libraries": [
+        { "namespace": "@mesh/overlay-kit", "path": "lib" }
+      ],
       "components": {
         "menu": {
           "entry": "src/menu.mesh"

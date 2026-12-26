@@ -1,6 +1,6 @@
 <props>
 {
-    edge = { type = "enum", options = { "canvas", "top", "right", "bottom" }, default = "canvas", label = t("var.edge", "Frame part") },
+    strip = { type = "bool", default = false, label = t("var.strip", "Reserve a frame edge") },
     rail = { type = "size", default = "52px", label = t("var.rail", "Left rail width") },
     thickness = { type = "size", default = "10px", label = t("var.thickness", "Frame thickness") },
     radius = { type = "size", default = "25px", label = t("var.radius", "Inner corner radius") },
@@ -8,13 +8,13 @@
 </props>
 
 <template>
-    {#if props.edge == "canvas"}
+    {#if not props.strip}
         <box class="canvas" class:rail-right={rail_right} aria-hidden="true">
             <box class="opening" />
         </box>
     {:else}
-        <row class="strip" class:strip-top={props.edge == "top"} class:strip-right={props.edge == "right"} class:strip-bottom={props.edge == "bottom"} aria-hidden="true">
-            {#if props.edge == "top"}
+        <row class="strip" aria-hidden="true">
+            {#if top_strip}
                 <box class="peek" onpointerenter={onPeek} onpointerleave={onPeekLeave} />
             {/if}
         </row>
@@ -22,6 +22,8 @@
 </template>
 
 <script lang="luau">
+top_strip = computed(function() return surface.edge == "top" end)
+
 local DASHBOARD = "@mesh/zenith-dashboard"
 
 local function optional(name)
@@ -79,17 +81,15 @@ end
         justify-content: center;
         background: var(--color-surface);
         transition: background-color var(--animation-duration-medium) var(--animation-curves-bezier-standard);
-    }
-
-    .strip-top,
-    .strip-bottom {
         width: 100%;
         height: prop(thickness);
     }
 
-    .strip-right {
-        width: prop(thickness);
-        height: 100%;
+    @context (orientation: vertical) {
+        .strip {
+            width: prop(thickness);
+            height: 100%;
+        }
     }
 
     .peek {

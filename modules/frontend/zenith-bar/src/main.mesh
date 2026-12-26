@@ -9,7 +9,7 @@
     <column class="bar" aria-label={t("bar.label")}>
         <button class="logo" ref="glassLauncher" title={t("bar.apps")} aria-label={t("bar.apps")} aria-haspopup="true">
             <icon class="logo-glyph" name="applications-all" size="22" />
-            <Launcher side={panel_side} />
+            <Launcher />
         </button>
 
         <column class="workspaces" aria-label={t("bar.workspaces")}>
@@ -44,13 +44,13 @@
         </column>
 
         <column class="quick">
-            <box class="quick-slot"><VolumeControl side={panel_side} surface="var(--color-surface-container)" /></box>
-            <box class="quick-slot"><BrightnessControl side={panel_side} surface="var(--color-surface-container)" /></box>
-            <box class="quick-slot"><Notifications panel={true} side={panel_side} /></box>
+            <box class="quick-slot"><VolumeControl surface="var(--color-surface-container)" /></box>
+            <box class="quick-slot"><BrightnessControl surface="var(--color-surface-container)" /></box>
+            <box class="quick-slot"><Notifications panel={true} /></box>
         </column>
 
         <box class="switcher-slot">
-            <ProfileSwitcher side={panel_side} trigger_hover="var(--color-surface-container-high)" trigger_color="var(--color-on-surface-variant)" menu_surface="var(--color-surface-container)" />
+            <ProfileSwitcher trigger_hover="var(--color-surface-container-high)" trigger_color="var(--color-on-surface-variant)" menu_surface="var(--color-surface-container)" />
         </box>
 
         <button class="settings" onclick={onSettings} title={t("bar.settings")} aria-label={t("bar.settings")}>
@@ -76,12 +76,7 @@ local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
 local bluetooth = require("@mesh/bluetooth/model")
 
-local has_settings, settings = pcall(require, "mesh.settings")
-panel_side = computed(function()
-    local layout = has_settings and settings.layout
-    local dock = layout and layout.dock_side
-    return dock and dock.value == "right" and "left" or "right"
-end)
+panel_side = computed(function() return surface.edge == "right" and "left" or "right" end)
 
 local SESSION = "@mesh/zenith-session"
 

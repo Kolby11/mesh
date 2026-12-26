@@ -6,6 +6,15 @@
     "apiVersion": "0.1",
     "kind": "ui",
     "uses": {
+      "iconRequirements": {
+        "required": [
+          "applications-all",
+          "audio-x-generic",
+          "media-skip-backward",
+          "media-skip-forward",
+          "settings"
+        ]
+      },
       "optionalInterfaces": {
         "mesh.media": ">=1.0",
         "mesh.wm": ">=1.0",

@@ -1,5 +1,5 @@
 <template>
-    <popover class="deck-notes-pop" open={notes_open} anchor-ref="deckMemo" anchor="top" gravity="top" offset-y={-10} open-on="click" grab="click" aria-label={t("notes.title")}>
+    <popover class="deck-notes-pop" open={notes_open} anchor-ref="deckMemo" anchor={popup_placement.anchor} gravity={popup_placement.gravity} offset-x={popup_placement.x} offset-y={popup_placement.y} open-on="click" grab="click" aria-label={t("notes.title")}>
         <column class="deck-notes">
             <row class="deck-notes-head">
                 <text class="deck-notes-title" role="heading" aria-level="2">{t("notes.title")}</text>
@@ -30,6 +30,11 @@
 </template>
 
 <script lang="luau">
+local placement = require("@mesh/overlay-kit/placement")
+popup_placement = computed(function()
+    return placement.popup(surface.edge, 10, nil, "top")
+end)
+
 local notifications = require("@mesh/notifications/model")
 
 notes_open = false

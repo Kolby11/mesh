@@ -1,11 +1,17 @@
 {
   "name": "@mesh/glass-notifications",
   "version": "0.1.0",
-  "description": "Liquid-glass notification toasts that drop in at the top centre under the bar, with actions and dismissal, plus a toast for each new shell error from mesh.diagnostics.",
+  "description": "Notification banners with app groups, private previews, actions, dismissal and diagnostics. The stack opens from its placed edge.",
   "mesh": {
     "apiVersion": "0.1",
+    "minRuntime": 5,
     "kind": "ui",
     "uses": {
+      "iconRequirements": {
+        "required": [
+          "window-close"
+        ]
+      },
       "interfaces": {
         "mesh.notifications": ">=1.0"
       },

@@ -11,7 +11,7 @@
 
             <button class="dl-compass" ref="glassLauncher" aria-haspopup="true" title={t("ruler.apps")} aria-label={t("ruler.apps")}>
                 <shape class="dl-compass-mark" type="path" path-fill="none" view-box="0 0 40 40" d="M 20 3 L 9 37 M 20 3 L 31 37 M 20 3 m -3 0 a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0 M 12 27 Q 20 31 28 27" />
-                <Launcher side="right" />
+                <Launcher />
             </button>
             <text class="dl-caption">{t("ruler.apps_short")}</text>
 
@@ -24,7 +24,7 @@
             <button class="dl-reading dl-key" ref="volumeButton" onclick={onMute} onscroll={onVolumeScroll} aria-haspopup="true" title={speaker.hint} aria-label={speaker.hint}>
                 <icon class="dl-glyph" name={speaker.glyph} size="18" />
                 <text class="dl-value">{speaker.label}</text>
-                <AudioPopover side="right" blur_background="var(--board-paper-hi)" />
+                <AudioPopover blur_background="var(--board-paper-hi)" />
             </button>
             <column class="dl-reading" title={battery.hint} aria-label={battery.hint}>
                 <icon class="dl-glyph" class:dl-alert={battery.low} name={battery.glyph} size="18" />
@@ -39,7 +39,7 @@
                 <text class="dl-value">{t("ruler.settings")}</text>
             </button>
             <box class="dl-switcher">
-                <ProfileSwitcher side="right" trigger_color="var(--board-ink)" trigger_hover="var(--board-acrylic-shade)" />
+                <ProfileSwitcher trigger_color="var(--board-ink)" trigger_hover="var(--board-acrylic-shade)" />
             </box>
         </column>
 

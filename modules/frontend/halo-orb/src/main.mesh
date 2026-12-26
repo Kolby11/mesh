@@ -9,15 +9,15 @@
                 <icon class="orb-glyph" name="view-grid" size="24" />
             </button>
             <row class="quick">
-                <VolumeControl side="top" surface="var(--color-surface-container)" ink="var(--color-on-surface)" />
-                <BrightnessControl side="top" surface="var(--color-surface-container)" ink="var(--color-on-surface)" />
+                <VolumeControl surface="var(--color-surface-container)" ink="var(--color-on-surface)" />
+                <BrightnessControl surface="var(--color-surface-container)" ink="var(--color-on-surface)" />
                 <DndControl ink="var(--color-on-surface)" />
             </row>
             <button class="tool" onclick={onSettings} title={t("orb.settings")} aria-label={t("orb.settings")}>
                 <icon class="tool-glyph" name="settings" size="20" />
             </button>
             <box class="switcher-slot">
-                <ProfileSwitcher side="top" trigger_color="var(--color-on-surface)" />
+                <ProfileSwitcher trigger_color="var(--color-on-surface)" />
             </box>
         </row>
     </row>

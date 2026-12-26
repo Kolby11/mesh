@@ -14,7 +14,7 @@ use super::exec_stream::{
 };
 use super::host_sources;
 use super::logging::log_message;
-use super::{BackendScriptError, MIN_POLL_INTERVAL_MS};
+use super::{BackendScriptError, IdleInhibition, MIN_POLL_INTERVAL_MS};
 use crate::context::tasks::{Driven, drive};
 use crate::operation::{release_side_effect, reserve_side_effect};
 use crate::policy::RuntimePolicy;
@@ -82,6 +82,7 @@ pub struct BackendScriptContext {
     streams: Arc<StreamState>,
     policy: RuntimePolicy,
     host_side_effects_enabled: Arc<AtomicBool>,
+    idle_inhibition: Option<Arc<IdleInhibition>>,
     has_consumers: Arc<AtomicBool>,
     #[cfg(test)]
     host_setup_failure: Option<String>,
@@ -412,6 +413,7 @@ impl BackendScriptContext {
             streams: StreamState::new_with_budget(policy.budget()),
             policy,
             host_side_effects_enabled: Arc::new(AtomicBool::new(false)),
+            idle_inhibition: None,
             has_consumers: Arc::new(AtomicBool::new(true)),
             #[cfg(test)]
             host_setup_failure: None,
@@ -429,6 +431,14 @@ impl BackendScriptContext {
             suspended_publications: HashMap::new(),
             blobs: Arc::new(BlobOwner::new()),
             frames: Arc::default(),
+        }
+    }
+
+    /// Install a compositor-backed request before loading a provider.
+    /// A provider without the grant never receives the request.
+    pub fn set_idle_inhibition(&mut self, request: Arc<IdleInhibition>) {
+        if self.capabilities.contains("wayland.inhibit_idle") {
+            self.idle_inhibition = Some(request);
         }
     }
 
@@ -677,6 +687,7 @@ impl BackendScriptContext {
             return Ok(());
         }
         self.stop_attempted = true;
+        self.idle_inhibition = None;
         self.task_io.close();
         self.clear_tasks();
         self.session
@@ -729,6 +740,7 @@ impl BackendScriptContext {
             return Ok(());
         }
         self.stop_attempted = true;
+        self.idle_inhibition = None;
         self.clear_tasks();
         let result = self.stop_coroutine().await;
         self.task_io.close();
@@ -2409,6 +2421,29 @@ impl BackendScriptContext {
                     Ok(handle) => Ok(LuaValue::Table(stream_handle_table(lua, &handle)?)),
                     Err(error) => Err(mlua::Error::external(error)),
                 }
+            })?,
+        )?;
+        let request = self.idle_inhibition.as_ref().map(Arc::downgrade);
+        let available = request.clone();
+        mesh.set(
+            "wayland_can_inhibit_idle",
+            self.lua_ref()?.create_function(move |_, ()| {
+                Ok(available.as_ref().is_some_and(|request| request.strong_count() > 0))
+            })?,
+        )?;
+        let started = Arc::clone(&self.host_side_effects_enabled);
+        mesh.set(
+            "wayland_inhibit_idle",
+            self.lua_ref()?.create_function(move |_, value: LuaValue| {
+                require_started(&started)?;
+                let LuaValue::Boolean(enabled) = value else {
+                    return Err(mlua::Error::external("wayland_inhibit_idle expects a boolean"));
+                };
+                let Some(request) = request.as_ref().and_then(std::sync::Weak::upgrade) else {
+                    return Ok(false);
+                };
+                request.set(enabled);
+                Ok(true)
             })?,
         )?;
         let granted = self.capabilities.contains("wayland.observe");

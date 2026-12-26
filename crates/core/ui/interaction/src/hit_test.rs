@@ -451,6 +451,7 @@ pub fn find_focus_node_with_bounds_by_key<'a>(
     find_focus_node_with_bounds_by_key_affine(
         node,
         key,
+        NodeEligibility::ROOT,
         root_transform(0.0, 0.0),
         &AffineClipStack::default(),
     )
@@ -459,16 +460,21 @@ pub fn find_focus_node_with_bounds_by_key<'a>(
 fn find_focus_node_with_bounds_by_key_affine<'a>(
     node: &'a WidgetNode,
     key: &str,
+    parent: NodeEligibility,
     parent_transform: AffineTransform,
     clips: &AffineClipStack,
 ) -> Option<(&'a WidgetNode, ContentBounds)> {
-    let promoted_wrapper = node.is_promoted_popover();
-    if !promoted_wrapper && !node_admits(node, InteractionTarget::Focus) {
+    let policy = parent.target_child(node);
+    if !policy.is_visible() || policy.is_disabled() || policy.is_inert() {
         return None;
     }
+    let promoted = node.is_promoted_popover() || node.is_promoted_window();
+    let boundary = promoted || (node.is_popover() && node.is_popover_open());
+    let empty = boundary.then(AffineClipStack::default);
+    let clips = empty.as_ref().unwrap_or(clips);
     let world = node_world_transform(parent_transform, node);
     if node.mesh_key().is_some_and(|value| value == key) {
-        return (promoted_wrapper || node_allows(node, InteractionTarget::Focus)).then(|| {
+        return policy.allows(InteractionTarget::Focus).then(|| {
             let bounds = clipped_node_bounds(node, world, clips)
                 .unwrap_or_else(|| node_rect_with_transform(node, world));
             (node, bounds)
@@ -477,13 +483,13 @@ fn find_focus_node_with_bounds_by_key_affine<'a>(
     let child_world = child_world_transform(world, node);
     // A promoted popup owns a separate surface. The source bar's clip and
     // collapsed wrapper must not hide keyboard targets on that surface.
-    let child_clips = if promoted_wrapper {
-        AffineClipStack::default()
+    let child_clips = if promoted {
+        clips.clone()
     } else {
         push_node_clip(clips, node, world)
     };
     node.children.iter().find_map(|child| {
-        find_focus_node_with_bounds_by_key_affine(child, key, child_world, &child_clips)
+        find_focus_node_with_bounds_by_key_affine(child, key, policy, child_world, &child_clips)
     })
 }
 

@@ -1,6 +1,6 @@
 <props>
 {
-    side = { type = "enum", options = { "top", "bottom", "left", "right" }, default = "bottom" },
+    side = { type = "enum", options = { "auto", "top", "bottom", "left", "right" }, default = "auto" },
     track_width = { type = "size", default = "32px", label = t("var.track_width") },
     track_height = { type = "size", default = "100px", label = t("var.track_height") },
     anim_ms = { type = "duration", default = 120, min = 0, max = 600, label = t("var.anim_ms") },
@@ -17,8 +17,8 @@
         class:audio-popover-shell-off={not available}
         class:audio-popover-shell-wide={mixer_open}
         anchor-ref="volumeButton"
-        anchor={props.side}
-        gravity={props.side}
+        anchor={open_side}
+        gravity={open_side}
         open-on="hover"
         aria-label={t("audio.controls")}
     >
@@ -49,6 +49,9 @@
 </template>
 
 <script lang="luau">
+local placement = require("@mesh/overlay-kit/placement")
+open_side = computed(function() return placement.side(surface.edge, props.side) end)
+
 local audio = require("@mesh/audio/model")
 local VolumeMixer = require("@mesh/volume-mixer")
 

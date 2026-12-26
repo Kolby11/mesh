@@ -1,5 +1,5 @@
 <template>
-    <popover class="pp-shell" open={open} anchor-ref="phosphorVolume" anchor="right" gravity="right" offset-x={14} open-on="click" grab="click" aria-label={t("volume.title")}>
+    <popover class="pp-shell" open={open} anchor-ref="phosphorVolume" anchor={popup_placement.anchor} gravity={popup_placement.gravity} offset-x={popup_placement.x} offset-y={popup_placement.y} open-on="click" grab="click" aria-label={t("volume.title")}>
         <column class="pp-panel pp-volume">
             <row class="pp-head">
                 <box class="pp-head-led" />
@@ -21,6 +21,11 @@
 </template>
 
 <script lang="luau">
+local placement = require("@mesh/overlay-kit/placement")
+popup_placement = computed(function()
+    return placement.popup(surface.edge, 14, nil, "right")
+end)
+
 local audio = require("@mesh/audio/model")
 local VolumeMixer = require("@mesh/volume-mixer")
 

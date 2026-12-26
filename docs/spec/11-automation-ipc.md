@@ -271,6 +271,12 @@ surface.show / hide / toggle { surface }
 
 take an instance id, module id or alias, as the CLI does.
 
+The line IPC commands `shell:keys_help`, `shell:keys_hints` and
+`shell:keys_hints_toggle` toggle shortcut help, show hints and toggle hints
+respectively. `shell:keys_hints:<mode>[:<surface>]` accepts `show`, `hide`
+or `toggle`. See [keyboard focus and targeting](10-keyboard.md#5-global-hotkeys).
+These commands control presentation only. They cannot invoke a keybind action.
+
 **Target:** the further typed wrappers over the shell's surface requests:
 
 ```
@@ -361,7 +367,7 @@ not accept is refused. A module's setting is validated against its declaration
 ([08 §1](08-settings.md)); a provider's setting cannot be unset. Of the `shell`
 namespace, `theme.active`, `theme.mode`, `i18n.locale`, `i18n.hour_cycle`,
 `icons.default_pack`, `fonts.ui_family`, `fonts.base_size`, `fonts.shell_scale`,
-`layout.dock_side`, `outputs.mode`, `outputs.primary` and
+`layout.dock_side`, `layout.banner_position`, `outputs.mode`, `outputs.primary` and
 `render.backdrop.image` can be written: the ones with a validated writer. Secret
 settings, objects and lists that hold one, and those of a module with a protected surface cannot be written.
 

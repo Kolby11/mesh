@@ -144,6 +144,118 @@ fn is_open(component: &FrontendSurfaceComponent) -> bool {
     component.child_surface_requests().len() == 1
 }
 
+const RESIZABLE: &str = r#"
+<template>
+    <popover class="shell" anchor-ref="trigger" open-on="click" open={open}
+        gravity="top" anchor="top" aria-label="Panel">
+        <column class="panel" class:short={short}>
+            <button class="inner" aria-label="Resize" onclick={flip} />
+        </column>
+    </popover>
+</template>
+<script lang="luau">
+open = false
+short = false
+click_width = 0
+function flip(event)
+    click_width = event.current.bounds.width
+    short = not short
+end
+</script>
+<style>
+.shell { width: fit; height: fit; transition: height 300ms linear; }
+.panel { width: 80px; height: 120px; }
+.short { height: 60px; }
+.inner { width: 40px; height: 20px; }
+</style>
+"#;
+
+fn keyboard_open(component: &mut FrontendSurfaceComponent) {
+    component.focused_key = Some(class_key(component, "trigger"));
+    input(
+        component,
+        ComponentInput::KeyPressed {
+            key: "Enter".into(),
+            modifiers: KeyModifiers::default(),
+        },
+    );
+    repaint(component);
+    assert!(is_open(component));
+}
+
+fn click_inner(component: &mut FrontendSurfaceComponent) {
+    let key = class_key(component, "inner");
+    component
+        .apply_keyed_element_action(&key, "click", serde_json::json!([]))
+        .expect("popup button")
+        .unwrap();
+    repaint(component);
+}
+
+#[test]
+fn upward_popup_height_stays_pinned_during_shrink_and_retarget() {
+    let clock = mesh_core_scripting::clock::ManualClock::hold();
+    let mut component = host(RESIZABLE);
+    keyboard_open(&mut component);
+    clock.advance(Duration::from_secs(1));
+    repaint(&mut component);
+    let pinned_height = |component: &FrontendSurfaceComponent, expected: f32| {
+        let popup = first_node_by_class(tree(component), "shell").unwrap();
+        let layout = popup.layout;
+        let painted = popup.paint_layout();
+        assert_eq!(layout.height, expected);
+        assert!(
+            (painted.y + painted.height - layout.y - layout.height).abs() < 1.0,
+            "popup bottom must stay at the trigger: {painted:?}, {layout:?}"
+        );
+        painted.height
+    };
+    assert_eq!(pinned_height(&component, 120.0), 120.0);
+    click_inner(&mut component);
+    assert!(pinned_height(&component, 60.0) > 60.0);
+    clock.advance(Duration::from_millis(80));
+    repaint(&mut component);
+    let mid = pinned_height(&component, 60.0);
+    assert!(mid > 60.0 && mid < 120.0);
+    click_inner(&mut component);
+    assert!((pinned_height(&component, 120.0) - mid).abs() < 1.0);
+    clock.advance(Duration::from_secs(1));
+    repaint(&mut component);
+    assert_eq!(pinned_height(&component, 120.0), 120.0);
+}
+
+#[test]
+fn clipped_zero_size_owner_allows_popup_focus_and_script_click() {
+    let mut component = component_with_embedded_popover(
+        r#"
+<template>
+    <row class="bar">
+        <button class="trigger" ref="trigger" aria-label="Trigger" />
+        <box class="slot"><EdgePopover /></box>
+    </row>
+</template>
+<script lang="luau">
+local EdgePopover = require("@mesh/test-popover")
+</script>
+<style>
+.bar { width: 200px; height: 30px; }
+.trigger { width: 24px; height: 24px; }
+.slot { width: 0px; height: 0px; overflow: hidden; }
+</style>
+"#,
+        RESIZABLE,
+    );
+    keyboard_open(&mut component);
+    let inner = class_key(&component, "inner");
+    assert_eq!(component.focused_key.as_ref(), Some(&inner));
+    click_inner(&mut component);
+    assert_eq!(script_value(&component, "short"), Some(serde_json::json!(true)));
+    assert_eq!(
+        script_value(&component, "click_width").and_then(|width| width.as_f64()),
+        Some(40.0)
+    );
+}
+
 fn last_reason(component: &FrontendSurfaceComponent) -> String {
     script_value(component, "last_reason")
         .and_then(|value| value.as_str().map(str::to_owned))

@@ -360,6 +360,8 @@ pub(super) struct State {
     pub(super) presentation: Option<WpPresentation>,
     pub(super) presentation_clock: Option<u32>,
     pub(super) idle_notifier: Option<ExtIdleNotifierV1>,
+    pub(super) idle_inhibit_manager: Option<ZwpIdleInhibitManagerV1>,
+    pub(super) idle_inhibition_enabled: bool,
     /// One notification per seat, with whether that seat is idle.
     pub(super) idle_notifications: HashMap<SeatId, (ExtIdleNotificationV1, bool)>,
     /// The last value handed to the shell by `take_session_idle_change`.
@@ -985,6 +987,7 @@ impl State {
     pub(super) fn insert_surface(&mut self, surface_id: String, entry: SurfaceEntry) {
         let wl_id = entry.wl_surface().id();
         if let Some(previous) = self.surfaces.insert(surface_id.clone(), entry) {
+            previous.destroy_auxiliary_protocol_objects();
             self.surface_ids_by_wl_id
                 .remove(&previous.wl_surface().id());
         }
@@ -1212,6 +1215,8 @@ impl State {
             return;
         }
         self.connection_lost = Some(reason.clone());
+        self.idle_inhibit_manager = None;
+        self.idle_inhibition_enabled = false;
 
         let seat_ids = self.input_seat_order.clone();
         self.activation_seat = None;

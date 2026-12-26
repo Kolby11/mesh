@@ -11,6 +11,7 @@ state = {
     powered = false,
     scanning = false,
     adapter_name = "",
+    can_rename_device = false,
     adapter_address = "",
     discoverable = false,
     pairable = false,
@@ -54,7 +55,7 @@ local function describe(device)
     return {
         id = device.id,
         address = device.id,
-        name = device.name ~= "" and device.name or device.id,
+        name = text:match("\n%s*Alias: ([^\n]+)") or (device.name ~= "" and device.name or device.id),
         kind = icon,
         icon = icon,
         paired = text:match("Paired: (%a+)") == "yes",
@@ -71,7 +72,7 @@ end
 local function unavailable()
     return {
         available = false, powered = false, scanning = scan_stream ~= nil,
-        adapter_name = "", adapter_address = "", discoverable = false, pairable = false,
+        adapter_name = "", adapter_address = "", discoverable = false, pairable = false, can_rename_device = false,
         paired_devices = {}, nearby_devices = {},
     }
 end
@@ -125,6 +126,16 @@ local function device_entry(path, device)
     }
 end
 
+local function alias_args(path, name)
+    return { "--system", "--", "set-property", "org.bluez", path, DEVICE, "Alias", "s", name }
+end
+
+local function can_rename_device()
+    return mesh.service.has_capability("dbus.read:system:org.bluez:" .. ADAPTER)
+        and mesh.service.has_capability("dbus.read:system:org.bluez:" .. DEVICE)
+        and mesh.service.can_exec("busctl", alias_args("/org/bluez/hci0/dev_00_00_00_00_00_00", "probe"))
+end
+
 local function read_bus()
     local adapters, problem = children("/org/bluez", "hci")
     if not adapters then
@@ -149,6 +160,7 @@ local function read_bus()
     end
     return {
         available = true,
+        can_rename_device = can_rename_device(),
         powered = adapter.Powered == true,
         scanning = scan_stream ~= nil,
         adapter_name = adapter.Alias or adapter.Name or "",
@@ -196,6 +208,7 @@ local function refresh()
     end
     state = {
         available = true,
+        can_rename_device = can_rename_device(),
         powered = powered,
         scanning = scan_stream ~= nil,
         adapter_name = text:match("Alias: ([^\n]*)") or text:match("Name: ([^\n]*)") or "",
@@ -325,6 +338,45 @@ end
 
 function on_command_set_pairable(self)
     return run({ "pairable", mesh.service.payload().enabled == true and "on" or "off" })
+end
+
+local function paired_name(id)
+    for _, device in ipairs(state.paired_devices) do
+        if device.id == id then return device.name end
+    end
+    return nil
+end
+
+-- bluetoothctl set-alias acts on its default device. Resolve the adapter
+-- again in case hci indices changed, and verify both ends before writing.
+local function paired_path(id)
+    if not valid_id(id) or not valid_id(state.adapter_address) or not paired_name(id) then return nil end
+    for _, path in ipairs(children("/org/bluez", "hci") or {}) do
+        local adapter = path:match("^/org/bluez/hci%d+$") and properties(path, ADAPTER)
+        if adapter and adapter.Address == state.adapter_address and adapter.Powered then
+            local device_path = path .. "/dev_" .. id:upper():gsub(":", "_")
+            local device = properties(device_path, DEVICE)
+            if device and device.Address == id and device.Adapter == path and device.Paired then
+                return device_path
+            end
+        end
+    end
+    return nil
+end
+
+function on_command_set_device_name(self)
+    local payload = mesh.service.payload()
+    local name = payload.name
+    if type(name) ~= "string" or #name > 248 or name:find("%c") then return { ok = false, error = "invalid_name" } end
+    name = name:match("^%s*(.-)%s*$")
+    if name == "" or (utf8.len(name) or 65) > 64 then return { ok = false, error = "invalid_name" } end
+    if not state.can_rename_device then return { ok = false, error = "not_permitted" } end
+    local path = paired_path(payload.id)
+    if not path then return { ok = false, error = "device_unavailable" } end
+    local result = mesh.exec("busctl", alias_args(path, name))
+    refresh()
+    if not result.success or paired_name(payload.id) ~= name then return { ok = false, error = "rename_failed" } end
+    return { ok = true }
 end
 
 function on_command_set_adapter_name(self)

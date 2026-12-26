@@ -6,7 +6,7 @@
                 {#for slot in face_slots key={slot.key}}
                     <box class={slot.class} inert={expanded or slot.class == "face face-out"}>
                         {#if slot.face == "event"}
-                            <EventFace kind={event_kind} icon={event_icon} title={event_title} detail={event_detail} value={event_value} />
+                            <EventFace kind={event_kind} icon={event_icon} title={event_copy.title} detail={event_copy.detail} value={event_value} />
                         {:else if slot.face == "media"}
                             <MediaFace onopen={openPanel} />
                         {:else if slot.face == "notifications"}
@@ -180,6 +180,20 @@ event_icon = ""
 event_title = ""
 event_detail = ""
 event_value = -1
+event_notification = nil
+event_copy = computed(function()
+    if not event_notification then return { title = event_title, detail = event_detail } end
+    -- Keep only the id during the event so privacy changes also cover its fade.
+    for _, item in notifications.list({ popup_only = true }) do
+        if item.id == event_notification then
+            return {
+                title = item.summary ~= "" and item.summary or notifications.app_label(item, t("notifications.app")),
+                detail = item.redacted and t("notifications.hidden") or (item.body ~= "" and item.body or item.app_name),
+            }
+        end
+    end
+    return { title = t("notifications.app"), detail = "" }
+end)
 -- Shown in the header of an open panel, where live activities have no face.
 notice = ""
 
@@ -294,8 +308,9 @@ end
 
 -- A live activity: the compact face gives way to an icon, a title, a detail
 -- line and an optional level for `ms`, then the selected face returns.
-function showEvent(kind, icon, title, detail, value, ms)
+function showEvent(kind, icon, title, detail, value, ms, notification_id)
     if expanded then return end
+    event_notification = notification_id
     event_icon, event_title, event_detail = icon, title, detail
     event_value = value or -1
     if event_kind ~= kind then
@@ -791,14 +806,7 @@ end)
 notifications.on_popup_shown(function(popup)
     local status = notifications.status()
     if not status.available or status.dnd then return end
-    for _, item in notifications.list() do
-        if item.id == popup.id then
-            local detail = item.body ~= "" and item.body or item.app_name
-            showEvent("notification", "notifications", item.summary ~= "" and item.summary or item.app_name,
-                detail, -1, NOTIFICATION_EVENT_MS)
-            return
-        end
-    end
+    showEvent("notification", "notifications", "", "", -1, NOTIFICATION_EVENT_MS, popup.id)
 end)
 
 if ok_recorder then

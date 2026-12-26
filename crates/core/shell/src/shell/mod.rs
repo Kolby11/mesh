@@ -97,6 +97,7 @@ mod diagnostics_service;
 mod discovery;
 mod file_watch;
 pub mod harness;
+mod idle_inhibit;
 mod ipc;
 mod module_config;
 mod module_health;
@@ -266,16 +267,15 @@ impl ShellCompositionMode {
     }
 }
 
-/// The seat/serial of the primary press that may authorize a click-opened
-/// popup's grab. Popups are created a frame after the click that opens them,
-/// so the credential belongs to the gesture rather than one dispatch: it is
-/// valid while the button is held and for [`POPUP_GRAB_CLICK_WINDOW`] after
-/// release, and the next press replaces it.
+/// A popup may map a frame after its initiating press. Pointer credentials
+/// live until shortly after release. Key credentials expire from the press,
+/// so holding a key or receiving repeats cannot renew a grab.
 #[derive(Debug, Clone)]
 struct PendingPopupGrab {
     surface_id: String,
-    identity: mesh_core_presentation::PointerButtonIdentity,
-    released_at: Option<std::time::Instant>,
+    identity: mesh_core_presentation::InputPressIdentity,
+    held_button: Option<u32>,
+    timestamp: std::time::Instant,
 }
 
 const POPUP_GRAB_CLICK_WINDOW: std::time::Duration = std::time::Duration::from_millis(500);
@@ -817,6 +817,7 @@ pub struct Shell {
     debug_snapshot_cache: Option<runtime::DebugSnapshotCache>,
     debug_overlay: DebugOverlay,
     active_key_modifiers: KeyModifiers,
+    sticky_keys: runtime::StickyKeys,
     keyboard_focus_surface: Option<SurfaceId>,
     /// Accessibility publication; `None` when the presentation backend has
     /// no platform to publish to.
@@ -857,6 +858,7 @@ pub struct Shell {
     transfer_owned_keyboard_modes: HashMap<SurfaceId, mesh_core_wayland::KeyboardMode>,
     service_handlers: HashMap<String, mpsc::Sender<ServiceCommandMsg>>,
     backend_runtimes: HashMap<String, BackendRuntimeSlot>,
+    idle_inhibitors: idle_inhibit::IdleInhibitors,
     backend_ingress: backend::ingress::BackendIngress,
     pending_backend_runtimes: HashMap<String, PendingBackendRuntime>,
     pending_resource_preparation: Option<profile::PendingResourcePreparation>,

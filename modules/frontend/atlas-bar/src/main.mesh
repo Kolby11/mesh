@@ -68,7 +68,7 @@
                     <button ref="outputMute" onclick={mute} disabled={not volume.available} aria-pressed={volume.muted} title={t(volume.muted and "unmute" or "mute")} aria-label={t(volume.muted and "unmute" or "mute")}><icon class="output-glyph" name={volume.icon} size="16" /><text class="extra" aria-hidden="true">{volume.text}</text></button>
                 {/if}
                 <button ref="profileButton" aria-haspopup="true" aria-label={t("switch")} title={t("switch")}><icon name="view-dual" size="15" /></button>
-                <ProfileMenu side={full and "bottom-end" or "bottom"} />
+                <ProfileMenu side={full and "auto-end" or "auto"} />
                 <button onclick={settings} title={t("settings")} aria-label={t("settings")}><icon name="settings" size="16" /></button>
             </row>
             {#if props.variant == "drift"}

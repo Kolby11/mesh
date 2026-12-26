@@ -162,6 +162,17 @@ impl LayoutAnimator {
         }
     }
 
+    /// Express an in-flight rect in a new surface coordinate system while
+    /// preserving its progress and size.
+    pub fn translate(&mut self, id: NodeId, (dx, dy): (f32, f32)) {
+        if let Some(track) = self.tracks.get_mut(&id) {
+            for rect in [&mut track.from, &mut track.to] {
+                rect.x += dx;
+                rect.y += dy;
+            }
+        }
+    }
+
     /// Centre an animation's start and end on `centre`, keeping their sizes
     /// and its timing: a node whose final position follows the pointer keeps
     /// resizing in place and stops gliding, so it never lags behind it.

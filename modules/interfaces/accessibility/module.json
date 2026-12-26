@@ -1,0 +1,48 @@
+{
+  "name": "@mesh/accessibility-interface",
+  "version": "1.0.0",
+  "description": "Desktop accessibility support for assistive tools.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "interface",
+    "interface": {
+      "name": "mesh.accessibility",
+      "version": "1.0",
+      "domain": "accessibility",
+      "relationship": "base",
+      "contract": {
+        "state": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether the session accessibility service is reachable"
+          },
+          "enabled": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether applications are asked to publish their accessibility trees"
+          },
+          "screen_reader_requested": {
+            "type": "boolean",
+            "default": false,
+            "description": "The desktop requests a screen reader. A reader may still need to be installed or started."
+          }
+        },
+        "methods": {
+          "set_enabled": "(enabled: boolean) -> Result"
+        },
+        "events": {},
+        "capabilities": {
+          "required": ["service.accessibility.read"],
+          "optional": ["service.accessibility.control"],
+          "methods": {
+            "set_enabled": ["service.accessibility.control"]
+          },
+          "permissions": {
+            "service.accessibility.read": "elevated",
+            "service.accessibility.control": "elevated"
+          }
+        }
+      }
+    }
+  }
+}

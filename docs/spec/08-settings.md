@@ -227,10 +227,12 @@ manifest error, because a composition states its design with its anchors.
 | Key | Values | Default | Rule |
 | --- | --- | --- | --- |
 | `dock_side` | `left`, `right`, `layout` | `layout` | The side for the root tagged `dock` ([01 §5.2](01-module-system.md#52-composition-modules)) |
+| `banner_position` | `layout`, `top-left`, `top-right`, `bottom-left`, `bottom-right` | `layout` | Corner for unpinned `notifications` layer roots |
 
 **`dock_side`.** When the active composition's `dock` root is designed on a
 side edge other than the preferred one, every left or right anchor among that
-composition's roots is mirrored, so a notification column designed opposite the
+composition's roots is mirrored, including the horizontal part of a corner,
+so a notification column designed opposite the
 dock stays opposite. Top and bottom anchors are untouched, as are compositions
 with no `dock` root and docks on the top or bottom edge. Docks designed on both
 sides leave the layout alone and raise the settings diagnostic for
@@ -240,7 +242,12 @@ anchor in the shared settings where the composition left the root on its
 module's default. A hand-built profile (no `from`) is never mirrored; all of its
 placements are the user's.
 
-The preference is applied while the effective settings are resolved, so a
+**`banner_position`.** After any mirroring, this preference places floating
+`notifications` roots at the chosen corner. It keeps the same pinning rules as
+`dock_side`. Choosing `layout` leaves the resolved anchor alone. Notifications
+embedded in another component, such as a taskbar balloon, follow their trigger.
+
+Each preference is applied while the effective settings are resolved, so a
 change to either layer re-places the affected surfaces live through the same
 path as any placement edit: surfaces whose anchor did not change are not
 remapped, and exclusive zones follow because they derive from the surface edge.
@@ -258,13 +265,35 @@ a `null` value removes that layer's entry. The `mesh.settings` state publishes
 `source` names the layer that supplied the value (`layout`, `global` or
 `profile`) and `global`/`profile` hold what each user layer stores. Each
 `mesh.composition` root carries its `role`, placed `anchor` and
-`designed_anchor`.
+`designed_anchor`. Settings uses active roots with role `wallpaper` to
+tell whether the current desktop shows the selected wallpaper. Its desktop
+preset grid and list draw the placed edges of active `dock` and `panel` roots
+from `mesh.packages.profile_details`, including placement overrides and mirrored
+layouts. The thumbnails are schematic. They omit unplaced roots and combine
+repeated marks of the same role on the same edge. The selector's accessible
+description lists those positions in the user's language.
 
 The [composition editor contract](01-module-system.md) groups exposed
 instance props, public part CSS, roots and slot placements in a single
 preview or saved revision. The editor uses the same prop normalization
 and public part parser as the host. A script override retains precedence
 over a saved user preference.
+
+#### Notification delivery and privacy
+
+The `@mesh/freedesktop-notifications` settings namespace owns these live
+options. The `mesh.notifications` 1.5 state exposes them and `max_popups`.
+
+| Key | Default | Effect |
+| --- | --- | --- |
+| `group_by_app` | `false` | Keep each app’s entries together, newest app first. Individual actions, dismissal, counts and chronological provider history are preserved. |
+| `banner_content` | `show` | `show` displays normal banners. `app` keeps the app name and `hide` shows a generic alert. Both private modes remove sender images, action labels, default actions and message text from previews. |
+| `lock_screen_content` | `count` | `hide` removes the notification widget. `count` shows only the count. `show` adds the newest single-line title, capped at 96 characters. Lock widgets never render notification actions or bodies. |
+
+These are presentation preferences. The unlocked inbox and modules with
+`service.notifications.read` still have access to full messages. A settings
+commit refreshes existing previews without replaying `PopupShown`. A malformed
+privacy setting on the provider hides preview details.
 
 ### 1.3 Outputs
 
@@ -335,6 +364,34 @@ document counts, so a profile or composition cannot grant access. The
 `mesh.settings` state leaves the section out, and only the automation authority
 writes it.
 
+### 1.5 Connection and playback settings
+
+**Shipped.** The providers own these changes. The settings store has no
+duplicate copy of a network profile, Bluetooth alias or application route.
+
+- `mesh.network-details` 1.1 exposes `can_configure_ipv4`. `read_ipv4(uuid)`
+  returns a saved Wi-Fi or Ethernet profile with an opaque `revision`.
+  `set_ipv4` takes the same UUID and revision, the address method (`auto` or
+  `manual`), comma-separated IPv4 addresses with prefix lengths, an optional
+  gateway expressed as an empty string when absent, comma-separated DNS
+  addresses, `ignore_auto_dns` and metering (`unknown`, `yes`, `no`).
+  Both calls return `{ ok, profile?, error? }`. The provider checks the saved
+  values for changes before writing, rejects unsupported formats, writes
+  the settings together, and reads them back. Applying the profile to a live
+  link requires a reconnect under the user's control.
+- `mesh.bluetooth` 1.1 exposes `can_rename_device`. `set_device_name(id, name)`
+  sets the local alias for one paired device on the published adapter.
+  The BlueZ provider verifies pairing, adapter identity and the resulting
+  alias. The adapter's own name is independent.
+- `mesh.audio-devices` 1.1 exposes `can_route`, and streams may publish
+  `playback` and their current `output_id`. `set_output(stream_ids, sink_id)`
+  moves playing streams from one application. Sink ID zero asks the session
+  manager to follow the system default. The system default stays unchanged.
+  The provider reports a partial move or unconfirmed route as an error so
+  the UI can leave the available outputs open for recovery.
+
+See [connection and playback permissions](../modules/README.md#connection-and-playback-permissions).
+
 ## 2. Where defaults come from
 
 | Value | Default source | User override location |
@@ -348,7 +405,8 @@ writes it.
 | Layout preferences | the composition's roots (§1.2) | `shell.layout.*`, shared then per profile |
 | Output placement | `split`, primary from the desktop origin (§1.3) | `shell.outputs.*`, shared then per profile; `<module>.surface.output` |
 | Authentication agent | `true` (`shell.auth_agent.enabled`, [01 §5.4](01-module-system.md#authentication-agent)) | the shared document; `mesh.settings.set_auth_agent_enabled` writes it, and the state publishes it as `auth_agent.enabled` |
-| Keybinds | `mesh.contributes.keybinds` triggers | `shell.keyboard.surface_shortcuts` |
+| Keybinds | `mesh.contributes.keybinds` triggers and shell actions | `shell.keyboard.surface_shortcuts` and `shell.keyboard.shell_shortcuts` in the active profile, otherwise shared |
+| Automatic keys and hints | Ordered logical characters, both hint modes, top right | Shared `shell.keyboard.key_priority`, `assigned`, `hint_mode` and `hint_corner` |
 
 ### 2.1 Blur quality (`shell.render.blur`)
 

@@ -4,6 +4,7 @@
   "description": "An early-2000s desktop: a taskbar with a Start button, quick launch, one button per open window and a notification area with balloon notifications, a two-column Start menu, a Turn Off Computer dialog, and a desktop with shortcut icons over a drawn hill. Takes its colours from the Windows XP themes.",
   "mesh": {
     "apiVersion": "0.1",
+    "minRuntime": 5,
     "kind": "ui",
     "entry": "src/main.mesh",
     "uses": {
@@ -14,6 +15,7 @@
         "@mesh/power": ">=0.1.0",
         "@mesh/audio": ">=0.1.0",
         "@mesh/notifications": ">=0.1.0",
+        "@mesh/dnd-widget": ">=0.1.0",
         "@mesh/overlay-kit": ">=0.1.0"
       },
       "optionalInterfaces": {

@@ -36,9 +36,9 @@
 
         <row class="fr-tray" aria-label={t("bar.tray")}>
             <box class="fr-tray-switcher" title={t("bar.shell")}>
-                <Switcher side="top" trigger_color="var(--frost-ink)" trigger_hover="var(--frost-hover)" menu_surface="var(--frost-menu-pane)" menu_outline="var(--frost-menu-pane-edge)" menu_radius="8px" menu_ink="var(--frost-menu-pane-ink)" menu_muted_ink="var(--frost-menu-pane-muted)" menu_row_hover="var(--frost-menu-rule)" menu_row_radius="4px" menu_accent="var(--color-primary)" menu_on_accent="var(--color-on-primary)" />
+                <Switcher trigger_color="var(--frost-ink)" trigger_hover="var(--frost-hover)" menu_surface="var(--frost-menu-pane)" menu_outline="var(--frost-menu-pane-edge)" menu_radius="8px" menu_ink="var(--frost-menu-pane-ink)" menu_muted_ink="var(--frost-menu-pane-muted)" menu_row_hover="var(--frost-menu-rule)" menu_row_radius="4px" menu_accent="var(--color-primary)" menu_on_accent="var(--color-on-primary)" />
             </box>
-            <button class="fr-tray-item" hidden={notice_count == 0} onclick={onClearNotices} title={notice_label} aria-label={notice_label}>
+            <button class="fr-tray-item" ref="frNotices" hidden={notice_count == 0 and not notices_open} aria-haspopup="true" aria-expanded={notices_open} title={notice_label} aria-label={notice_label}>
                 <icon class="fr-tray-glyph" name="notifications" size="18" />
                 <text aria-hidden="true" class="fr-tray-count">{tostring(notice_count)}</text>
             </button>
@@ -60,7 +60,7 @@
             </button>
         </row>
 
-        <popover class="fr-menu-shell" open={menu_open} anchor-ref="frStart" anchor="top-left" gravity="top-right" open-on="click" grab="click" onopenchange={onMenuOpenChange} aria-label={t("menu.label")}>
+        <popover class="fr-menu-shell" open={menu_open} anchor-ref="frStart" anchor={start_placement.anchor} gravity={start_placement.gravity} open-on="click" grab="click" onopenchange={onMenuOpenChange} aria-label={t("menu.label")}>
             <row class="fr-menu">
                 <column class="fr-pane">
                     <column class="fr-pane-body">
@@ -200,7 +200,8 @@
                             <box class="fr-side-sep" aria-hidden="true" />
                             {#for desk in desks key={desk.id}}
                                 <button class="fr-link" role="menuitem" onclick={onMenuDesk(desk.id)} disabled={not desks_ready} aria-label={desk.menu_label}>
-                                    <text class="fr-link-name">{desk.menu_label}</text>
+                                    <text aria-hidden="true" class="fr-link-name" class:fr-link-strong={desk.active}>{desk.label}</text>
+                                    <icon class="fr-link-check" name="object-select" size="16" hidden={not desk.active} aria-hidden="true" />
                                 </button>
                             {/for}
                         </column>
@@ -218,7 +219,10 @@
             </row>
         </popover>
 
-        <popover class="fr-calendar-shell" open={calendar_open} anchor-ref="frClock" anchor="top-right" gravity="top-left" open-on="click" grab="click" onopenchange={onCalendarOpenChange} aria-label={t("calendar.title")}>
+        <popover class="fr-calendar-shell" open={notices_open} anchor-ref="frNotices" anchor={tray_placement.anchor} gravity={tray_placement.gravity} open-on="click" grab="click" onopenchange={onNoticesOpenChange} aria-label={notice_label}>
+            <Inbox active={notices_open} surface="var(--frost-menu-pane)" ink="var(--frost-menu-pane-ink)" muted="var(--frost-menu-pane-muted)" outline="var(--frost-menu-pane-edge)" card="var(--frost-menu-rule)" accent="var(--frost-menu-select-ink)" radius="8px" card_radius="4px" />
+        </popover>
+        <popover class="fr-calendar-shell" open={calendar_open} anchor-ref="frClock" anchor={tray_placement.anchor} gravity={tray_placement.gravity} open-on="click" grab="click" onopenchange={onCalendarOpenChange} aria-label={t("calendar.title")}>
             <Calendar now={now} />
         </popover>
     </row>
@@ -227,6 +231,8 @@
 <script lang="luau">
 local Switcher = require("@mesh/profile-switcher")
 local Calendar = require("./calendar.mesh")
+local Inbox = require("@mesh/dnd-widget/inbox")
+local placement = require("@mesh/overlay-kit/placement")
 
 local apps = require("mesh.apps")
 local workspaces = require("@mesh/workspaces/model")
@@ -244,6 +250,9 @@ local RESULTS = 9
 local MENU_ROWS = 9
 
 menu_open = false
+notices_open = false
+start_placement = computed(function() return placement.popup(surface.edge, 0, "start", "top") end)
+tray_placement = computed(function() return placement.popup(surface.edge, 0, "end", "top") end)
 calendar_open = false
 all_open = false
 power_open = false
@@ -392,7 +401,7 @@ notice_count = computed(function()
 end)
 
 notice_label = computed(function()
-    return t("bar.clear_notices", { count = tostring(notice_count) })
+    return t("bar.notices", { count = tostring(notice_count) })
 end)
 
 net = computed(function()
@@ -572,8 +581,8 @@ function onVolumeScroll(event)
     if dy > 0 then audio.raise() elseif dy < 0 then audio.lower() end
 end
 
-function onClearNotices()
-    notifications.clear()
+function onNoticesOpenChange(event)
+    notices_open = event ~= nil and event.open == true
 end
 </script>
 
@@ -990,9 +999,9 @@ end
 
     .fr-power-glyph { width: 16px; height: 16px; color: var(--frost-ink); }
 
-    .fr-bar.meadow { background: linear-gradient(to bottom,#8bcfff,#3686e3 42%,#1755bc 51%,#247bef); border-top-color: #b6e8ff; }
-    .meadow .fr-orb { background: radial-gradient(circle at 50% 25%,#ebffbb,#7ac328 48%,#226b18); }
-    .fr-bar.aurora { background: linear-gradient(to bottom,#59616bc9,#373d41ee 48%,#111519ee 51%,#232930ec); border-top-color: #a6c1ca; }
-    .aurora .fr-orb { background: radial-gradient(circle at 50% 22%,#b4efff,#208ac6 40%,#11376e 64%,#67dcff); }
+    .fr-bar.meadow { background: var(--frost-meadow-bar); border-top-color: var(--frost-meadow-border); }
+    .meadow .fr-orb { background: var(--frost-meadow-orb); }
+    .fr-bar.aurora { background: var(--frost-aurora-bar); border-top-color: var(--frost-aurora-border); }
+    .aurora .fr-orb { background: var(--frost-aurora-orb); }
     .aurora .fr-task { border-radius: 4px; }
 </style>

@@ -5,8 +5,12 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
+    "minRuntime": 5,
     "uses": {
-      "modules": { "@mesh/presets": ">=0.1.0" },
+      "modules": {
+        "@mesh/overlay-kit": ">=0.1.0",
+        "@mesh/presets": ">=0.1.0"
+      },
       "interfaces": {
         "mesh.packages": ">=1.0"
       },

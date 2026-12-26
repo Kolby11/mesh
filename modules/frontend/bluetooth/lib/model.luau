@@ -39,6 +39,7 @@ end
 --   icon             semantic icon name
 --   connected        how many paired devices are connected
 --   device           name of the first connected device; "" when none is
+--   can_rename_device  whether a paired device can be given a local alias
 --   adapter_name     adapter alias; "" when unavailable
 --   adapter_address  adapter hardware address; "" when unavailable
 --   discoverable     whether other devices can find this adapter
@@ -53,6 +54,7 @@ function model.status()
             icon = "bluetooth",
             connected = 0,
             device = "",
+            can_rename_device = false,
             adapter_name = "",
             adapter_address = "",
             discoverable = false,
@@ -79,6 +81,7 @@ function model.status()
         icon = "bluetooth",
         connected = connected,
         device = device,
+        can_rename_device = bluetooth.can_rename_device == true,
         adapter_name = string_or_empty(bluetooth.adapter_name),
         adapter_address = string_or_empty(bluetooth.adapter_address),
         discoverable = bluetooth.discoverable == true,
@@ -222,6 +225,13 @@ function model.set_trusted(id, enabled)
         return false
     end
     bluetooth.set_trusted(id, enabled == true)
+    return true
+end
+
+function model.set_device_name(id, name)
+    if not ready() or not bluetooth.can_rename_device or type(id) ~= "string" or id == "" then return false end
+    if type(name) ~= "string" or not name:find("%S") or name:find("%c") or (utf8.len(name) or 65) > 64 then return false end
+    bluetooth.set_device_name(id, name)
     return true
 end
 

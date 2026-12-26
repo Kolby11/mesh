@@ -3,14 +3,12 @@
 -- The timers only run while "managed" is on. A user who already runs their
 -- own hypridle must turn one of the two off, or both react to idleness.
 --
--- Caffeine holds a systemd idle inhibitor, which hypridle (MESH's or the
--- user's own) honours by pausing every listener. It lasts for the session:
--- a forgotten caffeine must not keep the machine unlocked after a restart.
--- systemd-inhibit dies with the shell, releasing the lock.
+-- Native inhibition bypasses hypridle's systemd inhibitor counter. Never
+-- persist the request or start a second inhibitor when the screen locks.
 
 state = {
     available = true,
-    inhibit_available = true,
+    inhibit_available = false,
     managed = false,
     running = false,
     dim_after_min = 0,
@@ -34,6 +32,8 @@ local WRITE_CONF = 'printf \'%s\' "$1" > "${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle
 local RUN = 'exec hypridle -c "${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf"'
 local INHIBIT_ARGS = { "--what=idle", "--who=MESH", "--why=Caffeine", "--mode=block", "sleep", "infinity" }
 local source = nil
+local can_manage = false
+local native = false
 local inhibitor = nil
 local desired_config = nil
 local restart_ms = RESTART_MS
@@ -73,7 +73,7 @@ local function schedule_apply()
         source = nil
     end
     state.running = false
-    state.available = true
+    state.available = can_manage
     restart_ms = RESTART_MS
     desired_config = state.managed and build_config() or nil
     mesh.service.set_poll_interval(state.managed and APPLY_MS or 0)
@@ -90,8 +90,13 @@ local function persist(self)
 end
 
 function start(self)
+    native = mesh.wayland_can_inhibit_idle and mesh.wayland_can_inhibit_idle() or false
+    state.inhibit_available = native or mesh.service.can_exec("systemd-inhibit", INHIBIT_ARGS)
+    can_manage = mesh.service.can_exec("sh", { "-c", WRITE_CONF, "sh", "" })
+        and mesh.service.can_exec("sh", { "-c", RUN })
     local saved = self.storage
-    state.managed = saved.managed == true
+    state.managed = can_manage and saved.managed == true
+    if saved.managed and not can_manage then log_warn("managed idle needs permission to configure and run hypridle") end
     state.dim_after_min = clamp_minutes(saved.dim_after_min)
     state.blank_after_min = clamp_minutes(saved.blank_after_min)
     state.lock_after_min = clamp_minutes(saved.lock_after_min)
@@ -122,7 +127,19 @@ function on_poll(self)
 end
 
 local function set_inhibited(enabled)
+    if enabled == state.inhibited then return true end
+    if native then
+        local accepted = mesh.wayland_inhibit_idle(enabled)
+        state.inhibit_available = accepted
+        state.inhibited = accepted and enabled
+        if not accepted then log_warn("Wayland idle inhibition unavailable") end
+        return accepted
+    end
     if enabled and not inhibitor then
+        if not mesh.service.can_exec("systemd-inhibit", INHIBIT_ARGS) then
+            state.inhibit_available = false
+            return false
+        end
         inhibitor = mesh.exec_stream("systemd-inhibit", INHIBIT_ARGS) or nil
         inhibited_at = os.time()
         state.inhibit_available = inhibitor ~= nil
@@ -141,7 +158,9 @@ function on_stream_event(self, event)
     if inhibitor and event.stream.id == inhibitor.id then
         if event.type == "failed" then
             log_warn("caffeine could not hold idle off: " .. tostring(event.error))
-        elseif event.type == "exited" then
+            mesh.close_stream(inhibitor)
+        end
+        if event.type == "failed" or event.type == "exited" then
             inhibitor = nil
             state.inhibited = false
             if event.code ~= 0 and os.time() - inhibited_at < REFUSED_SECONDS then
@@ -173,7 +192,11 @@ local function changed(self)
 end
 
 function on_command_set_managed(self)
-    state.managed = mesh.service.payload().enabled == true
+    local enabled = mesh.service.payload().enabled == true
+    if enabled and not can_manage then
+        return { ok = false, error = "Missing permission to configure and run hypridle" }
+    end
+    state.managed = enabled
     return changed(self)
 end
 
@@ -194,5 +217,5 @@ function on_command_set_inhibited(self)
     if set_inhibited(mesh.service.payload().enabled == true) then
         return { ok = true }
     end
-    return { ok = false, error = "systemd-inhibit is unavailable" }
+    return { ok = false, error = "Idle inhibition is unavailable" }
 end

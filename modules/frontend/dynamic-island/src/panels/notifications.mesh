@@ -78,7 +78,7 @@ effect(function()
         end
         table.insert(list, {
             id = entry.id,
-            app = entry.app_name ~= "" and entry.app_name or t("notifications.app"),
+            app = notifications.app_label(entry, t("notifications.app")),
             icon = entry.icon_name,
             image = entry.image,
             summary = entry.summary,

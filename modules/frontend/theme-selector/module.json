@@ -5,11 +5,13 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
+    "minRuntime": 5,
     "uses": {
       "interfaces": {
         "mesh.theme": ">=1.0"
       },
       "modules": {
+        "@mesh/overlay-kit": ">=0.1.0",
         "@mesh/theme-catalog": ">=0.1.0",
         "@mesh/bubble-options": ">=0.1.0"
       },
@@ -34,8 +36,7 @@
     },
     "entry": "src/main.mesh",
     "i18n": {
-      "defaultLocale": "en",
-      "supportedLocales": ["en", "sk"]
+      "defaultLocale": "en"
     },
     "contributes": {
       "i18n": [

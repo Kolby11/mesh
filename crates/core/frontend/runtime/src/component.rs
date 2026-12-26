@@ -260,6 +260,8 @@ const MAX_RETAINED_CHILD_DISPLAY_LISTS: usize = 64;
 struct ChildDisplayListCacheEntry {
     display_list: RetainedDisplayList,
     last_used: u64,
+    hinted: bool,
+    hint_damage: bool,
 }
 
 /// Bounded popup-local display-list cache.
@@ -293,7 +295,7 @@ impl ChildDisplayListCache {
         self.entries.get(&node_id).map(|entry| &entry.display_list)
     }
 
-    fn get_or_insert(&mut self, node_id: NodeId) -> &mut RetainedDisplayList {
+    fn get_or_insert(&mut self, node_id: NodeId) -> &mut ChildDisplayListCacheEntry {
         self.clock = self.clock.saturating_add(1);
         if self.clock == u64::MAX {
             for entry in self.entries.values_mut() {
@@ -309,7 +311,7 @@ impl ChildDisplayListCache {
                 .get_mut(&node_id)
                 .expect("child display-list entry checked above");
             entry.last_used = last_used;
-            return &mut entry.display_list;
+            return entry;
         }
 
         if self.entries.len() >= MAX_RETAINED_CHILD_DISPLAY_LISTS
@@ -321,14 +323,14 @@ impl ChildDisplayListCache {
         {
             self.entries.remove(&evicted);
         }
-        &mut self
-            .entries
+        self.entries
             .entry(node_id)
             .or_insert_with(|| ChildDisplayListCacheEntry {
                 display_list: RetainedDisplayList::default(),
                 last_used,
+                hinted: false,
+                hint_damage: false,
             })
-            .display_list
     }
 }
 
@@ -1517,7 +1519,7 @@ pub struct FrontendSurfaceComponent {
     /// that again for every key event when neither input changed.
     resolved_surface_shortcuts_cache: RefCell<Option<ResolvedSurfaceShortcutsCache>>,
     /// Auto-assigned keys the last resolution derived and the saved
-    /// assignment lacks; sent as a settings write on the next key press.
+    /// assignment lacks. The next paint or key press sends the write.
     pending_assigned_write: RefCell<Option<HashMap<String, String>>>,
     key_hints: input::KeyHintState,
     last_assigned_write: RefCell<Option<HashMap<String, String>>>,
@@ -1557,6 +1559,7 @@ struct ResolvedSurfaceShortcutsCache {
     locale: String,
     shortcuts: Vec<ResolvedSurfaceShortcut>,
     shortcuts_by_keybind: HashMap<String, Vec<String>>,
+    ordinal_labels: HashMap<String, Vec<String>>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

@@ -1475,6 +1475,7 @@ fn component_allowed_symbols(
         "props".to_string(),
         "slots".to_string(),
         "refs".to_string(),
+        "surface".to_string(),
         "settings".to_string(),
         "elements".to_string(),
     ]);
@@ -1514,6 +1515,20 @@ mod tests {
 
     fn component(source: &str) -> ComponentFile {
         mesh_core_component::parse_component(source).unwrap()
+    }
+
+    #[test]
+    fn standalone_templates_read_the_host_surface() {
+        let template = component("<template><text>{surface.edge}</text></template>");
+        let allowed = component_allowed_symbols(&template, &HashSet::new());
+        validate_expression(
+            "surface.edge",
+            Path::new("test.mesh"),
+            &allowed,
+            &HashSet::new(),
+            SourceSpan::default(),
+        )
+        .unwrap();
     }
 
     #[test]

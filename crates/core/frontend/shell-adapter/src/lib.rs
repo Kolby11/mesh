@@ -678,6 +678,12 @@ pub enum CoreRequest {
     SetSoundTheme {
         theme_id: String,
     },
+    /// Change sticky hints on the focused or named surface. An absent
+    /// `enabled` toggles the current state.
+    SetKeyHints {
+        surface_id: Option<SurfaceId>,
+        enabled: Option<bool>,
+    },
     /// Merge `value` into `shell.keyboard.<field>` (a patch, so nested maps
     /// keep their other entries). Used to persist auto-assigned keys.
     SetKeyboardSetting {
@@ -2215,6 +2221,10 @@ pub trait ShellComponent: Send {
     /// While promoted, the `xdg_positioner` places the surface, so the host
     /// skips the layer-surface anchor/margin/size path.
     fn set_popup_promoted(&mut self, _promoted: bool) {}
+    /// Whether a focused, authorized shortcut editor owns the next chord.
+    fn recording_shortcut(&self) -> bool { false }
+    /// Show or hide key hints, or toggle them when `enabled` is absent.
+    fn set_key_hints(&mut self, _enabled: Option<bool>) {}
     fn debug_keybinds(&self) -> Vec<mesh_core_debug::DebugKeybindEntry> {
         Vec::new()
     }

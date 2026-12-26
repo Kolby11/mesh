@@ -5,6 +5,7 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
+    "minRuntime": 5,
     "uses": {
       "interfaces": {
         "mesh.wm": ">=1.2",
@@ -30,7 +31,25 @@
         ]
       },
       "iconRequirements": {
-        "required": ["applications-all", "view-grid", "settings"]
+        "required": [
+          "application-x-executable",
+          "applications-all",
+          "audio-volume-high",
+          "audio-x-generic",
+          "configure",
+          "display-brightness-high",
+          "go-next",
+          "keep-awake",
+          "media-skip-backward",
+          "media-skip-forward",
+          "notifications",
+          "pan-down-symbolic",
+          "preferences-desktop-wallpaper",
+          "settings",
+          "view-dashboard",
+          "view-grid",
+          "window-close"
+        ]
       },
       "capabilities": [
         "shell.surface",
@@ -60,6 +79,7 @@
         "service.idle.control"
       ],
       "modules": {
+        "@mesh/overlay-kit": ">=0.1.0",
         "@mesh/tray-interface": "^2.1.0",
         "@mesh/volume-mixer": ">=0.1.0",
         "@mesh/focus-timer": ">=0.1.0",

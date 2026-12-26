@@ -205,6 +205,7 @@ impl WaylandSurfaceBackend {
             .map_err(|error| PresentationError::ProtocolUnsupported(error.to_string()))?;
         self.state.session_lock.lock = Some(lock);
         self.state.session_lock.status = SessionLockStatus::Pending;
+        self.set_idle_inhibited(false);
         self.state.session_lock.indicator = LockIndicator::default();
         let outputs: Vec<_> = self.state.output_state.outputs().collect();
         for output in &outputs {

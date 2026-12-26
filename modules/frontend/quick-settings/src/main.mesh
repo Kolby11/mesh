@@ -4,8 +4,7 @@
     class="qs-shell"
     aria-label={t('qs.title')}
     anchor-ref="settingsButton"
-    anchor="bottom"
-    gravity="bottom"
+    anchor={popup_placement.anchor} gravity={popup_placement.gravity}
     open-on="hover"
   >
     <column class="qs-panel">
@@ -73,6 +72,11 @@
 </template>
 
 <script lang="luau">
+local placement = require("@mesh/overlay-kit/placement")
+popup_placement = computed(function()
+    return placement.popup(surface.edge, 0)
+end)
+
 open = false
 volume_available = false
 volume_percent   = 0

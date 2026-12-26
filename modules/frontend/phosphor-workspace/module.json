@@ -7,6 +7,11 @@
     "kind": "ui",
     "entry": "src/main.mesh",
     "uses": {
+      "iconRequirements": {
+        "required": [
+          "window-close"
+        ]
+      },
       "modules": {
         "@mesh/crt-material": ">=0.1.0"
       },

@@ -812,7 +812,12 @@ only writer is the surface root, which layers, lowest to highest:
 | --- | --- | --- |
 | Layer surface anchored top or bottom | `top`, `bottom` | `horizontal` |
 | Layer surface anchored left or right | `left`, `right` | `vertical` |
+| Layer surface anchored to a corner | `top` for the two top corners, `bottom` for the two bottom corners | `horizontal` |
 | Window or lock surface | `none` | `horizontal` |
+
+Scripts and templates read those same placement keys as `surface.edge`
+and `surface.orientation` ([01 §3.3](01-module-system.md#33-surface-placement-meshsurface)).
+The general inherited context remains a target for scripts.
 
 A component gates rules on the set instead of taking a prop that restates
 where it was placed:

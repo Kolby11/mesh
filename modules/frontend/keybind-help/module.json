@@ -4,6 +4,7 @@
   "description": "Help window listing every keybind with its description, the focused component's first.",
   "mesh": {
     "apiVersion": "0.1",
+    "minRuntime": 5,
     "kind": "ui",
     "uses": {
       "interfaces": {

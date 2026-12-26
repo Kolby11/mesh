@@ -1,8 +1,9 @@
 use super::*;
 use mesh_core_elements::Prop;
 use mesh_core_interaction::{
-    active_modal_scope, initial_focus_target, menu_for_key, menu_items, menu_label, nested_menu,
-    open_focus_scopes, parent_menu_trigger, scope_contains,
+    ElementBehaviorAction, ElementBehaviorState, KeyInput, KeyPhase, MenuAction, MenuState,
+    active_modal_scope, dispatch_element_key, initial_focus_target, menu_for_key, menu_items,
+    menu_label, nested_menu, open_focus_scopes, parent_menu_trigger, scope_contains,
 };
 
 #[derive(Debug, Default)]
@@ -169,6 +170,7 @@ impl FrontendSurfaceComponent {
             ComponentInput::KeyReleased { key, .. }
                 if self.primitives.consumed_keys.remove(key) =>
             {
+                self.primitives.pressed_on.remove(key);
                 return Ok(Some(Vec::new()));
             }
             ComponentInput::PointerButton {
@@ -310,46 +312,51 @@ impl FrontendSurfaceComponent {
             menu.computed_style.text_direction == mesh_core_elements::style::TextDirection::Rtl;
         let wraps = menu.computed_style.direction == mesh_core_elements::style::FlexDirection::Row
             && menu.computed_style.flex_wrap != mesh_core_elements::style::FlexWrap::NoWrap;
-        if matches!(key, "ArrowDown" | "ArrowUp" | "Home" | "End")
-            || (wraps && matches!(key, "ArrowLeft" | "ArrowRight")
-                && nested_menu(items[index]).is_none())
-        {
-            // Uniform wrapping menus navigate by the laid-out row, including a
-            // possibly shorter final row. Single-column menus retain wraparound.
-            let columns = if wraps {
-                items
-                    .iter()
-                    .take_while(|item| item.layout.y == items[0].layout.y)
-                    .count()
-            } else {
-                1
-            };
-            if key == "ArrowUp"
-                && index < columns
-                && let Some(first) = items[0].mesh_key()
-                && let Some(prev) = self.disclosures.adjacent_tab_stop(tree, first, true)
-                && is_input_key(tree, &prev)
-            {
-                return self.focus_menu_entry(tree, prev).map(Some);
+        let columns = wraps.then(|| {
+            items
+                .iter()
+                .take_while(|item| item.layout.y == items[0].layout.y)
+                .count()
+        });
+        let input = KeyInput::new(key);
+        let submenu = nested_menu(items[index]);
+        let state = MenuState {
+            index,
+            count: items.len(),
+            columns,
+            rtl,
+            has_submenu: submenu.is_some(),
+            activation: Self::control_key_action(
+                items[index],
+                KeyPhase::Release,
+                input,
+                &self.settings.shell().keyboard,
+            )
+            .is_some(),
+        };
+        let Some(ElementBehaviorAction::Menu(action)) = dispatch_element_key(
+            mesh_core_elements::ElementKind::Menu,
+            ElementBehaviorState::Menu(state),
+            input,
+        ) else {
+            return Ok(None);
+        };
+        match action {
+            MenuAction::Focus { index, try_field } => {
+                if try_field
+                    && let Some(first) = items[0].mesh_key()
+                    && let Some(prev) = self.disclosures.adjacent_tab_stop(tree, first, true)
+                    && is_input_key(tree, &prev)
+                {
+                    return self.focus_menu_entry(tree, prev).map(Some);
+                }
+                let Some(key) = items[index].mesh_key() else {
+                    return Ok(None);
+                };
+                self.focus_menu_entry(tree, key.to_owned()).map(Some)
             }
-            let next = match key {
-                "Home" => 0,
-                "End" => items.len() - 1,
-                "ArrowUp" => index.checked_sub(columns).unwrap_or(items.len() - 1),
-                "ArrowDown" if wraps => (index + columns).min(items.len() - 1),
-                "ArrowLeft" | "ArrowRight" if (key == "ArrowLeft") != rtl => index.saturating_sub(1),
-                "ArrowLeft" | "ArrowRight" => (index + 1).min(items.len() - 1),
-                _ => (index + 1) % items.len(),
-            };
-            if let Some(key) = items[next].mesh_key() {
-                return self.focus_menu_entry(tree, key.to_owned()).map(Some);
-            }
-        }
-        let enter = if rtl { "ArrowLeft" } else { "ArrowRight" };
-        let leave = if rtl { "ArrowRight" } else { "ArrowLeft" };
-        if key == enter || key == "Enter" || key == "Space" {
-            if let Some(submenu) = nested_menu(items[index]) {
-                let Some(subkey) = submenu.mesh_key() else {
+            MenuAction::OpenSubmenu => {
+                let Some(subkey) = submenu.and_then(WidgetNode::mesh_key) else {
                     return Ok(None);
                 };
                 self.primitives.pending_menu_focus = Some(subkey.to_owned());
@@ -360,18 +367,19 @@ impl FrontendSurfaceComponent {
                     disclosure::DisclosureReason::Keyboard,
                 )?;
                 self.invalidate_interaction_restyle();
-                return Ok(Some(requests));
+                Ok(Some(requests))
             }
-        }
-        if key == leave || key == "Escape" {
-            if let Some((parent, trigger)) = parent_menu_trigger(tree, menu) {
+            MenuAction::CloseSubmenu { escape } => {
+                let Some((parent, trigger)) = parent_menu_trigger(tree, menu) else {
+                    return Ok(None);
+                };
                 let mut requests = self.set_focus_target(tree, Some(trigger), true)?;
                 if menu.attributes.contains_key(Prop::Open) {
                     requests.extend(self.set_disclosure_open(
                         tree,
                         menu.mesh_key().unwrap(),
                         false,
-                        if key == "Escape" {
+                        if escape {
                             disclosure::DisclosureReason::Escape
                         } else {
                             disclosure::DisclosureReason::Keyboard
@@ -381,14 +389,10 @@ impl FrontendSurfaceComponent {
                 self.primitives.typeahead_menu = parent.mesh_key().map(str::to_owned);
                 self.primitives.typeahead.clear();
                 self.invalidate_interaction_restyle();
-                return Ok(Some(requests));
+                Ok(Some(requests))
             }
+            MenuAction::AwaitText => Ok(Some(Vec::new())),
         }
-        // Printable keys are handled by committed text events, as for inputs.
-        if key.chars().count() == 1 && !key.chars().any(char::is_control) {
-            return Ok(Some(Vec::new()));
-        }
-        Ok(None)
     }
 
     fn menu_typeahead(
@@ -409,6 +413,20 @@ impl FrontendSurfaceComponent {
         else {
             return Ok(None);
         };
+        // A printable activation binding also generates committed text.
+        // Searching for it here would move focus before the release.
+        if self.primitives.pressed_on.keys().any(|key| {
+            mesh_core_interaction::key_matches_binding(key, text)
+                && Self::control_key_action(
+                    items[index],
+                    KeyPhase::Release,
+                    KeyInput::new(key),
+                    &self.settings.shell().keyboard,
+                )
+                .is_some()
+        }) {
+            return Ok(Some(Vec::new()));
+        }
         let now = mesh_core_scripting::clock::now();
         let menu_key = menu.mesh_key().map(str::to_owned);
         if self.primitives.typeahead_menu != menu_key

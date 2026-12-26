@@ -67,6 +67,7 @@
   "notifications.now": "teraz",
   "notifications.minutes": "pred {count} min",
   "notifications.app": "Upozornenie",
+  "notifications.hidden": "Podrobnosti sú skryté",
   "controls.more": "Nastavenia: {name}",
   "controls.on": "Zapnuté",
   "controls.off": "Vypnuté",

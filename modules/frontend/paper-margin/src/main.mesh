@@ -7,7 +7,7 @@
             {/for}
             <box class="pm-fill" />
         </column>
-        <popover class="pm-popover" open={open} anchor-ref="marginStrip" anchor="right" gravity="right" aria-label={t("margin.label")}>
+        <popover class="pm-popover" open={open} anchor-ref="marginStrip" anchor={popup_placement.anchor} gravity={popup_placement.gravity} aria-label={t("margin.label")}>
             {#if open}
             <column class="pm-inner" style:height={drawer_height} onmouseenter={onEnter} onmouseleave={onLeave}>
                 <text class="pm-day">{day_label}</text>
@@ -17,8 +17,8 @@
                     <text class="pm-label">{t("section.open")}</text>
                     <button class="pm-row-link" ref="glassLauncher" aria-haspopup="true" title={t("open.hint")} aria-label={t("open.hint")}>
                         <text class="pm-row-link-text" aria-hidden="true">{t("open.apps")}</text>
-                        <text class="pm-arrow" aria-hidden="true">→</text>
-                        <Launcher bind:this={launcher} side="right" />
+                        <text class="pm-arrow" aria-hidden="true">{popup_placement.anchor == "left" and "←" or "→"}</text>
+                        <Launcher bind:this={launcher} />
                     </button>
 
                     <text class="pm-label">{t("section.places")}</text>
@@ -75,7 +75,7 @@
                     <button class="pm-link" onclick={onSettings}>{t("foot.settings")}</button>
                     <box class="pm-fill" />
                     <box class="pm-switcher">
-                        <ProfileSwitcher side="right" trigger_color="var(--margin-ink)" trigger_hover="var(--margin-hover)" />
+                        <ProfileSwitcher trigger_color="var(--margin-ink)" trigger_hover="var(--margin-hover)" />
                     </box>
                 </row>
             </column>
@@ -85,6 +85,11 @@
 </template>
 
 <script lang="luau">
+local placement = require("@mesh/overlay-kit/placement")
+popup_placement = computed(function()
+    return placement.popup(surface.edge, 0, nil, "right")
+end)
+
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
 local VolumeMixer = require("@mesh/volume-mixer")

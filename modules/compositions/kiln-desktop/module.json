@@ -43,6 +43,7 @@
           }
         },
         "@mesh/kiln-workspace#shelf": {
+          "role": "panel",
           "module": "@mesh/kiln-workspace",
           "entrypoint": "main",
           "active": true,
@@ -124,6 +125,7 @@
         "@mesh/wallpaper-directory",
         "@mesh/hyprland-display",
         "@mesh/hyprland-input",
+        "@mesh/atspi-accessibility",
         "@mesh/power-profiles-daemon",
         "@mesh/timedatectl-time",
         "@mesh/xdg-default-apps",

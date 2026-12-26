@@ -1,0 +1,33 @@
+{
+  "name": "@mesh/atspi-accessibility",
+  "version": "0.1.0",
+  "description": "Desktop accessibility status through the session AT-SPI bus launcher.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "backend",
+    "uses": {
+      "capabilities": [
+        "dbus.call:session:org.a11y.Bus:org.freedesktop.DBus.Properties",
+        "dbus.subscribe:session:org.a11y.Bus"
+      ],
+      "modules": {
+        "@mesh/accessibility-interface": "^1.0.0"
+      }
+    },
+    "i18n": {
+      "defaultLocale": "en",
+      "supportedLocales": ["en"]
+    },
+    "entry": "src/main.luau",
+    "implements": [
+      {
+        "demand": "consumers",
+        "interface": "mesh.accessibility",
+        "version": "1.0",
+        "provider": "atspi-accessibility",
+        "label": "AT-SPI",
+        "priority": 100
+      }
+    ]
+  }
+}

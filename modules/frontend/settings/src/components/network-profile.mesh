@@ -1,0 +1,203 @@
+<props>
+{
+    uuid = { type = "string", default = "" },
+    can_edit = { type = "bool", default = false },
+}
+</props>
+
+<template>
+    <SettingsGroup title={t("pref.ip.title")}>
+        <SettingsRow command={true} first={true} title={t("pref.ip.edit")} description={props.can_edit and "" or t("pref.ip.not_permitted")}
+            disabled={busy or not props.can_edit} expanded={editing} onactivate={onEdit} />
+        {#if editing}
+            <SettingsRow stacked={true} title={t("pref.ip.method")}>
+                <SettingsChoices label={t("pref.ip.method")} choices={methods} disabled={busy} onpick={onMethod} />
+            </SettingsRow>
+            {#if method == "manual" or extra_addresses}
+                <SettingsRow stacked={true} title={t("pref.ip.addresses")} description={t("pref.ip.addresses_hint")}>
+                    <input class="ip-field" aria-label={t("pref.ip.addresses")} value={addresses} disabled={busy} oninput={onAddresses} placeholder="192.0.2.10/24" />
+                </SettingsRow>
+                <SettingsRow stacked={true} title={t("pref.ip.gateway")} description={t("pref.ip.gateway_hint")}>
+                    <input class="ip-field" aria-label={t("pref.ip.gateway")} value={gateway} disabled={busy} oninput={onGateway} placeholder="192.0.2.1" />
+                </SettingsRow>
+            {/if}
+            {#if method == "auto"}
+                <SettingsRow stacked={true} title={t("pref.ip.dns_mode")}>
+                    <SettingsChoices label={t("pref.ip.dns_mode")} choices={dns_modes} disabled={busy} onpick={onDnsMode} />
+                </SettingsRow>
+            {/if}
+            {#if method == "manual" or dns_mode ~= "auto"}
+                <SettingsRow stacked={true} title={t("pref.ip.dns")} description={t("pref.ip.dns_hint")}>
+                    <input class="ip-field" aria-label={t("pref.ip.dns")} value={dns} disabled={busy} oninput={onDns} placeholder="192.0.2.2, 192.0.2.3" />
+                </SettingsRow>
+            {/if}
+            <SettingsRow stacked={true} title={t("pref.ip.metered")} description={t("pref.ip.metered_hint")}>
+                <SettingsChoices label={t("pref.ip.metered")} choices={meter_options} disabled={busy} onpick={onMetered} />
+            </SettingsRow>
+            <row class="ip-actions">
+                <button class="kit-button" disabled={busy or not props.can_edit} onclick={onSave}><text>{t("pref.ip.save")}</text></button>
+                <button class="kit-button" disabled={busy} onclick={onEdit}><text>{t("pref.ip.cancel")}</text></button>
+                {#if needs_reload}
+                    <button class="kit-button" disabled={busy} onclick={onLoad}><text>{t("pref.ip.reload")}</text></button>
+                {/if}
+            </row>
+        {/if}
+        <text class="ip-status" role="status" hidden={notice == ""}>{notice}</text>
+    </SettingsGroup>
+</template>
+
+<script lang="luau">
+local SettingsChoices = require("@mesh/settings-kit/choices")
+local SettingsGroup = require("@mesh/settings-kit/group")
+local SettingsRow = require("@mesh/settings-kit/row")
+local t = import("mesh.i18n", "t")
+local network = require("mesh.network-details@>=1.0")
+local outcome = require("@mesh/settings/outcome")
+
+editing = false
+busy = false
+needs_reload = false
+notice = ""
+method = "auto"
+addresses = ""
+gateway = ""
+dns = ""
+dns_mode = "auto"
+metered = "unknown"
+extra_addresses = false
+methods = {}
+dns_modes = {}
+meter_options = {}
+local original = nil
+
+local function choices(prefix, active, values)
+    local list = {}
+    for _, value in ipairs(values) do
+        list[#list + 1] = { id = value, label = t(prefix .. value), value = value, active = value == active }
+    end
+    return list
+end
+
+local function rebuild()
+    methods = choices("pref.ip.method.", method, { "auto", "manual" })
+    dns_modes = choices("pref.ip.dns.", dns_mode, { "auto", "combined", "custom" })
+    meter_options = choices("pref.ip.metered.", metered, { "unknown", "yes", "no" })
+end
+
+local function load(profile)
+    original = profile
+    method, addresses, gateway, dns, metered = profile.method, profile.addresses, profile.gateway, profile.dns, profile.metered
+    extra_addresses = method == "auto" and (addresses ~= "" or gateway ~= "")
+    dns_mode = profile.ignore_auto_dns and "custom" or (dns == "" and "auto" or "combined")
+    editing = true
+    rebuild()
+end
+
+local errors = {
+    unavailable = true, not_permitted = true, unsupported = true, changed = true,
+    invalid_addresses = true, invalid_gateway = true, invalid_dns = true, unconfirmed = true,
+}
+
+local function submit(save, request)
+    local uuid = props.uuid
+    busy, needs_reload = true, false
+    notice = t(save and "pref.ip.saving" or "pref.ip.loading")
+    task.spawn(function()
+        local ok, completion = pcall(function() return request():await() end)
+        if uuid ~= props.uuid then return end
+        busy = false
+        local result = ok and type(completion) == "table" and completion.result or nil
+        if not ok or outcome.failed(completion) or type(result) ~= "table" or type(result.profile) ~= "table" then
+            local code = type(result) == "table" and result.error or nil
+            needs_reload = code == "changed" or code == "unconfirmed"
+            notice = t(errors[code] and "pref.ip." .. code or (save and "pref.ip.write_failed" or "pref.ip.unavailable"))
+        elseif save then
+            original, editing = nil, false
+            notice = t("pref.ip.saved")
+        else
+            load(result.profile)
+            notice = ""
+        end
+    end)
+end
+
+function onLoad()
+    if busy or not props.can_edit then return end
+    local uuid = props.uuid
+    submit(false, function() return network.read_ipv4(uuid) end)
+end
+
+function onEdit()
+    if busy then return end
+    if editing then
+        original, editing, notice = nil, false, ""
+    else
+        onLoad()
+    end
+end
+
+function onMethod(value)
+    if value == method then return end
+    method, extra_addresses = value, false
+    rebuild()
+end
+
+function onDnsMode(value)
+    dns_mode = value
+    rebuild()
+end
+
+function onMetered(value)
+    metered = value
+    rebuild()
+end
+
+function onAddresses(value) addresses = tostring(value or "") end
+function onGateway(value) gateway = tostring(value or "") end
+function onDns(value) dns = tostring(value or "") end
+
+function onSave()
+    if busy or not original or not props.can_edit then return end
+    local uuid = props.uuid
+    local manual = method == "manual" or extra_addresses
+    if method == "auto" and dns_mode ~= "auto" and not dns:find("%S")
+        and not (original.ignore_auto_dns and original.dns == "" and dns_mode == "custom") then
+        notice = t("pref.ip.invalid_dns")
+        return
+    end
+    submit(true, function()
+        return network.set_ipv4(uuid, original.revision, method, manual and addresses or "", manual and gateway or "",
+            (method == "manual" or dns_mode ~= "auto") and dns or "", dns_mode == "custom", metered)
+    end)
+end
+</script>
+
+<style>
+    .ip-field {
+        width: 100%;
+        min-width: 0;
+        height: 34px;
+        padding: 0 12px;
+        align-items: center;
+        border-radius: var(--glass-radius-control);
+        border-width: 1px;
+        border-style: solid;
+        border-color: var(--glass-settings-rim);
+        background: var(--glass-settings-inset);
+        color: var(--glass-settings-text);
+    }
+    .ip-actions {
+        width: 100%;
+        height: auto;
+        padding: 8px var(--glass-settings-group-inset);
+        gap: 8px;
+        flex-wrap: wrap;
+    }
+    .ip-status {
+        width: 100%;
+        height: auto;
+        padding: 8px var(--glass-settings-group-inset);
+        color: var(--glass-settings-text-muted);
+        font-size: var(--typography-size-sm);
+    }
+</style>

@@ -582,13 +582,17 @@ impl FrontendSurfaceComponent {
     /// rects of the popup and of every descendant by that amount makes the
     /// animation begin exactly where the old content was.
     fn pin_promoted_popover_origins(
-        &self,
+        &mut self,
         tree: &WidgetNode,
         mut changes: Vec<LayoutChange>,
     ) -> Vec<LayoutChange> {
         let mut shifts = Vec::new();
         for change in &changes {
-            let Some(node) = tree.find(change.id).filter(|node| node.is_promoted_popover()) else {
+            // The promoted wrapper is collapsed to 0×0. The popover itself
+            // owns the placement, content bounds and animation envelope.
+            let Some(node) = tree.find(change.id).filter(|node| {
+                node.is_popover() && (node.is_popover_open() || node.id == tree.id)
+            }) else {
                 continue;
             };
             let gravity = PopoverPlacement::from_node(node)
@@ -616,6 +620,11 @@ impl FrontendSurfaceComponent {
             if let Some(snapshot) = self.last_frame_snapshot.as_ref() {
                 subtree.retain(|id, _| snapshot.node_by_id(*id).is_some());
             }
+            // A retarget starts from the active sample instead of `before`.
+            // Move that sample into the new surface's coordinates as well.
+            for id in subtree.keys() {
+                self.layout_animator.translate(*id, (dx, dy));
+            }
             for change in &mut changes {
                 if subtree.remove(&change.id).is_some() {
                     change.before.x += dx;
@@ -642,7 +651,9 @@ fn collect_visible_layouts(node: &WidgetNode, layouts: &mut HashMap<NodeId, Layo
     }
     layouts.insert(node.id, node.layout);
     for child in &node.children {
-        collect_visible_layouts(child, layouts);
+        if !child.is_promoted_popover() && !child.is_promoted_window() && !child.is_popover() {
+            collect_visible_layouts(child, layouts);
+        }
     }
 }
 

@@ -16,7 +16,7 @@
                         <icon class="ledger-foot-glyph" name="settings" size="18" />
                     </button>
                     <box class="ledger-switcher">
-                        <ProfileSwitcher side="right" trigger_color="var(--ledger-ink)" trigger_hover="var(--color-surface-container-high)" />
+                        <ProfileSwitcher trigger_color="var(--ledger-ink)" trigger_hover="var(--color-surface-container-high)" />
                     </box>
                 </row>
                 <row class="ledger-head-mid">
@@ -73,7 +73,7 @@
                 <text class="ledger-c-ref ledger-ref" class:ledger-ref-alert={volume.muted}>{t("ref.volume")}</text>
                 <text class="ledger-c-amt ledger-figure" class:ledger-figure-void={volume.muted}>{volume.value}</text>
                 <text class="ledger-c-sub ledger-figure-sub">{volume.muted and t("void") or "%"}</text>
-                <AudioPopover side="right" blur_background="var(--ledger-paper)" />
+                <AudioPopover blur_background="var(--ledger-paper)" />
             </button>
 
             <button class="ledger-row ledger-row-action" onclick={onSettings} title={t("entry.network_hint")} aria-label={t("entry.network") .. ", " .. connection.detail .. ". " .. t("entry.network_hint")}>
@@ -191,7 +191,7 @@
                     <button class="ledger-stamp" ref="glassLauncher" title={t("foot.launch")} aria-label={t("foot.launch")} aria-haspopup="true">
                         <icon class="ledger-stamp-glyph" name="applications-all" size="18" aria-hidden="true" />
                         <text class="ledger-stamp-text">{t("foot.apps")}</text>
-                        <Launcher side="right" />
+                        <Launcher />
                     </button>
                 </row>
                 <box class="ledger-c-ref" />

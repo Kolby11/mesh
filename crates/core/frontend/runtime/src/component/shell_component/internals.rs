@@ -410,8 +410,13 @@ impl FrontendSurfaceComponent {
         session: &mut PixelCanvasSession<'_>,
         scale: f32,
         tree: &WidgetNode,
+        offset: (f32, f32),
     ) {
-        let hints = self.collect_key_hints(tree);
+        let mut hints = self.collect_key_hints(tree);
+        for hint in &mut hints {
+            hint.x += offset.0;
+            hint.y += offset.1;
+        }
         if hints.is_empty() {
             return;
         }
@@ -433,7 +438,9 @@ impl FrontendSurfaceComponent {
     ) -> Vec<mesh_core_render::KeyHint> {
         let mut hints = Vec::new();
         let shortcuts = self.current_surface_shortcut_labels();
-        self.collect_key_hints_from(tree, tree, &shortcuts, &mut hints);
+        self.collect_key_hints_from(
+            tree, tree, mesh_core_elements::NodeEligibility::ROOT, &shortcuts, &mut hints,
+        );
         hints
     }
 
@@ -441,11 +448,20 @@ impl FrontendSurfaceComponent {
         &self,
         root: &WidgetNode,
         node: &WidgetNode,
+        parent: mesh_core_elements::NodeEligibility,
         shortcuts: &HashMap<String, Vec<String>>,
         hints: &mut Vec<mesh_core_render::KeyHint>,
     ) {
+        if node.id != root.id && (node.is_promoted_popover() || node.is_promoted_window()) {
+            return;
+        }
+        let policy = parent.target_child(node);
+        if !policy.is_visible() || policy.is_disabled() || policy.is_inert() {
+            return;
+        }
         if let (Some(keybind_id), Some(key)) = (node.attributes.get(Prop::Keybind), node.mesh_key())
             && let Some(shortcut) = shortcuts.get(keybind_id).and_then(|labels| labels.first())
+                .or_else(|| node.accessibility.keyboard_shortcut.as_ref().filter(|label| *label != keybind_id))
             && self.key_hint_is_active(keybind_id, key)
             && let Some((left, top, right, bottom)) =
                 mesh_core_interaction::find_node_bounds_by_key(root, key, 0.0, 0.0)
@@ -461,7 +477,7 @@ impl FrontendSurfaceComponent {
             });
         }
         for child in &node.children {
-            self.collect_key_hints_from(root, child, shortcuts, hints);
+            self.collect_key_hints_from(root, child, policy, shortcuts, hints);
         }
     }
     pub(super) fn paint_selected_pixels(

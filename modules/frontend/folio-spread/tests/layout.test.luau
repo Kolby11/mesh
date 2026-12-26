@@ -1,5 +1,25 @@
 local test = require("mesh.test")
 
+test("the Slovak dateline uses the month in the genitive", function(h)
+    local ui = h.mount({ width = 1366, settings = { shell = { i18n = { locale = "sk" } } } })
+    local months = { "januára", "februára", "marca", "apríla", "mája", "júna",
+        "júla", "augusta", "septembra", "októbra", "novembra", "decembra" }
+    local now = h.now()
+    local date = tostring(tonumber(os.date("%d", now))) .. ". " .. months[tonumber(os.date("%m", now))]
+    h.expect(ui:find({ class = "folio-date" }).text).contains(date)
+end)
+
+test("an unbroken track title is bounded and keeps its full tooltip", function(h)
+    local title = string.rep("Červená", 40)
+    local ui = h.mount({ width = 1366, theme = "@mesh/gruvbox-folio", services = {
+        ["mesh.media"] = { title = title, artist = "Marta", player = "mpv", playback_state = "playing" },
+    } })
+    local track = ui:find({ class = "folio-track" })
+    h.expect(track.attrs.title).equals(title)
+    h.expect(track.rect.height <= 3 * 60 * 1.2 + 1).truthy()
+    h.expect(track.rect.width <= ui:find({ class = "folio-quote-block" }).rect.width).truthy()
+end)
+
 for _, width in {1280, 1366, 1600, 1920} do
     test("masthead fits at " .. width, function(h)
         local ui = h.mount({ width = width, output = { width = width, height = 768 }, theme = "@mesh/gruvbox-folio" })

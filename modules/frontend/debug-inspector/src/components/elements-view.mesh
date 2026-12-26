@@ -80,8 +80,8 @@ onOpenSource = nil
   .open-source-button { align-self: start; padding: var(--spacing-sm) var(--spacing-md); border-radius: var(--radius-md); background: var(--color-secondary-container); color: var(--color-on-secondary-container); }
   .open-source-button-text { font-size: var(--typography-size-xs); font-weight: 700; }
   .box-size { font-size: var(--typography-size-sm); color: var(--glass-settings-text); }
-  .box-row { padding: var(--spacing-xs); font-size: var(--typography-size-xs); color: #172026; }
-  .box-margin { background: #f9cc9d; } .box-border { background: #fddd9b; } .box-padding { background: #c4d69b; } .box-content { background: #8cb6c0; }
+  .box-row { padding: var(--spacing-xs); font-size: var(--typography-size-xs); color: var(--inspector-box-ink); }
+  .box-margin { background: var(--inspector-box-margin); } .box-border { background: var(--inspector-box-border); } .box-padding { background: var(--inspector-box-padding); } .box-content { background: var(--inspector-box-content); }
   .computed-row { width: 100%; justify-content: space-between; gap: var(--spacing-md); }
   .computed-name { flex-grow: 1; } .computed-value { color: var(--glass-settings-text); }
 </style>

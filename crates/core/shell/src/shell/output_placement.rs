@@ -80,6 +80,10 @@ fn placement_class(hint: &SurfaceOutputHint<'_>) -> OutputPlacementClass {
             Edge::Bottom => SurfacePolicyEdge::Bottom,
             Edge::Left => SurfacePolicyEdge::Left,
             Edge::Right => SurfacePolicyEdge::Right,
+            Edge::TopLeft => SurfacePolicyEdge::TopLeft,
+            Edge::TopRight => SurfacePolicyEdge::TopRight,
+            Edge::BottomLeft => SurfacePolicyEdge::BottomLeft,
+            Edge::BottomRight => SurfacePolicyEdge::BottomRight,
         }),
         SurfaceRole::Layer => OutputPlacementClass::Floating,
     }
@@ -214,6 +218,10 @@ impl Shell {
                     mesh_core_wayland::Edge::Bottom => SurfacePolicyEdge::Bottom,
                     mesh_core_wayland::Edge::Left => SurfacePolicyEdge::Left,
                     mesh_core_wayland::Edge::Right => SurfacePolicyEdge::Right,
+                    mesh_core_wayland::Edge::TopLeft => SurfacePolicyEdge::TopLeft,
+                    mesh_core_wayland::Edge::TopRight => SurfacePolicyEdge::TopRight,
+                    mesh_core_wayland::Edge::BottomLeft => SurfacePolicyEdge::BottomLeft,
+                    mesh_core_wayland::Edge::BottomRight => SurfacePolicyEdge::BottomRight,
                 };
                 Some(ExclusiveSurface {
                     output,

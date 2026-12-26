@@ -2164,6 +2164,8 @@ pub(in crate::shell) fn layer_configure_size_is_resolved(
         Some(Edge::Top | Edge::Bottom) => height != 0,
         // A floating surface anchors neither axis to both edges, so every zero
         // here stands for an absent measurement.
-        Some(Edge::Left | Edge::Right) | None => width != 0 && height != 0,
+        Some(
+            Edge::Left | Edge::Right | Edge::TopLeft | Edge::TopRight | Edge::BottomLeft | Edge::BottomRight,
+        ) | None => width != 0 && height != 0,
     }
 }

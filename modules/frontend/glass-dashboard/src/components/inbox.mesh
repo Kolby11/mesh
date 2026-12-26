@@ -78,7 +78,7 @@ effect(function()
         -- Sender pixels (a blob) win over an image path, which wins over the app icon.
         list[#list + 1] = {
             id = item.id,
-            app = item.app_name ~= "" and item.app_name or t("inbox.title"),
+            app = notifications.app_label(item, t("inbox.title")),
             summary = item.summary,
             body = item.body,
             picture = item.picture ~= "" and item.picture or item.icon_path,

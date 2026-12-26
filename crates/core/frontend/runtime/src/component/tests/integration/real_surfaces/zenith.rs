@@ -370,8 +370,14 @@ fn zenith_surfaces_mount_and_render_the_framed_desktop() {
                     &catalog,
                     "zenith-frame",
                     &format!("@mesh/zenith-frame#{edge}"),
-                    serde_json::json!({"edge": edge}),
+                    serde_json::json!({"strip": true}),
                 );
+                let mut settings = strip.settings.clone();
+                Arc::make_mut(&mut settings).set_namespace(
+                    "@mesh/zenith-frame",
+                    serde_json::json!({"props":{"global":{"strip":true}},"surface":{"anchor":edge}}),
+                );
+                strip.apply_settings(&settings).unwrap();
                 let pixels = render(&mut strip, &theme, w, h);
                 assert_eq!(alpha(&pixels, w / 2, h / 2), 255, "{mode} {edge} strip");
                 strips.push((pixels, at));

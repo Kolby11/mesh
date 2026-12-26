@@ -115,6 +115,12 @@ Display primitives:
 | `avatar` | Image/icon-backed avatar metadata. |
 | `shortcut` | Keyboard shortcut label metadata. |
 
+Material sizes `text` to its line boxes by default. Give wrapping labels
+a bounded width and leave the height on `auto` so larger type and longer
+translations have room. To limit a paragraph to three lines, use
+`white-space: normal` with `line-clamp: 3`. Preserve the full text in
+`title` when an abbreviated label needs a tooltip.
+
 `meter` draws like `progress` and exposes the same parts; it has no separate behavior yet.
 
 Native scroll regions default to vertical scrolling and clipping in core,
@@ -187,7 +193,8 @@ accessibility label. Path text currently has no selection geometry.
 
 ## Action And Text Input Controls
 
-Phase 88 keeps action controls intentionally small: `button` is the only native action behavior. Use attributes to configure state and intent, and use child markup for visual content.
+Use `button` for actions. Set its state and intent through attributes and put
+the visible content in child elements.
 
 ```xml
 <button class="toolbar-action" onclick={toggle_audio} pressed="{audio_open}" keybind="audio.toggle">
@@ -199,6 +206,14 @@ Phase 88 keeps action controls intentionally small: `button` is the only native 
 Do not put icon shortcut attributes on `button`. `icon`, `name`, and `src` belong on a dedicated child `icon` or `image` element. The compatibility tags `icon-button`, `toggle-button`, `command-button`, and `link-button` are still accepted, but they lower to the same runtime `button` path and should not be treated as separate native behavior.
 
 Button attributes include `variant`, `pressed`, `disabled`, `busy`, `default`, `destructive`, `keybind`, `command`, and `href`. `command` and `href` are intent metadata; Luau handlers still own the actual command or navigation behavior.
+
+Use the native activation handlers instead of duplicating Enter and Space
+in `onkeydown`. A focused button fires `onclick` on press. Choices fire
+`onchange` on release, and command rows fire `onactivate` on release.
+Roving to another tab also activates it. A submenu uses its parent row's
+activation keys and consumes the matching release, preserving focus on
+the first enabled child. The user's [keyboard settings](../spec/10-keyboard.md)
+control which keys activate each group.
 
 Text and numeric controls use one native runtime input path. Source tags configure semantics:
 
@@ -299,6 +314,36 @@ traversal at the ends.
 
 Inline `<popover>` nodes, including roots of local `require("./panel.mesh")` components, are promoted to compositor popups when open, which lets a short parent surface such as a panel host content that paints outside its own buffer. Open or closed, they take no space in the parent's flow and never paint there; a closed popover maps nothing. Only a popover that is a surface module's own template root is the surface itself. Author placement with `anchor-ref`, `anchor`, `gravity`, `offset-x`, `offset-y`, and `constrain`; avoid manifest surface geometry for embeddable popovers.
 
+When the popup resizes, gravity holds the anchored edge steady throughout
+the transition. A popup opening upwards grows and shrinks above the trigger.
+Its controls can still receive keyboard focus and `click()` when the parent
+slot has zero size and clips its contents. A closed popup adds nothing to
+the parent's scroll range.
+
+When a panel or dock can move, bind all four popup properties together.
+In a revision 5 module with `@mesh/overlay-kit` in `mesh.uses.modules`,
+the placement helper keeps the gap on the opening axis.
+
+```luau
+local placement = require("@mesh/overlay-kit/placement")
+popup = computed(function()
+    return placement.popup(surface.edge, 8, "end", "bottom")
+end)
+```
+
+```mesh
+<popover anchor-ref="trigger" anchor={popup.anchor} gravity={popup.gravity}
+         offset-x={popup.x} offset-y={popup.y} open={open}>…</popover>
+```
+
+The gap is in logical pixels. Omit alignment to center, use `start` or
+`end` for aligned corners, or `grow-start` or `grow-end` to grow from the
+center of the trigger. The last argument gives the opening direction for
+a floating surface. For components with a `side` prop,
+`placement.side(surface.edge, side, "bottom")` resolves `auto` and
+`auto-end` and preserves explicit choices. See
+[placement context](../spec/04-styling.md) for the corresponding CSS keys.
+
 When a promoted popover closes, its subtree receives `mesh-surface-exiting` and
 the popup stays mapped while that exit animates: at most its longest `opacity`
 (or `all`) transition, and no longer than something in the subtree is still
@@ -345,8 +390,9 @@ Both managed modes also:
 
 - hold the popover open while a press that started inside it (a slider drag)
   is captured, and resume hover intent on release;
-- open on ArrowDown from the trigger, and toggle on Enter/Space when the trigger
-  has no `onclick` of its own, then move focus into the popup;
+- open on ArrowDown from the trigger and toggle on the button activation keys
+  (Enter and Space by default) when the trigger has no `onclick` of its own,
+  then move focus into the popup.
 - close on Escape while focus is on the trigger or inside the popup, returning
   focus to the trigger;
 - close on a press outside trigger and popup, including a press on another
@@ -372,6 +418,12 @@ accessible `expanded` state is true, and its tooltip is suppressed. Triggers do
 not maintain `aria-expanded` or `data-tooltip-disabled` themselves.
 
 Use `grab="hover"` or omit `grab` for hover-open menus. Hover popovers do not take a compositor grab because an `xdg_popup` grab requires a recent click serial; `open-on="hover"` handles dismissal while the pointer crosses from trigger to popup. Use `grab="click"` only for click-open popovers that should use compositor outside-click dismissal and keyboard focus ownership. On Hyprland the grab is a `hyprland_focus_grab_v1` whitelisting the popup and its parent rather than an `xdg_popup` grab: Hyprland does not return pointer focus to the parent after a grabbed popup closes, so the next click on the trigger would be lost. A press outside both surfaces dismisses the popup; presses on the parent reach it, and the core closes the popover as for any outside press.
+
+On compositors using `xdg_popup` grabs, open the popup directly in the
+button or key handler. Right-clicks, middle-clicks and physical key presses
+can authorize a grab. Each press authorizes one popup from the same
+component. Scripts opening a popup from a timer or automation without a
+recent physical press still display it, but cannot obtain that grab.
 
 Popover promotion depends on the compositor protocols MESH already targets: `wlr-layer-shell-v1` plus `xdg_popup` support via layer-shell `get_popup`. This is expected on wlroots-family compositors, KDE, and Hyprland. GNOME does not expose layer-shell as a stable target, so GNOME support remains outside the current shell compatibility boundary rather than a separate popover fallback requirement.
 

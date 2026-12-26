@@ -6,7 +6,7 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
-    "minRuntime": 2,
+    "minRuntime": 5,
     "compositors": {
       "hyprland": {
         "support": "full",
@@ -46,6 +46,7 @@
     "compose": {
       "roots": {
         "@mesh/xp-shell#desktop": {
+          "role": "wallpaper",
           "module": "@mesh/xp-shell",
           "entrypoint": "main",
           "active": true,
@@ -57,6 +58,7 @@
           }
         },
         "@mesh/xp-shell#taskbar": {
+          "role": "panel",
           "module": "@mesh/xp-shell",
           "entrypoint": "main",
           "active": true,
@@ -136,6 +138,7 @@
         "@mesh/wallpaper-directory",
         "@mesh/hyprland-display",
         "@mesh/hyprland-input",
+        "@mesh/atspi-accessibility",
         "@mesh/power-profiles-daemon",
         "@mesh/timedatectl-time",
         "@mesh/xdg-default-apps",

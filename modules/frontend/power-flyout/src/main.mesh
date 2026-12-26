@@ -2,7 +2,7 @@
 { minimal = { type = "bool", default = false } }
 </props>
 <template>
-    <popover class="flyout" open={open} anchor-ref="power" open-on="click" grab="click" anchor="bottom" gravity="bottom" offset-y="5" aria-label={t("power")}>
+    <popover class="flyout" open={open} anchor-ref="power" open-on="click" grab="click" anchor={popup_placement.anchor} gravity={popup_placement.gravity} offset-x={popup_placement.x} offset-y={popup_placement.y} aria-label={t("power")}>
         <column class="power-card" class:minimal={props.minimal}>
             <row class="meter-row">
                 <icon name="display-brightness-high" size="19" />
@@ -29,6 +29,11 @@
     </popover>
 </template>
 <script lang="luau">
+local placement = require("@mesh/overlay-kit/placement")
+popup_placement = computed(function()
+    return placement.popup(surface.edge, 5)
+end)
+
 local t = import("mesh.i18n","t")
 local power = require("@mesh/power/model")
 local raw = require("mesh.power")

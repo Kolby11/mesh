@@ -103,6 +103,10 @@ impl SurfaceLayoutSettings {
                 Edge::Bottom => SurfacePolicyEdge::Bottom,
                 Edge::Left => SurfacePolicyEdge::Left,
                 Edge::Right => SurfacePolicyEdge::Right,
+                Edge::TopLeft => SurfacePolicyEdge::TopLeft,
+                Edge::TopRight => SurfacePolicyEdge::TopRight,
+                Edge::BottomLeft => SurfacePolicyEdge::BottomLeft,
+                Edge::BottomRight => SurfacePolicyEdge::BottomRight,
             }),
             center: self.center,
             layer: match self.layer {
@@ -628,6 +632,10 @@ pub const fn surface_edge_name(edge: Edge) -> &'static str {
         Edge::Bottom => "bottom",
         Edge::Left => "left",
         Edge::Right => "right",
+        Edge::TopLeft => "top-left",
+        Edge::TopRight => "top-right",
+        Edge::BottomLeft => "bottom-left",
+        Edge::BottomRight => "bottom-right",
     }
 }
 
@@ -672,6 +680,10 @@ pub fn parse_surface_edge(value: &str) -> Option<Edge> {
         "bottom" => Some(Edge::Bottom),
         "left" => Some(Edge::Left),
         "right" => Some(Edge::Right),
+        "top-left" => Some(Edge::TopLeft),
+        "top-right" => Some(Edge::TopRight),
+        "bottom-left" => Some(Edge::BottomLeft),
+        "bottom-right" => Some(Edge::BottomRight),
         _ => None,
     }
 }
@@ -720,7 +732,8 @@ const fn window_decorations_is_listed(decorations: WindowDecorations) -> bool {
 
 const fn surface_edge_is_listed(edge: Edge) -> bool {
     match edge {
-        Edge::Top | Edge::Bottom | Edge::Left | Edge::Right => true,
+        Edge::Top | Edge::Bottom | Edge::Left | Edge::Right
+        | Edge::TopLeft | Edge::TopRight | Edge::BottomLeft | Edge::BottomRight => true,
     }
 }
 
@@ -1595,7 +1608,7 @@ mod tests {
             assert!(parse_window_decorations(value).is_some(), "deco {value}");
         }
         for value in SURFACE_EDGE_VALUES {
-            assert!(parse_surface_edge(value).is_some(), "anchor {value}");
+            assert_eq!(parse_surface_edge(value).map(surface_edge_name), Some(*value));
         }
         for value in SURFACE_LAYER_VALUES {
             assert!(parse_surface_layer(value).is_some(), "layer {value}");
@@ -1624,7 +1637,7 @@ mod tests {
         );
         assert_eq!(
             diagnostic.suggested_action,
-            "use one of: top, bottom, left, right"
+            "use one of: top, bottom, left, right, top-left, top-right, bottom-left, bottom-right"
         );
         assert_eq!(layout.edge, Edge::Top);
     }

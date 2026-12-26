@@ -2402,3 +2402,162 @@ fn sounds_follow_the_theme_until_the_user_chooses_a_sound_theme() {
     shell.apply_set_sound_theme("").unwrap();
     assert_eq!(state(&shell), (serde_json::Value::Null, "@test/glass".into()));
 }
+
+#[test]
+fn keybind_remap_clear_reassign_and_rejection_survive_a_shell_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let _env = isolated_settings_file(dir.path());
+    let mut shell = Shell::new();
+    let surface = "@test/recording";
+    let action = |name: &str, key: &str, kind: &str| mesh_core_debug::DebugKeybindEntry {
+        surface_id: surface.into(),
+        module_id: surface.into(),
+        action_id: name.into(),
+        scope: "surface".into(),
+        key: key.into(),
+        accessibility_shortcut: key.into(),
+        trigger_kind: kind.into(),
+        source: if kind == "auto" {
+            "auto".into()
+        } else {
+            "module_default".into()
+        },
+        ..Default::default()
+    };
+    shell.register_component(Box::new(RecordingComponent::with_keybinds(
+        Arc::new(Mutex::new(Vec::new())),
+        vec![
+            action("open", "a", "auto"),
+            action("filter", "q", "shortcut"),
+            action("select", "123456789", "ordinal"),
+        ],
+    )));
+    let capabilities = mesh_core_capability::CapabilitySet::from_ids(["service.keybinds.control"]);
+    let call = |shell: &mut Shell, command: &str, payload: serde_json::Value| {
+        shell.dispatch_service_command(
+            "mesh.keybinds",
+            command,
+            &payload,
+            "@mesh/keybind-help",
+            &capabilities,
+        )
+    };
+    let remap = |shell: &mut Shell, surface: &str, action: &str, key: &str| {
+        call(
+            shell,
+            "remap",
+            serde_json::json!({"surface":surface,"action":action,"key":key}),
+        )
+    };
+    for (name, key, reason) in [
+        ("open", "q", "shortcut_conflict"),
+        ("open", "1", "shortcut_conflict"),
+        ("open", "CTRL+H", "shortcut_conflict"),
+        ("open", "Tab", "shortcut_reserved"),
+        ("open", "Ctrl+C", "shortcut_reserved"),
+        ("open", "Ctrl+Ctrl+x", "shortcut_invalid"),
+        ("select", "t", "shortcut_ordinal"),
+        ("undeclared", "a", "shortcut_unknown_action"),
+    ] {
+        let response = remap(&mut shell, surface, name, key);
+        assert_eq!(response["ok"], false, "{response}");
+        assert!(
+            response["error"].as_str().unwrap_or("").contains(reason),
+            "{name} {key}: {response}"
+        );
+    }
+    for (target, name, key) in [
+        ("shell", "help", "ctrl+/"),
+        (surface, "open", "Ctrl+Shift+ž"),
+        (surface, "filter", "a"),
+        (surface, "select", "Alt+3"),
+    ] {
+        let response = remap(&mut shell, target, name, key);
+        assert_eq!(response["ok"], true, "{response}");
+    }
+    shell
+        .apply_set_keyboard_setting(
+            "assigned",
+            serde_json::json!({"@mesh/dock":{"find":"q","open":"s"}}),
+        )
+        .unwrap();
+    shell
+        .apply_set_keyboard_setting("assigned", serde_json::json!({"@mesh/bar":{"launch":"z"}}))
+        .unwrap();
+    shell
+        .apply_set_keyboard_setting("assigned", serde_json::json!({"@mesh/dock":{"find":"w"}}))
+        .unwrap();
+    assert_eq!(shell.settings.keyboard.assigned["@mesh/dock"].len(), 1);
+    assert_eq!(shell.settings.keyboard.assigned["@mesh/bar"]["launch"], "z");
+    for (target, name) in [("shell", "help"), (surface, "filter")] {
+        let response = call(
+            &mut shell,
+            "clear",
+            serde_json::json!({"surface":target,"action":name}),
+        );
+        assert_eq!(response["ok"], true, "{response}");
+    }
+    let response = call(&mut shell, "reassign", serde_json::json!({}));
+    assert_eq!(response["ok"], true, "{response}");
+    let restarted = Shell::new();
+    let keyboard = &restarted.settings.keyboard;
+    assert!(keyboard.assigned.is_empty());
+    assert!(keyboard.shell_shortcuts.is_empty());
+    let overrides = &keyboard.surface_shortcuts[surface];
+    assert_eq!(overrides["open"].key.as_deref(), Some("Ctrl+Shift+ž"));
+    assert_eq!(overrides["select"].key.as_deref(), Some("Alt+3"));
+    assert!(!overrides.contains_key("filter"));
+    let persisted =
+        mesh_core_config::SettingsStore::load_from(&dir.path().join("settings.json")).unwrap();
+    let raw = &persisted.to_value()["shell"]["keyboard"];
+    assert!(raw.get("assigned").is_none());
+    assert!(raw.get("shell_shortcuts").is_none());
+    assert!(raw["surface_shortcuts"][surface].get("filter").is_none());
+}
+
+#[test]
+fn keybind_preferences_and_assignment_cache_follow_the_user_across_profiles() {
+    let dir = tempfile::tempdir().unwrap();
+    let _env = isolated_settings_file(dir.path());
+    let graph_path = dir.path().join("module.json");
+    fs::write(&graph_path, "{}").unwrap();
+    let profiles = dir.path().join("profiles");
+    fs::create_dir_all(&profiles).unwrap();
+    fs::write(profiles.join("default.json"),r#"{"schemaVersion":3,"roots":{},"settings":{"shell":{"keyboard":{"hint_mode":"hold","assigned":{"@mesh/bar":{"old":"w"}}},"i18n":{"locale":"sk-SK"}}}}"#).unwrap();
+    fs::write(
+        profiles.join("work.json"),
+        r#"{"schemaVersion":3,"roots":{},"settings":{}}"#,
+    )
+    .unwrap();
+    fs::write(dir.path().join("active-profile"), "default\n").unwrap();
+    let mut shell = Shell::new();
+    assert_eq!(shell.active_profile_id.as_deref(), Some("default"));
+    for (field, value) in [
+        ("key_priority", serde_json::json!("zx")),
+        ("hint_mode", serde_json::json!("toggle")),
+        ("hint_corner", serde_json::json!("top-left")),
+        ("assigned", serde_json::json!({"@mesh/bar":{"find":"z"}})),
+        (
+            "shell_shortcuts",
+            serde_json::json!({"help":{"key":"Ctrl+/"}}),
+        ),
+    ] {
+        shell.apply_set_keyboard_setting(field, value).unwrap();
+    }
+    let paths = mesh_core_module::package::ProfilePaths::from_root_graph(&graph_path).unwrap();
+    let profile = paths.load("default").unwrap();
+    assert_eq!(profile.settings["shell"]["i18n"]["locale"], "sk-SK");
+    assert_eq!(
+        profile.settings["shell"]["keyboard"],
+        serde_json::json!({"shell_shortcuts":{"help":{"key":"Ctrl+/"}}})
+    );
+    fs::write(dir.path().join("active-profile"), "work\n").unwrap();
+    let another = Shell::new();
+    assert_eq!(another.active_profile_id.as_deref(), Some("work"));
+    let keyboard = &another.settings.keyboard;
+    assert_eq!(keyboard.key_priority, "zx");
+    assert_eq!(keyboard.hint_mode, "toggle");
+    assert_eq!(keyboard.hint_corner, "top-left");
+    assert_eq!(keyboard.assigned["@mesh/bar"]["find"], "z");
+    assert!(keyboard.shell_shortcuts.is_empty());
+}

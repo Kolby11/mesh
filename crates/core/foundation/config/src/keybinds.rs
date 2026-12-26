@@ -56,31 +56,84 @@ pub struct KeyChord {
 }
 
 impl KeyChord {
-    /// Parses `ctrl+shift+d`, `F1`, `h`. `None` for an empty key.
+    /// Accept one key with optional Ctrl, Shift and Alt modifiers. A final
+    /// literal plus is written as `+` or, with modifiers, `Ctrl++`.
     pub fn parse(source: &str) -> Option<Self> {
-        let mut chord = KeyChord {
-            key: String::new(),
-            ctrl: false,
-            shift: false,
-            alt: false,
+        let source = source.trim();
+        let (prefix, key) = if source == "+" {
+            ("", "+")
+        } else if let Some(prefix) = source.strip_suffix("++") {
+            if prefix.trim().is_empty() { return None; }
+            (prefix, "+")
+        } else if let Some((prefix, key)) = source.rsplit_once('+') {
+            if prefix.trim().is_empty() { return None; }
+            (prefix, key)
+        } else {
+            ("", source)
         };
-        for part in source.split('+') {
-            match normalize_key(part).as_str() {
-                "" => {}
-                "ctrl" | "control" => chord.ctrl = true,
-                "shift" => chord.shift = true,
-                "alt" | "option" => chord.alt = true,
-                key => chord.key = key.to_string(),
+        let key = normalize_key(key);
+        if key.is_empty()
+            || key.len() > 64
+            || key.chars().any(|ch| ch.is_control() || ch.is_whitespace())
+            || matches!(
+                key.as_str(),
+                "ctrl" | "control" | "shift" | "alt" | "option" | "super" | "meta"
+                    | "control_l" | "control_r" | "shift_l" | "shift_r" | "alt_l" | "alt_r"
+                    | "super_l" | "super_r" | "meta_l" | "meta_r"
+            )
+        {
+            return None;
+        }
+        let mut chord = KeyChord { key, ctrl: false, shift: false, alt: false };
+        if !prefix.is_empty() {
+            for part in prefix.split('+') {
+                match normalize_key(part).as_str() {
+                    "ctrl" | "control" if !chord.ctrl => chord.ctrl = true,
+                    "shift" if !chord.shift => chord.shift = true,
+                    "alt" | "option" if !chord.alt => chord.alt = true,
+                    _ => return None,
+                }
             }
         }
-        (!chord.key.is_empty()).then_some(chord)
+        Some(chord)
+    }
+
+    /// Modifier names in the order used for shortcut labels.
+    pub fn modifiers(&self) -> Vec<String> {
+        [(self.ctrl, "ctrl"), (self.alt, "alt"), (self.shift, "shift")]
+            .into_iter()
+            .filter(|(active, _)| *active)
+            .map(|(_, name)| name.to_string())
+            .collect()
+    }
+
+    /// A reason this user binding cannot work on the configured controls.
+    pub fn override_error(&self, settings: &crate::KeyboardSettings) -> Option<&'static str> {
+        if !self.ctrl && !self.alt && matches!(self.key.as_str(), "tab" | "escape" | "esc" | "enter" | "return" | "space") {
+            return Some("user override uses a shell-owned traversal, cancel, or activation key");
+        }
+        if self.ctrl && !self.alt && !self.shift && self.key == "c" {
+            return Some("user override uses reserved selection-copy shortcut");
+        }
+        if !self.ctrl && !self.alt && [
+            &settings.button_activation_keys,
+            &settings.toggle_activation_keys,
+            &settings.slider_decrement_keys,
+            &settings.slider_increment_keys,
+        ]
+        .into_iter()
+        .flatten()
+        .any(|binding| normalize_key(binding) == self.key) {
+            return Some("user override uses a configured native control key");
+        }
+        None
     }
 
     pub fn matches(&self, key: &str, ctrl: bool, shift: bool, alt: bool) -> bool {
         self.key == normalize_key(key)
             && self.ctrl == ctrl
             && self.alt == alt
-            && (self.shift == shift || (!self.shift && is_function_key(&self.key)))
+            && self.shift == shift
     }
 
     /// Text for a key cap or help row: `Ctrl+H`, `F1`, `F`.
@@ -324,6 +377,24 @@ mod tests {
         )]);
         assert_eq!(shell_action_for_key(&overrides, "/", true, false, false).unwrap().id, "help");
         assert!(shell_action_for_key(&overrides, "F1", false, false, false).is_none());
+    }
+
+    #[test]
+    fn shortcut_chords_reject_ambiguous_or_unusable_input() {
+        for input in ["", "alt", "ctrl+", "ctrl+ctrl+b", "meta+q", "q+w", "a b", "Shift_L", "Super_R"] {
+            assert!(KeyChord::parse(input).is_none(), "{input}");
+        }
+        assert_eq!(KeyChord::parse("Ctrl++").unwrap().display(), "Ctrl++");
+        assert_eq!(KeyChord::parse("+").unwrap().display(), "+");
+        assert_eq!(KeyChord::parse("shift+control+Ž").unwrap().display(), "Ctrl+Shift+Ž");
+        assert!(!KeyChord::parse("F1").unwrap().matches("F1", false, true, false));
+        let settings = crate::KeyboardSettings::default();
+        for input in ["Tab", "Return", "Escape", "Ctrl+C"] {
+            assert!(KeyChord::parse(input).unwrap().override_error(&settings).is_some());
+        }
+        for input in ["Ctrl+Shift+C", "Alt+K", "Ctrl+Tab"] {
+            assert!(KeyChord::parse(input).unwrap().override_error(&settings).is_none());
+        }
     }
 
     #[test]

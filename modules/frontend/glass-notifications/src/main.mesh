@@ -48,7 +48,7 @@ local diagnostics = require("mesh.diagnostics")
 
 local SURFACE = "@mesh/glass-notifications"
 local SETTINGS = "@mesh/settings"
-local MAX_TOASTS = 4
+local MAX_TOASTS = 8
 -- New shell errors share the stack with notifications, newest first. A toast
 -- closes on its own; the issue stays listed in Settings → Diagnostics.
 local DIAGNOSTIC_PREFIX = "diagnostic:"
@@ -80,6 +80,9 @@ local shown = false
 local release = nil
 local refresh = nil
 local notification_items = {}
+local privacy = "show"
+local limit = MAX_TOASTS
+local bottom = false
 local diagnostic_cards = {}
 local toasted_issues = {}
 
@@ -102,11 +105,11 @@ end
 local function card(item)
     return {
         id = item.id,
-        app = item.app_name ~= "" and item.app_name or t("toasts.label"),
+        app = notifications.app_label(item, t("toasts.label")),
         time = item.time > 0 and item.time or os.time(),
         icon_path = item.icon_path,
         icon_name = item.icon_name,
-        summary = item.summary,
+        summary = item.redacted and t("toasts.hidden") or item.summary,
         body = item.body,
         picture = item.picture,
         critical = item.critical,
@@ -146,13 +149,13 @@ local function publish(hold)
         if previous and (hold or held) then
             local offset = previous + (held or 0) - top
             if offset ~= 0 then
-                row.offset = string.format("translateY(%dpx)", offset)
+                row.offset = string.format("translateY(%dpx)", bottom and -offset or offset)
                 next_offsets[toast.id] = offset
             end
         end
         next_positions[toast.id] = top
         top += card_height(toast) + STACK_GAP
-        rendered[index] = row
+        rendered[bottom and (#list - index + 1) or index] = row
     end
     positions = next_positions
     offsets = next_offsets
@@ -190,20 +193,30 @@ end
 
 local function sync(items)
     local list, present = {}, {}
+    local work = surface and surface.work_area
+    local available = (work and work.height or math.huge) - 48
+    local function append(toast)
+        local height = card_height(toast) + STACK_GAP
+        if #list > 0 and height > available then return false end
+        available -= height
+        list[#list + 1] = toast
+        present[toast.id] = true
+        leaving[toast.id] = nil
+        return true
+    end
     for _, toast in diagnostic_cards do
-        if #list < MAX_TOASTS then
-            list[#list + 1] = toast
-            present[toast.id] = true
-            leaving[toast.id] = nil
+        local view = toast
+        if privacy ~= "show" then
+            view = {
+                id = toast.id, app = privacy == "app" and toast.app or t("toasts.label"), time = toast.time,
+                icon_path = "", icon_name = "notifications", summary = t("toasts.hidden"), body = "",
+                picture = "", critical = false, actions = {}, has_actions = false, leaving = false,
+            }
         end
+        if #list >= limit or not append(view) then break end
     end
     for _, item in items do
-        if item.popup and #list < MAX_TOASTS then
-            local toast = card(item)
-            list[#list + 1] = toast
-            present[toast.id] = true
-            leaving[toast.id] = nil
-        end
+        if #list >= limit or not append(card(item)) then break end
     end
     for index, toast in displayed do
         if not present[toast.id] and not leaving[toast.id] then
@@ -224,7 +237,15 @@ local function sync(items)
 end
 
 effect(function()
-    notification_items = notifications.list({ popup_only = true, limit = MAX_TOASTS, max_actions = 3 })
+    local policy = notifications.policy()
+    local from_bottom = surface and surface.edge == "bottom"
+    if privacy ~= policy.banner_content or bottom ~= from_bottom then
+        -- Privacy changes are immediate, including cards halfway through an exit.
+        leaving, displayed, positions, offsets = {}, {}, {}, {}
+        privacy, bottom = policy.banner_content, from_bottom
+    end
+    limit = math.min(MAX_TOASTS, policy.max_popups)
+    notification_items = notifications.list({ popup_only = true, limit = limit, max_actions = 3 })
     sync(notification_items)
 end)
 
@@ -307,7 +328,7 @@ function onOpen(id, action)
     if leaving[id] then return end
     local diagnostic = diagnostic_toast(id)
     if diagnostic then
-        open_diagnostic(diagnostic)
+        if action then open_diagnostic(diagnostic) else close_diagnostic(id) end
         return
     end
     if action then
@@ -338,13 +359,11 @@ end
 </script>
 
 <style>
-    /* Content-sized and anchored to the top edge after the bar's exclusive
-    zone, so the compositor centres the stack and pointer input stays on the
-    cards. Newest toasts sit on top and push older ones down; the top padding
-    is small so a dropping card emerges from under the bar. */
+    /* Equal horizontal margins keep the authored centre and become the
+    outside inset when a corner is selected. */
     .toasts {
         width: fit;
-        margin-top: 6px;
+        margin: 6px prop(side_inset) 0 prop(side_inset);
         padding: 4px 24px 28px;
         gap: 10px;
         exclusive-zone: none;
@@ -353,6 +372,7 @@ end
 
     @context (edge: right) { .toasts { margin: 12px prop(side_inset) 0 0; } }
     @context (edge: left) { .toasts { margin: 12px 0 0 prop(side_inset); } }
+    @context (edge: bottom) { .toasts { margin: 0 prop(side_inset) 6px prop(side_inset); padding: 28px 24px 4px; } }
 
     .toast {
         width: 440px;
@@ -414,6 +434,10 @@ end
 
     .toast-leaving {
         animation: toast-out 220ms cubic-bezier(0.3, 0, 1, 1) both;
+    }
+    @context (edge: bottom) {
+        .toast { animation: toast-up var(--animation-duration-long) var(--animation-curves-bezier-emphasized-decelerate); }
+        .toast-leaving { animation: toast-down 220ms cubic-bezier(0.3, 0, 1, 1) both; }
     }
 
     .toast-head {
@@ -550,5 +574,13 @@ end
     @keyframes toast-out {
         0% { opacity: 1; transform: translateY(0px) scale(1); }
         100% { opacity: 0; transform: translateY(-28px) scale(0.96); }
+    }
+    @keyframes toast-up {
+        0% { opacity: 0; transform: translateY(64px) scale(0.96); }
+        100% { opacity: 1; transform: translateY(0px) scale(1); }
+    }
+    @keyframes toast-down {
+        0% { opacity: 1; transform: translateY(0px) scale(1); }
+        100% { opacity: 0; transform: translateY(28px) scale(0.96); }
     }
 </style>

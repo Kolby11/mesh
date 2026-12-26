@@ -1701,6 +1701,7 @@ impl Shell {
                 .find(|runtime| runtime.surface_id == previous)
             {
                 runtime.component.set_keyboard_mode_override(None);
+                runtime.component.set_key_hints(Some(false));
             }
             if self.transfer_owned_keyboard_modes.contains_key(previous) {
                 self.clear_transfer_owned_keyboard_mode(previous);
@@ -1787,6 +1788,13 @@ impl Shell {
         }
         if request_changes_debug_snapshot(&request) {
             self.invalidate_debug_snapshot_cache();
+        }
+        if let CoreRequest::ToggleSurface { surface_id } | CoreRequest::ShowSurface { surface_id } = &request
+            && (surface_id == KEYBIND_HELP_SURFACE
+                || surface_id == &self.resolve_root_surface_id(KEYBIND_HELP_SURFACE.into()))
+            && self.keyboard_focus_surface.as_deref() != Some(surface_id)
+        {
+            self.keybind_help_context = self.keyboard_focus_surface.clone();
         }
         let trigger_kind = profiling_trigger_for_request(&request);
         let profiling_started = self.profiling_enabled().then(std::time::Instant::now);
@@ -2171,6 +2179,10 @@ impl Shell {
             CoreRequest::SetFontFamily { family } => self.apply_set_font_family(&family),
             CoreRequest::SetThemeTokens { tokens, accessibility } => {
                 self.apply_set_theme_tokens(tokens, accessibility)
+            }
+            CoreRequest::SetKeyHints { surface_id, enabled } => {
+                self.change_key_hints(surface_id, enabled);
+                Ok(VecDeque::new())
             }
             CoreRequest::SetKeyboardSetting { field, value } => {
                 self.apply_set_keyboard_setting(&field, value)
@@ -3516,6 +3528,32 @@ impl Shell {
         }
     }
 
+    fn change_key_hints(&mut self, target: Option<SurfaceId>, enabled: Option<bool>) {
+        if self.session_lock.phase().is_held() {
+            return;
+        }
+        let Some(surface_id) = target
+            .map(|name| self.resolve_root_surface_id(name))
+            .or_else(|| self.keyboard_focus_surface.clone())
+        else {
+            return;
+        };
+        let Some(index) = self.component_index_for_surface(&surface_id) else {
+            return;
+        };
+        if self.is_protected_surface(index)
+            || !self.core.surfaces.get(&surface_id)
+                .is_some_and(|state| state.visible && state.closing_until.is_none())
+            || self.components[index].component.surface_keyboard_mode() == mesh_core_wayland::KeyboardMode::None
+        {
+            return;
+        }
+        if enabled != Some(false) && self.keyboard_focus_surface.as_ref() != Some(&surface_id) {
+            self.focus_surface_from_keyboard(&surface_id);
+        }
+        self.components[index].component.set_key_hints(enabled);
+    }
+
     /// Keyboard-only entry to a visible surface: routing and compositor focus
     /// move to it, and its first Tab stop (or its existing focus) shows a
     /// ring. Hidden and `none` surfaces are left alone.
@@ -4279,6 +4317,7 @@ fn profiling_trigger_for_request(request: &CoreRequest) -> &'static str {
         CoreRequest::SetShellScale { .. } => "set_shell_scale",
         CoreRequest::SetFontFamily { .. } => "set_font_family",
         CoreRequest::SetThemeTokens { .. } => "set_tokens",
+        CoreRequest::SetKeyHints { .. } => "set_key_hints",
         CoreRequest::SetKeyboardSetting { .. } => "set_keyboard_setting",
         CoreRequest::SetBackdropImage { .. } => "set_backdrop_image",
         CoreRequest::SetLocale { .. } => "set_locale",
@@ -4385,7 +4424,9 @@ fn durable_write_key(request: &CoreRequest) -> Option<String> {
             "theme_tokens:{accessibility}:{}",
             tokens.keys().cloned().collect::<Vec<_>>().join(",")
         ),
-        CoreRequest::SetKeyboardSetting { field, .. } => format!("keyboard:{field}"),
+        CoreRequest::SetKeyboardSetting { field, value } => {
+            super::keybinds::keyboard_write_key(field, value)
+        }
         CoreRequest::SetBackdropImage { .. } => "backdrop_image".into(),
         CoreRequest::SetProvider { interface, .. } => format!("provider:{interface}"),
         CoreRequest::SetProviderSetting {

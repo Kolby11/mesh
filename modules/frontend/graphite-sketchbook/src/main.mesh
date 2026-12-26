@@ -772,7 +772,12 @@ end
         border-color: var(--sketch-graphite-soft);
     }
 
-    .gk-notes-empty-text { height: 34px; font-size: 28px; }
+    .gk-notes-empty-text {
+        width: 100%;
+        height: auto;
+        font-size: 28px;
+        text-align: center;
+    }
 
     .gk-notes-foot { align-items: center; }
 
@@ -835,9 +840,11 @@ end
 
     .gk-study-note {
         position: absolute;
-        left: 300px;
+        left: 40px;
         top: 352px;
-        height: 30px;
+        width: 510px;
+        height: auto;
+        text-align: center;
         font-family: "TeX Gyre Chorus";
         font-weight: 500;
         font-size: 26px;

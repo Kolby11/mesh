@@ -485,6 +485,8 @@
         "service.wm.read"
       ],
       "@mesh/nmcli-network-details": [
+        "exec.argv:nmcli:[\"-t\",\"-e\",\"no\",\"-f\",\"connection.type,ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns,ipv4.ignore-auto-dns,connection.metered\",\"connection\",\"show\",\"uuid\",\"*\"]",
+        "exec.argv:nmcli:[\"connection\",\"modify\",\"uuid\",\"*\",\"ipv4.method\",\"*\",\"ipv4.addresses\",\"*\",\"ipv4.gateway\",\"*\",\"ipv4.dns\",\"*\",\"ipv4.ignore-auto-dns\",\"*\",\"connection.metered\",\"*\"]",
         "dbus.read:system:org.freedesktop.NetworkManager:org.freedesktop.NetworkManager",
         "dbus.read:system:org.freedesktop.NetworkManager:org.freedesktop.NetworkManager.Device",
         "dbus.read:system:org.freedesktop.NetworkManager:org.freedesktop.NetworkManager.Device.Wireless",
@@ -516,6 +518,8 @@
         "exec.argv:lspci:[]"
       ],
       "@mesh/wpctl-audio-devices": [
+        "exec.argv:wpctl:[\"inspect\",\"*\"]",
+        "exec.argv:pw-metadata:[\"-n\",\"default\",\"--\",\"*\",\"target.object\",\"*\",\"Spa:Id\"]",
         "pipewire.observe",
         "exec.argv:wpctl:[\"status\"]",
         "exec.argv:wpctl:[\"get-volume\",\"*\"]",
@@ -524,6 +528,9 @@
         "exec.argv:wpctl:[\"set-mute\",\"*\",\"*\"]"
       ],
       "@mesh/bluetoothctl-bluetooth": [
+        "exec.argv:busctl:[\"--system\",\"--\",\"set-property\",\"org.bluez\",\"/org/bluez/hci*/dev_*\",\"org.bluez.Device1\",\"Alias\",\"s\",\"*\"]",
+        "dbus.read:system:org.bluez:org.bluez.Adapter1",
+        "dbus.read:system:org.bluez:org.bluez.Device1",
         "dbus.subscribe:system:org.bluez",
         "exec.argv:bluetoothctl:[\"show\"]",
         "exec.argv:bluetoothctl:[\"devices\"]",
@@ -559,12 +566,18 @@
         "exec.argv:hyprsunset:[\"-t\",\"*\"]"
       ],
       "@mesh/hyprland-input": [
+        "fs.read:/usr/share/X11/xkb/rules/evdev.lst",
+        "fs.read:/run/current-system/sw/share/X11/xkb/rules/evdev.lst",
         "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$HYPRLAND_INSTANCE_SIGNATURE\\\"\"]",
         "exec.argv:sh:[\"-c\",\"printf '%s' \\\"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\\\"\"]",
         "net.socket",
         "exec.argv:hyprctl:[\"getoption\",\"*\",\"-j\"]",
         "exec.argv:hyprctl:[\"eval\",\"*\"]",
         "exec.argv:sh:[\"-c\",\"hyprctl setcursor \\\"${XCURSOR_THEME:-default}\\\" \\\"$1\\\"\",\"sh\",\"*\"]"
+      ],
+      "@mesh/atspi-accessibility": [
+        "dbus.call:session:org.a11y.Bus:org.freedesktop.DBus.Properties",
+        "dbus.subscribe:session:org.a11y.Bus"
       ],
       "@mesh/power-profiles-daemon": [
         "dbus.subscribe:system:net.hadess.PowerProfiles",
@@ -588,6 +601,7 @@
         "exec.argv:timedatectl:[\"set-ntp\",\"*\"]"
       ],
       "@mesh/hypridle-idle": [
+        "wayland.inhibit_idle",
         "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$1\\\" > \\\"${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf\\\"\",\"sh\",\"*\"]",
         "exec.argv:sh:[\"-c\",\"exec hypridle -c \\\"${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf\\\"\"]",
         "exec.argv:systemd-inhibit:[\"--what=idle\",\"--who=MESH\",\"--why=Caffeine\",\"--mode=block\",\"sleep\",\"infinity\"]"
@@ -889,7 +903,7 @@
       ],
       "@mesh/halo-orb": ["locale.read", "shell.surface", "theme.read"],
       "@mesh/launchpad": ["locale.read", "service.apps.launch", "service.apps.read", "shell.surface", "theme.read"],
-      "@mesh/window-switcher": ["locale.read", "service.apps.launch", "service.apps.read", "service.wm.read", "shell.surface", "theme.read"],
+      "@mesh/window-switcher": ["locale.read", "service.apps.launch", "service.apps.read", "service.wm.control", "service.wm.read", "shell.surface", "theme.read"],
       "@mesh/radial-launcher": [
         "locale.read",
         "service.apps.launch",
@@ -955,6 +969,9 @@
         "theme.read"
       ],
       "@mesh/settings": [
+        "service.accessibility.read",
+        "service.accessibility.control",
+        "service.input.configure",
         "service.automation.read",
         "service.automation.control",
         "service.sounds.read",
