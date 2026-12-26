@@ -339,18 +339,14 @@ fn a_screen_reader_reads_a_widget_and_activates_its_button() {
     let button = reader.find(ROLE_BUTTON, "Volume").unwrap();
     assert!(reader.name(&button).contains("30"), "{tree:#?}");
 
-    // The widget's manifest gives its surface root the button role too, and
-    // the root is named by its text. It runs nothing when pressed, so it
-    // offers no action and a press on it is refused.
-    let surface_root = tree
+    let buttons = tree
         .iter()
-        .find(|(_, role, name)| *role == ROLE_BUTTON && name.contains("Volume"))
-        .map(|(object, _, _)| object.clone())
-        .unwrap();
-    assert_ne!(surface_root, button);
+        .filter(|(_, role, name)| *role == ROLE_BUTTON && name.contains("Volume"))
+        .count();
+    assert_eq!(buttons, 1, "one control is announced once: {tree:#?}");
     assert!(
         reader
-            .call::<_, bool>(&surface_root, "org.a11y.atspi.Action", "DoAction", &(0i32,))
+            .call::<_, bool>(&tree[0].0, "org.a11y.atspi.Action", "DoAction", &(0i32,))
             .is_err(),
         "a node without a handler has no action interface"
     );
