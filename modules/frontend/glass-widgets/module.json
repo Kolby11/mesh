@@ -6,6 +6,9 @@
     "apiVersion": "0.1",
     "kind": "ui",
     "uses": {
+      "interfaces": {
+        "mesh.settings": ">=1.0"
+      },
       "optionalInterfaces": {
         "mesh.media": ">=1.0",
         "mesh.weather": ">=1.0",
@@ -31,7 +34,8 @@
         "service.media.control",
         "service.weather.read",
         "service.visualizer.read",
-        "service.system.read"
+        "service.system.read",
+        "service.settings.read"
       ]
     },
     "icons": {

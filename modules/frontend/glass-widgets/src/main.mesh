@@ -51,6 +51,7 @@
 </template>
 
 <script lang="luau">
+local settings = require("mesh.settings")
 local DesktopCards = require("./components/desktop-cards.mesh")
 local MediaCard = require("./components/media-card.mesh")
 local WeatherCard = require("./components/weather-card.mesh")
@@ -237,19 +238,66 @@ local function offset(value)
     return type(value) == "string" and tonumber(string.match(value, "^(%d+%.?%d*)px$")) or nil
 end
 
--- The board reads its width from its last published layout; render-time
--- placement never needs it (see home_position).
+-- The space the bar and the dock leave on the output, in the board's CSS
+-- pixels. Effects that read it run again when the output or its scale changes.
+local function board_room()
+    local area = surface and surface.work_area
+    if not area or area.width <= 0 or area.height <= 0 then return nil end
+    local shell = (settings.namespaces or {}).shell or {}
+    local scale = (tonumber((shell.fonts or {}).shell_scale) or 100) / 100
+    return area.width / scale, area.height / scale
+end
+
+-- Before an output is resolved, the board's last published layout tells its
+-- width; element metrics are not observed.
 local function board_width()
+    local room = board_room()
+    if room then return room end
     local width = tonumber(refs.widgetDesktop.width) or 0
     return width > 0 and width or 1920
 end
 
--- Cards never overlap and never leave the board's sides, whatever the
--- stored positions and the output's width: an overlapping card moves beside
--- the one it meets when the row has room, otherwise below it, and a card
--- past an edge slides back. Only the drawn place changes; the stored board
--- is rewritten when the user next edits it.
-local function separate(list, width)
+-- The rect in `taken` that a card at `x`, `y` comes too close to.
+local function blocked(taken, x, y, w, h)
+    for _, rect in taken do
+        if x < rect[3] + GAP / 2 and rect[1] < x + w + GAP / 2 and y < rect[4] + GAP / 2 and rect[2] < y + h + GAP / 2 then
+            return rect
+        end
+    end
+    return nil
+end
+
+-- The free place nearest to `x`, `y` where the whole card is visible, or nil
+-- when none is left. The nearest one always touches the wanted row or column,
+-- the board's edge or another card.
+local function nearest_free(taken, x, y, w, h, max_x, max_y)
+    local columns, rows = { x, 0, max_x }, { y, 0, max_y }
+    for _, rect in taken do
+        columns[#columns + 1] = rect[1] - GAP - w
+        columns[#columns + 1] = rect[3] + GAP
+        rows[#rows + 1] = rect[2] - GAP - h
+        rows[#rows + 1] = rect[4] + GAP
+    end
+    local best_x, best_y, best = nil, nil, math.huge
+    for _, column in columns do
+        for _, row in rows do
+            local distance = (column - x) ^ 2 + (row - y) ^ 2
+            if distance < best and column >= 0 and column <= max_x and row >= 0 and row <= max_y
+                and not blocked(taken, column, row, w, h) then
+                best_x, best_y, best = column, row, distance
+            end
+        end
+    end
+    return best_x, best_y
+end
+
+-- Cards never overlap and never leave the space between the panels, whatever
+-- the stored positions and the output's size or scale: an overlapping card
+-- moves beside the one it meets when the row has room, otherwise below it, and
+-- a card past an edge slides back. One that then has no room there takes the
+-- nearest free place; only a board too small for its cards overlaps them. Only
+-- the drawn place changes, so the stored one returns with a larger output.
+local function separate(list, width, height)
     local order = {}
     for _, item in list do
         if item.id == active_id then table.insert(order, 1, item) else order[#order + 1] = item end
@@ -258,23 +306,20 @@ local function separate(list, width)
     local bottom = 0
     for _, item in order do
         local home = item.home and home_position(item, width) or nil
-        local x = home and home[1] + item.dx or item.left
-        local y = home and home[2] + item.dy or item.top
         local w, h = item.width, item.extent
-        x = math.clamp(x, 0, math.max(0, width - w))
+        local max_x = math.max(0, width - w)
+        local max_y = height and math.max(0, height - h) or math.huge
+        local want_x = math.clamp(home and home[1] + item.dx or item.left, 0, max_x)
+        local want_y = math.clamp(home and home[2] + item.dy or item.top, 0, max_y)
+        local x, y = want_x, want_y
         for _ = 1, #taken + 1 do
-            local moved = false
-            for _, rect in taken do
-                if x < rect[3] + GAP / 2 and rect[1] < x + w + GAP / 2 and y < rect[4] + GAP / 2 and rect[2] < y + h + GAP / 2 then
-                    if rect[3] + GAP + w <= width then
-                        x = rect[3] + GAP
-                    else
-                        y = rect[4] + GAP
-                    end
-                    moved = true
-                end
-            end
-            if not moved then break end
+            local rect = blocked(taken, x, y, w, h)
+            if not rect then break end
+            if rect[3] + GAP + w <= width then x = rect[3] + GAP else y = rect[4] + GAP end
+        end
+        if height and (y > max_y or blocked(taken, x, y, w, h)) then
+            x, y = nearest_free(taken, want_x, want_y, w, h, max_x, max_y)
+            if not x then x, y = want_x, want_y end
         end
         taken[#taken + 1] = { x, y, x + w, y + h }
         bottom = math.max(bottom, y + h)
@@ -292,8 +337,8 @@ end
 
 -- Placed widgets set the board's height; while editing it fills the output.
 effect(function()
-    -- Effects do not observe refs: starting or ending an edit re-reads the
-    -- board's published width.
+    -- Effects do not observe refs: without a work area, starting or ending an
+    -- edit re-reads the board's published width.
     local _ = editing
     home_top = offset(props.top_offset) or 180
     local list = layout(widgets)
@@ -302,11 +347,13 @@ effect(function()
     for _, item in list do
         if item.home then home = true end
     end
-    local bottom = math.max(board_empty and home_top + 40 or 0, separate(list, board_width()))
+    local _, room = board_room()
+    local bottom = math.max(board_empty and home_top + 40 or 0, separate(list, board_width(), room))
     placed = list
     -- The stylesheet places widgets at home; `home_position` mirrors it so
     -- the board is tall enough for them, offsets and resized cards included.
     board_height = home and math.max(bottom, home_top + 320) or bottom
+    if room then board_height = math.min(board_height, math.floor(room)) end
 end)
 
 effect(function()

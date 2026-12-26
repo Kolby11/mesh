@@ -794,6 +794,7 @@
         "locale.read",
         "service.media.control",
         "service.media.read",
+        "service.settings.read",
         "service.system.read",
         "service.visualizer.read",
         "service.weather.read",
