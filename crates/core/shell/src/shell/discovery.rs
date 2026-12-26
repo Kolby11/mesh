@@ -479,8 +479,8 @@ fn resource_explanation_snapshot(
 }
 
 /// A worker-owned resource candidate that can be polled by a non-blocking
-/// profile transition. Dropping an unfinished job requests cancellation; the
-/// worker remains responsible for observing the token between bounded units.
+/// profile transition. Dropping an unfinished job requests cancellation and does
+/// not wait: the worker stops at its next token check and publishes nothing.
 pub(in crate::shell) struct ResourcePreparationJob {
     worker: Option<std::thread::JoinHandle<Result<PreparedResourceSnapshot, ShellRunError>>>,
     token: mesh_core_resources::ResourcePreparationToken,
@@ -579,9 +579,6 @@ impl Drop for ResourcePreparationJob {
     fn drop(&mut self) {
         if self.worker.is_some() {
             self.cancel();
-        }
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
         }
         if let Some(lease) = self.lease.as_ref() {
             lease.retire();

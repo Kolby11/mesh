@@ -168,6 +168,28 @@ fn resource_preparation_job_cancels_and_polls_without_blocking_the_caller() {
 }
 
 #[test]
+fn dropping_a_resource_preparation_job_does_not_wait_for_its_worker() {
+    let coordinator = mesh_core_resources::ResourcePreparationCoordinator::default();
+    let lease = coordinator.begin();
+    let generation = lease.generation();
+    let token = lease.token().clone();
+    let (finish, finished) = std::sync::mpsc::channel::<()>();
+    let (stopped, worker_stopped) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        // Bounds the wait, so a drop that joined fails instead of hanging.
+        let released = finished.recv_timeout(Duration::from_secs(5)).is_ok();
+        stopped.send((released, token.is_cancelled())).unwrap();
+        Err(crate::shell::ShellRunError::FrontendComposition {
+            message: "resource preparation cancelled".into(),
+        })
+    });
+    drop(super::super::discovery::ResourcePreparationJob::from_test_worker(worker, lease));
+    assert!(!coordinator.is_current(generation));
+    finish.send(()).expect("the worker is still running");
+    assert_eq!(worker_stopped.recv().unwrap(), (true, true));
+}
+
+#[test]
 fn panicking_resource_preparation_worker_retires_generation() {
     let coordinator = mesh_core_resources::ResourcePreparationCoordinator::default();
     let lease = coordinator.begin();
