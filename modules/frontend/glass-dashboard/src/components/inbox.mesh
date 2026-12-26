@@ -294,7 +294,9 @@ end
         text-overflow: ellipsis;
     }
 
+    /* Keyboard focus shows the whole notification, not just this button. */
     .item-dismiss {
+        scroll-margin: 12px 0 44px;
         width: 22px;
         height: 22px;
         padding: 0;

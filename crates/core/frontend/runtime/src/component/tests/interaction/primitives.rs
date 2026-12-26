@@ -666,7 +666,7 @@ fn collect_button_keys(node: &mesh_core_elements::WidgetNode, keys: &mut Vec<Str
 const SCROLLER: &str = r#"
 <button ref="outside">Outside</button>
 <scroll class="scroller" ref="scroller">
-  <column class="tall">
+  <column class="tall" style="flex-shrink: 0">
     <button ref="one">One</button>
     <button ref="two">Two</button>
     <button ref="own" onkeydown={pressed}>Own</button>
