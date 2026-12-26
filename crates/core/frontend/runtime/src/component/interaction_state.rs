@@ -314,8 +314,6 @@ impl FrontendSurfaceComponent {
         #[cfg(test)]
         self.element_metric_publications
             .set(self.element_metric_publications.get() + 1);
-        let mut elements = serde_json::Map::new();
-        let mut refs = serde_json::Map::new();
         let mut ref_keys = {
             let mut stored = self.ref_node_keys.borrow_mut();
             std::mem::take(&mut *stored)
@@ -323,32 +321,16 @@ impl FrontendSurfaceComponent {
         ref_keys.clear();
         let mut published = std::mem::take(&mut *self.element_metric_nodes.borrow_mut());
         published.clear();
-        collect_element_metrics(
+        let surface_module = self.compiled.manifest.package.id.as_str();
+        let metrics = self.collect_metric_tables(
+            MetricReader::Surface(surface_module),
             tree,
-            0.0,
-            0.0,
-            usage.elements,
-            usage.refs,
-            &mut elements,
-            &mut refs,
+            usage,
             &mut ref_keys,
             &mut published,
         );
         *self.element_metric_nodes.borrow_mut() = published;
-        for snapshot in elements.values_mut().chain(refs.values_mut()) {
-            if let Some(snapshot) = snapshot.as_object_mut() {
-                mesh_core_elements::scale_snapshot_lengths(snapshot, self.script_unit_scale);
-            }
-        }
-        let elements_fingerprint = usage.elements.then(|| json_map_fingerprint(&elements));
-        let refs_fingerprint = usage.refs.then(|| json_map_fingerprint(&refs));
-        let refs = usage
-            .refs
-            .then(|| Arc::new(serde_json::Value::Object(refs)));
-
-        let elements = usage
-            .elements
-            .then(|| Arc::new(serde_json::Value::Object(elements)));
+        let mut imported = HashMap::<String, ElementMetricTables>::new();
         let root = self.root_instance_key();
         for (key, runtime) in self.runtimes.lock().unwrap().iter_mut() {
             // The root receives every table the surface collects; a child
@@ -358,13 +340,36 @@ impl FrontendSurfaceComponent {
             } else {
                 runtime.element_metric_usage
             };
+            if !reads.elements && !reads.refs {
+                continue;
+            }
+            let metrics = if runtime.package_id == surface_module {
+                &metrics
+            } else {
+                imported.entry(runtime.package_id.clone()).or_insert_with(|| {
+                    let mut own_keys = HashMap::new();
+                    let tables = self.collect_metric_tables(
+                        MetricReader::Imported(&runtime.package_id),
+                        tree,
+                        usage,
+                        &mut own_keys,
+                        &mut HashMap::new(),
+                    );
+                    ref_keys.extend(
+                        own_keys
+                            .into_iter()
+                            .map(|(name, key)| (imported_ref_target(&runtime.package_id, &name), key)),
+                    );
+                    tables
+                })
+            };
             // `elements` and the `refs` snapshot stay in script state (templates can
             // bind `{refs.x.width}`); the shared metrics additionally feed the
             // live `refs.<name>` proxy that scripts read, which also exposes
-            // imperative methods (`refs.x:focus()`). Every instance shares one
-            // snapshot, so no publication clones the complete JSON tree.
+            // imperative methods (`refs.x:focus()`). The instances of a module
+            // share one snapshot, so no publication clones the JSON tree.
             if reads.elements
-                && let (Some(elements), Some(fingerprint)) = (&elements, elements_fingerprint)
+                && let Some((elements, fingerprint)) = &metrics.elements
             {
                 runtime
                     .script_ctx
@@ -372,23 +377,60 @@ impl FrontendSurfaceComponent {
                     .set_host_shared_value_with_fingerprint(
                         "elements",
                         Arc::clone(elements),
-                        fingerprint,
+                        *fingerprint,
                     );
             }
             if reads.refs
-                && let (Some(refs), Some(fingerprint)) = (&refs, refs_fingerprint)
+                && let Some((refs, fingerprint)) = &metrics.refs
             {
                 runtime
                     .script_ctx
-                    .apply_shared_element_metrics_with_fingerprint(Arc::clone(refs), fingerprint);
+                    .apply_shared_element_metrics_with_fingerprint(Arc::clone(refs), *fingerprint);
                 runtime
                     .script_ctx
                     .state_mut()
-                    .set_host_shared_value_with_fingerprint("refs", Arc::clone(refs), fingerprint);
+                    .set_host_shared_value_with_fingerprint("refs", Arc::clone(refs), *fingerprint);
             }
         }
         // Remember name -> node key so drained element actions resolve their target.
         *self.ref_node_keys.borrow_mut() = ref_keys;
+    }
+
+    fn collect_metric_tables(
+        &self,
+        reader: MetricReader<'_>,
+        tree: &WidgetNode,
+        usage: ElementMetricUsage,
+        ref_keys: &mut HashMap<String, String>,
+        published: &mut HashMap<NodeId, u64>,
+    ) -> ElementMetricTables {
+        let mut elements = serde_json::Map::new();
+        let mut refs = serde_json::Map::new();
+        collect_element_metrics(
+            reader,
+            tree,
+            0.0,
+            0.0,
+            usage.elements,
+            usage.refs,
+            &mut elements,
+            &mut refs,
+            ref_keys,
+            published,
+        );
+        for snapshot in elements.values_mut().chain(refs.values_mut()) {
+            if let Some(snapshot) = snapshot.as_object_mut() {
+                mesh_core_elements::scale_snapshot_lengths(snapshot, self.script_unit_scale);
+            }
+        }
+        let table = |map: serde_json::Map<String, serde_json::Value>| {
+            let fingerprint = json_map_fingerprint(&map);
+            (Arc::new(serde_json::Value::Object(map)), fingerprint)
+        };
+        ElementMetricTables {
+            elements: usage.elements.then(|| table(elements)),
+            refs: usage.refs.then(|| table(refs)),
+        }
     }
 
     /// Execute imperative element actions queued by scripts through live
@@ -400,8 +442,10 @@ impl FrontendSurfaceComponent {
     /// calls this again with the tree back in place.
     ///
     /// Every component instance on the surface queues into its own context, and
-    /// ref names resolve surface-wide, so a child component's `refs.x:focus()`
-    /// is applied like the root's: root first, then children in key order.
+    /// ref names resolve surface-wide within the surface's module, so a child
+    /// component's `refs.x:focus()` is applied like the root's: root first,
+    /// then children in key order. A component imported from another module
+    /// reaches only that module's own elements.
     pub(super) fn apply_element_actions(&mut self) -> Result<Vec<CoreRequest>, ComponentError> {
         let drained = {
             let mut runtimes = self.runtimes.lock().unwrap();
@@ -415,7 +459,12 @@ impl FrontendSurfaceComponent {
                 if key.as_ref() == root {
                     continue;
                 }
-                let actions = runtime.script_ctx.drain_element_actions();
+                let mut actions = runtime.script_ctx.drain_element_actions();
+                if runtime.package_id != self.compiled.manifest.package.id {
+                    for action in &mut actions {
+                        action.target = imported_ref_target(&runtime.package_id, &action.target);
+                    }
+                }
                 if !actions.is_empty() {
                     children.push((Arc::clone(key), actions));
                 }
@@ -1072,4 +1121,15 @@ fn json_value_to_string(value: &serde_json::Value) -> String {
         serde_json::Value::Bool(flag) => flag.to_string(),
         _ => String::new(),
     }
+}
+
+struct ElementMetricTables {
+    elements: Option<(Arc<serde_json::Value>, u64)>,
+    refs: Option<(Arc<serde_json::Value>, u64)>,
+}
+
+/// The [`FrontendSurfaceComponent::ref_node_keys`] entry of a ref owned by an
+/// imported module. The separator cannot occur in an authored ref name.
+fn imported_ref_target(module: &str, name: &str) -> String {
+    format!("{module}\u{0}{name}")
 }

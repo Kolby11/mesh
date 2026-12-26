@@ -61,8 +61,10 @@ are rejected. The legacy colon declarations and square-bracket arrays must be
 migrated to the table form above.
 
 `type` is required; `default`, `label`/`description` (localized), `options`
-(enum), `min`/`max`/`step`/`unit`, and `expose` (default `true`; `false` keeps
-the prop CSS/script-only, with no settings row) are optional. Supported
+(enum), `min`/`max`/`step`/`unit`, `expose` (default `true`; `false` keeps
+the prop CSS/script-only, with no settings row), and `secret` (an API key or
+password: an exposed `string` without a default, masked in settings and never
+shown to other modules) are optional. Supported
 types: `size`, `number`/`int`, `bool`, `enum`, `string`, `color`, `token`,
 `icon`, `duration` — see [component spec §3](../spec/03-components.md#3-the-props-block)
 for the full type table and CSS/Lua/control mapping per type. A `token` value
@@ -822,7 +824,9 @@ Scroll position and extent are readable live on the reference:
 `max_scroll_left` (the clamp bounds).
 
 On input-like elements `refs.x.value` is the **live editable text** (DOM
-`input.value`) — readable and assignable. Reads reflect the latest paint;
+`input.value`) — readable and assignable. A component imported from another
+module sees only its own module's elements, and the surface that imports it
+cannot read the text of its password inputs. Reads reflect the latest paint;
 `refs.x.value = "..."` (or `:set_value(...)`) updates the stored text without
 firing input events. Every other field is read-only; assigning to it errors.
 

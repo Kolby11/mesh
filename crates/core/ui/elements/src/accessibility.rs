@@ -912,6 +912,9 @@ fn normalized_info(
         .or(attributes.value)
         .cloned()
         .or(info.state.value);
+    if node.is_masked_input() {
+        info.state.value = None;
+    }
     // `"NaN".parse::<f32>()` succeeds; a non-finite bound is treated like an
     // unparseable one so it cannot fail frame snapshot validation.
     let finite = |value: Option<&String>| {
@@ -1260,6 +1263,20 @@ fn resolve_relationships(
     }
 }
 
+impl WidgetNode {
+    /// Whether this input hides its text, as `<password>` does. That text must
+    /// not leave the component that owns the input.
+    pub fn is_masked_input(&self) -> bool {
+        self.attributes
+            .get(Prop::Masked)
+            .is_some_and(|value| value != "false")
+            || self
+                .attributes
+                .get(Prop::Type)
+                .is_some_and(|value| value == "password")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1518,6 +1535,18 @@ mod tests {
         assert_eq!(info.state.value_min, Some(3.0));
         assert_eq!(info.state.value_max, None);
         assert_eq!(info.state.value.as_deref(), Some("7"));
+    }
+
+    #[test]
+    fn a_masked_input_has_no_value_in_the_semantic_tree() {
+        for (name, value) in [("masked", "true"), ("type", "password")] {
+            let mut root = WidgetNode::new("input");
+            attr(&mut root, name, value);
+            attr(&mut root, "value", "hunter2");
+            root.accessibility.state.value = Some("hunter2".into());
+            normalize_accessibility(&mut root);
+            assert_eq!(root.accessibility.state.value, None, "{name}");
+        }
     }
 
     #[test]

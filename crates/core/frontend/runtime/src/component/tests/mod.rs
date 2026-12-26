@@ -445,6 +445,7 @@ fn ref_metrics_keep_scroll_offsets_from_unpublished_ancestors() {
     let mut refs = serde_json::Map::new();
     let mut ref_keys = HashMap::new();
     collect_element_metrics(
+        MetricReader::Surface("@test/surface"),
         &root,
         0.0,
         0.0,
@@ -480,6 +481,7 @@ fn element_metrics_move_last_preserves_all_publications() {
     let mut refs = serde_json::Map::new();
     let mut ref_keys = HashMap::new();
     collect_element_metrics(
+        MetricReader::Surface("@test/surface"),
         &node,
         0.0,
         0.0,

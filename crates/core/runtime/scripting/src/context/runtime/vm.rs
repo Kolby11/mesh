@@ -1,4 +1,3 @@
-use super::super::element_ref::ElementMetricsStore;
 use crate::policy::RuntimePolicy;
 use crate::pool;
 use mesh_core_service::InterfaceResolution;
@@ -6,7 +5,6 @@ use mlua::{Function, Lua, Table};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, Hash, Hasher};
-use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Default)]
 pub(super) struct SharedInterfaceBindings {
@@ -249,7 +247,6 @@ impl ScriptVm {
 pub struct SurfaceVm {
     pub(super) lua: Lua,
     pub(super) policy: RuntimePolicy,
-    pub(super) element_metrics: Arc<Mutex<ElementMetricsStore>>,
 }
 
 impl SurfaceVm {
@@ -258,7 +255,6 @@ impl SurfaceVm {
         Self {
             lua: pool::thread_vm(),
             policy: pool::thread_policy(),
-            element_metrics: Arc::new(Mutex::new(ElementMetricsStore::default())),
         }
     }
 

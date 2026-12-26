@@ -170,7 +170,7 @@ props! {
     Layer = "layer": Number, PAINT;
     Listbox = "listbox": Text, A11Y | HIT | STRUCTURE;
     LightDismiss = "light-dismiss": Bool, STRUCTURE;
-    Masked = "masked": Bool, PAINT;
+    Masked = "masked": Bool, PAINT | A11Y;
     Material = "material": Text, PAINT;
     MaterialSource = "material-source": Text, PAINT;
     MaterialTime = "material-time": Number, PAINT;

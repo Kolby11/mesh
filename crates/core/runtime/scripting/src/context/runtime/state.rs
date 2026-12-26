@@ -94,8 +94,8 @@ impl ScriptContext {
     }
 
     /// Publish per-paint element metrics so live `refs.<name>` reads reflect the
-    /// current frame. The `{ name -> fields }` object stays in a shared
-    /// surface-owned Rust store; each proxy lowers only its own entry into Lua.
+    /// current frame. The `{ name -> fields }` object stays in a
+    /// context-owned Rust store; each proxy lowers only its own entry into Lua.
     pub fn apply_element_metrics(&mut self, metrics: &Value) {
         self.apply_element_metrics_inner(Arc::new(metrics.clone()));
     }
