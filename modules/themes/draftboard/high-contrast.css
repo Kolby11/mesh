@@ -31,14 +31,14 @@
   --color-inverse-on-surface: #09131d;
   --color-inverse-primary: #003654;
   --color-inverse-surface: #e1eaf2;
-  --color-link: #a3e6ff;
+  --color-link: #1a4f74;
   --color-on-background: #000000;
   --color-on-disabled: #09131d;
   --color-on-error: #ffffff;
   --color-on-error-container: #ffffff;
   --color-on-info: #06111b;
   --color-on-info-container: #ffffff;
-  --color-on-link: #09131d;
+  --color-on-link: #ffffff;
   --color-on-primary: #fff6ef;
   --color-on-primary-container: #5a140e;
   --color-on-primary-fixed: #06111b;
@@ -83,7 +83,7 @@
   --color-surface-dim: #e7e0c8;
   --color-surface-tint: #c8372d;
   --color-surface-variant: #eee7cf;
-  --color-tertiary: #9c7a38;
+  --color-tertiary: #8f6f32;
   --color-tertiary-container: #163e34;
   --color-tertiary-fixed: #dcfff2;
   --color-tertiary-fixed-dim: #b7f4df;

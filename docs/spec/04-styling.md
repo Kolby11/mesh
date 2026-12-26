@@ -146,7 +146,8 @@ added after 1.0 carries a platform `default` written in older roles (1.1 adds
 `--animation-lift-press` = `0px`; 1.2 adds the material and window groups
 below; 1.3 adds the rhythm, target and label roles and the context vocabulary
 below; 1.4 adds the window title bar roles below; 1.5 adds the window
-motion, opacity, rule and further title bar roles). A theme declaring any minor version of the
+motion, opacity, rule and further title bar roles, and `--focus-ring-width`,
+the thickness of the platform focus outline, `2px` by default). A theme declaring any minor version of the
 current major is therefore complete: roles it omits take their defaults,
 resolved against that theme's own values, with `ContractDefault` provenance.
 Only roles without a default are required of the declared version.

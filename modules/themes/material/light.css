@@ -419,6 +419,6 @@ tooltip {
     --glass-control-fill-selected: linear-gradient(var(--color-primary-container), var(--color-primary-container));
     --glass-control-fill-primary: linear-gradient(var(--color-surface-tint), var(--color-surface-tint));
     --glass-control-fill-danger: linear-gradient(var(--color-error-container), var(--color-error-container));
-    --glass-text: var(--color-on-background);
+    --glass-text: var(--color-on-surface);
   }
 }

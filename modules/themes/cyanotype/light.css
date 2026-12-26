@@ -155,7 +155,7 @@ input {
     --sheet-paper: #f3efe3;
     --sheet-paper-edge: #ddd5bf;
     --sheet-ink: #283c8c;
-    --sheet-ink-faint: rgba(40, 60, 140, 0.55);
+    --sheet-ink-faint: rgba(40, 60, 140, 0.8);
     --sheet-grid: #3a4fa0;
     --sheet-redline: #c4402f;
   }

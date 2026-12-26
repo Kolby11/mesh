@@ -60,6 +60,7 @@
   --color-inverse-on-surface: #313033;
   --color-inverse-primary: #d0bcff;
   --color-inverse-surface: #e6e1e5;
+  --color-focus-ring: var(--color-link);
   --color-link: #b4c7ff;
   --color-on-background: #e6e1e5;
   --color-on-disabled: #5c5962;
