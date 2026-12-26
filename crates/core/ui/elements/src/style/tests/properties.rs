@@ -295,6 +295,7 @@ fn style_profile_matrix_classifies_supported_visual_properties() {
         ("animation-duration", StyleProfileStatus::Implemented),
         ("transition-property", StyleProfileStatus::Implemented),
         ("exclusive-zone", StyleProfileStatus::Implemented),
+        ("open-origin", StyleProfileStatus::Implemented),
     ] {
         assert_eq!(
             style_profile_status(property),

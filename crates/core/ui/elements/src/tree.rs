@@ -520,6 +520,41 @@ pub struct WidgetCompositionMetadata {
     pub component_wrapper: bool,
     /// Where the compositor shows this node's popup.
     pub placed_popup: Option<PlacedPopup>,
+    /// The pose of a surface that is opening from its trigger or closing
+    /// into it.
+    pub open_motion: Option<OpenMotion>,
+}
+
+/// One sample of a panel growing out of the element that opened it. It
+/// applies on top of the node's own transform and opacity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct OpenMotion {
+    origin: [u32; 2],
+    scale: u32,
+    opacity: u32,
+}
+
+impl OpenMotion {
+    /// `origin` is the fixed point in the node's own box, in layout units.
+    pub fn new(origin: (f32, f32), scale: f32, opacity: f32) -> Self {
+        Self {
+            origin: [origin.0.to_bits(), origin.1.to_bits()],
+            scale: scale.to_bits(),
+            opacity: opacity.clamp(0.0, 1.0).to_bits(),
+        }
+    }
+
+    pub fn origin(&self) -> (f32, f32) {
+        (f32::from_bits(self.origin[0]), f32::from_bits(self.origin[1]))
+    }
+
+    pub fn scale(&self) -> f32 {
+        f32::from_bits(self.scale)
+    }
+
+    pub fn opacity(&self) -> f32 {
+        f32::from_bits(self.opacity)
+    }
 }
 
 /// Where the popup of a promoted popover is on its parent surface, in layout
@@ -969,6 +1004,23 @@ impl WidgetNode {
 
     pub fn set_placed_popup(&mut self, placement: Option<PlacedPopup>) {
         self.composition.placed_popup = placement;
+    }
+
+    pub fn open_motion(&self) -> Option<OpenMotion> {
+        self.composition.open_motion
+    }
+
+    pub fn set_open_motion(&mut self, motion: Option<OpenMotion>) {
+        self.composition.open_motion = motion;
+    }
+
+    /// The opacity this node's group is painted with.
+    pub fn painted_opacity(&self) -> f32 {
+        self.computed_style.opacity
+            * self
+                .composition
+                .open_motion
+                .map_or(1.0, |motion| motion.opacity())
     }
 
     pub fn mark_promoted_window(&mut self) {

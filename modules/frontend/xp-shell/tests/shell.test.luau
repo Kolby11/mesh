@@ -163,3 +163,38 @@ test("Enter on the clock opens the calendar and presses nothing in it", function
     h.expect(ui:all({ class = "xp-cal-today" })).count(1)
     h.expect(ui:accessibility_issues()).count(0)
 end)
+
+local function note(id, fields)
+    local item = { id = id, app_name = "Mail", app_icon = "", image = "", summary = "Message " .. id, body = "", urgency = 1, actions = {}, time = os.time(), popup = true }
+    for key, value in fields or {} do item[key] = value end
+    return item
+end
+
+test("a notification opens one balloon over its tray icon", function(h)
+    local ui = mount(h, "taskbar")
+    h.expect(#ui:popups()).equals(0)
+    h.service("mesh.notifications", { notifications = {
+        note(8, { body = "Lunch at noon?", actions = { { key = "default", label = "Open" }, { key = "reply", label = "Reply" } } }),
+        note(7),
+    } })
+    h.advance(600)
+    h.expect(#ui:popups()).equals(1)
+    h.expect(ui:text()).contains("Message 8").contains("Lunch at noon?").contains("Reply")
+    h.expect(ui:find({ ref = "xpNotices" }).visible).equals(true)
+
+    ui:find({ class = "xp-balloon-action" }):tap()
+    local calls = ui:calls("mesh.notifications")
+    h.expect(calls[1].args.action).equals("reply")
+
+    h.service("mesh.notifications", { notifications = { note(7) } })
+    h.advance(200)
+    h.expect(ui:find({ class = "xp-balloon-title" }).text).equals("Message 7")
+    ui:find({ role = "button", name = "Close" }):tap()
+    h.expect(ui:calls("mesh.notifications")[2].method).equals("dismiss")
+
+    h.service("mesh.notifications", { notifications = {} })
+    h.advance(900)
+    h.expect(#ui:popups()).equals(0)
+    h.expect(ui:query({ ref = "xpNotices" })).missing()
+    h.expect(ui:diagnostics()).count(0)
+end)

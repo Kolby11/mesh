@@ -1,7 +1,7 @@
 {
   "name": "@mesh/xp-shell",
   "version": "0.1.0",
-  "description": "An early-2000s desktop: a taskbar with a Start button, quick launch, one button per open window and a notification area, a two-column Start menu, a Turn Off Computer dialog, and a desktop with shortcut icons over a drawn hill. Takes its colours from the Windows XP themes.",
+  "description": "An early-2000s desktop: a taskbar with a Start button, quick launch, one button per open window and a notification area with balloon notifications, a two-column Start menu, a Turn Off Computer dialog, and a desktop with shortcut icons over a drawn hill. Takes its colours from the Windows XP themes.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
@@ -23,6 +23,7 @@
         "mesh.power": ">=1.0",
         "mesh.network": ">=1.0",
         "mesh.notifications": ">=1.0",
+        "mesh.diagnostics": ">=1.0",
         "mesh.session": ">=1.0",
         "mesh.session-lock": ">=1.0"
       },
@@ -46,6 +47,10 @@
         "service.session-lock.control",
         "service.packages.read",
         "service.packages.control"
+      ],
+      "optionalCapabilities": [
+        "service.diagnostics.read",
+        "service.diagnostics.control"
       ],
       "resources": {
         "icons": [
@@ -98,6 +103,11 @@
         "xp.menu.select": "#316ac5",
         "xp.menu.select.ink": "#ffffff",
         "xp.arrow": "#3a9b3a",
+        "xp.balloon": "#ffffe1",
+        "xp.balloon.line": "#000000",
+        "xp.balloon.ink": "#000000",
+        "xp.balloon.info": "#2a5fc8",
+        "xp.balloon.link": "#0000cc",
         "xp.off.scrim": "#00000073",
         "xp.off.band": "var(--xp-menu-footer)",
         "xp.off.body": "var(--xp-desktop)",

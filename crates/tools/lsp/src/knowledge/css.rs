@@ -241,6 +241,11 @@ pub static CSS_PROPERTIES: &[CssProp] = &[
         values: &[],
     },
     CssProp {
+        name: "open-origin",
+        description: "Where a surface or popover opens from and closes to: the element that opened it, or none for authored styles alone.",
+        values: &["trigger", "none"],
+    },
+    CssProp {
         name: "exclusive-zone",
         description: "Reserve the root's measured border box at the anchored layer edge, or use none for an overlay.",
         values: &["auto", "none"],
@@ -627,6 +632,7 @@ mod tests {
             "border",
             "padding",
             "margin",
+            "open-origin",
             "exclusive-zone",
             "font",
             "flex",

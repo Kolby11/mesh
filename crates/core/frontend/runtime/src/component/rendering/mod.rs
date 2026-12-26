@@ -1540,6 +1540,7 @@ impl FrontendSurfaceComponent {
         }
         self.painted_geometry_nodes.clear();
         self.painted_geometry_nodes.extend(painted_geometry);
+        annotation_dirty.extend(self.advance_open_motions(tree, theme, now));
         let mut overflow_current = self.overflow_bounds.is_current(tree.id);
         if overflow_current && layout_work_required {
             overflow_current = false;

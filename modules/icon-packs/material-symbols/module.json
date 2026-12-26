@@ -76,6 +76,7 @@
             "emblem-photos": "ms/photo_library",
             "dialog-error": "ms/error",
             "dialog-warning": "ms/warning",
+            "dialog-information": "ms/info",
             "system-search": "ms/search",
             "media-skip-backward": "ms/skip_previous",
             "media-skip-forward": "ms/skip_next",

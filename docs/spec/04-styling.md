@@ -1379,6 +1379,31 @@ the popup's first frame is presented, so the entrance starts from the right
 side. Content already painted for another placement is painted again first,
 which can wait for the parent surface's next frame.
 
+#### Opening from the trigger
+
+**Status: shipped.** A layer surface the user opens, and every promoted
+popover, grows out of the element that opened it and shrinks back into it when
+it closes, however it is closed. The core scales and fades the finished panel
+about the middle of that element; layout, focus, semantics and hit targets are
+final from the first frame. Modules author nothing for this, and their own
+`transform`, `opacity` and lifecycle styles apply inside it.
+
+- A surface's trigger is the control the user pressed or activated by key. A
+  shortcut or command names no control, so the surface uses the last control
+  that opened it. A surface that neither the user nor a remembered control
+  opened (a notification, an OSD) has only its authored styles. A popover's
+  trigger is its `anchor-ref`.
+- When a surface fills the output, the boxes inside it that do not are the
+  panels that move. Backdrops behind them fade in place.
+- Opening takes `--animation-duration-long` with
+  `--animation-curves-bezier-standard`; closing takes 60 % of that. Closing a
+  panel that is still opening turns it back from where it is.
+- Reduced motion, floating windows, the lock screen, tooltips, a trigger on
+  another output and profile switches skip it.
+
+`open-origin: none` on the root of a surface or on a `<popover>` turns it off,
+for a panel with a motion of its own. The default is `open-origin: trigger`.
+
 ## 11. Liquid glass (`backdrop-filter: refract()`)
 
 **Shipped.** A refracting pane can sample pixels MESH painted earlier in

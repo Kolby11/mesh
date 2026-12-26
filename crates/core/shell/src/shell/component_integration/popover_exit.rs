@@ -45,6 +45,15 @@ function toggle() open = not open end
     click(&mut shell, &id);
     frames(&mut shell, 5);
     assert_eq!(shell.components[0].children.len(), 1, "the popover opened");
+    let popover = |shell: &crate::shell::Shell| {
+        fn find(node: &WidgetNode) -> Option<mesh_core_elements::OpenMotion> {
+            node.open_motion().or_else(|| node.children.iter().find_map(find))
+        }
+        find(shell.components[0].component.last_widget_tree().unwrap())
+    };
+    let opening = popover(&shell).expect("the popover grows out of its trigger");
+    assert!(opening.scale() < 1.0);
+    assert_eq!(opening.origin().0, 60.0, "the middle of the trigger");
 
     click(&mut shell, &id);
     let closed = Instant::now();
@@ -57,7 +66,7 @@ function toggle() open = not open end
 }
 
 /// One turn of `Shell::run`'s loop, without the wait.
-fn turn(shell: &mut crate::shell::Shell) {
+pub(super) fn turn(shell: &mut crate::shell::Shell) {
     shell.dispatch_wayland_inner().unwrap();
     let mut pending = shell.tick_components().unwrap();
     pending.extend(shell.complete_due_surface_transitions().unwrap());
@@ -67,7 +76,7 @@ fn turn(shell: &mut crate::shell::Shell) {
     shell.presentation_engine.finish_frame().unwrap();
 }
 
-fn click(shell: &mut crate::shell::Shell, surface: &str) {
+pub(super) fn click(shell: &mut crate::shell::Shell, surface: &str) {
     for pressed in [true, false] {
         shell
             .pending_wayland_events

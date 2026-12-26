@@ -107,17 +107,6 @@ end
     .fillet-cut-top { top: -25px; }
     .fillet-cut-bottom { top: 0px; }
 
-    .panel.mesh-surface-entering,
-    .fillet.mesh-surface-entering {
-        transform: translateX(-140px);
-    }
-
-    .panel.mesh-surface-exiting,
-    .fillet.mesh-surface-exiting {
-        transform: translateX(-140px);
-        transition-duration: var(--animation-duration-medium);
-    }
-
     .drawer.rail-right {
         align-items: flex-end;
     }
@@ -128,13 +117,6 @@ end
 
     .fillet-cut.rail-right {
         left: -25px;
-    }
-
-    .panel.rail-right.mesh-surface-entering,
-    .fillet.rail-right.mesh-surface-entering,
-    .panel.rail-right.mesh-surface-exiting,
-    .fillet.rail-right.mesh-surface-exiting {
-        transform: translateX(140px);
     }
 
     .action {

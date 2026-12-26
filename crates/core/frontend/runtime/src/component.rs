@@ -33,6 +33,7 @@ mod interaction_state;
 mod layout_animation;
 mod light_dismiss;
 mod memo;
+mod open_motion;
 mod primitives;
 mod rendering;
 mod runtime;
@@ -917,6 +918,7 @@ pub struct FrontendSurfaceComponent {
     /// `_mesh_key`. `finalize_tree` writes it to the popover's node; `None`
     /// clears the node of a popup that is gone and is then dropped.
     popup_placements: HashMap<String, Option<mesh_core_elements::PlacedPopup>>,
+    open_motions: open_motion::OpenMotions,
     dirty: bool,
     /// Set when only appearance changed (e.g. hover) without script-state
     /// changes. Triggers a paint via `wants_render`, but lets `paint` skip the
@@ -1694,6 +1696,7 @@ impl FrontendSurfaceComponent {
             promoted_window_keys: HashSet::new(),
             entering_child_keys: HashSet::new(),
             popup_placements: HashMap::new(),
+            open_motions: open_motion::OpenMotions::default(),
             dirty: true,
             style_only_dirty: false,
             dirty_types: ComponentDirtyFlags::TREE_REBUILD | ComponentDirtyFlags::SURFACE_CONFIG,
@@ -2379,6 +2382,7 @@ impl FrontendSurfaceComponent {
         // layout animation runs, so their extents cannot prune hit tests.
         let settled = self.child_input_offset.is_none()
             && self.layout_animator.is_idle()
+            && !self.open_motions.moving()
             && !self.dirty
             && !self.style_only_dirty
             && !self.animation_only_dirty

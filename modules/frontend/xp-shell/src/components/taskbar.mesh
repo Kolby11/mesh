@@ -51,9 +51,9 @@
         </row>
 
         <row class="xp-tray" aria-label={t("bar.tray")}>
-            <button class="xp-tray-item" hidden={notice_count == 0} onclick={onClearNotices} title={notice_label} aria-label={notice_label}>
+            <button class="xp-tray-item" ref="xpNotices" hidden={notice_count == 0 and not balloon_open} onclick={onClearNotices} title={notice_label} aria-label={notice_label}>
                 <icon class="xp-tray-glyph" name="notifications" size="16" />
-                <text aria-hidden="true" class="xp-tray-text">{tostring(notice_count)}</text>
+                <text aria-hidden="true" class="xp-tray-text" hidden={notice_count == 0}>{tostring(notice_count)}</text>
             </button>
             <box class="xp-tray-item" title={net.label} aria-label={net.label}>
                 <icon class="xp-tray-glyph" name={net.icon} size="16" />
@@ -90,6 +90,8 @@
             <Calendar now={now} />
         </popover>
 
+        <Balloon bind:this={balloon} anchor="xpNotices" />
+
         <ContextMenu bind:this={menu} onrefocus={onRefocus} name="xpTaskMenu" label={menu_label} items={menu_items} onpick={onMenuPick} />
     </row>
 </template>
@@ -99,6 +101,7 @@ local Emblem = require("./emblem.mesh")
 local PlaceIcon = require("./place-icon.mesh")
 local StartMenu = require("./start-menu.mesh")
 local Calendar = require("./calendar.mesh")
+local Balloon = require("./balloon.mesh")
 local ContextMenu = require("@mesh/overlay-kit/menu")
 
 local apps = require("mesh.apps")
@@ -117,6 +120,7 @@ menu_open = false
 volume_open = false
 calendar_open = false
 start_menu = nil
+balloon = nil
 menu = nil
 -- The task the open window menu belongs to.
 menu_task = nil
@@ -180,6 +184,8 @@ desks = computed(function()
     end
     return list
 end)
+
+balloon_open = computed(function() return balloon ~= nil and balloon.open == true end)
 
 notice_count = computed(function()
     return notifications.status().count

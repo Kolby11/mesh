@@ -15,6 +15,7 @@ const OPENING_POPUP: &str = r#"<template>
         background: #ff0000;
         transform: scale(1);
         transform-origin: 50% 0%;
+        open-origin: none;
         transition: transform 200ms linear;
     }
     .content { width: 100px; height: 60px; }

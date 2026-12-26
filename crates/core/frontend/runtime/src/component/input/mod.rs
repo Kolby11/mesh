@@ -380,6 +380,15 @@ impl FrontendSurfaceComponent {
         // regained pointer focus (a popup grab ending under a resting
         // pointer). Hover-driven state such as the disclosure trigger must
         // then follow the press position rather than the last motion.
+        match input {
+            ComponentInput::PointerButton { x, y, pressed: true, .. }
+                if is_primary_press(&input) =>
+            {
+                self.note_activated_element(tree, Some((x, y)));
+            }
+            ComponentInput::KeyPressed { .. } => self.note_activated_element(tree, None),
+            _ => {}
+        }
         if let ComponentInput::PointerButton {
             x,
             y,

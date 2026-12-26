@@ -258,8 +258,14 @@ Inline `<popover>` nodes, including roots of local `require("./panel.mesh")` com
 When a promoted popover closes, its subtree receives `mesh-surface-exiting` and
 the popup stays mapped while that exit animates: at most its longest `opacity`
 (or `all`) transition, and no longer than something in the subtree is still
-transitioning or a keyframe animation runs. A popover with no exit rule unmaps
-on the next frame, even when it inherits transitions from the theme.
+transitioning or a keyframe animation runs.
+
+Popovers and surfaces open out of the element that opened them and close back
+into it [by default](../spec/04-styling.md#opening-from-the-trigger). Do not
+write a scale or slide for that. A panel with a motion of its own sets
+`open-origin: none` on its `<popover>` or surface root; without an exit rule it
+then unmaps on the next frame, even when it inherits transitions from the
+theme.
 
 Anchors, offsets and screen-edge constraints use the popup's laid-out content
 box. Shadow/filter reserves paint outside that geometry, so large shadows do

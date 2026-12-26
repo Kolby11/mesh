@@ -283,6 +283,11 @@ A hiding surface stays mapped while its `mesh-surface-exiting` styles animate
 and unmaps once it has painted them with no transition or keyframe animation
 still running; its root's opacity transition, delay included, bounds the wait.
 Showing it before then cancels the exit without restarting its animations.
+Surfaces and popovers open out of their trigger: the shell remembers where on
+the output the activated element was, and the component writes a scale and an
+opacity about that point onto the laid-out panel nodes each frame, outside their
+own transform. Only paint and damage see it: layout, semantics and input use the
+resting panel, and popups reserve only its extent.
 Unmapping destroys the layer or window role rather than committing a null
 buffer, and showing recreates it: a configure already in flight when wlroots
 unmaps a layer would otherwise be acked after the compositor discarded it.

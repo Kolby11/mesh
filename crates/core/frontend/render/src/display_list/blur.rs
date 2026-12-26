@@ -57,7 +57,7 @@ fn collect_backdrop_blur_regions_with_transform(
     group_opacity: f32,
     regions: &mut Vec<DamageRect>,
 ) {
-    let opacity = group_opacity * node.computed_style.opacity;
+    let opacity = group_opacity * node.painted_opacity();
     if node_is_explicitly_hidden(node) || opacity < MIN_BLURRED_OPACITY {
         return;
     }

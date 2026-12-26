@@ -430,6 +430,11 @@ const STYLE_PROFILE_PROPERTIES: &[StyleProfileProperty] = &[
         status: StyleProfileStatus::Implemented,
     },
     StyleProfileProperty {
+        property: "open-origin",
+        category: "layout",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
         property: "exclusive-zone",
         category: "layout",
         status: StyleProfileStatus::Implemented,
@@ -916,6 +921,26 @@ pub enum SurfaceExclusiveZone {
     Ignore,
 }
 
+/// Where a surface or popover opens from and closes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum OpenOrigin {
+    /// The element that opened it.
+    #[default]
+    Trigger,
+    /// Nowhere: only the authored entering and exiting styles play.
+    None,
+}
+
+impl OpenOrigin {
+    pub fn from_css(value: &str) -> Option<Self> {
+        match value.trim() {
+            "trigger" => Some(Self::Trigger),
+            "none" => Some(Self::None),
+            _ => None,
+        }
+    }
+}
+
 impl SurfaceExclusiveZone {
     pub fn from_css(value: &str) -> Option<Self> {
         match value.trim() {
@@ -1113,6 +1138,7 @@ pub struct ComputedStyle {
     pub margin: Edges,
     /// Layer-surface reservation policy for the component root.
     pub surface_exclusive_zone: SurfaceExclusiveZone,
+    pub open_origin: OpenOrigin,
     pub border_width: Edges,
     pub background_color: Color,
     pub background_paint: BackgroundPaint,
@@ -1431,6 +1457,7 @@ impl Default for ComputedStyle {
             padding: Edges::zero(),
             margin: Edges::zero(),
             surface_exclusive_zone: SurfaceExclusiveZone::Auto,
+            open_origin: OpenOrigin::Trigger,
             border_width: Edges::zero(),
             background_color: Color::TRANSPARENT,
             background_paint: BackgroundPaint::None,

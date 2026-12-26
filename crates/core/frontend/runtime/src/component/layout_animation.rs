@@ -437,7 +437,7 @@ fn is_slider_part(part: Option<ControlPart>) -> bool {
 }
 
 /// The theme's `duration` token with `--animation-curves-bezier-standard`.
-fn theme_layout_timing(theme: &Theme, duration: &str) -> LayoutTiming {
+pub(super) fn theme_layout_timing(theme: &Theme, duration: &str) -> LayoutTiming {
     let duration = theme
         .resolve_token_references(duration)
         .ok()

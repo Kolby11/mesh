@@ -97,7 +97,7 @@ pub(super) fn build_paint_node_with_previous_transform_and_clips(
                 .map(|value| Arc::from(value.as_str()))
                 .unwrap_or_default(),
             shaping_features: Arc::from(node.shaping_features()),
-            opacity: node.computed_style.opacity,
+            opacity: node.painted_opacity(),
             box_shadow: node.computed_style.box_shadow,
             additional_box_shadows: node.computed_style.additional_box_shadows.clone(),
             text_shadows: if node.tag == "text" {

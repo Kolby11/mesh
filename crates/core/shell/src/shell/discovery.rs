@@ -2006,6 +2006,7 @@ impl Shell {
             held_key_surfaces: HashMap::new(),
             user_activation: None,
             surface_openers: HashMap::new(),
+            surface_triggers: HashMap::new(),
             pending_wayland_events: VecDeque::new(),
             pending_popup_grab: None,
             transfer_owned_keyboard_modes: HashMap::new(),

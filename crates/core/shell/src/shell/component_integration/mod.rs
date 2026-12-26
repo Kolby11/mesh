@@ -15,6 +15,7 @@ mod glass;
 mod service;
 mod appearance;
 mod live_replay;
+mod open_motion;
 mod popover_exit;
 mod render_sweep;
 mod popup_placement;

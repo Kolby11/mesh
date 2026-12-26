@@ -996,6 +996,11 @@ impl Shell {
                     // else marks the whole surface dirty.
                     self.components[index].parent.force_full_present = true;
                 }
+                // The surface's size, and with it its position, is settled only
+                // now on the first paint after it is shown.
+                if self.surface_triggers.contains_key(&surface_id) {
+                    self.place_surface_trigger(&surface_id);
+                }
                 let runtime = &mut self.components[index];
                 let canvas = runtime
                     .parent

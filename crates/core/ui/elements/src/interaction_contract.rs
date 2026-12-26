@@ -592,11 +592,8 @@ pub fn transformed_offset(node: &WidgetNode, offset_x: f32, offset_y: f32) -> (f
 /// rotation, skew and scale (in that order) use the resolved CSS transform
 /// origin in local space.
 pub fn local_transform(node: &WidgetNode) -> AffineTransform {
-    local_transform_for(node, node.layout)
-}
-
-fn local_transform_for(node: &WidgetNode, rect: LayoutRect) -> AffineTransform {
-    AffineTransform::translation(rect.x, rect.y).then(node_transform_effect(node, rect))
+    AffineTransform::translation(node.layout.x, node.layout.y)
+        .then(node_transform_effect(node, node.layout))
 }
 
 /// The point `node` transforms about, in its own box. Popovers author it for
@@ -613,19 +610,45 @@ pub fn used_transform_origin(node: &WidgetNode, width: f32, height: f32) -> (f32
         }
         _ => return authored,
     };
-    let follow = |authored: f32, displacement: i32, size: f32| {
+    follow_moved_popup(authored, displacement, width, height)
+}
+
+/// `origin` in the box of a popup the compositor moved by `displacement`.
+fn follow_moved_popup(
+    origin: (f32, f32),
+    displacement: (i32, i32),
+    width: f32,
+    height: f32,
+) -> (f32, f32) {
+    let follow = |origin: f32, displacement: i32, size: f32| {
         // An origin outside the box keeps its distance on the other side.
-        let overshoot = (-authored).max(authored - size).max(0.0);
+        let overshoot = (-origin).max(origin - size).max(0.0);
         if displacement == 0 {
-            authored
+            origin
         } else {
-            (authored - displacement as f32).clamp(-overshoot, size.max(0.0) + overshoot)
+            (origin - displacement as f32).clamp(-overshoot, size.max(0.0) + overshoot)
         }
     };
     (
-        follow(authored.0, displacement.0, width),
-        follow(authored.1, displacement.1, height),
+        follow(origin.0, displacement.0, width),
+        follow(origin.1, displacement.1, height),
     )
+}
+
+/// The transform of a node opening from its trigger, or closing into it.
+fn open_motion_effect(
+    node: &WidgetNode,
+    motion: crate::OpenMotion,
+    rect: LayoutRect,
+) -> AffineTransform {
+    let displacement = node
+        .placed_popup()
+        .map(|placed| placed.displacement)
+        .unwrap_or_default();
+    let (x, y) = follow_moved_popup(motion.origin(), displacement, rect.width, rect.height);
+    AffineTransform::translation(x, y)
+        .then(AffineTransform::scale(motion.scale(), motion.scale()))
+        .then(AffineTransform::translation(-x, -y))
 }
 
 fn node_transform_effect(node: &WidgetNode, rect: LayoutRect) -> AffineTransform {
@@ -642,15 +665,27 @@ fn node_transform_effect(node: &WidgetNode, rect: LayoutRect) -> AffineTransform
     AffineTransform::translation(transform.translate_x, transform.translate_y).then(geometric)
 }
 
+fn paint_transform_effect(node: &WidgetNode, rect: LayoutRect) -> AffineTransform {
+    let own = node_transform_effect(node, rect);
+    match node.open_motion() {
+        Some(motion) => open_motion_effect(node, motion, rect).then(own),
+        None => own,
+    }
+}
+
 /// Compose a node's local transform into a cumulative surface transform.
 pub fn node_transform(parent: AffineTransform, node: &WidgetNode) -> AffineTransform {
     parent.then(local_transform(node))
 }
 
 /// [`node_transform`] for the box the node paints, which differs from its
-/// layout while a layout animation moves it.
+/// layout while a layout animation or its opening moves it. Input goes to where
+/// the box comes to rest.
 pub fn paint_node_transform(parent: AffineTransform, node: &WidgetNode) -> AffineTransform {
-    parent.then(local_transform_for(node, node.paint_layout()))
+    let rect = node.paint_layout();
+    parent
+        .then(AffineTransform::translation(rect.x, rect.y))
+        .then(paint_transform_effect(node, rect))
 }
 
 /// Transform used for a tree root before visiting its local layout box.
@@ -666,7 +701,8 @@ pub fn child_transform(
     scroll_x: f32,
     scroll_y: f32,
 ) -> AffineTransform {
-    child_transform_for(node_world, node, node.layout, scroll_x, scroll_y)
+    let effect = node_transform_effect(node, node.layout);
+    child_transform_for(node_world, node.layout, effect, scroll_x, scroll_y)
 }
 
 /// [`child_transform`] for a `node_world` built by [`paint_node_transform`].
@@ -677,23 +713,26 @@ pub fn paint_child_transform(
     scroll_x: f32,
     scroll_y: f32,
 ) -> AffineTransform {
-    child_transform_for(node_world, node, node.paint_layout(), scroll_x, scroll_y)
+    let rect = node.paint_layout();
+    let effect = paint_transform_effect(node, rect);
+    child_transform_for(node_world, rect, effect, scroll_x, scroll_y)
 }
 
 fn child_transform_for(
     node_world: AffineTransform,
-    node: &WidgetNode,
     rect: LayoutRect,
+    effect: AffineTransform,
     scroll_x: f32,
     scroll_y: f32,
 ) -> AffineTransform {
-    let parent = local_transform_for(node, rect)
+    let parent = AffineTransform::translation(rect.x, rect.y)
+        .then(effect)
         .inverse()
         .map(|inverse| node_world.then(inverse))
         .unwrap_or_default();
     parent
         .then(AffineTransform::translation(rect.x, rect.y))
-        .then(node_transform_effect(node, rect))
+        .then(effect)
         .then(AffineTransform::translation(-rect.x, -rect.y))
         .then(AffineTransform::translation(-scroll_x, -scroll_y))
 }
@@ -1195,5 +1234,31 @@ mod tests {
             origin(Percent(50.0), Percent(50.0), (-60, -140)),
             (100.0, 50.0)
         );
+    }
+
+    #[test]
+    fn a_panel_opens_about_its_trigger_in_paint_only() {
+        let mut node = WidgetNode::new("box");
+        node.layout = LayoutRect {
+            x: 100.0,
+            y: 50.0,
+            width: 200.0,
+            height: 100.0,
+        };
+        let resting = node_transform(AffineTransform::default(), &node);
+        node.set_open_motion(Some(crate::OpenMotion::new((20.0, -10.0), 0.5, 1.0)));
+
+        assert_eq!(node_transform(AffineTransform::default(), &node), resting);
+        let painted = paint_node_transform(AffineTransform::default(), &node);
+        assert_eq!(painted.transform_point(20.0, -10.0), (120.0, 40.0));
+        assert_eq!(painted.transform_point(120.0, 90.0), (170.0, 90.0));
+
+        // The compositor flipped the popup above its trigger.
+        node.set_placed_popup(Some(crate::PlacedPopup {
+            position: (0, 0),
+            displacement: (0, -120),
+        }));
+        let painted = paint_node_transform(AffineTransform::default(), &node);
+        assert_eq!(painted.transform_point(20.0, 110.0), (120.0, 160.0));
     }
 }

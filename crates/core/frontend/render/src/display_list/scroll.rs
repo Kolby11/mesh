@@ -23,7 +23,8 @@ fn plain_content(node: &WidgetNode) -> bool {
 /// The part of [`plain_content`] that `node` alone decides, when it is visible.
 pub(super) fn is_plain(node: &WidgetNode) -> bool {
     let style = &node.computed_style;
-    style.position != Position::Fixed
+    node.open_motion().is_none()
+        && style.position != Position::Fixed
         && style.transform.is_translation_only()
         && style.mix_blend_mode == BlendMode::Normal
         && style.filter.blur_radius == 0.0

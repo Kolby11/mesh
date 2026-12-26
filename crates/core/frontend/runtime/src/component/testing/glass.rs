@@ -157,6 +157,7 @@ impl GlassCatalog {
                 priority: 1,
             });
         }
+        super::register_core_interface(&mut interfaces, "mesh.settings");
         interfaces.register_contract(
             mesh_core_service::contract::parse_interface_contract(
                 "mesh.packages",

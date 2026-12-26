@@ -168,6 +168,7 @@ end
         height: fit;
         overflow: hidden;
         background: transparent;
+        open-origin: none;
     }
 
     .drawer {

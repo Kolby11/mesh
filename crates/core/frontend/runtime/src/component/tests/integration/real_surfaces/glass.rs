@@ -195,6 +195,7 @@ impl GlassCatalog {
             )
             .unwrap(),
         );
+        crate::component::testing::register_core_interface(&mut interfaces, "mesh.settings");
         interfaces.register_provider(mesh_core_service::InterfaceProvider {
             interface: "mesh.diagnostics".into(),
             version: Some("1.0".into()),

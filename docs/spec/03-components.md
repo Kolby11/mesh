@@ -297,7 +297,8 @@ writes retain the rebuild path.
 **Status: shipped.** Every surface and component is sized by CSS measurement
 of its root box: `width: 100%` spans, fixed lengths pin, `fit-content`
 shrinks, `min-*`/`max-*` clamp. Manifest sizing fields do not exist. The
-show/hide transition is CSS on the root. Script-side calculation reads
+show/hide transition is CSS on the root, on top of the default motion
+[out of the trigger](04-styling.md#opening-from-the-trigger). Script-side calculation reads
 measured geometry from `refs.*`, computes a **value**, assigns it to a prop;
 CSS re-consumes it next frame — one shared named value, no geometry fight.
 Imperative `refs` geometry writes are the documented last-writer-wins escape

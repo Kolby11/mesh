@@ -378,17 +378,6 @@ end
     .fillet-cut-left { left: -25px; }
     .fillet-cut-right { left: 0px; }
 
-    .panel.mesh-surface-entering,
-    .fillet.mesh-surface-entering {
-        transform: translateY(-420px);
-    }
-
-    .panel.mesh-surface-exiting,
-    .fillet.mesh-surface-exiting {
-        transform: translateY(-420px);
-        transition-duration: var(--animation-duration-medium);
-    }
-
     .tabs {
         width: 100%;
         gap: 6px;

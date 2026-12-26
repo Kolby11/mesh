@@ -387,6 +387,7 @@ pub(super) fn prop_css_domain(property: &str) -> PropCssDomain {
         property,
         "display"
             | "position"
+            | "open-origin"
             | "exclusive-zone"
             | "visibility"
             | "overflow"

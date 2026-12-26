@@ -558,8 +558,8 @@ fn build_paint_subtree_with_transform(
         && !node_is_dirty
         && let Some(previous) = previous_paint_node
         // Adding or removing the last child can move opacity between the fill and a group.
-        && (node.computed_style.opacity >= 1.0
-            || (!node.children.is_empty() && previous.style.opacity == node.computed_style.opacity))
+        && (node.painted_opacity() >= 1.0
+            || (!node.children.is_empty() && previous.style.opacity == node.painted_opacity()))
         && previous.transform == world_transform
         && previous.local_layout.width == node.paint_layout().width.max(0.0)
         && previous.local_layout.height == node.paint_layout().height.max(0.0)

@@ -50,7 +50,7 @@ impl PaintInput {
             text: text_input(node, previous_text),
             icon: hash_icon(node),
             variables: paint_variables_fingerprint(&node.computed_style),
-            opacity: node.computed_style.opacity.to_bits(),
+            opacity: node.painted_opacity().to_bits(),
         }
     }
 

@@ -3593,6 +3593,8 @@ impl Shell {
             }
             // Cancelling a deferred hide shows a surface that never left:
             // restarting it would replay its entrance under the pointer.
+            let opener = self.user_opener_for_shown_surface(&surface_id);
+            self.note_surface_trigger(&surface_id, opener.as_ref());
             if (already_closing || !current_visible)
                 && let Some(runtime) = self
                     .components
@@ -3601,7 +3603,6 @@ impl Shell {
             {
                 runtime.component.set_surface_exiting(false);
             }
-            let opener = self.user_opener_for_shown_surface(&surface_id);
             let effects = self.set_surface_visibility_now(surface_id.clone(), true)?;
             if let Some(opener) = opener {
                 self.give_user_opened_surface_the_keyboard(&surface_id, opener);
@@ -3610,6 +3611,7 @@ impl Shell {
         }
 
         self.return_keyboard_to_opener(&surface_id);
+        self.place_surface_trigger(&surface_id);
         let mut leave_effects = self.release_pointer_from_hidden_surface(&surface_id);
         let hide_transition = self
             .components

@@ -37,7 +37,6 @@
           "version": ">=0.1.0",
           "optional": true
         },
-        "@mesh/glass-notifications": ">=0.1.0",
         "@mesh/keybind-help": ">=0.1.0",
         "@mesh/window-switcher": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
@@ -77,14 +76,6 @@
             "layer": "overlay",
             "keyboard_mode": "exclusive",
             "visible_on_start": false
-          }
-        },
-        "@mesh/glass-notifications#default": {
-          "module": "@mesh/glass-notifications",
-          "entrypoint": "main",
-          "active": true,
-          "surface": {
-            "anchor": "bottom"
           }
         },
         "@mesh/settings#default": {
@@ -160,13 +151,6 @@
         "shell": {
           "fonts": {
             "ui_family": "DejaVu Sans"
-          }
-        },
-        "@mesh/glass-notifications": {
-          "props": {
-            "global": {
-              "side_inset": "18px"
-            }
           }
         },
         "@mesh/hyprland-config": {

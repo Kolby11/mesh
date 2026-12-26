@@ -1938,9 +1938,26 @@ pub fn isolate_frame_test(test_name: &str) -> bool {
     true
 }
 
+/// Register the shell's own contract for a core interface.
+pub(crate) fn register_core_interface(catalog: &mut InterfaceCatalog, interface: &str) {
+    let builtins = mesh_core_frontend_shell_adapter::builtin_interface_catalog().build();
+    let mut version = None;
+    for contract in builtins.contracts_for(interface) {
+        version = Some(contract.version.to_string());
+        catalog.register_contract(contract);
+    }
+    catalog.register_provider(InterfaceProvider {
+        interface: interface.into(),
+        version,
+        base_module: None,
+        provider_module: "@mesh/shell".into(),
+        backend_name: "Fixture Core Service".into(),
+        priority: 200,
+    });
+}
+
 pub fn settings_catalog() -> InterfaceCatalog {
     let mut catalog = debug_catalog();
-    let builtins = mesh_core_frontend_shell_adapter::builtin_interface_catalog().build();
 
     for interface in [
         "mesh.settings",
@@ -1949,19 +1966,7 @@ pub fn settings_catalog() -> InterfaceCatalog {
         "mesh.locale",
         "mesh.keybinds",
     ] {
-        let mut version = None;
-        for contract in builtins.contracts_for(interface) {
-            version = Some(contract.version.to_string());
-            catalog.register_contract(contract);
-        }
-        catalog.register_provider(InterfaceProvider {
-            interface: interface.into(),
-            version,
-            base_module: None,
-            provider_module: "@mesh/shell".into(),
-            backend_name: "Fixture Core Service".into(),
-            priority: 200,
-        });
+        register_core_interface(&mut catalog, interface);
     }
     catalog.register_contract(InterfaceContract {
         interface: "mesh.audio".into(),

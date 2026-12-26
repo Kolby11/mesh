@@ -988,6 +988,11 @@ fn apply_declaration_with_context(
             style.margin.top = v;
             style.margin.bottom = v;
         }
+        "open-origin" => {
+            style.open_origin = resolver.with_resolved_str(value, variables, |resolved| {
+                OpenOrigin::from_css(resolved).unwrap_or_default()
+            });
+        }
         "exclusive-zone" => {
             style.surface_exclusive_zone = resolver.with_resolved_str(value, variables, |resolved| {
                 SurfaceExclusiveZone::from_css(resolved).unwrap_or_default()

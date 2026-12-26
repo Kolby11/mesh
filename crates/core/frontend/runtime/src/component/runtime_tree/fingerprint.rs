@@ -355,6 +355,7 @@ pub(super) fn attributes_fingerprint(node: &WidgetNode) -> u64 {
     node.placed_popup()
         .map(|popup| popup.displacement)
         .hash(&mut hasher);
+    node.open_motion().hash(&mut hasher);
     node.input_preedit.hash(&mut hasher);
     node.input_cursor.hash(&mut hasher);
     node.input_selection.hash(&mut hasher);

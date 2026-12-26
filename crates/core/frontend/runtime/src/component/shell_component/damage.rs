@@ -282,6 +282,17 @@ pub(super) fn popover_content_padding_with(
     node: &WidgetNode,
     may_contain_fixed: impl Fn(&WidgetNode) -> bool,
 ) -> (u32, u32, u32, u32) {
+    // The reserve is the resting popover's from the first frame on, so opening
+    // it does not reconfigure the popup.
+    let resting;
+    let node = if node.open_motion().is_some() {
+        let mut copy = node.clone();
+        copy.set_open_motion(None);
+        resting = copy;
+        &resting
+    } else {
+        node
+    };
     let (left, top, right, bottom) =
         mesh_core_render::display_list::widget_subtree_visual_bounds_skipping_covered_clips(
             node,

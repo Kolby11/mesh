@@ -705,6 +705,7 @@ impl ShellComponent for FrontendSurfaceComponent {
                 self.visible = *visible;
                 if !visible {
                     self.surface_exiting = false;
+                    self.open_motions.surface_hidden();
                     self.reset_style_animations();
                     self.clear_selection();
                     self.reset_interaction_owners();
@@ -1281,6 +1282,7 @@ impl ShellComponent for FrontendSurfaceComponent {
             || !self.scroll_animations.is_empty()
             || !self.scroll_inertia.is_empty()
             || !self.layout_animator.is_idle()
+            || self.open_motions.moving()
             || !self.closing_child_keys.is_empty()
             || !self.entering_child_keys.is_empty()
     }
@@ -1289,6 +1291,7 @@ impl ShellComponent for FrontendSurfaceComponent {
         if !self.animation_only_dirty
             || self.surface_entering
             || self.surface_exiting
+            || self.open_motions.surface_moving()
             || self.tooltip_visible
         {
             return None;
@@ -1309,6 +1312,11 @@ impl ShellComponent for FrontendSurfaceComponent {
                 .iter()
                 .chain(&self.closing_child_keys)
                 .map(|key| runtime_node_id_for_key(key)),
+        );
+        nodes.extend(
+            self.open_motions
+                .moving_child_keys()
+                .map(runtime_node_id_for_key),
         );
         if nodes.is_empty() {
             return None;
@@ -2420,6 +2428,7 @@ impl ShellComponent for FrontendSurfaceComponent {
             return 0;
         };
         opacity_transition_ms(&node.computed_style)
+            .max(self.popover_closes_into_trigger_ms(node_key))
     }
 
     fn closing_child_animating(&self, node_key: &str) -> bool {
@@ -2432,7 +2441,10 @@ impl ShellComponent for FrontendSurfaceComponent {
         }
         // Keyframe and layout animations are not tracked per subtree, so any
         // running one keeps the popover mapped.
-        if self.has_active_keyframe_animation || self.layout_animator.is_animating() {
+        if self.has_active_keyframe_animation
+            || self.layout_animator.is_animating()
+            || self.open_motions.child_moving(node_key)
+        {
             return true;
         }
         !self.transitions.is_empty()
@@ -2527,7 +2539,23 @@ impl ShellComponent for FrontendSurfaceComponent {
         else {
             return 0;
         };
-        opacity_transition_ms(&root.computed_style)
+        opacity_transition_ms(&root.computed_style).max(self.surface_closes_into_trigger_ms())
+    }
+
+    fn activated_bounds(&self) -> Option<mesh_core_elements::LayoutRect> {
+        self.open_motions.activated()
+    }
+
+    fn set_open_trigger(&mut self, trigger: Option<mesh_core_elements::LayoutRect>) {
+        self.set_surface_open_trigger(trigger);
+    }
+
+    fn open_child_from_trigger(
+        &mut self,
+        node_key: &str,
+        trigger: mesh_core_elements::LayoutRect,
+    ) {
+        self.open_popover_from_trigger(node_key, trigger);
     }
 
     fn set_surface_exiting(&mut self, exiting: bool) {
@@ -2537,6 +2565,11 @@ impl ShellComponent for FrontendSurfaceComponent {
         if !exiting && !self.surface_exiting {
             self.reset_style_animations();
             self.surface_entering = true;
+        }
+        if exiting {
+            self.close_surface_into_trigger();
+        } else {
+            self.open_surface_from_trigger();
         }
         if self.surface_exiting == exiting {
             if !exiting {
@@ -2561,6 +2594,7 @@ impl ShellComponent for FrontendSurfaceComponent {
             && self.exit_frame_painted
             && self.transitions.is_empty()
             && !self.has_active_keyframe_animation
+            && !self.open_motions.surface_moving()
     }
 
     fn set_closing_child_keys(&mut self, keys: std::collections::HashSet<String>) {
@@ -2568,6 +2602,7 @@ impl ShellComponent for FrontendSurfaceComponent {
             return;
         }
         self.closing_child_keys = keys;
+        self.retarget_popover_motions();
         self.invalidate_interaction_restyle();
     }
 
@@ -2642,8 +2677,13 @@ impl ShellComponent for FrontendSurfaceComponent {
             .is_some_and(|node| {
                 let mut placed = node.clone();
                 placed.set_placed_popup(placement);
-                mesh_core_elements::local_transform(&placed)
-                    != mesh_core_elements::local_transform(node)
+                let painted = |node| {
+                    mesh_core_elements::paint_node_transform(
+                        mesh_core_elements::AffineTransform::default(),
+                        node,
+                    )
+                };
+                painted(&placed) != painted(node)
             })
     }
 
@@ -2656,6 +2696,7 @@ impl ShellComponent for FrontendSurfaceComponent {
             return;
         }
         self.closing_child_keys = keys.iter().map(|key| (*key).to_owned()).collect();
+        self.retarget_popover_motions();
         self.invalidate_interaction_restyle();
     }
 

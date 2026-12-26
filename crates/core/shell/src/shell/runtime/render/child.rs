@@ -175,6 +175,11 @@ impl Shell {
                     .entering_child_node_keys
                     .contains(&request.node_key)
             {
+                if request.kind == ChildSurfaceKind::Popover {
+                    self.components[index]
+                        .component
+                        .open_child_from_trigger(&request.node_key, trigger_in_popover(request));
+                }
                 self.components[index]
                     .entering_child_node_keys
                     .insert(request.node_key.clone());
@@ -970,4 +975,26 @@ pub(super) fn child_surface_paint_cache_matches(
         && cached_resource_revision == Some(resource_revision)
         && cached_scale_bits == Some(scale_bits)
         && cached_content_offset == Some(content_offset)
+}
+
+/// The anchor of a popover in the box its authored placement puts it in.
+fn trigger_in_popover(
+    request: &mesh_core_frontend_shell_adapter::ChildSurfaceRequest,
+) -> mesh_core_elements::LayoutRect {
+    let (x, y, width, height) = request.anchor_rect;
+    let (left, top) = PopupPlacement {
+        anchor_rect: request.anchor_rect,
+        size: request.content_size,
+        anchor: map_popover_anchor(request.placement.anchor),
+        gravity: map_popover_gravity(request.placement.gravity),
+        offset: (request.placement.offset_x, request.placement.offset_y),
+        ..PopupPlacement::default()
+    }
+    .unconstrained_position((request.content_size.0 as i32, request.content_size.1 as i32));
+    mesh_core_elements::LayoutRect {
+        x: (x - left) as f32,
+        y: (y - top) as f32,
+        width: width as f32,
+        height: height as f32,
+    }
 }

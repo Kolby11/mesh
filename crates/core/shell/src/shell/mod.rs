@@ -115,6 +115,7 @@ mod signals;
 mod sounds;
 mod surface_geometry;
 mod surface_layout;
+mod surface_trigger;
 mod timeline;
 mod types;
 
@@ -846,6 +847,8 @@ pub struct Shell {
     /// Surfaces the user opened from another surface, mapped to that opener,
     /// which gets the keyboard back when they hide.
     surface_openers: HashMap<SurfaceId, SurfaceId>,
+    /// Where each user-opened surface was opened from.
+    surface_triggers: HashMap<SurfaceId, surface_trigger::SurfaceTrigger>,
     pending_wayland_events: VecDeque<WindowEvent>,
     /// Consumed when a popup is created; never reused for repositioning.
     pending_popup_grab: Option<PendingPopupGrab>,

@@ -96,7 +96,7 @@ pub use style::{
 pub use tree::EventHandlerCall;
 pub use tree::{
     InnerKeyedLoop, InputPreedit, KeyedTemplateItem, KeyedTemplateList, NodeId,
-    NodeState, OpenBinding, PaintOrderChildren, PlacedPopup, TemplateBindings,
+    NodeState, OpenBinding, OpenMotion, PaintOrderChildren, PlacedPopup, TemplateBindings,
     TemplateHandlerBinding, TextSelection, WidgetNode, WidgetScrollMetrics,
     WidgetTreeValidationError, WindowSurfaceState, children_in_paint_order,
     for_each_node_at_paths_mut, paint_order_child_indices, validate_widget_tree,

@@ -243,7 +243,8 @@ impl RetainedDisplayList {
             // while this node's box does not define them.
             if box_changed
                 && !live.children.is_empty()
-                && (node_clips_children(live)
+                && (live.open_motion().is_some()
+                    || node_clips_children(live)
                     || !super::batch_index::size_independent_transform(
                         live.computed_style.transform,
                     ))

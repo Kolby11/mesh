@@ -136,7 +136,7 @@ impl PopupPlacement {
 
     /// Position of a `size` window geometry before constraint adjustment, by
     /// the `xdg_positioner` rules.
-    fn unconstrained_position(&self, size: (i32, i32)) -> (i32, i32) {
+    pub fn unconstrained_position(&self, size: (i32, i32)) -> (i32, i32) {
         use {PopupAnchor as A, PopupGravity as G};
         let (x, y, width, height) = self.anchor_rect;
         let (width, height) = (width.max(1), height.max(1));

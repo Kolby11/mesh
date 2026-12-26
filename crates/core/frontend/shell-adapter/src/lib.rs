@@ -2504,6 +2504,23 @@ pub trait ShellComponent: Send {
     fn hide_transition_ms(&self) -> u64 {
         0
     }
+    /// Bounds of the element the user last pressed or activated by key, in
+    /// this surface's coordinates.
+    fn activated_bounds(&self) -> Option<mesh_core_elements::LayoutRect> {
+        None
+    }
+    /// The element that opened this surface, in this surface's coordinates.
+    /// The surface grows out of it when shown and shrinks back into it when
+    /// hidden. `None` leaves both to the authored styles.
+    fn set_open_trigger(&mut self, _trigger: Option<mesh_core_elements::LayoutRect>) {}
+    /// A child popover is about to open from `trigger`, given in the box the
+    /// popover's authored placement puts it in.
+    fn open_child_from_trigger(
+        &mut self,
+        _node_key: &str,
+        _trigger: mesh_core_elements::LayoutRect,
+    ) {
+    }
     /// Mark whether the surface is currently playing its hide transition.
     fn set_surface_exiting(&mut self, _exiting: bool) {}
     /// Marks the surface as leaving because the shell switched profile; its
