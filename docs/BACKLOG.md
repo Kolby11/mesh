@@ -26,7 +26,6 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] Authentication agent: verify on live Hyprland with the real polkitd and helper (`pkexec`, `systemctl`, a wrong password, locking during a request), and polkit 127's helper socket. Only a fake polkitd and helper have run it.
 - [ ] `mesh-shell askpass` (`SUDO_ASKPASS`, `SSH_ASKPASS`) needs a design that shows that an arbitrary program, not the system, receives the text.
 - [ ] Window title bars (`tools/hyprland-titlebars`) and the Windows XP desktop are unverified on a physical Hyprland session: multi-monitor drag, XWayland and fullscreen windows, and coexistence with `hyprglass`. They were checked only in a nested Hyprland 0.57.2.
-- [ ] A container with only an `aria-label` shows it as a tooltip (hover an empty part of the Windows XP taskbar: "Open windows"); 09 §1 gives tooltips to `title` alone.
 - [ ] Text without an authored `color` is white: the surface root starts from the core default instead of the theme's `node` colour, and inheritance then overrides `node { color }` everywhere (04 §1). Every shipped component sets its own colour.
 - [ ] Runtime-revision restart (`mesh.minRuntime`, 2026-12-25 log) is unverified on live Hyprland: `mesh.packages.restart_shell` executing the rebuilt binary under the compositor's session, and the held-module toast and Settings → Diagnostics Restart button on screen.
 - [ ] Map `InstalledModuleGraph::runtime_incompatibilities()` to the module health record when [02 §5](spec/02-installation.md#5-health) health lands; today it reaches users only through `mesh.packages.runtime` and `mesh.diagnostics` issues.
@@ -95,7 +94,6 @@ Scope and source evidence: [capability assessment](../.planning/todos/pending/20
 - [ ] Three shell tests (`child_surface`: `a_change_made_while_a_popup_waits…`, `popup_animation_waits_for_its_target…`, `popup_frame_painted_before_its_configure…`) fail at random in a parallel run and pass serially, probably because other tests advance the process-wide `resource_revision()`.
 - [ ] Safe-area insets from compositor-side occlusion: components read MESH-owned per-output insets and the work area as `surface.safe_area` / `surface.work_area` (2026-12-20); still open are insets from foreign layer surfaces and windows, and a defined fallback on compositors that do not report them.
 - [ ] Combobox follow-ups ([10 §1.1](spec/10-keyboard.md#11-editable-combobox)): ship a themed combobox component in `@mesh/overlay-kit`; move the other launchers (`app-launcher`, `launchpad`, `pocket-workspace`, `dynamic-island` search) from hand-written Enter/arrow handling to `listbox`; inline completion and multiple selection are unbuilt.
-- [ ] Carry the combobox `active_descendant` relation through the frame semantic snapshot (`elements/src/frame.rs`) and the AccessKit adapter; only `AccessibilityTree` publishes it, and `select`/`option` still project as a menu.
 - [ ] Decide whether a component in an `{#if}` stops when the block goes false. Today it keeps its state, effects and service subscriptions until the surface unloads; only items leaving a keyed `{#for}` unmount. Stopping them saves work but loses state that shipped pages may rely on.
 - [ ] Design scoped shared-element transitions with ready destinations, geometry/clip mapping, cancellation, focus and reduced motion; start within one surface before proving cross-surface support.
 - [ ] Layout animation stage 4, rest: moved nodes already replay their scene recordings, but every moved node is still a dirty display entry (full `collect_display_entries` past the sparse threshold) and a full-surface repaint (`surface_pixels_invalid`). Express painted rects relative to the parent so a moved subtree is one dirty root, then restore partial damage; first confirm the frame-time win of the recording change on a quiet machine (2026-12-14 performance log). [Design](../.planning/todos/pending/2026-12-09-layout-animation.md).
@@ -547,8 +545,6 @@ of payoff.
 - [ ] The Material theme gives every `text` a fixed 22 px height and most themes extend it, so wrapping text is cut off unless its module sets `height: auto`. Change
       the theme default and re-check each shell's layout.
 - [ ] A popover declared inside a clipped zero-size box opens, but its controls take neither keyboard focus nor `click()`; check eligibility from the open popup's root (cause read from code, not confirmed).
-- [ ] Kiln and Workbench power cards: choosing an action by keyboard leaves nothing focused until Tab, and their disabled rows do not say the session service is missing.
-- [ ] The Frost start menu moves focus 60 ms after a pane swap, so a faster Tab can be overridden; focus the pane when it mounts.
 - [ ] Slovak text: the shared volume label reads "Hlasitost", the Frost menu cuts off "(aktuálna)", and Folio's date reads "24 december".
 - [ ] Folio's lead track title cuts a very long word without an ellipsis.
 - [ ] Graphite: the last letter of some handwritten lines is clipped ("for now", "two-point box"), and the margin clock shows no AM/PM with a 12-hour clock.
@@ -561,10 +557,8 @@ of payoff.
 - [ ] Owner decision: `@mesh/coinbase-quotes` is off by default, as quotes were under `modern-insights`, so Orbit's market card says quotes are off until `enabled` is set; Dark Modern enables it. Decide whether Orbit should too.
 - [ ] `mesh.quotes` carries one instrument per provider setting and no display name unless the user sets one; add an instrument list and names if a card needs several.
 - [ ] Component harness: remount with the same scoped storage, so persistence is tested through the component; each `h.mount()` gets a fresh state directory.
-- [ ] Component harness: `el:click()` on a native `<switch>` does not fire `onchange` (`el:tap()` and Space do). Fix it or document it.
 - [ ] Map `edit-undo` and `edit-redo` in `@mesh/icons-material-symbols`; the Material toolbar shows Undo and Redo as text only.
 - [ ] Material widget grid toward the 08 artboard: drag a widget back to the picker to remove it; device and photo widgets; a session widget needs new grants. On-grid buttons shrink to about 23 px next to the open picker at 1366 px. [Design](../.planning/todos/pending/2026-10-27-reference-shells.md).
-- [ ] A focused element scrolled out of view gets no `onkeydown` (seen in the component harness); fix it or document it.
 - [ ] Component harness: `h.mount` cannot give the height of a surface that spans its output's height, so `paper-margin`'s drawer is untested at real output heights.
 - [ ] `ics-calendar` publishes nothing when its files exceed 64 KB together; reading them in pieces needs a changed exact `sh` grant (owner decision).
 - [ ] Paper's agenda clips the time after some dates ("Sun Dec 27,") and says "Nothing in the calendar" when the calendar cannot be read.
@@ -634,18 +628,19 @@ From source review only; nothing here was reproduced.
 - [ ] The Glass date panel's "Add World Clocks…" does nothing and "No Events" is hard-coded; `glass/date_panel.rs` asserts both.
 - [ ] `glass-dock`'s `rail` layout is unused and hard-codes the right edge; support both sides or remove it.
 - [ ] The component harness mounts its surface without an output, so the shell's safe-area pass clears the `safe_area` and `work_area` a test sets (output_placement.rs, harness/component.rs); `tapedeck-shelf`'s "a short output gets a second column" fails for it, though the rack does widen in a headless session. Place the harness root on its output.
-- [ ] Element-level accessibility diagnostics (spec 09 §6, Target): a missing name on an interactive control, role misuse, invalid state or level values and unlabelled popover/dialog containers are accepted silently.
-- [ ] The `click` element action (`refs.x:click()`, the test harness, assistive technology) runs only `onclick`/`onactivate`; it does not toggle a checkbox, switch, radio or option as a pointer press does, so those offer no press on AT-SPI (09 §3).
-- [ ] Ten shipped modules, `@mesh/volume-widget` among them, declare `mesh.accessibility.role: "button"` on a surface that contains the real button, so a screen reader hears two buttons with one name (the outer one offers no action). Give those surfaces a container role or a label.
 - [ ] Run a real screen reader against MESH: AT-SPI publication was tested with a D-Bus client on a private bus only, never with Orca and never on live Hyprland.
-- [ ] Publish the caret, the selection and edits of text inputs to AT-SPI; a text run carries the content only (09 §3).
 - [ ] `accesskit_unix` is held at 0.22 (AccessKit 0.24): 0.24 needs zbus 5.19, which `mesh-core-scripting` pins at `~5.12.0`, and Rust 1.87. Raise them together. The release binary's size with the adapter is unmeasured.
 - [ ] Accessibility bounds inside a promoted popup sit at the trigger's anchor rectangle; carry the position `xdg_popup.configure` reports to the publisher.
 - [ ] Automation IPC: surface and widget promote/demote, `shell.publish` and a `mesh tree` command are still target ([11](spec/11-automation-ipc.md)).
 - [ ] Give the consent and authentication prompts a presentation other surfaces cannot imitate.
 - [ ] The Settings privacy page can exceed the script time budget on first open in a loaded debug build; measure it in release.
+- [ ] Regenerate the Settings accent reference images: the page is 876 px high, the references 880.
+- [ ] `text_shadow_paints_alike_on_gpu_and_recorded_scenes` differs by up to three colour levels in 112 pixels; find out why.
+- [ ] `mesh-shell surface focus` says nothing for an unknown surface id.
+- [ ] `@mesh/debug-inspector` logged an `effect` handler failure in the `anserin` profile; reproduce it.
+- [ ] `mesh-shell doctor --accessibility` sees only the open Settings page; let it walk pages, as the module's tests do.
+- [ ] Try the shipped shells with a real screen reader, and walk the deeper popups of Forest, Minimal and Orbit by keyboard.
 - [ ] Owner decision: the semantic tree still holds a masked input's value (harness queries read it, the automation IPC withholds it itself); AT-SPI publication drops it at conversion. Decide whether to withhold it at the source.
-- [ ] The Reduce motion switch in `@mesh/settings` zeroes duration tokens and never sets `shell.motion.reduced`, so keyframes, `@context (motion: reduced)` and layout motion ignore it. Core reads the setting; the page does not write it.
 - [ ] The LSP parses any JSON file it does not recognise as a `.mesh` component and reports errors; ignore such files.
 - [ ] Run the rewritten `tools/check-performance` against real cargo: one shared build has only been tested with a stand-in, the 6 GB free-disk limit is an estimate, and all shell gates now run with the allocation counter, so baselines may need a second look.
 - [ ] `config/profiles/amber-crt.json` and `prompt.json` select another shell's theme (Liquid Glass, Tapedeck). Owner state; reset them or confirm.
@@ -664,7 +659,6 @@ From source review only; nothing here was reproduced.
 - [ ] Move the remaining hand-drawn confirmations and menus (Tapedeck session menu, the other shells' power menus, tray drill-down, Settings keep/revert) onto @mesh/overlay-kit and give Paper and Liquid Glass a first consumer.
 - [ ] A `fit`-height box with `overflow-y: auto` and `max-height` grows back to its content height (`resolve_fit_extents` in `layout/lowering.rs`); authors must write `height: auto`.
 - [ ] A component whose template root is another component loses that component's prop defaults (`prop(width)` resolved to 0 for the overlay dialog); cause not traced.
-- [ ] Escape in a popover nested inside another picks which one to close from hash-map order (`disclosure_escape`); it should close the innermost. From source, not reproduced.
 - [ ] Bubblegum's calendar with three events should run about 45 px past the bottom of a 768 px output (calculated, not observed).
 - [ ] Accessible names: visible text outranks aria-label on every element, so a popover, menu or dialog is named by all its text. Decide whether an authored aria-label should win on containers.
 - [ ] Script-opened grab="click" popovers get no xdg_popup grab on wlroots ("without a live triggering seat/serial"); record aux-press and key serials or document the limit.
