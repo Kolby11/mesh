@@ -802,7 +802,16 @@ case "$cmd" in
     ;;
   env)
     session_env
-    env | grep -E '^(XDG_RUNTIME_DIR|WAYLAND_DISPLAY|SWAYSOCK|MESH_[A-Z_]+)=' | sed 's/^/export /'
+    # Everything session_env isolates: a client started with only part of it
+    # would write the real state folder or talk to the real buses.
+    echo "unset DISPLAY HYPRLAND_INSTANCE_SIGNATURE NIRI_SOCKET"
+    for name in XDG_RUNTIME_DIR XDG_STATE_HOME WAYLAND_DISPLAY SWAYSOCK PATH \
+      DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS __EGL_VENDOR_LIBRARY_FILENAMES \
+      $(compgen -e | grep '^MESH_'); do
+      if [[ -n "${!name:-}" ]]; then
+        printf 'export %s=%q\n' "$name" "${!name}"
+      fi
+    done
     ;;
   pid)
     cat "$BASE/mesh.pid"

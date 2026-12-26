@@ -25,7 +25,6 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] The library lists no author signing keys, so its modules stay in the `community` tier (02 §6.4).
 - [ ] Authentication agent: verify on live Hyprland with the real polkitd and helper (`pkexec`, `systemctl`, a wrong password, locking during a request), and polkit 127's helper socket. Only a fake polkitd and helper have run it.
 - [ ] `mesh-shell askpass` (`SUDO_ASKPASS`, `SSH_ASKPASS`) needs a design that shows that an arbitrary program, not the system, receives the text.
-- [ ] `tools/headless-shell env` prints only part of its sandbox (no state folder or D-Bus addresses), so scripts built on it can reach the real session. Print all of it.
 - [ ] Window title bars (`tools/hyprland-titlebars`) and the Windows XP desktop are unverified on a physical Hyprland session: multi-monitor drag, XWayland and fullscreen windows, and coexistence with `hyprglass`. They were checked only in a nested Hyprland 0.57.2.
 - [ ] A container with only an `aria-label` shows it as a tooltip (hover an empty part of the Windows XP taskbar: "Open windows"); 09 §1 gives tooltips to `title` alone.
 - [ ] Text without an authored `color` is white: the surface root starts from the core default instead of the theme's `node` colour, and inheritance then overrides `node { color }` everywhere (04 §1). Every shipped component sets its own colour.
