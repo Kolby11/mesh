@@ -2444,6 +2444,15 @@ pub enum BackgroundPaint {
 }
 
 impl BackgroundPaint {
+    /// The colours a gradient runs through; empty for an image or no paint.
+    pub fn stop_colors(&self) -> Vec<Color> {
+        self.clone()
+            .stop_colors_mut()
+            .into_iter()
+            .map(|color| *color)
+            .collect()
+    }
+
     fn stop_colors_mut(&mut self) -> Vec<&mut Color> {
         match self {
             Self::None | Self::Image(_) => Vec::new(),

@@ -634,6 +634,13 @@
       "source": "theme"
     },
     {
+      "css": "--focus-ring-width",
+      "kind": "length",
+      "source": "theme",
+      "since": "1.5",
+      "default": "2px"
+    },
+    {
       "css": "--font-body",
       "kind": "font-family",
       "source": "resources"

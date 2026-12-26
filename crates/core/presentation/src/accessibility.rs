@@ -34,6 +34,14 @@ pub enum AccessibilityAction {
     Decrement,
     SetText(String),
     SetNumber(f64),
+    /// Place the caret at `focus` and the other end of the selection at
+    /// `anchor`, in characters of the input's text.
+    SetSelection {
+        anchor: usize,
+        focus: usize,
+    },
+    /// Type `0` over the input's selection, or at its caret.
+    ReplaceSelection(String),
     ScrollIntoView,
 }
 
@@ -152,6 +160,17 @@ fn normalize_action(request: &ActionRequest) -> Option<AccessibilityAction> {
             ActionData::NumericValue(number) if number.is_finite() => {
                 AccessibilityAction::SetNumber(*number)
             }
+            _ => return None,
+        },
+        Action::SetTextSelection => match request.data.as_ref()? {
+            ActionData::SetTextSelection(selection) => AccessibilityAction::SetSelection {
+                anchor: selection.anchor.character_index,
+                focus: selection.focus.character_index,
+            },
+            _ => return None,
+        },
+        Action::ReplaceSelectedText => match request.data.as_ref()? {
+            ActionData::Value(text) => AccessibilityAction::ReplaceSelection(text.to_string()),
             _ => return None,
         },
         _ => return None,

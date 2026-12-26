@@ -1807,6 +1807,12 @@ impl InstalledModuleGraph {
         build_authoring_diagnostics(&self.inventory.modules, &self.inventory.dependency_forks)
     }
 
+    /// The `accessibility_*` part of [`Self::authoring_diagnostics`] for every
+    /// installed module, including those the active profile leaves out.
+    pub fn accessibility_diagnostics(&self) -> Vec<ModuleGraphDiagnostic> {
+        build_accessibility_diagnostics(&self.inventory.modules)
+    }
+
     pub fn health(&self) -> &[ModuleGraphHealthRecord] {
         &self.inventory.health
     }

@@ -662,6 +662,15 @@ impl DoubleEndedIterator for PaintOrderChildren<'_> {
     }
 }
 
+/// Whether activating the trigger of a popover with these attributes toggles
+/// it without a script's help.
+pub(crate) fn popover_toggles_from_trigger(attributes: &AttributeMap) -> bool {
+    attributes.get(Prop::OpenOn).is_some_and(|value| {
+        let value = value.trim();
+        value.eq_ignore_ascii_case("click") || value.eq_ignore_ascii_case("hover")
+    })
+}
+
 pub(crate) fn popover_open(attributes: &AttributeMap) -> bool {
     attributes.get(Prop::Open).is_some_and(|value| {
         let value = value.trim();

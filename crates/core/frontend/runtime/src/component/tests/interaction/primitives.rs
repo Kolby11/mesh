@@ -711,3 +711,23 @@ fn arrows_scroll_the_container_under_the_pointer_when_focus_is_outside() {
     assert!(scroll_target(&component) > 0.0);
     assert_focus(&component, "outside");
 }
+
+#[test]
+fn the_focused_element_keeps_its_keys_when_scrolled_out_of_view() {
+    let mut component = host(
+        SCROLLER,
+        "keys = 0 function pressed() keys += 1 refs.outside:focus() end",
+    );
+    focus(&mut component, "own");
+    let scroller = first_node_with_ref(component.last_tree.as_ref().unwrap(), "scroller")
+        .unwrap()
+        .id;
+    component
+        .scroll_offsets
+        .insert(scroller, ScrollOffsetState { x: 0.0, y: 500.0 });
+    component.invalidate_interaction_restyle();
+    paint(&mut component);
+
+    key(&mut component, "a", false);
+    assert_focus(&component, "outside");
+}

@@ -381,8 +381,8 @@ fn panel(label: &str) -> WidgetNode {
     let mut trigger = labelled("button", 3, "Mixer");
     trigger.attributes.insert(Prop::AriaExpanded, "false".into());
     root.children.push(trigger);
-    // Looks like a control but runs nothing when pressed.
-    root.children.push(labelled("switch", 5, "Idle"));
+    // Named, but runs nothing when pressed.
+    root.children.push(labelled("text", 5, "Idle"));
     let mut slider = labelled("slider", 4, "Volume");
     slider.attributes.insert(Prop::Value, "40".into());
     slider.attributes.insert(Prop::Min, "0".into());
@@ -532,12 +532,12 @@ fn requests_run_as_element_actions_on_published_nodes_only() {
     assistive.ask(window, 4, AccessibilityAction::Increment);
     assistive.ask(window, 4, AccessibilityAction::Decrement);
     assistive.ask(window, 4, AccessibilityAction::SetText("12".into()));
-    // Collapsing what is collapsed does nothing; expanding it activates it.
+    // Collapsing what is collapsed does nothing; expanding it opens it.
     assistive.ask(window, 3, AccessibilityAction::Collapse);
     assistive.ask(window, 3, AccessibilityAction::Expand);
     assistive.ask(window, 2, AccessibilityAction::Expand);
     assistive.ask(window, 4, AccessibilityAction::ScrollIntoView);
-    // An action the node was not published with: a press on a control with
+    // An action the node was not published with: a press on a node with
     // no handler, and a value for a button.
     assistive.ask(window, 5, AccessibilityAction::Click);
     assistive.ask(window, 2, AccessibilityAction::SetNumber(1.0));
@@ -553,10 +553,26 @@ fn requests_run_as_element_actions_on_published_nodes_only() {
             ("k2".to_string(), "focus".to_string(), serde_json::json!([])),
             ("k4".to_string(), "commit_value".to_string(), serde_json::json!([65.0])),
             ("k4".to_string(), "step".to_string(), serde_json::json!([1])),
-            ("k4".to_string(), "step".to_string(), serde_json::json!([-1])),
-            ("k4".to_string(), "commit_value".to_string(), serde_json::json!(["12"])),
-            ("k3".to_string(), "click".to_string(), serde_json::json!([])),
-            ("k4".to_string(), "scroll_into_view".to_string(), serde_json::json!([])),
+            (
+                "k4".to_string(),
+                "step".to_string(),
+                serde_json::json!([-1])
+            ),
+            (
+                "k4".to_string(),
+                "commit_value".to_string(),
+                serde_json::json!(["12"])
+            ),
+            (
+                "k3".to_string(),
+                "expand".to_string(),
+                serde_json::json!([])
+            ),
+            (
+                "k4".to_string(),
+                "scroll_into_view".to_string(),
+                serde_json::json!([])
+            ),
         ]
     );
 }
@@ -828,4 +844,82 @@ fn an_open_popover_is_heard_inside_its_owner_and_leaves_when_it_closes() {
         "{:#?}",
         assistive.heard(window)
     );
+}
+
+#[test]
+fn a_screen_reader_toggles_a_switch_and_edits_a_text_field() {
+    let _lock = settings_env_lock();
+    let root = repository();
+    let mut harness = ComponentHarness::mount(
+        &root.join("config/module.json"),
+        &root.join("modules/frontend/settings"),
+        "@mesh/settings",
+        &MountOptions {
+            width: Some(1200),
+            ..MountOptions::default()
+        },
+    )
+    .unwrap();
+    harness
+        .advance(std::time::Duration::from_millis(300))
+        .unwrap();
+    let assistive = Assistive::default();
+    harness.publish_accessibility_to(assistive.platform());
+    assistive.start_listening();
+    harness.accessibility_turn().unwrap();
+    harness.accessibility_turn().unwrap();
+    let window = assistive.windows()[0];
+
+    let search = assistive.find(window, Role::TextInput, "Search");
+    for action in [
+        AccessibilityAction::Focus,
+        AccessibilityAction::SetText("blue sky".into()),
+        AccessibilityAction::SetSelection {
+            anchor: 0,
+            focus: 4,
+        },
+    ] {
+        assistive.ask(window, search.id, action);
+        harness.accessibility_turn().unwrap();
+    }
+    let selection = assistive
+        .updates(window)
+        .iter()
+        .rev()
+        .flat_map(|update| &update.nodes)
+        .find(|(id, _)| id.0 == search.id)
+        .and_then(|(_, node)| node.text_selection().copied())
+        .expect("the selection is published");
+    assert_eq!(selection.anchor.character_index, 0);
+    assert_eq!(selection.focus.character_index, 4);
+
+    assistive.ask(
+        window,
+        search.id,
+        AccessibilityAction::ReplaceSelection("clear".into()),
+    );
+    harness.accessibility_turn().unwrap();
+    let field = assistive.find(window, Role::TextInput, "Search");
+    assert_eq!(field.value.as_deref(), Some("clear sky"));
+
+    assistive.ask(
+        window,
+        search.id,
+        AccessibilityAction::SetText(String::new()),
+    );
+    harness.accessibility_turn().unwrap();
+    let tab = assistive.find(window, Role::Tab, "Accessibility");
+    assistive.ask(window, tab.id, AccessibilityAction::Click);
+    harness.accessibility_turn().unwrap();
+    harness
+        .advance(std::time::Duration::from_millis(300))
+        .unwrap();
+    harness.accessibility_turn().unwrap();
+    let motion = assistive.find(window, Role::Switch, "Reduce motion");
+    assistive.ask(window, motion.id, AccessibilityAction::Click);
+    harness.accessibility_turn().unwrap();
+    let calls = harness.calls();
+    let call = calls.last().expect("the switch wrote its setting");
+    assert_eq!(call.interface, "mesh.settings");
+    assert_eq!(call.method, "set_reduced_motion");
 }

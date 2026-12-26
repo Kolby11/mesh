@@ -560,6 +560,92 @@ impl FrontendSurfaceComponent {
         find_node_by_key(tree, key).is_some_and(|node| node_is_source(node, &["option"]))
     }
 
+    /// Whether activating `key` toggles or picks it: a switch, checkbox,
+    /// radio or option.
+    pub(in crate::component) fn is_choice_key(&self, tree: &WidgetNode, key: &str) -> bool {
+        self.is_checkable_choice_key(tree, key)
+            || self.is_radio_key(tree, key)
+            || self.is_option_key(tree, key)
+    }
+
+    /// Toggle or pick a native choice as a press on it does.
+    pub(in crate::component) fn activate_choice(
+        &mut self,
+        tree: &WidgetNode,
+        key: &str,
+    ) -> Result<Vec<CoreRequest>, ComponentError> {
+        self.invalidate_interaction_restyle();
+        if self.is_option_key(tree, key) {
+            self.activate_option_choice(tree, key)
+        } else if self.is_radio_key(tree, key) {
+            self.activate_radio_choice(tree, key)
+        } else {
+            let value = self.toggle_checked_value(tree, key);
+            self.call_node_handler(tree, key, "change", &[serde_json::json!(value)])
+        }
+    }
+
+    /// Place the caret of the input at `key` at `focus` and the other end of
+    /// its selection at `anchor`, in characters of its text.
+    pub(in crate::component) fn select_input_text(
+        &mut self,
+        tree: &WidgetNode,
+        key: &str,
+        anchor: usize,
+        focus: usize,
+    ) {
+        if !is_input_key(tree, key)
+            || !node_can_receive_interaction(tree, key, InteractionTarget::Focus)
+        {
+            return;
+        }
+        let Some(node) = find_node_by_key(tree, key) else {
+            return;
+        };
+        self.ensure_input_value_seeded(node);
+        let value = self.input_values.get(&node.id).map_or("", String::as_str);
+        let byte = |characters: usize| {
+            value
+                .char_indices()
+                .nth(characters)
+                .map_or(value.len(), |(index, _)| index)
+        };
+        let (anchor, focus) = (byte(anchor), byte(focus));
+        self.clear_selection();
+        self.input_preedits.remove(&node.id);
+        self.input_cursors.insert(node.id, focus);
+        self.set_input_selection_anchor(node.id, (anchor != focus).then_some(anchor));
+        self.invalidate_text_state();
+    }
+
+    /// Type `text` over the selection of the input at `key`, or at its caret,
+    /// running the handlers typing runs.
+    pub(in crate::component) fn replace_input_selection(
+        &mut self,
+        tree: &WidgetNode,
+        key: &str,
+        text: &str,
+    ) -> Result<Vec<CoreRequest>, ComponentError> {
+        if !is_editable_input_key(tree, key)
+            || !node_can_receive_interaction(tree, key, InteractionTarget::Focus)
+        {
+            return Ok(Vec::new());
+        }
+        let Some(node) = find_node_by_key(tree, key) else {
+            return Ok(Vec::new());
+        };
+        let text: String = text
+            .chars()
+            .filter(|character| input_accepts_char(node, *character))
+            .collect();
+        self.ensure_input_value_seeded(node);
+        self.clear_selection();
+        self.input_preedits.remove(&node.id);
+        let current = self.insert_input_text(node.id, &text);
+        self.invalidate_text_state();
+        self.dispatch_text_input_value_handlers(tree, key, &current)
+    }
+
     pub(in crate::component) fn is_menu_item_key(&self, tree: &WidgetNode, key: &str) -> bool {
         find_node_by_key(tree, key).is_some_and(|node| {
             node_is_source(node, &["menu-item", "command-item", "preference-row"])

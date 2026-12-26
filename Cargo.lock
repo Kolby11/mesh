@@ -2597,6 +2597,7 @@ version = "0.1.0"
 dependencies = [
  "mesh-core-elements",
  "mesh-core-module",
+ "serde",
 ]
 
 [[package]]

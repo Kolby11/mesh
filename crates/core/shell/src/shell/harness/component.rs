@@ -371,6 +371,10 @@ impl ComponentHarness {
         Ok(harness)
     }
 
+    pub(in crate::shell) fn accessibility_parts(&mut self) -> (&mut Shell, &ManualClock, &str) {
+        (&mut self.shell, &self.clock, &self.surface_id)
+    }
+
     pub fn module_id(&self) -> &str {
         &self.module_id
     }
@@ -744,9 +748,9 @@ impl ComponentHarness {
         self.settle()
     }
 
-    /// Activate an element as a click on it does: its activation handlers,
-    /// and for a native `<switch>` or `<checkbox>` also its toggle, which only
-    /// real input reaches (`refs.<name>:click()` runs `onclick` alone).
+    /// Activate an element as a click on it does: its activation handlers, or
+    /// the toggle of a native `<switch>` or `<checkbox>`, which also takes the
+    /// focus.
     pub fn click(&mut self, key: &str) -> Result<(), HarnessError> {
         let toggles = self
             .component()
@@ -756,29 +760,10 @@ impl ComponentHarness {
             .is_some_and(|node| {
                 mesh_core_interaction::node_is_source(node, &["switch", "checkbox"])
             });
-        self.act(key, "click", serde_json::json!([]))?;
-        if !toggles {
-            return Ok(());
+        if toggles {
+            self.act(key, "focus", serde_json::json!([]))?;
         }
-        let element = |harness: &Self| {
-            harness
-                .query_all(&ElementQuery {
-                    key: Some(key.to_string()),
-                    ..ElementQuery::default()
-                })
-                .pop()
-        };
-        if element(self).is_none_or(|element| element.disabled) {
-            return Ok(());
-        }
-        self.act(key, "focus", serde_json::json!([]))?;
-        // The key goes to whatever holds focus.
-        if !element(self).is_some_and(|element| element.focused) {
-            return Err(HarnessError::NoElement(format!(
-                "key {key} did not take the focus its toggle needs"
-            )));
-        }
-        self.press("Space", mesh_core_presentation::KeyMods::default())
+        self.act(key, "click", serde_json::json!([]))
     }
 
     /// Deliver a pointer event at surface coordinates (logical pixels, the

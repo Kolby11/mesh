@@ -92,6 +92,62 @@ pub(super) fn sort_diagnostics(diagnostics: &mut [ModuleGraphDiagnostic]) {
     });
 }
 
+/// Accessibility findings in the component source of every installed module,
+/// whether or not the active profile uses it.
+pub(super) fn build_accessibility_diagnostics(
+    modules: &HashMap<String, InstalledModuleNode>,
+) -> Vec<ModuleGraphDiagnostic> {
+    let modules: Vec<_> = modules.values().collect();
+    let mut diagnostics: Vec<_> = modules
+        .par_iter()
+        .flat_map_iter(|module| {
+            let module_dir = module.manifest_path.parent().unwrap_or(Path::new("."));
+            scan_mesh_files_recursive(&component_source_root(module_dir))
+                .into_iter()
+                .flat_map(|(path, content)| {
+                    let scan = scan_mesh_source(&content);
+                    accessibility_diagnostics(module, &path, &scan.accessibility)
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    sort_diagnostics(&mut diagnostics);
+    diagnostics
+}
+
+fn component_source_root(module_dir: &Path) -> std::path::PathBuf {
+    let source = module_dir.join("src");
+    if source.is_dir() {
+        source
+    } else {
+        module_dir.to_path_buf()
+    }
+}
+
+fn accessibility_diagnostics(
+    module: &InstalledModuleNode,
+    path: &Path,
+    lints: &[mesh_core_component::AccessibilityLint],
+) -> Vec<ModuleGraphDiagnostic> {
+    let id = &module.id;
+    let path = path.display();
+    lints
+        .iter()
+        .map(|lint| {
+            let (start, end) = (lint.span.start, lint.span.end);
+            ModuleGraphDiagnostic {
+                module_id: id.clone(),
+                contribution_id: Some(format!("{id}:accessibility:{path}:{}:{start}", lint.rule)),
+                status: format!("accessibility_{}", lint.rule),
+                message: format!(
+                    "module {id}: {} (in {path} at bytes {start}..{end})",
+                    lint.message
+                ),
+            }
+        })
+        .collect()
+}
+
 fn diagnose_frontend_requirements(
     modules: &HashMap<String, InstalledModuleNode>,
     frontend_requirements: &HashMap<String, FrontendRequirementSet>,
@@ -738,17 +794,11 @@ fn diagnose_frontend_source_contracts(
                 Some(map.keys().cloned().collect())
             });
 
-        let mesh_src_dir = module_dir.join("src");
-        let scan_root = if mesh_src_dir.is_dir() {
-            mesh_src_dir.as_path()
-        } else {
-            module_dir
-        };
 
         // Parsing every file's Luau is the expensive half of this scan, and
         // each file is independent — do it up front across the pool, then keep
         // the diagnostic loop itself serial so ordering stays deterministic.
-        let mesh_files = scan_mesh_files_recursive(scan_root);
+        let mesh_files = scan_mesh_files_recursive(&component_source_root(module_dir));
         let mesh_source_scans: Vec<MeshSourceScan> = mesh_files
             .par_iter()
             .map(|(_, content)| scan_mesh_source(content))
@@ -785,6 +835,7 @@ fn diagnose_frontend_source_contracts(
                     message: format!("module {} reads token '{}' outside semantic token contract {} in {} at bytes {}..{}; declare it in mesh.theme.tokens with a default built from contract roles, use a token family module, or declare a local custom property", module.id, read.name, mesh_core_theme::SEMANTIC_TOKEN_CONTRACT_VERSION, path.display(), read.span.start, read.span.end),
                 });
             }
+            diagnostics.extend(accessibility_diagnostics(module, path, &scan.accessibility));
             for icon_name in &scan.icon_names {
                 if !all_declared_icons.contains(icon_name.as_str()) {
                     diagnostics.push(ModuleGraphDiagnostic {

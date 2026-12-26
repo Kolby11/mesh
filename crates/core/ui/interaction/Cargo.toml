@@ -8,3 +8,4 @@ license.workspace = true
 [dependencies]
 mesh-core-elements = { workspace = true }
 mesh-core-module = { workspace = true }
+serde = { workspace = true }

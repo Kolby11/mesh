@@ -532,6 +532,17 @@ fn surface_table(lua: &Lua) -> mlua::Result<Table> {
         )?,
     )?;
     surface.set(
+        "accessibility_issues",
+        lua.create_function(|lua, (_, options): (Value, Option<mlua::Table>)| {
+            let keyboard = match options {
+                Some(options) => options.get::<Option<bool>>("keyboard")?.unwrap_or(false),
+                None => false,
+            };
+            let findings = with_harness(|harness| harness.accessibility_issues(keyboard))?;
+            lua.to_value(&findings)
+        })?,
+    )?;
+    surface.set(
         "diagnostics",
         lua.create_function(|lua, _: Value| {
             let issues = with_harness(|harness| Ok(harness.diagnostics()))?;

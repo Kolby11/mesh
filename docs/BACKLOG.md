@@ -643,7 +643,6 @@ From source review only; nothing here was reproduced.
 - [ ] Accessibility bounds inside a promoted popup sit at the trigger's anchor rectangle; carry the position `xdg_popup.configure` reports to the publisher.
 - [ ] Automation IPC: surface and widget promote/demote, `shell.publish` and a `mesh tree` command are still target ([11](spec/11-automation-ipc.md)).
 - [ ] Give the consent and authentication prompts a presentation other surfaces cannot imitate.
-- [ ] Check that automation can click native switches and popover triggers now that the accessibility work is merged.
 - [ ] The Settings privacy page can exceed the script time budget on first open in a loaded debug build; measure it in release.
 - [ ] Owner decision: the semantic tree still holds a masked input's value (harness queries read it, the automation IPC withholds it itself); AT-SPI publication drops it at conversion. Decide whether to withhold it at the source.
 - [ ] The Reduce motion switch in `@mesh/settings` zeroes duration tokens and never sets `shell.motion.reduced`, so keyframes, `@context (motion: reduced)` and layout motion ignore it. Core reads the setting; the page does not write it.

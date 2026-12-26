@@ -335,6 +335,8 @@ surface keyboard focus (`wl_keyboard.enter`), keys route to that surface until
 the shell transfers focus itself (Tab into a popover) or the compositor moves
 it again. A key release goes to the surface that received its press, so the
 Enter or Space that opens a surface cannot also activate its focused control.
+Within a surface a release activates only the element its press was made on, so
+the key that opens a popover does not press the control that takes the focus.
 
 **A surface the user opens takes the keyboard.** A surface shown by a press or
 key press handled in another surface, within one second, or by an IPC
@@ -400,8 +402,14 @@ A `<popover open-on="hover|click">` trigger opens its popup with `ArrowDown`,
 and with the button activation keys when the trigger has no `onclick` of its
 own; focus then moves into the popup. `Escape` on the trigger or inside the
 popup closes it and returns focus to the trigger, with a ring only if the
-popup's focus showed one, and `Tab` out of both closes
+popup's focus showed one; of nested popovers it closes the innermost one. `Tab` out of both closes
 it ([elements guide](../frontend/elements.md#popover-disclosure)).
+
+When a keyboard user's focused element goes away, as when one step of a power
+card replaces another or a list row is dismissed, focus moves to the first Tab
+stop of the closest container that is left, and never out of an open popover. A
+script that wants another place calls `refs.<name>:focus()` in the same
+handler. An element that only became disabled keeps its place.
 
 ### 3.1 Asking the compositor for focus
 

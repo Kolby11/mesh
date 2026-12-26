@@ -179,6 +179,8 @@ pub(in crate::component) struct RuntimeAnnotationContext<'a> {
     pub(super) active_id: Option<NodeId>,
     pub(super) active_slider_id: Option<NodeId>,
     pub(super) input_cursors: Option<&'a HashMap<NodeId, usize>>,
+    /// Where each input's selection starts, paired with `input_cursors`.
+    pub(super) input_selection_anchors: Option<&'a HashMap<NodeId, usize>>,
     pub(super) input_values: &'a HashMap<NodeId, String>,
     /// The script-bound `value` each input last projected. A binding write
     /// that changes it replaces the typed text, as with a controlled input.
@@ -206,8 +208,13 @@ impl<'a> RuntimeAnnotationContext<'a> {
         self
     }
 
-    pub(in crate::component) fn with_input_cursors(mut self, cursors: &'a HashMap<NodeId, usize>) -> Self {
+    pub(in crate::component) fn with_input_cursors(
+        mut self,
+        cursors: &'a HashMap<NodeId, usize>,
+        selection_anchors: &'a HashMap<NodeId, usize>,
+    ) -> Self {
         self.input_cursors = Some(cursors);
+        self.input_selection_anchors = Some(selection_anchors);
         self
     }
 
@@ -234,6 +241,7 @@ impl<'a> RuntimeAnnotationContext<'a> {
             active_id,
             active_slider_id,
             input_cursors: None,
+            input_selection_anchors: None,
             input_values,
             input_authored_values: None,
             input_value_resets: Vec::new(),
@@ -574,9 +582,14 @@ fn project_runtime_node(
         node.attributes.insert(Prop::Value, value);
         node.input_cursor = preedit.map(|preedit| preedit.cursor_end)
             .or_else(|| context.input_cursors.and_then(|cursors| cursors.get(&node_id).copied()));
-        node.input_selection = preedit.and_then(|preedit| {
-            (preedit.cursor_begin != preedit.cursor_end).then_some((preedit.cursor_begin, preedit.cursor_end))
-        });
+        node.input_selection = match preedit {
+            Some(preedit) => (preedit.cursor_begin != preedit.cursor_end)
+                .then_some((preedit.cursor_begin, preedit.cursor_end)),
+            None => node.input_cursor.and_then(|cursor| {
+                let anchor = *context.input_selection_anchors?.get(&node_id)?;
+                (anchor != cursor).then_some((anchor.min(cursor), anchor.max(cursor)))
+            }),
+        };
         node.input_preedit = preedit;
     } else if is_slider {
         annotate_slider_node(node, node_id, context);
@@ -687,6 +700,8 @@ pub(in crate::component) struct RuntimeAnnotationInputs {
     pub(in crate::component) promoted_windows: HashSet<String>,
     pub(in crate::component) input_values: HashMap<NodeId, String>,
     pub(in crate::component) input_preedits: HashMap<NodeId, TextPreeditState>,
+    pub(in crate::component) input_cursors: HashMap<NodeId, usize>,
+    pub(in crate::component) input_selection_anchors: HashMap<NodeId, usize>,
     pub(in crate::component) checked_values: HashMap<NodeId, bool>,
     pub(in crate::component) expanded_triggers: HashSet<NodeId>,
     pub(in crate::component) slider_values: HashMap<NodeId, f32>,

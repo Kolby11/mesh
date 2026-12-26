@@ -9,13 +9,12 @@
 
 use accesskit::{
     Action, Invalid, Live, Node, NodeId as AccessKitNodeId, Orientation, Rect, Role, TextDirection,
-    Toggled, Tree, TreeId, TreeUpdate,
+    TextPosition, TextSelection, Toggled, Tree, TreeId, TreeUpdate,
 };
 use mesh_core_elements::{
-    AccessibilityInfo, AccessibilityOrientation, AccessibilityRole, AccessibilityTree, AttributeMap,
-    FrameSnapshot, LayoutRect, NodeId, Prop, SemanticChangeKind, SemanticField, StableNodeIdentity,
-    WidgetNode,
-    normalize_accessibility,
+    AccessibilityInfo, AccessibilityOrientation, AccessibilityRole, AccessibilityTree,
+    AttributeMap, FrameNode, FrameSnapshot, LayoutRect, NodeId, Prop, SemanticChangeKind,
+    SemanticField, StableNodeIdentity, WidgetNode, attributes_mask_text, normalize_accessibility,
 };
 use std::collections::{BTreeMap, HashMap};
 
@@ -55,6 +54,7 @@ struct Relations {
     details: Vec<NodeId>,
     error_message: Option<NodeId>,
     popup_for: Option<NodeId>,
+    active_descendant: Option<NodeId>,
 }
 
 /// The mirror of one surface's published AccessKit tree.
@@ -150,6 +150,15 @@ impl AccessKitTreePublisher {
         reattached.sort_unstable();
         reattached.dedup();
 
+        for (id, node) in &promoted {
+            if self.promoted.get(id) != Some(node) {
+                changed.push((AccessKitNodeId(*id), node.clone()));
+            }
+        }
+        // Relations of the owner's nodes may name promoted ones.
+        self.promoted = promoted;
+        self.promoted_focus = promoted_focus;
+
         let step = match self.revision {
             Some(previous) if previous == snapshot.revision() => MainStep::Unchanged,
             Some(previous)
@@ -177,13 +186,6 @@ impl AccessKitTreePublisher {
             self.rebuild_main(snapshot, &attachments, &mut changed);
         }
 
-        for (id, node) in &promoted {
-            if self.promoted.get(id) != Some(node) {
-                changed.push((AccessKitNodeId(*id), node.clone()));
-            }
-        }
-        self.promoted = promoted;
-        self.promoted_focus = promoted_focus;
         self.attachments = attachments;
         self.revision = Some(snapshot.revision());
 
@@ -277,7 +279,9 @@ impl AccessKitTreePublisher {
                 self.main_focus = Some(node.id());
             }
             self.converted += 1;
-            for (id, converted) in convert_frame_node(snapshot, node.id(), attachments) {
+            for (id, converted) in
+                convert_frame_node(snapshot, node.id(), attachments, &self.promoted)
+            {
                 if self.main.get(&id) != Some(&converted) {
                     changed.push((AccessKitNodeId(id), converted.clone()));
                 }
@@ -295,7 +299,7 @@ impl AccessKitTreePublisher {
         changed: &mut Vec<(AccessKitNodeId, Node)>,
     ) {
         self.converted += 1;
-        let converted = convert_frame_node(snapshot, id, attachments);
+        let converted = convert_frame_node(snapshot, id, attachments, &self.promoted);
         let run = id ^ TEXT_RUN_ID_MIX;
         if !converted.iter().any(|(converted_id, _)| *converted_id == run)
             && !snapshot_publishes(snapshot, run)
@@ -340,6 +344,7 @@ impl AccessKitTreePublisher {
             if tree.nodes.first().map(|node| node.id) != Some(root_id) {
                 continue;
             }
+            let trigger = snapshot.popover_trigger(root_id);
             let mut attributes = HashMap::new();
             collect_attributes(&root, &mut attributes);
             if tree
@@ -361,8 +366,20 @@ impl AccessKitTreePublisher {
                     owns: node.relationships.owns.clone(),
                     details: node.relationships.details.clone(),
                     error_message: node.relationships.error_message.first().copied(),
-                    popup_for: node.relationships.popover_trigger,
+                    popup_for: node.relationships.popover_trigger.or_else(|| {
+                        (node.id == root_id)
+                            .then(|| trigger.filter(|trigger| trigger.semantic().is_some()))
+                            .flatten()
+                            .map(FrameNode::id)
+                    }),
+                    active_descendant: node.relationships.active_descendant,
                 };
+                let mut info = node.info.clone();
+                if node.id == root_id && info.label.is_none() {
+                    info.label = trigger
+                        .and_then(FrameNode::semantic)
+                        .and_then(|trigger| trigger.info.label.clone());
+                }
                 let bounds = LayoutRect {
                     x: node.bounds.x + subtree.offset.0,
                     y: node.bounds.y + subtree.offset.1,
@@ -370,7 +387,7 @@ impl AccessKitTreePublisher {
                 };
                 for (id, converted) in convert_node(
                     node.id,
-                    &node.info,
+                    &info,
                     bounds,
                     node.children.clone(),
                     &relations,
@@ -422,6 +439,7 @@ fn convert_frame_node(
     snapshot: &FrameSnapshot,
     id: NodeId,
     attachments: &BTreeMap<NodeId, Vec<NodeId>>,
+    promoted: &HashMap<NodeId, Node>,
 ) -> Vec<(NodeId, Node)> {
     let Some(node) = snapshot.node_by_id(id) else {
         return Vec::new();
@@ -438,6 +456,10 @@ fn convert_frame_node(
     let ids = |identities: &[StableNodeIdentity]| -> Vec<NodeId> {
         identities.iter().filter_map(published).collect()
     };
+    let published_anywhere = |identity: &StableNodeIdentity| {
+        let node = snapshot.node(identity)?;
+        (node.semantic().is_some() || promoted.contains_key(&node.id())).then(|| node.id())
+    };
     let mut children = ids(&semantic.children);
     if let Some(roots) = attachments.get(&id) {
         children.extend(roots.iter().copied());
@@ -446,11 +468,19 @@ fn convert_frame_node(
     let relations = Relations {
         labelled_by: ids(&relationships.labelled_by),
         described_by: ids(&relationships.described_by),
-        controls: ids(&relationships.controls),
+        controls: relationships
+            .controls
+            .iter()
+            .filter_map(published_anywhere)
+            .collect(),
         owns: ids(&relationships.owns),
         details: ids(&relationships.details),
         error_message: relationships.error_message.first().and_then(published),
         popup_for: relationships.popover_trigger.as_ref().and_then(published),
+        active_descendant: relationships
+            .active_descendant
+            .as_ref()
+            .and_then(published_anywhere),
     };
     convert_node(
         id,
@@ -468,12 +498,11 @@ fn attribute_is_true(attributes: Option<&AttributeMap>, prop: Prop) -> bool {
         .is_some_and(|value| value != "false")
 }
 
-/// Whether the node's text must stay inside the process.
-fn is_masked(attributes: Option<&AttributeMap>) -> bool {
-    attribute_is_true(attributes, Prop::Masked)
-        || attributes
-            .and_then(|attributes| attributes.get(Prop::Type))
-            .is_some_and(|value| value == "password")
+fn holds_text(role: &AccessibilityRole) -> bool {
+    matches!(
+        role,
+        AccessibilityRole::TextInput | AccessibilityRole::Combobox
+    )
 }
 
 /// Convert one semantic node. A text input that may publish its text also
@@ -486,8 +515,8 @@ fn convert_node(
     relations: &Relations,
     attributes: Option<&AttributeMap>,
 ) -> Vec<(NodeId, Node)> {
-    let text_input = info.role == AccessibilityRole::TextInput;
-    let masked = text_input && is_masked(attributes);
+    let text_input = holds_text(&info.role);
+    let masked = text_input && attributes.is_some_and(attributes_mask_text);
     let mut node = Node::new(role_for(info, masked, attributes));
     apply_info(&mut node, info, masked, attributes);
     apply_relations(&mut node, relations);
@@ -502,10 +531,22 @@ fn convert_node(
     let run_id = id ^ TEXT_RUN_ID_MIX;
     if text_input && !masked && !children.contains(&run_id) {
         children.push(run_id);
-        converted.push((
-            run_id,
-            text_run(info.state.value.as_deref().unwrap_or_default(), bounds),
-        ));
+        let text = info.state.value.as_deref().unwrap_or_default();
+        converted.push((run_id, text_run(text, bounds)));
+        node.add_action(Action::SetTextSelection);
+        if let Some(caret) = info.caret {
+            let position = |byte: usize| TextPosition {
+                node: AccessKitNodeId(run_id),
+                character_index: text
+                    .char_indices()
+                    .take_while(|(start, _)| *start < byte)
+                    .count(),
+            };
+            node.set_text_selection(TextSelection {
+                anchor: position(caret.anchor),
+                focus: position(caret.focus),
+            });
+        }
     }
     if !children.is_empty() {
         node.set_children(children.into_iter().map(AccessKitNodeId).collect::<Vec<_>>());
@@ -603,10 +644,16 @@ fn apply_info(
     if attribute_is_true(attributes, Prop::Readonly) {
         node.set_read_only();
     }
-    if let Some(checked) = state.checked {
+    let toggleable = attributes.is_some_and(|attributes| {
+        attributes.contains_key(Prop::AriaPressed) || attributes.contains_key(Prop::Pressed)
+    });
+    if attribute_is_true(attributes, Prop::Indeterminate) {
+        node.set_toggled(Toggled::Mixed);
+    } else if let Some(checked) = state
+        .checked
+        .or((state.pressed || toggleable).then_some(state.pressed))
+    {
         node.set_toggled(if checked { Toggled::True } else { Toggled::False });
-    } else if state.pressed {
-        node.set_toggled(Toggled::True);
     }
     if let Some(expanded) = state.expanded {
         node.set_expanded(expanded);
@@ -616,7 +663,10 @@ fn apply_info(
     if state.selected
         || matches!(
             info.role,
-            AccessibilityRole::Tab | AccessibilityRole::ListItem | AccessibilityRole::MenuItem
+            AccessibilityRole::Tab
+                | AccessibilityRole::ListItem
+                | AccessibilityRole::MenuItem
+                | AccessibilityRole::Option
         )
     {
         node.set_selected(state.selected);
@@ -646,8 +696,11 @@ fn apply_info(
             node.add_action(Action::Increment);
             node.add_action(Action::Decrement);
         }
-        AccessibilityRole::TextInput if !attribute_is_true(attributes, Prop::Readonly) => {
+        AccessibilityRole::TextInput | AccessibilityRole::Combobox
+            if !attribute_is_true(attributes, Prop::Readonly) =>
+        {
             node.add_action(Action::SetValue);
+            node.add_action(Action::ReplaceSelectedText);
         }
         _ => {}
     }
@@ -678,6 +731,9 @@ fn apply_relations(node: &mut Node, relations: &Relations) {
     }
     if let Some(trigger) = relations.popup_for {
         node.set_popup_for(AccessKitNodeId(trigger));
+    }
+    if let Some(active) = relations.active_descendant {
+        node.set_active_descendant(AccessKitNodeId(active));
     }
 }
 
@@ -724,9 +780,14 @@ fn role_for(info: &AccessibilityInfo, masked: bool, attributes: Option<&Attribut
         AccessibilityRole::TextInput => Role::TextInput,
         AccessibilityRole::Checkbox => Role::CheckBox,
         AccessibilityRole::Switch => Role::Switch,
+        // Every layout box is a region; only a named one is a landmark worth
+        // announcing.
+        AccessibilityRole::Region if info.label.is_none() => Role::GenericContainer,
         AccessibilityRole::Region => Role::Region,
         AccessibilityRole::List => Role::List,
         AccessibilityRole::ListItem => Role::ListItem,
+        // An image without a name is decoration; announcing it is noise.
+        AccessibilityRole::Image if info.label.is_none() => Role::GenericContainer,
         AccessibilityRole::Image => Role::Image,
         AccessibilityRole::Toolbar => Role::Toolbar,
         AccessibilityRole::Menu => Role::Menu,
@@ -743,10 +804,11 @@ fn role_for(info: &AccessibilityInfo, masked: bool, attributes: Option<&Attribut
         AccessibilityRole::Combobox => Role::EditableComboBox,
         AccessibilityRole::ListBox => Role::ListBox,
         AccessibilityRole::Option => Role::ListBoxOption,
+        AccessibilityRole::Radio => Role::RadioButton,
+        AccessibilityRole::RadioGroup => Role::RadioGroup,
         AccessibilityRole::Custom(name) => match name.as_str() {
             "group" => Role::Group,
             "link" => Role::Link,
-            "radio" => Role::RadioButton,
             "tooltip" => Role::Tooltip,
             "navigation" => Role::Navigation,
             "main" => Role::Main,
@@ -754,6 +816,21 @@ fn role_for(info: &AccessibilityInfo, masked: bool, attributes: Option<&Attribut
             "search" => Role::Search,
             "form" => Role::Form,
             "note" => Role::Note,
+            "complementary" => Role::Complementary,
+            "contentinfo" => Role::ContentInfo,
+            "log" => Role::Log,
+            "timer" => Role::Timer,
+            "grid" => Role::Grid,
+            "row" => Role::Row,
+            "cell" => Role::Cell,
+            "gridcell" => Role::GridCell,
+            "columnheader" => Role::ColumnHeader,
+            "rowheader" => Role::RowHeader,
+            "table" => Role::Table,
+            "tree" => Role::Tree,
+            "treeitem" => Role::TreeItem,
+            "article" => Role::Article,
+            "figure" => Role::Figure,
             _ => Role::GenericContainer,
         },
     }
@@ -931,6 +1008,76 @@ mod tests {
     }
 
     #[test]
+    fn the_caret_and_selection_are_published_in_characters_and_never_for_a_password() {
+        let mut root = node("box", 60);
+        let mut input = node("input", 61);
+        input.attributes.insert(Prop::AriaLabel, "Name".into());
+        input.attributes.insert(Prop::Value, "žaba skáče".into());
+        input.state.set(NodeState::FOCUSED, true);
+        // Selected backwards from after "žaba" to after "ž".
+        input.input_cursor = Some("ž".len());
+        input.input_selection = Some(("ž".len(), "žaba".len()));
+        root.children.push(input);
+        let snapshot = FrameSnapshot::complete(&root, 1, None).unwrap();
+        let update = AccessKitTreePublisher::new().full_update(&source(&snapshot));
+        let input = find(&update, 61);
+        let selection = input.text_selection().expect("the selection is published");
+        assert_eq!(selection.anchor.character_index, 4);
+        assert_eq!(selection.focus.character_index, 1);
+        assert!(input.supports_action(Action::SetTextSelection));
+        assert!(input.supports_action(Action::ReplaceSelectedText));
+        Consumer::new(update);
+
+        root.children[0]
+            .attributes
+            .insert(Prop::Type, "password".into());
+        let snapshot = FrameSnapshot::complete(&root, 2, None).unwrap();
+        let update = AccessKitTreePublisher::new().full_update(&source(&snapshot));
+        assert!(find(&update, 61).text_selection().is_none());
+        assert!(!format!("{update:?}").contains("skáče"));
+    }
+
+    #[test]
+    fn a_choice_with_only_a_change_handler_offers_a_press() {
+        let mut root = node("box", 65);
+        root.children.push(node("switch", 66));
+        root.children.push(node("checkbox", 67));
+        let mut toggle = node("button", 68);
+        toggle.attributes.insert(Prop::AriaPressed, "false".into());
+        root.children.push(toggle);
+        let snapshot = FrameSnapshot::complete(&root, 1, None).unwrap();
+        let update = AccessKitTreePublisher::new().full_update(&source(&snapshot));
+        assert!(find(&update, 66).supports_action(Action::Click));
+        assert!(find(&update, 67).supports_action(Action::Click));
+        assert_eq!(find(&update, 68).toggled(), Some(Toggled::False));
+    }
+
+    #[test]
+    fn a_combobox_names_its_active_option() {
+        let mut root = node("box", 70);
+        let mut field = node("input", 71);
+        field.attributes.insert(Prop::Listbox, "results".into());
+        field
+            .state
+            .set(NodeState::FOCUSED | NodeState::FOCUS_VISIBLE, true);
+        let mut list = node("list", 72);
+        list.attributes.insert(Prop::Ref, "results".into());
+        list.attributes.insert(Prop::Role, "listbox".into());
+        let mut item = node("list-item", 73);
+        item.state.set(NodeState::FOCUS_VISIBLE, true);
+        list.children.push(item);
+        root.children = vec![field, list].into();
+        let snapshot = FrameSnapshot::complete(&root, 1, None).unwrap();
+        let update = AccessKitTreePublisher::new().full_update(&source(&snapshot));
+        assert_eq!(
+            find(&update, 71).active_descendant(),
+            Some(AccessKitNodeId(73))
+        );
+        assert_eq!(find(&update, 73).role(), Role::ListBoxOption);
+        Consumer::new(update);
+    }
+
+    #[test]
     fn states_roles_and_set_positions_are_published() {
         let mut root = node("box", 30);
         let mut tabs = node("tabs", 31);
@@ -1053,8 +1200,8 @@ mod tests {
             .incremental_update(&source(&second))
             .expect("the rename is published");
 
-        // The text, the button it names and the root, named by all its text.
-        assert_eq!(updated_ids(&update), HashSet::from([50, 106, 107]));
+        // The text and the button it names; a container is not named by its text.
+        assert_eq!(updated_ids(&update), HashSet::from([106, 107]));
         assert!(publisher.converted_nodes() <= 3, "{}", publisher.converted_nodes());
         assert!(update.tree.is_none());
         assert_eq!(find(&update, 106).label(), Some("Renamed"));
@@ -1081,7 +1228,7 @@ mod tests {
         let update = publisher
             .incremental_update(&source(&third))
             .expect("both changes are published");
-        assert_eq!(updated_ids(&update), HashSet::from([10, 11, 12, 13]));
+        assert_eq!(updated_ids(&update), HashSet::from([11, 12, 13]));
         assert_eq!(find(&update, 13).numeric_value(), Some(50.0));
         assert_eq!(find(&update, 11).label(), Some("Mute"));
         consumer.apply(update);

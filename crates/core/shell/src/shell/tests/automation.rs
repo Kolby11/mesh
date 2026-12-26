@@ -375,6 +375,76 @@ fn acting_clicks_sets_values_and_spares_password_fields() {
     );
 }
 
+/// `element.click` does what a press does on a shipped surface: it opens a
+/// managed popover from its trigger and flips a native switch.
+#[test]
+fn a_click_opens_a_popover_and_flips_a_native_switch() {
+    let _lock = super::common::settings_env_lock();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../..")
+        .canonicalize()
+        .unwrap();
+    let state = json!({ "available": true, "dnd": false, "notifications": [] });
+    let mut harness = crate::shell::harness::ComponentHarness::mount(
+        &root.join("config/module.json"),
+        &root.join("modules/frontend/dnd-widget"),
+        "@mesh/dnd-widget",
+        &crate::shell::harness::MountOptions {
+            props: [("panel".to_string(), json!(true))].into_iter().collect(),
+            services: [(
+                "mesh.notifications".to_string(),
+                state.as_object().unwrap().clone(),
+            )]
+            .into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let wait = std::time::Duration::from_millis(400);
+    harness.advance(wait).unwrap();
+
+    let (shell, ..) = harness.accessibility_parts();
+    let GrantOutcome::Created { token, .. } = grant(shell, Scopes::ALL) else {
+        panic!("expected a new grant");
+    };
+    let client = Client::connect(shell, 1);
+    client.hello(shell, ALL, Some(&token));
+    let node_ref = |shell: &mut Shell, query: &str| {
+        let found = client
+            .call(shell, "tree.find", json!({ "query": query }))
+            .unwrap();
+        fn first(value: &Value) -> Option<Value> {
+            match value {
+                Value::Object(map) => map
+                    .get("node_ref")
+                    .cloned()
+                    .or_else(|| map.values().find_map(first)),
+                Value::Array(items) => items.iter().find_map(first),
+                _ => None,
+            }
+        }
+        first(&found).unwrap_or_else(|| panic!("{query}: {found}"))
+    };
+
+    let trigger = node_ref(shell, "role=button");
+    client
+        .call(shell, "element.click", json!({ "node_ref": trigger }))
+        .unwrap();
+    harness.advance(wait).unwrap();
+    assert_eq!(harness.popups().len(), 1);
+
+    let (shell, ..) = harness.accessibility_parts();
+    let switch = node_ref(shell, "role=switch");
+    client
+        .call(shell, "element.click", json!({ "node_ref": switch }))
+        .unwrap();
+    harness.advance(wait).unwrap();
+    let calls = harness.calls();
+    assert_eq!(calls.len(), 1, "{calls:#?}");
+    assert_eq!(calls[0].interface, "mesh.notifications");
+    assert_eq!(calls[0].method, "set_dnd");
+}
+
 #[test]
 fn a_locked_session_answers_only_hello_and_says_it_is_locked() {
     let mut fixture = fixture();

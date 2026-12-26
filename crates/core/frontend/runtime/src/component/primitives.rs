@@ -14,6 +14,8 @@ pub(super) struct PrimitiveState {
     pub(super) typed_at: Option<Instant>,
     blocked_pointer: bool,
     consumed_keys: HashSet<String>,
+    /// The focused element each held key was pressed on.
+    pressed_on: HashMap<String, Option<String>>,
 }
 
 impl FrontendSurfaceComponent {
@@ -38,6 +40,7 @@ impl FrontendSurfaceComponent {
             self.apply_primitive_focus(Some(key));
         }
         self.leave_collapsed_details(tree);
+        self.leave_removed_focus(tree);
         for scope in scopes {
             let Some(key) = scope.mesh_key() else {
                 continue;
@@ -90,6 +93,38 @@ impl FrontendSurfaceComponent {
         }
     }
 
+    /// When a keyboard user's control goes away, as when a step of a card
+    /// replaces another or a list row is dismissed, focus the first Tab stop
+    /// of the closest container that is left instead of losing the focus. A
+    /// disabled control is still there, and a closing popover returns the
+    /// focus itself.
+    fn leave_removed_focus(&mut self, tree: &WidgetNode) {
+        let Some(focused) = self.focused_key.as_deref() else {
+            return;
+        };
+        if self.focus_visible_key.as_deref() != Some(focused)
+            || node_can_receive_interaction(tree, focused, InteractionTarget::Focus)
+            || find_node_by_key(tree, focused)
+                .is_some_and(|node| node.state.contains(NodeState::DISABLED))
+        {
+            return;
+        }
+        let mut target = None;
+        for container in containers_around(tree, focused).into_iter().rev() {
+            let popover = node_is_source(container, &["popover"]);
+            if popover && !container.is_popover_open() {
+                return;
+            }
+            target = first_stop_within(tree, container);
+            if target.is_some() || popover {
+                break;
+            }
+        }
+        if target.is_some() {
+            self.apply_primitive_focus(target);
+        }
+    }
+
     fn apply_primitive_focus(&mut self, key: Option<String>) {
         if self.focused_key == key {
             return;
@@ -111,11 +146,25 @@ impl FrontendSurfaceComponent {
         self.invalidate_interaction_restyle();
     }
 
+    /// Whether the focus moved while `key` was held, as when Enter opened a
+    /// popup. Its release must not activate the control that took the focus.
+    pub(super) fn focus_left_held_key(&mut self, key: &str) -> bool {
+        self.primitives
+            .pressed_on
+            .remove(key)
+            .is_some_and(|pressed_on| pressed_on != self.focused_key)
+    }
+
     pub(super) fn primitive_input(
         &mut self,
         tree: &WidgetNode,
         input: &ComponentInput,
     ) -> Result<Option<Vec<CoreRequest>>, ComponentError> {
+        if let ComponentInput::KeyPressed { key, .. } = input {
+            self.primitives
+                .pressed_on
+                .insert(key.clone(), self.focused_key.clone());
+        }
         match input {
             ComponentInput::KeyReleased { key, .. }
                 if self.primitives.consumed_keys.remove(key) =>
@@ -410,6 +459,28 @@ impl FrontendSurfaceComponent {
         self.invalidate_interaction_restyle();
         Ok(Some(requests))
     }
+}
+
+/// The surviving ancestors of `focused`, outermost first. Keys are paths, so
+/// they are known even when the element itself is gone.
+fn containers_around<'a>(tree: &'a WidgetNode, focused: &str) -> Vec<&'a WidgetNode> {
+    let mut containers = vec![tree];
+    let mut node = tree;
+    while let Some(child) = node.children.iter().find(|child| {
+        child
+            .mesh_key()
+            .is_some_and(|key| key != focused && input::focus_is_within(focused, key))
+    }) {
+        containers.push(child);
+        node = child;
+    }
+    containers
+}
+
+fn first_stop_within(tree: &WidgetNode, container: &WidgetNode) -> Option<String> {
+    mesh_core_interaction::collect_focus_traversal(tree)
+        .into_iter()
+        .find(|key| find_node_by_key(container, key).is_some())
 }
 
 /// The outermost collapsed `<details>` on the path to `focused`, which itself

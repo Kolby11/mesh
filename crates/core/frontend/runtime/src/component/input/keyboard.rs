@@ -333,6 +333,7 @@ impl FrontendSurfaceComponent {
         // a button must not paint that button's focus ring.
         let keyboard_settings = self.current_keyboard_settings();
         self.key_hint_release(&keyboard_settings, &key);
+        let focus_moved = self.focus_left_held_key(&key);
         let normalized_focused_key = self.normalized_focused_key(tree);
         if let Some(focused_key) = normalized_focused_key {
             let mut requests = self.dispatch_focused_keyboard_handler(
@@ -343,6 +344,9 @@ impl FrontendSurfaceComponent {
                 &key,
                 modifiers,
             )?;
+            if focus_moved {
+                return Ok(requests);
+            }
 
             if let Some(focused_node) = find_node_by_key(tree, &focused_key)
                 && matches!(focused_node.tag.as_str(), "button" | "shape")
@@ -364,34 +368,20 @@ impl FrontendSurfaceComponent {
             }
 
             if Self::key_matches_any_binding(&key, &keyboard_settings.toggle_activation_keys)
-                && (self.is_checkable_choice_key(tree, &focused_key)
-                    || self.is_radio_key(tree, &focused_key)
-                    || self.is_option_key(tree, &focused_key)
+                && (self.is_choice_key(tree, &focused_key)
                     || self.is_menu_item_key(tree, &focused_key)
                     || self.is_container_collection_item_key(tree, &focused_key))
             {
                 self.clear_selection();
                 self.invalidate_interaction_restyle();
-                if self.is_option_key(tree, &focused_key) {
-                    requests.extend(self.activate_option_choice(tree, &focused_key)?);
-                } else if self.is_radio_key(tree, &focused_key) {
-                    requests.extend(self.activate_radio_choice(tree, &focused_key)?);
-                } else if self.is_menu_item_key(tree, &focused_key)
-                    || self.is_container_collection_item_key(tree, &focused_key)
-                {
+                if self.is_choice_key(tree, &focused_key) {
+                    requests.extend(self.activate_choice(tree, &focused_key)?);
+                } else {
                     let click_event = self.build_click_event(tree, &focused_key, 0.0, 0.0);
                     requests.extend(self.dispatch_activation_handlers(
                         tree,
                         &focused_key,
                         click_event,
-                    )?);
-                } else {
-                    let value = self.toggle_checked_value(tree, &focused_key);
-                    requests.extend(self.call_node_handler(
-                        tree,
-                        &focused_key,
-                        "change",
-                        &[serde_json::json!(value)],
                     )?);
                 }
                 return Ok(requests);
@@ -1191,7 +1181,7 @@ pub(in crate::component) struct KeyHintState {
     pub(in crate::component) down_at: Option<std::time::Instant>,
     pub(in crate::component) repaint: bool,
     /// Per-input UTF-8 byte selection anchors paired with `input_cursors`.
-    pub(super) input_selection_anchors: HashMap<NodeId, usize>,
+    pub(in crate::component) input_selection_anchors: HashMap<NodeId, usize>,
 }
 
 /// Whether `focused` is `ancestor` itself or lies beneath it; node keys are

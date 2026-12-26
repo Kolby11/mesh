@@ -113,10 +113,9 @@ fn element_action(
         AccessibilityAction::Click => (AccessKitAction::Click, "click", json!([])),
         AccessibilityAction::Focus => (AccessKitAction::Focus, "focus", json!([])),
         AccessibilityAction::Blur => (AccessKitAction::Focus, "blur", json!([])),
-        // A disclosure is toggled by activating its trigger; a node offers
-        // only the one of these that would change its state.
-        AccessibilityAction::Expand => (AccessKitAction::Expand, "click", json!([])),
-        AccessibilityAction::Collapse => (AccessKitAction::Collapse, "click", json!([])),
+        // A node offers only the one of these that would change its state.
+        AccessibilityAction::Expand => (AccessKitAction::Expand, "expand", json!([])),
+        AccessibilityAction::Collapse => (AccessKitAction::Collapse, "collapse", json!([])),
         AccessibilityAction::Increment => (AccessKitAction::Increment, "step", json!([1])),
         AccessibilityAction::Decrement => (AccessKitAction::Decrement, "step", json!([-1])),
         AccessibilityAction::SetText(text) => {
@@ -125,6 +124,16 @@ fn element_action(
         AccessibilityAction::SetNumber(number) => {
             (AccessKitAction::SetValue, "commit_value", json!([number]))
         }
+        AccessibilityAction::SetSelection { anchor, focus } => (
+            AccessKitAction::SetTextSelection,
+            "select_text",
+            json!([anchor, focus]),
+        ),
+        AccessibilityAction::ReplaceSelection(text) => (
+            AccessKitAction::ReplaceSelectedText,
+            "replace_selection",
+            json!([text]),
+        ),
         AccessibilityAction::ScrollIntoView => {
             (AccessKitAction::ScrollIntoView, "scroll_into_view", json!([]))
         }

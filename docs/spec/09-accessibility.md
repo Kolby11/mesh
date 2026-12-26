@@ -22,8 +22,8 @@ Each `WidgetNode` contributes a semantic node with:
 | ----- | ------ |
 | **role** | Element kind (`button`, `slider`, `checkbox`, `menu`, `menuitem`, …) or explicit override (including `heading`) |
 | **level** | `aria-level` (`1..=6`) for `heading` nodes, published as AccessKit `level` (invalid or out-of-range values are ignored) |
-| **name** | `aria-labelledby`, else visible text → `label` → `aria-label` → `alt` (first available), so an `aria-label` does not replace visible text |
-| **description** | `aria-description` → `title` → `tooltip` (first available), followed by `aria-describedby` text |
+| **name** | `aria-labelledby`, else visible text → `label` → `aria-label` → `alt` (first available), so an `aria-label` does not replace visible text. A control with none of these falls back to its `title`, then its `placeholder`. A **container** (region, group, list, list box, menu, toolbar, dialog, tab list, tab panel, radio group, landmark, grid) is named by its author only: its text belongs to the nodes inside it. A popover without a name takes its trigger's |
+| **description** | `aria-description` → `title` → `tooltip` (first available, unless it is already the name), followed by `aria-describedby` text |
 | **value** | Control value metadata (slider value/min/max, input text, progress) |
 | **state** | checked / selected / expanded / disabled / focused / pressed |
 | **focus metadata** | focusable, tab position, keyboard shortcut metadata from resolved keybinds |
@@ -74,13 +74,16 @@ Rules:
   names go through the same catalogs as visible strings.
 - Surface roots declare `mesh.accessibility: { role, label }` in the
   manifest; enabled frontends omitting it get
-  `missing_frontend_accessibility` graph diagnostics.
+  `missing_frontend_accessibility` graph diagnostics. The role describes the
+  surface, a container such as `toolbar`, `group` or `dialog`; a widget whose
+  root holds a button is a `group`, not a `button`.
+- Focus must show: keep the platform outline, or replace it with a
+  `:focus-visible` style that is as easy to see.
 
 ## 3. AccessKit integration
 
 **Status: shipped** on the Wayland backend, through AccessKit and its AT-SPI
-adapter. Not yet published: the caret, the selection and edits inside a text
-input.
+adapter.
 
 **What is published.** Each shown top-level surface is one window of the
 `mesh-shell` application on the accessibility bus, named by its root's
@@ -90,7 +93,10 @@ description, value, range and step, states (disabled, checked, pressed,
 selected, expanded, busy, invalid, required, read-only), set size and
 position, orientation, heading level, keyboard shortcut and relationships.
 `alert` and `status` nodes are live regions. A text input also publishes its
-text as a text run, which is what AT-SPI's text interface reads.
+text as a text run, which is what AT-SPI's text interface reads; while it is
+focused, its caret and selection go with it, in characters. A masked input
+publishes neither. An unnamed region, group of boxes or image is published as
+a generic container, so decoration is not announced.
 
 | Case | Behavior |
 | ---- | -------- |
@@ -108,22 +114,24 @@ script's `refs.<name>` call or the keyboard would run, on the shell thread, so
 the element's handlers and the capability checks on what they request apply
 unchanged. Only a published node can be acted on, and only with an action it
 was published with. Press (and expand or collapse) is offered by a node that
-has its own `onclick` or `onactivate`; a node without one offers no press, and
-AT-SPI gives it no action interface. A disabled control offers no action. A
-checkbox, switch, radio or option that only has `onchange` therefore cannot be
-pressed through assistive technology yet.
+has its own `onclick` or `onactivate`, by every native checkbox, switch,
+radio and option, and by the trigger of an `open-on="click"` or `"hover"`
+popover; another node offers no press, and AT-SPI gives it no action
+interface. A disabled control offers no action.
 
 | Request | Effect |
 | ------- | ------ |
-| press | The element's click or activation handlers |
+| press | The element's click or activation handlers; a checkbox or switch toggles, a radio or option is picked, and `onchange` runs, as with the keyboard |
 | focus / blur | Moves the surface's focus; it cannot give the surface the keyboard |
-| expand / collapse | Activates the trigger when its expanded state differs |
+| expand / collapse | Opens or closes the trigger's popover, also when the trigger's own `onclick` does something else; elsewhere the same as press |
 | set value | A slider takes the clamped number and runs `onchange` then `onrelease`; an editable input takes the text and runs `oninput` then `onchange` |
 | increment / decrement | One slider step |
+| set selection | Moves an input's caret and selects from the anchor to it |
+| replace selection | Types the text over an editable input's selection, or at its caret, and runs `oninput` then `onchange` |
 | scroll into view | As `refs.<name>:scroll_into_view()` |
 
-AT-SPI itself offers a screen reader press, focus, scroll into view and a
-numeric set value; the others are reachable through AccessKit only.
+AT-SPI itself offers a screen reader press, focus, scroll into view, caret and
+selection placement, and a numeric set value; the others are reachable through AccessKit only.
 
 **Cost.** Publication starts when the desktop's accessibility switch
 (`org.a11y.Status.IsEnabled`, which a starting screen reader sets) turns on.
@@ -166,9 +174,15 @@ keybinds surface as shortcut metadata on subscribed controls.
   animating ([04 §10](04-styling.md)). Components can match
   `@context (motion: reduced)` ([04 §6.1](04-styling.md#context-rules-context))
   but normally shouldn't need to — the engine handles it.
-  **Not yet connected:** the Reduce motion switch in `@mesh/settings` zeroes the
-  theme's animation duration tokens instead of writing this setting, so
-  reduced motion proper is set by editing the settings document.
+- `mesh.settings.set_reduced_motion(enabled, scope?)` writes that setting to the
+  shared document or, with `scope = "profile"`, to the active profile; `null`
+  removes the layer's entry. The Reduce motion switch in `@mesh/settings` uses
+  it.
+- `--focus-ring-width` ([04](04-styling.md), `2px` by default) is the thickness
+  of the platform focus outline. A theme or the user may raise it.
+- Settings → Accessibility gathers text size, shell scale, cursor size, high
+  contrast, reduced motion, reduced transparency, a thicker focus ring and how
+  key hints are shown.
 
 ## 6. Diagnostics
 
@@ -178,15 +192,48 @@ else ([01 §9](01-module-system.md)).
 **Shipped:** a frontend without `mesh.accessibility` gets the graph diagnostic
 `missing_frontend_accessibility`.
 
-**Target:** the element-level checks. Nothing reports these yet, and invalid
-state or level values are ignored silently:
+**Shipped:** the element-level checks. They run in two places and share their
+rule names. Neither runs in a frame of a running shell, so they cost nothing
+while MESH is idle or animating.
 
-- missing accessible name on an interactive control;
-- invalid nesting / role misuse for the covered families;
-- invalid state attribute values;
-- interactive popover/dialog containers without labels.
+*In the source.* Each `.mesh` file is checked for what its text alone proves. A
+dynamic value, a child component or a slot may supply what looks missing, so
+those are left to the second check. The language server shows the findings as
+warnings (`mesh.accessibility.<rule>`), and the graph's authoring diagnostics
+(`accessibility_<rule>`, `mesh-shell config doctor`) list them per module.
 
-These diagnostics identify the tag, attribute, reason, and the concrete fix.
+*In the running tree.* `mesh-shell doctor --accessibility [profile...]
+[--json]` boots each profile in a private headless shell, shows every root,
+opens every popover through its trigger, checks the composed, styled and
+laid-out trees, and tabs once through each. It also prints the source findings.
+It exits with 1 when it reports an error; hints alone pass. A component test
+runs the same check with `ui:accessibility_issues()`
+([component tests](../testing/component-tests.md)).
+
+| Rule | Reports | Source | Tree |
+| ---- | ------- | :----: | :--: |
+| `missing_name` | An interactive control without an accessible name | ✓ | ✓ |
+| `unlabelled_dialog` | A dialog or sheet, or a popover without a named trigger, that has no name | ✓ | ✓ |
+| `invalid_role` | A role outside the vocabulary; it would be announced as a plain container | ✓ | ✓ |
+| `invalid_state_value` | An `aria-*` or `tabindex` value outside its vocabulary or range | ✓ | ✓ |
+| `role_without_owner` | A tab, menu item, option, radio, list item, row or tree item outside its container role | | ✓ |
+| `nested_control` | A control inside a button, link, menu item, option, switch, checkbox or radio | | ✓ |
+| `click_without_keyboard`, `not_keyboard_reachable` | Something clickable that Tab and the arrow keys do not reach | ✓ | ✓ |
+| `click_without_role` | A clickable element whose role does not say so | ✓ | ✓ |
+| `focusable_in_hidden` | A focus stop inside `aria-hidden` content | ✓ | ✓ |
+| `hidden_focus` | An element that looks the same with and without the keyboard focus (text inputs show their caret and are exempt) | ✓ | ✓ |
+| `keyboard_trap` | An element Tab does not leave | | ✓ |
+| `low_contrast` | Text below WCAG AA (4.5:1; 3:1 from 24 px, or 18.5 px bold). Text over a translucent surface is reported only when it fails over both black and white; text over an image is not judged | | ✓ |
+| `small_target` (hint) | A target under 24×24 px with another one within 12 px of its centre | | ✓ |
+
+Every finding names the tag, the attribute, the reason and the fix. An element
+whose click only repeats what another control or key does, such as a scrim that
+closes on a press, declares it with `role="presentation"`, or with
+`tabindex="-1"` on a button that assistive technology should still offer.
+
+Shipped themes are held to WCAG AA by the theme crate's `control_contrast`
+tests: each text role on its surface at 4.5:1, input outlines and the focus
+ring at 3:1.
 
 Finalized component memo entries retain semantic projections and child text.
 After runtime annotation, unchanged subtrees keep their normalized metadata;

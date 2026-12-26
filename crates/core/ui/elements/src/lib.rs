@@ -33,12 +33,14 @@ pub mod style;
 pub mod tree;
 
 pub use accessibility::{
-    AccessibilityInfo, AccessibilityOrientation, AccessibilityRelationships, AccessibilityRole, AccessibilityState,
-    AccessibilityTree, AccessibilityTreeNode, live_accessibility_focus, normalize_accessibility,
+    AccessibilityCaret, AccessibilityInfo, AccessibilityOrientation, AccessibilityRelationships,
+    AccessibilityRole, AccessibilityState, AccessibilityTree, AccessibilityTreeNode,
+    attributes_mask_text, live_accessibility_focus, node_masks_text, normalize_accessibility,
     normalize_accessibility_before_finalization, normalize_accessibility_finalized_memo,
     normalize_accessibility_with_validated_structure, normalize_validated_accessibility_before_finalization,
     try_normalize_accessibility,
 };
+pub use mesh_core_component::invalid_accessibility_value;
 pub use attributes::{AttrKey, AttributeMap};
 pub use composition::{
     CallbackHandle, ComponentCompositionProps, HandlerTarget, RenderImport, RenderImportScope,

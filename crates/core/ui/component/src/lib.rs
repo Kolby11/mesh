@@ -1,4 +1,9 @@
+mod accessibility_lint;
 mod color_literals;
+pub use accessibility_lint::{
+    ACCESSIBILITY_ROLES, AccessibilityLint, component_accessibility_lints,
+    invalid_accessibility_value,
+};
 pub use color_literals::{ComponentColorLiteral, component_color_literals};
 pub mod parser;
 mod parts;

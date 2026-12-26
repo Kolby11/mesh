@@ -7,7 +7,10 @@
 //! needed by downstream consumers and can only be changed by constructing a
 //! new snapshot.
 
-use crate::accessibility::{AccessibilityInfo, AccessibilityState, AccessibilityTree};
+use crate::accessibility::{
+    AccessibilityInfo, AccessibilityRole, AccessibilityState, AccessibilityTree,
+    shows_borrowed_focus,
+};
 use crate::attributes::AttributeMap;
 use crate::element::element_runtime_tag_for_tag;
 use crate::interaction_contract::NodeEligibility;
@@ -15,7 +18,8 @@ use crate::layout::LayoutRect;
 use crate::prop::Prop;
 use crate::style::ComputedStyle;
 use crate::tree::{
-    NodeId, NodeState, WidgetNode, WidgetTreeValidationError, popover_open, validate_widget_tree,
+    NodeId, NodeState, WidgetNode, WidgetTreeValidationError, popover_open,
+    popover_toggles_from_trigger, validate_widget_tree,
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
@@ -237,6 +241,45 @@ pub struct FrameSemanticNode {
     pub parent: Option<StableNodeIdentity>,
     pub children: Box<[StableNodeIdentity]>,
     pub relationships: FrameSemanticRelationships,
+    derived: DerivedSemantics,
+}
+
+/// What the whole-tree projection adds to a node's own metadata. An in-place
+/// frame derives a node's metadata from the node alone and adds these back;
+/// anything that would change them changes the tree's structure or visibility,
+/// which projects the whole tree again.
+#[derive(Debug, Clone, Copy, Default)]
+struct DerivedSemantics {
+    /// An item of a list box, presented as an option.
+    option: bool,
+    set_size: Option<u32>,
+    position_in_set: Option<u32>,
+    expanded: Option<bool>,
+}
+
+impl DerivedSemantics {
+    fn between(local: &AccessibilityInfo, projected: &AccessibilityInfo) -> Self {
+        Self {
+            option: local.role == AccessibilityRole::ListItem
+                && projected.role == AccessibilityRole::Option,
+            set_size: projected.set_size,
+            position_in_set: projected.position_in_set,
+            expanded: projected.state.expanded,
+        }
+    }
+
+    fn apply(self, info: &mut AccessibilityInfo) {
+        if self.option && info.role == AccessibilityRole::ListItem {
+            info.role = AccessibilityRole::Option;
+        }
+        info.set_size = info.set_size.or(self.set_size);
+        info.position_in_set = info.position_in_set.or(self.position_in_set);
+        // Only a combobox's disclosure is known to the tree alone; a popover
+        // trigger's is derived from its popovers on every frame.
+        if info.role == AccessibilityRole::Combobox {
+            info.state.expanded = info.state.expanded.or(self.expanded);
+        }
+    }
 }
 
 /// Accessibility relationships represented with stable identities instead of
@@ -251,6 +294,10 @@ pub struct FrameSemanticRelationships {
     pub error_message: Box<[StableNodeIdentity]>,
     pub tooltip_for: Option<StableNodeIdentity>,
     pub popover_trigger: Option<StableNodeIdentity>,
+    /// The option a focused combobox, or the list box it drives, presents as
+    /// current. It may sit in a promoted popup, which has no semantic node in
+    /// this snapshot.
+    pub active_descendant: Option<StableNodeIdentity>,
 }
 
 /// One immutable node record in a [`FrameSnapshot`].
@@ -558,6 +605,10 @@ struct FrameSnapshotData {
     /// Trigger index to the popovers anchored to it; see
     /// `apply_frame_popover_expansion`.
     popover_triggers: Arc<HashMap<usize, Vec<usize>>>,
+    comboboxes: Arc<Vec<usize>>,
+    /// The node that shows focus it does not hold; see
+    /// [`FrameSemanticRelationships::active_descendant`].
+    active_descendant: Option<usize>,
     semantic_diff: SemanticDiff,
 }
 
@@ -619,7 +670,9 @@ impl FrameSnapshot {
                     referenced_id: semantic.id,
                 });
             };
-            let projected = frame_semantic_node(semantic, &node_index, &nodes)?;
+            let mut projected = frame_semantic_node(semantic, &node_index, &nodes)?;
+            projected.derived =
+                DerivedSemantics::between(&nodes[position].local_info, &projected.info);
             nodes[position].semantic = Some(Arc::new(projected));
         }
 
@@ -644,8 +697,22 @@ impl FrameSnapshot {
             let popover = node_index[&popover];
             let trigger = node_index[&trigger];
             dependents.entry(popover).or_default().push(trigger);
+            // An unlabelled popover takes its trigger's name.
+            dependents.entry(trigger).or_default().push(popover);
             popover_triggers.entry(trigger).or_default().push(popover);
         }
+        let comboboxes = nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, node)| {
+                node.semantic()
+                    .is_some_and(|semantic| semantic.info.role == AccessibilityRole::Combobox)
+            })
+            .map(|(index, _)| index)
+            .collect();
+        let active_descendant = nodes
+            .iter()
+            .position(|node| shows_borrowed_focus(node.state));
         let mut snapshot = Self(Arc::new(FrameSnapshotData {
             revision,
             phases,
@@ -655,6 +722,8 @@ impl FrameSnapshot {
             paths: Arc::new(paths),
             dependents: Arc::new(dependents),
             popover_triggers: Arc::new(popover_triggers),
+            comboboxes: Arc::new(comboboxes),
+            active_descendant,
             semantic_diff: SemanticDiff::default(),
         }));
         let semantic_diff = SemanticDiff::between(previous, &snapshot);
@@ -827,6 +896,26 @@ impl FrameSnapshot {
                 projected.extend(dependents.iter().copied());
             }
         }
+        let active = changed
+            .iter()
+            .copied()
+            .find(|&index| shows_borrowed_focus(nodes.get(index).state))
+            .or(previous
+                .0
+                .active_descendant
+                .filter(|&index| shows_borrowed_focus(nodes.get(index).state)));
+        let active_identity = active.map(|index| nodes.get(index).identity.clone());
+        let list_box = active.and_then(|index| previous.list_box_of(index));
+        if !previous.0.comboboxes.is_empty() && active != previous.0.active_descendant {
+            projected.extend(previous.0.comboboxes.iter().copied());
+            projected.extend(list_box);
+            projected.extend(
+                previous
+                    .0
+                    .active_descendant
+                    .and_then(|index| previous.list_box_of(index)),
+            );
+        }
         let mut changes = Vec::new();
         for index in projected {
             let old = previous.0.nodes.get(index);
@@ -834,8 +923,13 @@ impl FrameSnapshot {
             let semantic = old.semantic.as_ref().map(|old_semantic| {
                 let mut semantic = (**old_semantic).clone();
                 semantic.info = (*node.local_info).clone();
+                semantic.derived.apply(&mut semantic.info);
                 semantic.bounds = node.layout;
                 apply_frame_reference_text(&mut semantic, &nodes, &previous.0.index);
+                let presents_active = Some(index) == list_box
+                    || (semantic.info.role == AccessibilityRole::Combobox && semantic.info.focused);
+                semantic.relationships.active_descendant =
+                    active_identity.clone().filter(|_| presents_active);
                 apply_frame_popover_expansion(
                     &mut semantic,
                     index,
@@ -867,6 +961,8 @@ impl FrameSnapshot {
             paths: previous.0.paths.clone(),
             dependents: previous.0.dependents.clone(),
             popover_triggers: previous.0.popover_triggers.clone(),
+            comboboxes: previous.0.comboboxes.clone(),
+            active_descendant: active,
             semantic_diff: SemanticDiff {
                 changes: changes.into_boxed_slice(),
             },
@@ -968,6 +1064,34 @@ impl FrameSnapshot {
                 .map(|index| self.0.nodes.get(index).id)
                 .collect(),
         )
+    }
+
+    /// The list box that holds the node at `index`.
+    fn list_box_of(&self, index: usize) -> Option<usize> {
+        let mut parent = self.0.nodes.get(index).parent();
+        while let Some(identity) = parent {
+            let index = self.0.index[identity];
+            let node = self.0.nodes.get(index);
+            if node
+                .semantic()
+                .is_some_and(|semantic| semantic.info.role == AccessibilityRole::ListBox)
+            {
+                return Some(index);
+            }
+            parent = node.parent();
+        }
+        None
+    }
+
+    /// The trigger the popover with `id` is anchored to.
+    pub fn popover_trigger(&self, id: NodeId) -> Option<&FrameNode> {
+        let popover = *self.0.id_index.get(&id)?;
+        let (&trigger, _) = self
+            .0
+            .popover_triggers
+            .iter()
+            .find(|(_, popovers)| popovers.contains(&popover))?;
+        Some(self.0.nodes.get(trigger))
     }
 
     fn live_node_at<'a>(&self, root: &'a WidgetNode, index: usize) -> Option<&'a WidgetNode> {
@@ -1191,6 +1315,12 @@ fn apply_frame_reference_text(
     if !labels.is_empty() {
         semantic.info.label = Some(labels);
     }
+    if semantic.info.label.is_none()
+        && let Some(trigger) = &semantic.relationships.popover_trigger
+    {
+        let label = resolve(std::slice::from_ref(trigger), false);
+        semantic.info.label = (!label.is_empty()).then_some(label);
+    }
     let descriptions = resolve(&semantic.relationships.described_by, true);
     if !descriptions.is_empty() {
         semantic.info.description = Some(match semantic.info.description.take() {
@@ -1212,6 +1342,9 @@ fn apply_frame_popover_expansion(
                 .iter()
                 .any(|&popover| popover_open(&nodes.get(popover).attributes)),
         );
+        semantic.info.activatable |= popovers
+            .iter()
+            .any(|&popover| popover_toggles_from_trigger(&nodes.get(popover).attributes));
     }
 }
 
@@ -1362,7 +1495,12 @@ fn frame_semantic_node(
                 .popover_trigger
                 .map(identity_for)
                 .transpose()?,
+            active_descendant: relationships
+                .active_descendant
+                .map(identity_for)
+                .transpose()?,
         },
+        derived: DerivedSemantics::default(),
     })
 }
 
@@ -1434,6 +1572,7 @@ fn semantic_fields(
         || before.info.position_in_set != after.info.position_in_set
         || before.info.orientation != after.info.orientation
         || before.info.level != after.info.level
+        || before.info.caret != after.info.caret
     {
         fields.push(SemanticField::State);
     }
@@ -1496,7 +1635,8 @@ mod tests {
 
     #[test]
     fn capture_keeps_nested_labels_in_direct_child_order() {
-        let mut root = WidgetNode::new("column");
+        let mut root = WidgetNode::new("button");
+        root.accessibility.role = AccessibilityRole::Button;
         root.id = 1;
         for (index, label) in ["First", "", "Last"].into_iter().enumerate() {
             let mut row = WidgetNode::new("row");
@@ -2103,6 +2243,65 @@ mod tests {
 
     /// Structural edits are outside the dirty contract and must take the full
     /// capture path rather than patching stale records.
+    /// Facts only the whole tree yields (an option's role and position, what a
+    /// combobox points at) survive a frame that captures single nodes.
+    #[test]
+    fn dirty_capture_keeps_options_numbered_and_moves_the_active_descendant() {
+        let mut root = WidgetNode::new("box");
+        let mut field = WidgetNode::new("input");
+        field.attributes.insert(Prop::Listbox, "results".into());
+        field.attributes.insert(Prop::AriaLabel, "City".into());
+        field
+            .state
+            .set(NodeState::FOCUSED | NodeState::FOCUS_VISIBLE, true);
+        let mut list = WidgetNode::new("list");
+        list.attributes.insert(Prop::Ref, "results".into());
+        list.attributes.insert(Prop::Role, "listbox".into());
+        for index in 0..3 {
+            let mut item = WidgetNode::new("list-item");
+            item.attributes
+                .insert(Prop::Content, format!("City {index}"));
+            list.children.push(item);
+        }
+        list.children[0].state.set(NodeState::FOCUS_VISIBLE, true);
+        let (field_id, list_id) = (field.id, list.id);
+        let items: Vec<NodeId> = list.children.iter().map(|item| item.id).collect();
+        root.children = vec![field, list].into();
+        let first = FrameSnapshot::capture(&root, 1, FramePhaseStamps::complete(1), None).unwrap();
+
+        root.children[1].children[0]
+            .state
+            .set(NodeState::FOCUS_VISIBLE, false);
+        root.children[1].children[1]
+            .state
+            .set(NodeState::FOCUS_VISIBLE, true);
+        let second = FrameSnapshot::capture_dirty(
+            &root,
+            2,
+            FramePhaseStamps::complete(2),
+            &first,
+            &HashSet::from([items[0], items[1]]),
+        )
+        .unwrap();
+
+        let semantic = |snapshot: &FrameSnapshot, id: NodeId| {
+            snapshot.node_by_id(id).unwrap().semantic().unwrap().clone()
+        };
+        let active = |snapshot: &FrameSnapshot, id: NodeId| {
+            let identity = semantic(snapshot, id).relationships.active_descendant?;
+            Some(snapshot.node(&identity).unwrap().id())
+        };
+        assert_eq!(active(&first, field_id), Some(items[0]));
+        assert_eq!(active(&second, field_id), Some(items[1]));
+        assert_eq!(active(&second, list_id), Some(items[1]));
+        for (index, id) in items.iter().enumerate() {
+            let option = semantic(&second, *id).info;
+            assert_eq!(option.role, AccessibilityRole::Option);
+            assert_eq!(option.position_in_set, Some(index as u32 + 1));
+            assert_eq!(option.set_size, Some(3));
+        }
+    }
+
     #[test]
     fn dirty_capture_falls_back_for_structural_change() {
         let mut root = generated_tree(3);

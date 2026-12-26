@@ -91,6 +91,7 @@ A test file may `require` only `"mesh.test"` and the libraries its module provid
 | `ui:all(query)` | Every matching element. |
 | `ui:calls(interface?)` | Service calls in order, to stand-ins and to the shell's own services alike: `{ interface, method, args, status }`. `status` is `completed`, `queued` (a shell-provided call still in flight), or the rejection the shell applied (`capability_denied`, `invalid_service_command_payload`, …): stand-ins never bypass the capability and contract checks. |
 | `ui:surface_requests(action?)` | The `show_surface` / `hide_surface` / `toggle_surface` requests the shell applied, in order: `{ action = "show" \| "hide" \| "toggle", surface }`, with `surface` as the request named it. Pass an action to filter. |
+| `ui:accessibility_issues(options?)` | Accessibility defects of the surface and its open child surfaces as they are now: `{ rule, severity, key, tag, attribute?, element?, message }`, `severity` `error` or `hint` ([rules](../spec/09-accessibility.md#6-diagnostics)). `{ keyboard = true }` also tabs through the surface once, which moves the focus and lets 700 ms pass per stop. |
 | `ui:diagnostics()` | Active diagnostics of the module: `{ code, severity, message }`. |
 | `ui:press(key, mods?)` | Presses and releases `key` on the surface's focused element, through the shell's real keyboard path. `key` is a DOM key name (`Enter`, `Tab`, `Escape`, `ArrowDown`, `a`); `mods` is `{ ctrl, shift, alt }`. |
 | `ui:type(text)` | Delivers `text` as committed text input to the focused element, as an input method does; `oninput` fires. |
@@ -104,8 +105,8 @@ for `{ name = "…" }`:
 | Field | Matches |
 | --- | --- |
 | `ref` | The element's `ref` attribute. |
-| `role` | Its semantic role: `button`, `slider`, `text-input`, `checkbox`, … |
-| `name` | Its exact accessible name, as assistive technology reads it ([09](../spec/09-accessibility.md)): visible text first, then `label`, then `aria-label`. Read `attrs["aria-label"]` to check the attribute itself. |
+| `role` | Its semantic role: `button`, `slider`, `text-input`, `checkbox`, …; ARIA spellings such as `img` and `textbox` match too |
+| `name` | Its exact accessible name, as assistive technology reads it ([09](../spec/09-accessibility.md)): visible text first, then `label`, then `aria-label`; a container only by what its author wrote. Read `attrs["aria-label"]` to check the attribute itself. |
 | `text` | A `<text>` element whose content contains the string. |
 | `class`, `tag`, `key` | A class, the tag, or the element's runtime key. |
 | `hidden = true` | Also elements that are hidden or not displayed. |
@@ -143,7 +144,7 @@ An element is a snapshot: `key`, `tag`, `role`, `name`, `text`, `classes`,
 `ref`, `rect` (`{ x, y, width, height }` in surface coordinates, logical pixels), `visible`,
 `focusable`, `focused`, `disabled`, `checked`, `expanded`, `selected`,
 `pressed`, `value` and `attrs`. Find it again after an action to read new
-state. Actions: `el:click()` (runs `onclick` or the item's activation; on a native `<switch>` or `<checkbox>` it also focuses the element and toggles it with Space, so `onchange` fires, which `refs.x:click()` in a component does not do), `el:focus()`, `el:blur()`, `el:press(key,
+state. Actions: `el:click()` (runs `onclick` or the item's activation; on a native `<switch>` or `<checkbox>` it also takes the focus, as a press does), `el:focus()`, `el:blur()`, `el:press(key,
 mods?)` and `el:type(text)` (focus it, then as `ui:press`/`ui:type`), `el:set_value(v)`
 (like assigning `refs.x.value`, it fires no `oninput`), `el:scroll_to(top,
 left?)`, `el:scroll_into_view()`, and the pointer at the element's centre:

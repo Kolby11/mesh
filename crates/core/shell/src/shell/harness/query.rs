@@ -1,5 +1,5 @@
 use mesh_core_elements::style::Display;
-use mesh_core_elements::{AccessibilityTree, NodeId, Prop, WidgetNode};
+use mesh_core_elements::{AccessibilityRole, AccessibilityTree, NodeId, Prop, WidgetNode};
 use std::collections::HashMap;
 
 /// Which elements a test addresses. Every given field must match; an empty
@@ -72,10 +72,9 @@ impl ElementQuery {
         self.reference
             .as_deref()
             .is_none_or(|wanted| attribute(Prop::Ref) == Some(wanted))
-            && self
-                .role
-                .as_deref()
-                .is_none_or(|wanted| role_name(node) == wanted)
+            && self.role.as_deref().is_none_or(|wanted| {
+                AccessibilityRole::from_name(wanted) == node.accessibility.role
+            })
             && self.name.as_deref().is_none_or(|wanted| name == wanted)
             && self.text.as_deref().is_none_or(|wanted| {
                 node.tag == "text"

@@ -443,6 +443,7 @@ pub fn find_node_with_bounds_by_key<'a>(
 /// popover. Those wrappers are hidden and collapsed in their source surface
 /// because the child surface owns their pixels, but the retained descendants
 /// remain the authoritative source for keyboard dispatch and event payloads.
+/// The focused element keeps its keys when it is scrolled out of view.
 pub fn find_focus_node_with_bounds_by_key<'a>(
     node: &'a WidgetNode,
     key: &str,
@@ -452,7 +453,6 @@ pub fn find_focus_node_with_bounds_by_key<'a>(
         key,
         root_transform(0.0, 0.0),
         &AffineClipStack::default(),
-        false,
     )
 }
 
@@ -461,19 +461,18 @@ fn find_focus_node_with_bounds_by_key_affine<'a>(
     key: &str,
     parent_transform: AffineTransform,
     clips: &AffineClipStack,
-    promoted_ancestor: bool,
 ) -> Option<(&'a WidgetNode, ContentBounds)> {
     let promoted_wrapper = node.is_promoted_popover();
-    let promoted = promoted_ancestor || promoted_wrapper;
     if !promoted_wrapper && !node_admits(node, InteractionTarget::Focus) {
         return None;
     }
     let world = node_world_transform(parent_transform, node);
     if node.mesh_key().is_some_and(|value| value == key) {
-        return (promoted && (promoted_wrapper || node_allows(node, InteractionTarget::Focus)))
-            .then(|| clipped_node_bounds(node, world, clips))
-            .flatten()
-            .map(|bounds| (node, bounds));
+        return (promoted_wrapper || node_allows(node, InteractionTarget::Focus)).then(|| {
+            let bounds = clipped_node_bounds(node, world, clips)
+                .unwrap_or_else(|| node_rect_with_transform(node, world));
+            (node, bounds)
+        });
     }
     let child_world = child_world_transform(world, node);
     // A promoted popup owns a separate surface. The source bar's clip and
@@ -484,7 +483,7 @@ fn find_focus_node_with_bounds_by_key_affine<'a>(
         push_node_clip(clips, node, world)
     };
     node.children.iter().find_map(|child| {
-        find_focus_node_with_bounds_by_key_affine(child, key, child_world, &child_clips, promoted)
+        find_focus_node_with_bounds_by_key_affine(child, key, child_world, &child_clips)
     })
 }
 
@@ -645,8 +644,10 @@ fn node_tooltip_text_ref(node: &WidgetNode) -> Option<&str> {
     // a container's aggregated accessibility label) doesn't need a
     // redundant tooltip repeating what's already on screen; only surface
     // these for leaf nodes that render no visible text of their own, such
-    // as icon-only controls.
-    if !node.children.is_empty() || renders_own_text(node) {
+    // as icon-only controls. A container's name describes a region, not the
+    // spot under the pointer, even while it happens to be empty.
+    if !node.children.is_empty() || renders_own_text(node) || node.accessibility.role.is_container()
+    {
         return None;
     }
 
@@ -1848,7 +1849,7 @@ mod tests {
     }
 
     #[test]
-    fn promoted_keyboard_targets_escape_the_bar_clip_but_keep_inner_clips() {
+    fn keyboard_targets_resolve_when_clipped_out_of_view() {
         use mesh_core_elements::style::Overflow;
 
         let mut bar = indexed_tree(2, 1);
@@ -1869,7 +1870,7 @@ mod tests {
         bar.children[1].children.clear();
         bar.children[1].children.push(list);
         assert!(find_focus_node_with_bounds_by_key(&bar, "cell-0-0").is_some());
-        assert!(find_focus_node_with_bounds_by_key(&bar, "cell-1-0").is_none());
+        assert!(find_focus_node_with_bounds_by_key(&bar, "cell-1-0").is_some());
     }
 
     #[test]
@@ -2283,6 +2284,19 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_container_shows_no_tooltip_for_its_accessible_name() {
+        let mut container = WidgetNode::new("row");
+        container.set_mesh_key("windows");
+        container
+            .attributes
+            .insert(Prop::AriaLabel, "Open windows".into());
+        assert_eq!(node_tooltip_text(&container), None);
+
+        container.attributes.insert(Prop::Title, "Windows".into());
+        assert_eq!(node_tooltip_text(&container).as_deref(), Some("Windows"));
+    }
+
+    #[test]
     fn a_text_leaf_does_not_shadow_its_control_tooltip_with_its_own_content() {
         let mut label = WidgetNode::new("text");
         label.set_mesh_key("label");
@@ -2321,6 +2335,7 @@ mod tests {
     fn leaf_node_still_falls_back_to_accessible_label_for_tooltip() {
         let mut leaf = WidgetNode::new("button");
         leaf.set_mesh_key("leaf");
+        leaf.accessibility.role = mesh_core_elements::AccessibilityRole::Button;
         leaf.accessibility.label = Some("Mute".into());
 
         assert_eq!(node_tooltip_text(&leaf).as_deref(), Some("Mute"));

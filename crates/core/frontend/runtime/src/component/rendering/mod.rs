@@ -989,7 +989,7 @@ impl FrontendSurfaceComponent {
                 &self.checked_values,
                 &mut self.scroll_offsets,
             )
-            .with_input_cursors(&self.input_cursors)
+            .with_input_cursors(&self.input_cursors, &self.key_hints.input_selection_anchors)
             .with_input_authored_values(&mut self.input_authored_values)
             .with_retained_tree(scoped_finalize)
             .with_window_state(self.window_states)
@@ -1784,6 +1784,8 @@ impl FrontendSurfaceComponent {
             promoted_windows: self.promoted_window_keys.clone(),
             input_values: self.input_values.clone(),
             input_preedits: self.input_preedits.clone(),
+            input_cursors: self.input_cursors.clone(),
+            input_selection_anchors: self.key_hints.input_selection_anchors.clone(),
             checked_values: self.checked_values.clone(),
             expanded_triggers: self.expanded_triggers.clone(),
             slider_values: self.slider_values.clone(),
@@ -1831,6 +1833,12 @@ impl FrontendSurfaceComponent {
         }
         changed_map_keys(&previous.input_values, &self.input_values, &mut changed);
         changed_map_keys(&previous.input_preedits, &self.input_preedits, &mut changed);
+        changed_map_keys(&previous.input_cursors, &self.input_cursors, &mut changed);
+        changed_map_keys(
+            &previous.input_selection_anchors,
+            &self.key_hints.input_selection_anchors,
+            &mut changed,
+        );
         changed_map_keys(&previous.checked_values, &self.checked_values, &mut changed);
         changed_map_keys(&previous.slider_values, &self.slider_values, &mut changed);
         changed_map_keys(

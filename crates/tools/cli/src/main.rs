@@ -2732,29 +2732,38 @@ fn cmd_config_reset(namespace: &str) {
     println!("cleared overrides for {namespace}; declared defaults apply again");
 }
 
-const DOCTOR_USAGE: &str =
-    "usage: mesh-shell doctor <--grain|--contracts|--profiles|--runtime> [--json]";
+const DOCTOR_USAGE: &str = "usage: mesh-shell doctor <--grain|--contracts|--profiles|--runtime|--accessibility [profile...]> [--json]";
 
 fn cmd_doctor(args: &[String]) {
     let mut grain = false;
     let mut contracts = false;
     let mut profiles = false;
     let mut runtime = false;
+    let mut accessibility = false;
+    let mut only = Vec::new();
     let mut json = false;
     for arg in args {
         match arg.as_str() {
+            "--accessibility" => accessibility = true,
             "--runtime" => runtime = true,
             "--grain" => grain = true,
             "--contracts" => contracts = true,
             "--profiles" => profiles = true,
             "--json" => json = true,
+            profile if accessibility && !profile.starts_with('-') => only.push(profile.to_string()),
             other => exit_error(format!("unknown doctor option: {other}\n{DOCTOR_USAGE}")),
         }
     }
-    let selected =
-        usize::from(grain) + usize::from(contracts) + usize::from(profiles) + usize::from(runtime);
+    let selected = [grain, contracts, profiles, runtime, accessibility]
+        .into_iter()
+        .filter(|selected| *selected)
+        .count();
     if selected != 1 {
         exit_error(DOCTOR_USAGE);
+    }
+    if accessibility {
+        doctor_accessibility(&only, json);
+        return;
     }
     if runtime {
         let running = running_shell_runtime_revision().unwrap_or_else(|error| exit_error(error));
@@ -2811,6 +2820,95 @@ fn cmd_doctor(args: &[String]) {
     } else {
         print!("{}", format_grain_report(&report));
     }
+}
+
+/// The source lint of every installed module and the check of every root and
+/// popover of every profile. Exits with 1 when either reports an error; hints
+/// alone pass.
+fn doctor_accessibility(only: &[String], json: bool) {
+    use mesh_core_shell::harness::AccessibilitySeverity;
+    let source = load_authoring_snapshot().accessibility_diagnostics();
+    let report = mesh_core_shell::harness::check_accessibility(&test_graph_path(), only)
+        .unwrap_or_else(|error| exit_error(format!("doctor --accessibility failed: {error}")));
+    if json {
+        let source: Vec<_> = source
+            .iter()
+            .map(|diagnostic| {
+                serde_json::json!({
+                    "module": diagnostic.module_id,
+                    "rule": diagnostic.status.trim_start_matches("accessibility_"),
+                    "message": diagnostic.message,
+                })
+            })
+            .collect();
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "source": source,
+                "running": report,
+            }))
+            .expect("accessibility report serializes")
+        );
+    } else {
+        print!(
+            "{}",
+            format_accessibility_report(
+                source.iter().map(|diagnostic| diagnostic.message.as_str()),
+                &report
+            )
+        );
+    }
+    let errors = report
+        .issues
+        .iter()
+        .any(|issue| issue.finding.severity == AccessibilitySeverity::Error);
+    if !source.is_empty() || !report.failed.is_empty() || errors {
+        std::process::exit(1);
+    }
+}
+
+fn format_accessibility_report<'a>(
+    source: impl Iterator<Item = &'a str>,
+    report: &mesh_core_shell::harness::AccessibilityReport,
+) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    let mut in_source = 0usize;
+    for message in source {
+        in_source += 1;
+        let _ = writeln!(out, "{message}");
+    }
+    let mut counts = std::collections::BTreeMap::<&str, usize>::new();
+    for issue in &report.issues {
+        let finding = &issue.finding;
+        *counts.entry(finding.rule).or_default() += 1;
+        let _ = writeln!(
+            out,
+            "{} [{}] {}: {}\n        at {} ({} profiles, e.g. {})",
+            issue.module,
+            finding.rule,
+            finding.element.as_deref().unwrap_or(&finding.tag),
+            finding.message,
+            finding.key,
+            issue.profiles.len(),
+            issue.profiles.first().map_or("", String::as_str),
+        );
+    }
+    for (place, error) in &report.failed {
+        let _ = writeln!(out, "FAIL {place}: {error}");
+    }
+    let _ = writeln!(
+        out,
+        "\n{} profiles, {} surfaces, {} popovers checked; {in_source} in source, {} in the running trees",
+        report.profiles,
+        report.surfaces,
+        report.popovers,
+        report.issues.len()
+    );
+    for (rule, count) in counts {
+        let _ = writeln!(out, "  {count:>5}  {rule}");
+    }
+    out
 }
 
 fn format_profiles_doctor_report(
@@ -3387,6 +3485,9 @@ fn cmd_help() {
     println!("            domain interfaces read without a shared model");
     println!("  doctor --contracts [--json]  Warn about required interface state fields");
     println!("            without a contract default");
+    println!(
+        "  doctor --accessibility [profile...] [--json]  Check names, roles, focus and contrast of every surface"
+    );
     println!("  doctor --profiles [--json]   Boot every shipped profile headless (h23 & h12)");
     println!(
         "  doctor --runtime [--json]    Runtime revision of this binary and the running shell,"

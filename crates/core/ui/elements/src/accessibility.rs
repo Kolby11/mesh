@@ -38,6 +38,8 @@ pub enum AccessibilityRole {
     ListBox,
     /// One choice in a [`AccessibilityRole::ListBox`].
     Option,
+    Radio,
+    RadioGroup,
     #[serde(untagged)]
     Custom(String),
 }
@@ -80,6 +82,8 @@ impl AccessibilityRole {
             Self::Combobox => "combobox",
             Self::ListBox => "listbox",
             Self::Option => "option",
+            Self::Radio => "radio",
+            Self::RadioGroup => "radio-group",
             Self::Custom(custom) => custom.as_str(),
         }
     }
@@ -91,20 +95,20 @@ impl AccessibilityRole {
             "button" => Self::Button,
             "slider" => Self::Slider,
             "label" => Self::Label,
-            "text-input" | "textinput" | "text_input" => Self::TextInput,
+            "text-input" | "textinput" | "text_input" | "textbox" | "searchbox" => Self::TextInput,
             "checkbox" => Self::Checkbox,
             "switch" => Self::Switch,
             "region" => Self::Region,
             "list" => Self::List,
             "list-item" | "listitem" | "list_item" => Self::ListItem,
-            "image" => Self::Image,
+            "image" | "img" => Self::Image,
             "toolbar" => Self::Toolbar,
-            "menu" => Self::Menu,
+            "menu" | "menubar" => Self::Menu,
             "menu-item" | "menuitem" | "menu_item" => Self::MenuItem,
-            "dialog" => Self::Dialog,
+            "dialog" | "alertdialog" => Self::Dialog,
             "alert" => Self::Alert,
             "status" => Self::Status,
-            "progress-bar" | "progressbar" | "progress_bar" => Self::ProgressBar,
+            "progress-bar" | "progressbar" | "progress_bar" | "meter" => Self::ProgressBar,
             "tab" => Self::Tab,
             "tab-list" | "tablist" | "tab_list" => Self::TabList,
             "tab-panel" | "tabpanel" | "tab_panel" => Self::TabPanel,
@@ -113,9 +117,78 @@ impl AccessibilityRole {
             "combobox" | "combo-box" => Self::Combobox,
             "listbox" | "list-box" => Self::ListBox,
             "option" => Self::Option,
+            "radio" => Self::Radio,
+            "radio-group" | "radiogroup" | "radio_group" => Self::RadioGroup,
             custom => Self::Custom(custom.to_string()),
         }
     }
+
+    /// Whether the role groups other nodes. A container is named only by its
+    /// author: its text belongs to the nodes inside it, and repeating all of it
+    /// as the container's name would make a screen reader read it twice.
+    pub fn is_container(&self) -> bool {
+        match self {
+            Self::Region
+            | Self::List
+            | Self::ListBox
+            | Self::Menu
+            | Self::Toolbar
+            | Self::Dialog
+            | Self::TabList
+            | Self::TabPanel
+            | Self::RadioGroup => true,
+            Self::Custom(role) => matches!(
+                role.as_str(),
+                "group"
+                    | "grid"
+                    | "table"
+                    | "row"
+                    | "tree"
+                    | "navigation"
+                    | "main"
+                    | "banner"
+                    | "contentinfo"
+                    | "complementary"
+                    | "search"
+                    | "form"
+                    | "feed"
+                    | "log"
+                    | "article"
+                    | "application"
+                    | "document"
+                    | "none"
+                    | "presentation"
+                    | "generic"
+            ),
+            _ => false,
+        }
+    }
+
+    /// Whether a user operates a node of this role, so it needs a name and a
+    /// way to reach it with the keyboard.
+    pub fn is_control(&self) -> bool {
+        matches!(
+            self,
+            Self::Button
+                | Self::Slider
+                | Self::TextInput
+                | Self::Checkbox
+                | Self::Switch
+                | Self::MenuItem
+                | Self::Tab
+                | Self::Combobox
+                | Self::Option
+                | Self::Radio
+        ) || matches!(self, Self::Custom(role) if role == "link")
+    }
+}
+
+/// The caret of a text input and the other end of its selection, as UTF-8
+/// byte offsets into the input's value. Both are equal without a selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct AccessibilityCaret {
+    pub anchor: usize,
+    pub focus: usize,
 }
 
 /// Axis along which a composite widget's items are laid out and navigated.
@@ -143,8 +216,9 @@ pub struct AccessibilityInfo {
     pub label: Option<String>,
     pub description: Option<String>,
     pub focusable: bool,
-    /// The node runs a handler of its own when activated (`onclick` or
-    /// `onactivate`), so activating it does something.
+    /// Activating the node does something: it has an `onclick` or
+    /// `onactivate` handler, or it is a native choice (switch, checkbox,
+    /// radio, option) that activation toggles or picks.
     pub activatable: bool,
     pub focused: bool,
     /// True when author, ARIA, or resolved style state removes this node from
@@ -164,6 +238,8 @@ pub struct AccessibilityInfo {
     pub orientation: Option<AccessibilityOrientation>,
     /// Heading or hierarchical level (`aria-level`, valid integer `1..=6`).
     pub level: Option<u8>,
+    /// Where the caret of a focused text input is; never set for a masked one.
+    pub caret: Option<AccessibilityCaret>,
 }
 
 impl Default for AccessibilityInfo {
@@ -183,6 +259,7 @@ impl Default for AccessibilityInfo {
             position_in_set: None,
             orientation: None,
             level: None,
+            caret: None,
         }
     }
 }
@@ -302,18 +379,21 @@ impl AccessibilityTree {
             &hidden_list_boxes,
             active_descendant,
         );
-        let mut expanded = HashMap::<NodeId, bool>::new();
+        let mut expanded = HashMap::<NodeId, (bool, bool)>::new();
         let mut anchors = Vec::new();
-        for (popover, reference, open) in popovers {
-            if let Some(&trigger) = index.get(reference) {
-                anchors.push((popover, trigger));
-                *expanded.entry(trigger).or_default() |= open;
+        for popover in popovers {
+            if let Some(&trigger) = index.get(popover.anchor) {
+                anchors.push((popover.id, trigger));
+                let (open, toggles) = expanded.entry(trigger).or_default();
+                *open |= popover.open;
+                *toggles |= popover.toggles;
             }
         }
         if !expanded.is_empty() {
             for node in &mut nodes {
-                if let Some(&open) = expanded.get(&node.id) {
+                if let Some(&(open, toggles)) = expanded.get(&node.id) {
                     node.info.state.expanded = Some(open);
+                    node.info.activatable |= toggles;
                 }
             }
         }
@@ -431,6 +511,7 @@ pub(crate) struct FinalizedAccessibility {
     info: AccessibilityInfo,
     policy: NodeEligibility,
     text: String,
+    caret: (Option<usize>, Option<(usize, usize)>),
 }
 
 impl FinalizedAccessibility {
@@ -440,6 +521,7 @@ impl FinalizedAccessibility {
             && self.state == node.state
             && self.baseline.as_ref() == node.accessibility_baseline()
             && self.info == node.accessibility
+            && self.caret == (node.input_cursor, node.input_selection)
     }
 }
 
@@ -485,6 +567,7 @@ fn normalize_memo_node(node: &mut WidgetNode, parent: NodeEligibility) -> String
         info,
         policy,
         text: text.clone(),
+        caret: (node.input_cursor, node.input_selection),
     }));
     node.finalized_accessibility_valid = true;
     text
@@ -533,12 +616,31 @@ fn normalize_node(
     name_text
 }
 
+struct AnchoredPopover<'a> {
+    id: NodeId,
+    anchor: &'a str,
+    open: bool,
+    /// Activating the trigger opens and closes it.
+    toggles: bool,
+}
+
+impl<'a> AnchoredPopover<'a> {
+    fn new(node: &WidgetNode, anchor: &'a str) -> Self {
+        Self {
+            id: node.id,
+            anchor,
+            open: node.is_popover_open(),
+            toggles: crate::tree::popover_toggles_from_trigger(&node.attributes),
+        }
+    }
+}
+
 /// What one projection learns about nodes it relates across the tree,
 /// including subtrees it leaves out, such as a promoted popup.
 #[derive(Default)]
 struct ProjectionScan<'a> {
     /// (popover, authored trigger reference, open).
-    popovers: Vec<(NodeId, &'a str, bool)>,
+    popovers: Vec<AnchoredPopover<'a>>,
     /// Reference names of list boxes outside the semantic tree.
     hidden_list_boxes: HashMap<&'a str, NodeId>,
     active_descendant: Option<NodeId>,
@@ -555,7 +657,12 @@ impl<'a> ProjectionScan<'a> {
 /// The runtime shows focus on a combobox's active option without moving
 /// focus to it, so a node that shows focus it does not hold is that option.
 fn is_active_descendant(node: &WidgetNode) -> bool {
-    node.state.contains(NodeState::FOCUS_VISIBLE) && !node.state.contains(NodeState::FOCUSED)
+    shows_borrowed_focus(node.state)
+}
+
+/// [`is_active_descendant`] for the state of a node.
+pub(crate) fn shows_borrowed_focus(state: NodeState) -> bool {
+    state.contains(NodeState::FOCUS_VISIBLE) && !state.contains(NodeState::FOCUSED)
 }
 
 fn build_snapshot_node<'a>(
@@ -572,7 +679,7 @@ fn build_snapshot_node<'a>(
     scan.observe(node);
     let anchor = node.popover_anchor_reference();
     if let Some(anchor) = anchor {
-        scan.popovers.push((node.id, anchor, node.is_popover_open()));
+        scan.popovers.push(AnchoredPopover::new(node, anchor));
     }
     let children: Vec<_> = node
         .children
@@ -609,7 +716,7 @@ fn collect_hidden_relations<'a>(node: &'a WidgetNode, scan: &mut ProjectionScan<
     }
     scan.observe(node);
     if let Some(anchor) = node.popover_anchor_reference() {
-        scan.popovers.push((node.id, anchor, node.is_popover_open()));
+        scan.popovers.push(AnchoredPopover::new(node, anchor));
     }
     if [Prop::Role, Prop::AriaRole].into_iter().any(|name| {
         node.attributes
@@ -816,6 +923,8 @@ fn normalized_info(
         .flatten();
     info.label = if hidden {
         None
+    } else if info.role.is_container() && node.tag != "surface" {
+        label.or(aria_label).or(alt).or(preserved_label)
     } else if node.tag == "surface" {
         preserved_label
             .or_else(|| non_empty(visible_text))
@@ -828,6 +937,7 @@ fn normalized_info(
             .or(aria_label)
             .or(alt)
             .or(preserved_label)
+            .or_else(|| fallback_name(node, &info.role, &attributes))
     };
 
     let preserved_description = (!hidden && (node.tag == "surface" || node.children.is_empty()))
@@ -843,6 +953,7 @@ fn normalized_info(
             .filter(|value| !value.trim().is_empty())
             .cloned()
             .or(preserved_description)
+            .filter(|description| info.label.as_ref() != Some(description))
     };
     let set_number = |value: Option<&String>| {
         value
@@ -938,13 +1049,90 @@ fn normalized_info(
     {
         info.focusable = true;
     }
-    info.activatable = !hidden
-        && (node.event_handlers.contains_key("click")
-            || node.event_handlers.contains_key("activate"));
+    // A presentational element repeats what another control or key does.
+    let presentational = matches!(&info.role, AccessibilityRole::Custom(role) if matches!(role.as_str(), "none" | "presentation"));
+    info.activatable =
+        !hidden && !presentational && (node_runs_activation(node) || is_native_choice(node));
     info.focused = live_accessibility_focus(node);
+    info.caret = (!hidden).then(|| input_caret(node, &info)).flatten();
     info.hidden = hidden;
     info.visible = !hidden;
     info
+}
+
+/// What a control without a name of its own is called: its tooltip title, or
+/// the placeholder of an input.
+fn fallback_name(
+    node: &WidgetNode,
+    role: &AccessibilityRole,
+    attributes: &NormalizationAttributes<'_>,
+) -> Option<String> {
+    if !role.is_control() {
+        return None;
+    }
+    attributes
+        .title
+        .or(attributes.tooltip)
+        .or_else(|| node.attributes.get(Prop::Placeholder))
+        .filter(|value| !value.trim().is_empty())
+        .cloned()
+}
+
+/// Whether the node has a handler that activating it runs.
+pub(crate) fn node_runs_activation(node: &WidgetNode) -> bool {
+    ["click", "activate"].into_iter().any(|event| {
+        node.event_handlers.contains_key(event) || node.event_handler_calls.contains_key(event)
+    })
+}
+
+/// Whether the element itself changes when activated, whatever its handlers.
+fn is_native_choice(node: &WidgetNode) -> bool {
+    let source = node
+        .attributes
+        .get(Prop::DataMeshElement)
+        .map_or(node.tag.as_str(), String::as_str);
+    matches!(source, "switch" | "checkbox" | "radio" | "option")
+}
+
+fn input_caret(node: &WidgetNode, info: &AccessibilityInfo) -> Option<AccessibilityCaret> {
+    if !info.focused
+        || !matches!(
+            info.role,
+            AccessibilityRole::TextInput | AccessibilityRole::Combobox
+        )
+        || node_masks_text(node)
+    {
+        return None;
+    }
+    let value = info.state.value.as_deref().unwrap_or_default();
+    let boundary = |offset: usize| {
+        let mut offset = offset.min(value.len());
+        while !value.is_char_boundary(offset) {
+            offset -= 1;
+        }
+        offset
+    };
+    let focus = boundary(node.input_cursor.unwrap_or(value.len()));
+    let anchor = node.input_selection.map_or(focus, |(start, end)| {
+        let (start, end) = (boundary(start), boundary(end));
+        if focus == start { end } else { start }
+    });
+    Some(AccessibilityCaret { anchor, focus })
+}
+
+/// Whether the node's text must stay inside the process.
+pub fn node_masks_text(node: &WidgetNode) -> bool {
+    attributes_mask_text(&node.attributes)
+}
+
+/// [`node_masks_text`] for the attributes of a node.
+pub fn attributes_mask_text(attributes: &crate::AttributeMap) -> bool {
+    attributes
+        .get(Prop::Masked)
+        .is_some_and(|value| value != "false")
+        || attributes
+            .get(Prop::Type)
+            .is_some_and(|value| value == "password")
 }
 
 fn visible_text(node: &WidgetNode, child_text: &str, hidden: bool) -> String {
@@ -1055,6 +1243,11 @@ fn apply_reference_text(
     let labels = resolve(&node.relations.labelled_by, false);
     if !labels.is_empty() {
         node.info.label = Some(labels.join(" "));
+    }
+    if node.info.label.is_none()
+        && let Some(trigger) = &node.relations.popover_trigger
+    {
+        node.info.label = resolve(std::slice::from_ref(trigger), false).pop();
     }
     let descriptions = resolve(&node.relations.described_by, true);
     if !descriptions.is_empty() {
@@ -1513,6 +1706,7 @@ mod tests {
         attr(&mut node, "aria-role", " ");
         attr(&mut node, "role", "switch");
         // Description: `aria-description` before `title` before `tooltip`.
+        attr(&mut node, "aria-label", "Name");
         attr(&mut node, "title", "Title text");
         attr(&mut node, "tooltip", "Tooltip text");
         attr(&mut node, "aria-valuemin", "not a number");
@@ -1732,6 +1926,7 @@ mod tests {
         let mut popover = WidgetNode::new("popover");
         attr(&mut popover, "anchor-ref", "trigger");
         attr(&mut popover, "open", "true");
+        attr(&mut popover, "open-on", "click");
         let trigger_id = trigger.id;
         root.children.push(trigger);
         root.children.push(popover);
@@ -1743,6 +1938,7 @@ mod tests {
             .find(|node| node.id == trigger_id)
             .expect("trigger in snapshot");
         assert_eq!(trigger.info.state.expanded, Some(true));
+        assert!(trigger.info.activatable, "a press toggles the popover");
     }
 
     /// A focused text field with `listbox="results"`, then `list_box` with

@@ -629,6 +629,27 @@ impl FrontendSurfaceComponent {
                         requests.extend(self.commit_user_value(tree, &key, &value)?);
                     }
                 }
+                "select_text" => {
+                    if let Some(key) = ref_keys.get(&action.target).cloned() {
+                        let offset = |index: usize| {
+                            action
+                                .args
+                                .get(index)
+                                .and_then(serde_json::Value::as_u64)
+                                .and_then(|value| usize::try_from(value).ok())
+                        };
+                        if let (Some(anchor), Some(focus)) = (offset(0), offset(1)) {
+                            self.select_input_text(tree, &key, anchor, focus);
+                        }
+                    }
+                }
+                "replace_selection" => {
+                    if let Some(key) = ref_keys.get(&action.target).cloned()
+                        && let Some(text) = action.args.get(0).and_then(serde_json::Value::as_str)
+                    {
+                        requests.extend(self.replace_input_selection(tree, &key, text)?);
+                    }
+                }
                 "step" => {
                     if let Some(key) = ref_keys.get(&action.target).cloned() {
                         let steps = action
@@ -645,6 +666,15 @@ impl FrontendSurfaceComponent {
                     // the same dispatch a real pointer release uses.
                     if let Some(key) = ref_keys.get(&action.target).cloned() {
                         requests.extend(self.synthesize_click(tree, &key)?);
+                    }
+                }
+                "expand" | "collapse" => {
+                    if let Some(key) = ref_keys.get(&action.target).cloned() {
+                        let open = action.action == "expand";
+                        requests.extend(match self.expand_popover(tree, &key, open)? {
+                            Some(requests) => requests,
+                            None => self.synthesize_click(tree, &key)?,
+                        });
                     }
                 }
                 "scroll_into_view" => {
@@ -690,7 +720,7 @@ impl FrontendSurfaceComponent {
 
     /// Synthesize a click on a live element node, routing through the exact paths
     /// a real pointer release uses: activation handlers for menu/collection items,
-    /// otherwise the node's `onclick`. The synthetic pointer position is the
+    /// the toggle or pick of a native choice, otherwise the node's `onclick`. The synthetic pointer position is the
     /// element's center. A missing node or handler is a no-op.
     pub(super) fn synthesize_click(
         &mut self,
@@ -704,10 +734,23 @@ impl FrontendSurfaceComponent {
             .map(|(left, top, right, bottom)| ((left + right) / 2.0, (top + bottom) / 2.0))
             .unwrap_or((0.0, 0.0));
         let click_event = self.build_click_event(tree, node_key, cx, cy);
+        if self.is_choice_key(tree, node_key) {
+            let mut requests = if find_click_handler(tree, node_key).is_some() {
+                self.call_node_handler(tree, node_key, "click", &[click_event])?
+            } else {
+                Vec::new()
+            };
+            requests.extend(self.activate_choice(tree, node_key)?);
+            return Ok(requests);
+        }
         if self.is_menu_item_key(tree, node_key)
             || self.is_container_collection_item_key(tree, node_key)
         {
             self.dispatch_activation_handlers(tree, node_key, click_event)
+        } else if !is_input_key(tree, node_key)
+            && let Some(requests) = self.disclosure_trigger_key(tree, node_key, "", true)?
+        {
+            Ok(requests)
         } else if find_click_handler(tree, node_key).is_some() {
             self.call_node_handler(tree, node_key, "click", &[click_event])
         } else {

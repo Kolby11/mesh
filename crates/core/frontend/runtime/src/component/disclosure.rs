@@ -633,6 +633,25 @@ impl FrontendSurfaceComponent {
             .map(Some)
     }
 
+    /// Open or close the popover of a managed trigger, whatever the trigger's
+    /// own `onclick` does. Returns `None` when `node_key` is no such trigger.
+    pub(super) fn expand_popover(
+        &mut self,
+        tree: &WidgetNode,
+        node_key: &str,
+        open: bool,
+    ) -> Result<Option<Vec<CoreRequest>>, ComponentError> {
+        let Some(popover_key) = self
+            .disclosures
+            .trigger_disclosure(node_key)
+            .map(|(popover_key, _)| popover_key.clone())
+        else {
+            return Ok(None);
+        };
+        self.set_disclosure_open(tree, &popover_key, open, DisclosureReason::Keyboard)
+            .map(Some)
+    }
+
     /// Escape with focus on a managed trigger or inside its popup closes the
     /// popover and returns focus to the trigger.
     pub(super) fn disclosure_escape(
@@ -642,15 +661,23 @@ impl FrontendSurfaceComponent {
         let Some(focused) = self.focused_key.clone() else {
             return Ok(None);
         };
-        let target = self.disclosures.managed().find_map(|(key, disclosure)| {
-            if !disclosure.open {
-                return None;
-            }
-            let within = disclosure.trigger_key == focused
-                || find_node_by_key(tree, key)
-                    .is_some_and(|popover| subtree_contains_key(popover, &focused));
+        let open_around_focus = |(key, disclosure): (&String, &Disclosure)| {
+            let within = disclosure.open
+                && (disclosure.trigger_key == focused
+                    || find_node_by_key(tree, key)
+                        .is_some_and(|popover| subtree_contains_key(popover, &focused)));
             within.then(|| (key.clone(), disclosure.trigger_key.clone()))
-        });
+        };
+        // Popovers nest: only the innermost one closes.
+        let target = self
+            .disclosures
+            .managed()
+            .filter_map(open_around_focus)
+            .reduce(|outer, candidate| {
+                let nested = find_node_by_key(tree, &outer.0)
+                    .is_some_and(|popover| subtree_contains_key(popover, &candidate.0));
+                if nested { candidate } else { outer }
+            });
         let Some((popover_key, trigger_key)) = target else {
             return Ok(None);
         };

@@ -647,6 +647,17 @@ fn shipped_proxy_event_diagnostics_match_unfiltered_component_parsing() {
 }
 
 #[test]
+fn shipped_components_pass_the_accessibility_lint() {
+    let graph = load_installed_module_graph(shipped_graph_path()).unwrap();
+    let failures: Vec<String> = graph
+        .accessibility_diagnostics()
+        .iter()
+        .map(|diagnostic| format!("{}: {}", diagnostic.status, diagnostic.message))
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
 fn shipped_modules_have_their_required_capabilities_approved() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../..");
     let root = RootModuleGraphManifest::from_path(shipped_graph_path()).unwrap();

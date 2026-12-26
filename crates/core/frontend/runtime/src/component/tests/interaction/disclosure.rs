@@ -272,6 +272,279 @@ fn escape_inside_the_popup_closes_it_and_returns_focus_to_the_trigger() {
     );
 }
 
+/// Several hosts, because the disclosures live in a hash map whose order
+/// differs between them.
+#[test]
+fn escape_closes_nested_popovers_from_the_inside_out() {
+    const NESTED: &str = r#"
+<template>
+    <popover open={open} class="shell" anchor-ref="trigger" open-on="click" aria-label="Panel">
+        <column class="panel">
+            <button class="inner" ref="inner" aria-label="Inner">
+                <popover open={more} class="nested" anchor-ref="inner" open-on="click" aria-label="More">
+                    <button class="deep" aria-label="Deep" />
+                </popover>
+            </button>
+        </column>
+    </popover>
+</template>
+<script lang="luau">
+open = false
+more = false
+</script>
+<style>
+.shell { width: fit; height: fit; }
+.panel { width: 80px; height: 120px; }
+.inner { width: 40px; height: 20px; }
+.nested { width: fit; height: fit; }
+.deep { width: 40px; height: 20px; }
+</style>
+"#;
+    let press = |component: &mut FrontendSurfaceComponent, key: &str| {
+        input(
+            component,
+            ComponentInput::KeyPressed {
+                key: key.into(),
+                modifiers: KeyModifiers::default(),
+            },
+        );
+        repaint(component);
+    };
+    let open_popups =
+        |component: &FrontendSurfaceComponent| component.child_surface_requests().len();
+    for _ in 0..8 {
+        let mut component = host(NESTED);
+        component.focused_key = Some(class_key(&component, "trigger"));
+        press(&mut component, "Enter");
+        press(&mut component, "Enter");
+        assert_eq!(open_popups(&component), 2);
+
+        press(&mut component, "Escape");
+        assert_eq!(open_popups(&component), 1);
+        assert_eq!(
+            component.focused_key.as_deref(),
+            Some(class_key(&component, "inner").as_str())
+        );
+
+        press(&mut component, "Escape");
+        assert_eq!(open_popups(&component), 0);
+    }
+}
+
+/// Assistive technology and automation have no pointer to hover and no key to
+/// press; the trigger itself still opens and closes its popover.
+#[test]
+fn element_actions_open_and_close_a_managed_popover() {
+    for open_on in ["click", "hover"] {
+        let mut component = host(&disclosure_popover(open_on));
+        let act = |component: &mut FrontendSurfaceComponent, action: &str| {
+            let trigger = class_key(component, "trigger");
+            component
+                .apply_keyed_element_action(&trigger, action, serde_json::json!([]))
+                .expect("the trigger is in the tree")
+                .unwrap();
+            repaint(component);
+        };
+
+        act(&mut component, "click");
+        assert!(is_open(&component), "{open_on}");
+        act(&mut component, "click");
+        assert!(!is_open(&component), "{open_on}");
+
+        act(&mut component, "expand");
+        assert!(is_open(&component), "{open_on}");
+        act(&mut component, "collapse");
+        assert!(!is_open(&component), "{open_on}");
+    }
+}
+
+/// One keystroke opens the popup; its release must not press the control that
+/// got the focus, which in a power menu may suspend the machine.
+#[test]
+fn releasing_the_key_that_opened_a_popup_does_not_press_its_first_button() {
+    const MENU: &str = r#"
+<template>
+    <popover open={open} class="shell" anchor-ref="trigger" open-on="click" aria-label="Power">
+        <column class="panel">
+            <button class="suspend" class:pressed={presses > 0} onclick={onSuspend} aria-label="Suspend" />
+        </column>
+    </popover>
+</template>
+<script lang="luau">
+open = false
+presses = 0
+function onSuspend() presses += 1 end
+</script>
+<style>
+.shell { width: fit; height: fit; }
+.panel { width: 80px; height: 40px; }
+.suspend { width: 40px; height: 20px; }
+</style>
+"#;
+    for key in ["Enter", "Space"] {
+        let mut component = host(MENU);
+        component.focused_key = Some(class_key(&component, "trigger"));
+        let stroke = |component: &mut FrontendSurfaceComponent| {
+            for input_event in [
+                ComponentInput::KeyPressed {
+                    key: key.into(),
+                    modifiers: KeyModifiers::default(),
+                },
+                ComponentInput::KeyReleased {
+                    key: key.into(),
+                    modifiers: KeyModifiers::default(),
+                },
+            ] {
+                input(component, input_event);
+                repaint(component);
+            }
+        };
+        stroke(&mut component);
+        assert!(is_open(&component), "{key}");
+        assert_eq!(
+            component.focused_key.as_deref(),
+            Some(class_key(&component, "suspend").as_str())
+        );
+        assert!(
+            first_node_by_class(tree(&component), "pressed").is_none(),
+            "{key}"
+        );
+
+        stroke(&mut component);
+        assert!(
+            first_node_by_class(tree(&component), "pressed").is_some(),
+            "{key}"
+        );
+    }
+}
+
+#[test]
+fn a_step_that_replaces_the_focused_button_keeps_the_keyboard_in_the_popup() {
+    const STEPS: &str = r#"
+<template>
+    <popover open={open} class="shell" anchor-ref="trigger" open-on="click" aria-label="Power">
+        <column class="panel">
+            {#if asking}
+                <button class="cancel" aria-label="Cancel" />
+            {:else}
+                <button class="ask" onclick={onAsk} aria-label="Restart" />
+            {/if}
+        </column>
+    </popover>
+</template>
+<script lang="luau">
+open = false
+asking = false
+function onAsk() asking = true end
+</script>
+<style>
+.shell { width: fit; height: fit; }
+.panel { width: 80px; height: 120px; }
+.ask { width: 40px; height: 20px; }
+.cancel { width: 40px; height: 20px; }
+</style>
+"#;
+    let mut component = host(STEPS);
+    component.focused_key = Some(class_key(&component, "trigger"));
+    for _ in 0..2 {
+        input(
+            &mut component,
+            ComponentInput::KeyPressed {
+                key: "Enter".into(),
+                modifiers: KeyModifiers::default(),
+            },
+        );
+        repaint(&mut component);
+    }
+
+    let cancel = class_key(&component, "cancel");
+    assert_eq!(component.focused_key.as_deref(), Some(cancel.as_str()));
+    assert_eq!(
+        component.focus_visible_key.as_deref(),
+        Some(cancel.as_str())
+    );
+}
+
+/// The label of a button that is focused as its popup opens follows the
+/// button's `:focus-visible` colour, like a button focused later.
+#[test]
+fn a_button_focused_by_opening_passes_its_focus_color_to_its_label() {
+    const DIALOG: &str = r##"
+<template>
+    <popover open={open} class="shell" anchor-ref="trigger" open-on="click" aria-label="Quit">
+        <column class="panel">
+            <button class="first"><text class="label first-label">Suspend</text></button>
+            <button class="second"><text class="label second-label">Cancel</text></button>
+        </column>
+    </popover>
+</template>
+<script lang="luau">
+open = false
+</script>
+<style>
+.shell { width: fit; height: fit; }
+.panel { width: 120px; height: 120px; }
+.first, .second { width: 100px; height: 20px; background: #00aaaa; color: #000000; transition: none; }
+.label { color: inherit; transition: color 40ms linear; }
+.first:focus-visible, .second:focus-visible { background: #000000; color: #ffffff; }
+</style>
+"##;
+    let settle = |component: &mut FrontendSurfaceComponent| {
+        for _ in 0..3 {
+            std::thread::sleep(Duration::from_millis(30));
+            component.tick().unwrap();
+            repaint(component);
+        }
+    };
+    // The entering frame can fall before, at or after the start of the
+    // label's own colour transition.
+    for frames_before_entering in 0..4 {
+        let mut component = host(DIALOG);
+        component.focused_key = Some(class_key(&component, "trigger"));
+        let press = |component: &mut FrontendSurfaceComponent, key: &str| {
+            component
+                .handle_input(
+                    &default_theme(),
+                    WIDTH,
+                    HEIGHT,
+                    ComponentInput::KeyPressed {
+                        key: key.into(),
+                        modifiers: KeyModifiers::default(),
+                    },
+                )
+                .unwrap();
+        };
+        let assert_focused = |component: &FrontendSurfaceComponent, class: &str| {
+            let button = first_node_by_class(tree(component), class).unwrap();
+            let ink = button.computed_style.color;
+            assert_eq!((ink.r, ink.g, ink.b), (255, 255, 255), "{class}");
+            assert_eq!(
+                button.children[0].computed_style.color, ink,
+                "{class}, entering after {frames_before_entering} frames"
+            );
+        };
+
+        press(&mut component, "Enter");
+        for _ in 0..frames_before_entering {
+            repaint(&mut component);
+        }
+        let popup = popover_key(&component);
+        component.set_entering_child_keys_from_slice(&[popup.as_str()]);
+        repaint(&mut component);
+        component.set_entering_child_keys_from_slice(&[]);
+        settle(&mut component);
+        assert_eq!(
+            component.focused_key.as_deref(),
+            Some(class_key(&component, "first").as_str())
+        );
+        assert_focused(&component, "first");
+
+        press(&mut component, "Tab");
+        settle(&mut component);
+        assert_focused(&component, "second");
+    }
+}
+
 #[test]
 fn trigger_keyboard_activation_opens_and_focuses_the_popup() {
     let mut component = host(&disclosure_popover("hover"));

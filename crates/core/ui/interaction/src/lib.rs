@@ -4,6 +4,7 @@ use mesh_core_elements::{
     root_transform,
 };
 
+mod accessibility_audit;
 mod arrow;
 mod behavior;
 mod focus;
@@ -13,6 +14,10 @@ mod scope;
 mod scroll;
 mod transaction;
 
+pub use accessibility_audit::{
+    AccessibilityFinding, AccessibilitySeverity, audit_accessibility, contrast_ratio,
+    focus_is_visible,
+};
 pub use arrow::{ArrowDirection, arrow_focus_target, scroll_containers_around};
 pub use behavior::{
     ELEMENT_BEHAVIOR_TABLE, ElementBehaviorAction, ElementBehaviorEntry, ElementBehaviorState,

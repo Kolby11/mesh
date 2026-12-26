@@ -519,6 +519,12 @@ module the running shell is too old for, with the restart command.
 `mesh-shell version` prints the runtime revision; `version --json` is the
 report a running shell reads from a replaced binary.
 
+### 5.7 Accessibility
+
+**Status: shipped** as `mesh-shell doctor --accessibility [profile...]
+[--json]`: the accessibility check of [09 §6](09-accessibility.md#6-diagnostics)
+over the named profiles, or all of them. It never touches a running shell.
+
 ## 6. The module library
 
 **Status: shipped**, except where marked. The public site is off until its

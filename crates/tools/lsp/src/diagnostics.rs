@@ -26,6 +26,21 @@ pub fn from_document_with_theme_context(
     diagnostics.extend(diagnostics_from_quoted_expression_attrs(doc));
     diagnostics.extend(diagnostics_from_unsupported_attributes(doc));
     if let Some(component) = &doc.parsed {
+        diagnostics.extend(
+            mesh_core_component::component_accessibility_lints(component)
+                .into_iter()
+                .map(|lint| Diagnostic {
+                    range: byte_range_to_lsp_range(&doc.source, lint.span.start, lint.span.end),
+                    severity: Some(DiagnosticSeverity::WARNING),
+                    message: lint.message,
+                    source: Some("mesh-tools-lsp".into()),
+                    code: Some(NumberOrString::String(format!(
+                        "mesh.accessibility.{}",
+                        lint.rule
+                    ))),
+                    ..Default::default()
+                }),
+        );
         if !independent {
             diagnostics.extend(mesh_core_component::component_color_literals(component, &doc.source).into_iter().map(|literal| Diagnostic {
                 range: byte_range_to_lsp_range(&doc.source, literal.span.start, literal.span.end),

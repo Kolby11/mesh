@@ -67,20 +67,12 @@ pub struct ProfilesDoctorReport {
 /// boot each one in a private testing shell under both `h23` and `h12` hour
 /// cycles.
 pub fn check_profiles(graph_path: &Path) -> Result<ProfilesDoctorReport, HarnessError> {
-    let config_dir = graph_path
-        .parent()
-        .ok_or_else(|| HarnessError::Setup(format!("{} has no parent", graph_path.display())))?
-        .to_path_buf();
-    let profiles_dir = config_dir.join("profiles");
-    let mut profile_ids = discover_profiles(&profiles_dir)?;
-    profile_ids.sort();
-
-    let sandbox = tempfile::Builder::new()
-        .prefix("mesh-doctor-profiles-")
-        .tempdir()
-        .map_err(|error| HarnessError::Setup(format!("temporary directory: {error}")))?;
-    let sandbox_config = sandbox.path().join("config");
-    prepare_sandbox_config(graph_path, &profiles_dir, &sandbox_config)?;
+    let ProfileSandbox {
+        config_dir,
+        profile_ids,
+        sandbox_config,
+        _dir,
+    } = ProfileSandbox::prepare(graph_path)?;
 
     let _hour_cycle_guard = HourCycleGuard::capture();
     let mut results = Vec::with_capacity(profile_ids.len());
@@ -115,6 +107,40 @@ pub fn check_profiles(graph_path: &Path) -> Result<ProfilesDoctorReport, Harness
         failed,
         profiles: results,
     })
+}
+
+/// A private copy of a graph's configuration directory, so booting a profile
+/// writes nothing to the real one.
+pub(super) struct ProfileSandbox {
+    pub(super) config_dir: PathBuf,
+    /// Every profile, sorted.
+    pub(super) profile_ids: Vec<String>,
+    pub(super) sandbox_config: PathBuf,
+    _dir: tempfile::TempDir,
+}
+
+impl ProfileSandbox {
+    pub(super) fn prepare(graph_path: &Path) -> Result<Self, HarnessError> {
+        let config_dir = graph_path
+            .parent()
+            .ok_or_else(|| HarnessError::Setup(format!("{} has no parent", graph_path.display())))?
+            .to_path_buf();
+        let profiles_dir = config_dir.join("profiles");
+        let mut profile_ids = discover_profiles(&profiles_dir)?;
+        profile_ids.sort();
+        let dir = tempfile::Builder::new()
+            .prefix("mesh-doctor-profiles-")
+            .tempdir()
+            .map_err(|error| HarnessError::Setup(format!("temporary directory: {error}")))?;
+        let sandbox_config = dir.path().join("config");
+        prepare_sandbox_config(graph_path, &profiles_dir, &sandbox_config)?;
+        Ok(Self {
+            config_dir,
+            profile_ids,
+            sandbox_config,
+            _dir: dir,
+        })
+    }
 }
 
 fn discover_profiles(profiles_dir: &Path) -> Result<Vec<String>, HarnessError> {
@@ -204,135 +230,22 @@ fn check_profile_variant(
     profile: &str,
     hour_cycle: &str,
 ) -> ProfileVariantResult {
-    let variant_dir = match tempfile::Builder::new()
-        .prefix("mesh-doctor-variant-")
-        .tempdir()
-    {
-        Ok(dir) => dir,
-        Err(error) => return failed_variant(hour_cycle, format!("temporary directory: {error}")),
-    };
-    if let Err(error) = std::fs::write(
-        sandbox_config.join("active-profile"),
-        format!("{profile}\n"),
-    ) {
-        return failed_variant(hour_cycle, format!("writing active-profile: {error}"));
-    }
-    let settings_path = variant_dir.path().join("settings.json");
-    let settings = serde_json::json!({
-        "shell": {
-            "i18n": {
-                "hour_cycle": hour_cycle,
-            }
+    let booted = match BootedProfile::boot(sandbox_config, profile, Some(hour_cycle)) {
+        Ok(booted) => booted,
+        Err(BootFailure::Recovery(reason)) => {
+            return ProfileVariantResult {
+                recovery_reason: Some(reason),
+                error: None,
+                ..failed_variant(hour_cycle, String::new())
+            };
         }
-    });
-    if let Err(error) = std::fs::write(&settings_path, settings.to_string()) {
-        return failed_variant(hour_cycle, format!("writing settings.json: {error}"));
-    }
-
-    let _env = EnvOverride::set(&[
-        (
-            "MESH_MODULE_GRAPH_PATH",
-            sandbox_config.join("module.json").into_os_string(),
-        ),
-        ("MESH_SETTINGS_PATH", settings_path.into_os_string()),
-        ("MESH_HOME", variant_dir.path().join("home").into_os_string()),
-        (
-            "XDG_STATE_HOME",
-            variant_dir.path().join("state").into_os_string(),
-        ),
-        ("MESH_BACKEND", "testing".into()),
-    ]);
-    let clock = ManualClock::hold();
-    let mut shell = Shell::new();
-    shell.service_stand_ins = Some(ServiceStandIns::default());
-    shell.discover_modules();
-
-    if let Some(reason) = shell.composition_mode.recovery_reason() {
-        return ProfileVariantResult {
-            hour_cycle: hour_cycle.to_string(),
-            passed: false,
-            recovery_reason: Some(reason.to_string()),
-            root_count: 0,
-            visible_roots: 0,
-            error_placeholders: Vec::new(),
-            template_errors: Vec::new(),
-            runtime_errors: Vec::new(),
-            error: None,
-        };
-    }
-
-    if let Some(graph) = shell.installed_module_graph.as_ref() {
-        match crate::shell::surface_layout::prepare_theme_state_for_graph(&shell.settings, graph) {
-            Ok(Some(prepared)) => shell.install_prepared_theme(prepared),
-            Ok(None) => {}
-            Err(error) => return failed_variant(hour_cycle, format!("theme: {error}")),
-        }
-    }
-
-    if let Err(error) = shell.resolve_modules() {
-        return failed_variant(hour_cycle, format!("resolve_modules: {error}"));
-    }
-    if let Err(error) = shell.load_frontend_components() {
-        return failed_variant(hour_cycle, format!("load_frontend_components: {error}"));
-    }
-
-    let mut requests = match shell.mount_components() {
-        Ok(requests) => requests,
-        Err(error) => return failed_variant(hour_cycle, format!("mount_components: {error}")),
+        Err(BootFailure::Failed(error)) => return failed_variant(hour_cycle, error),
     };
-    if let Err(error) = (|| -> Result<(), ShellRunError> {
-        requests.extend(shell.sync_theme_service_state()?);
-        requests.extend(shell.mark_components_locale_changed()?);
-        requests.extend(shell.sync_locale_service_state()?);
-        requests.extend(shell.broadcast_core_event(CoreEvent::Started)?);
-        shell.drain_requests(&mut requests)?;
-        Ok(())
-    })() {
-        return failed_variant(hour_cycle, format!("startup sync: {error}"));
-    }
-
-    shell.presentation_engine.testing_set_output_logical_size(
-        TEST_OUTPUT_ID,
-        (DEFAULT_OUTPUT.width, DEFAULT_OUTPUT.height),
-    );
-    if let Err(error) = settle_shell(&mut shell) {
-        return failed_variant(hour_cycle, format!("initial settle: {error}"));
-    }
-
-    let visible_surfaces: Vec<String> = shell
-        .components
-        .iter()
-        .filter(|runtime| {
-            shell
-                .core
-                .surfaces
-                .get(&runtime.surface_id)
-                .is_some_and(|state| state.visible)
-        })
-        .map(|runtime| runtime.surface_id.clone())
-        .collect();
-    for surface_id in &visible_surfaces {
-        shell
-            .presentation_engine
-            .testing_set_surface_output(surface_id, TEST_OUTPUT_ID, true);
-    }
-    if let Err(error) = settle_shell(&mut shell) {
-        return failed_variant(hour_cycle, format!("output settle: {error}"));
-    }
-
-    clock.advance(FRAME);
-    if let Err(error) = (|| -> Result<(), ShellRunError> {
-        let mut ticked = shell.tick_components()?;
-        shell.drain_requests(&mut ticked)?;
-        settle_shell(&mut shell)?;
-        Ok(())
-    })() {
-        return failed_variant(hour_cycle, format!("tick settle: {error}"));
-    }
+    let shell = &booted.shell;
 
     let recovery_reason = shell.composition_mode.recovery_reason().map(str::to_string);
     let root_count = shell.components.len();
-    let visible_roots = visible_surfaces.len();
+    let visible_roots = booted.visible_surfaces.len();
     let error_placeholders: Vec<String> = shell
         .components
         .iter()
@@ -389,7 +302,137 @@ fn check_profile_variant(
     }
 }
 
-fn settle_shell(shell: &mut Shell) -> Result<(), ShellRunError> {
+/// Why a profile did not come up.
+pub(super) enum BootFailure {
+    /// The shell fell back to its recovery composition.
+    Recovery(String),
+    Failed(String),
+}
+
+/// One profile running in a private testing shell with stand-in services and
+/// held time. The process environment is the profile's while this lives.
+pub(super) struct BootedProfile {
+    pub(super) shell: Shell,
+    pub(super) clock: ManualClock,
+    pub(super) visible_surfaces: Vec<String>,
+    _env: EnvOverride,
+    _dir: tempfile::TempDir,
+}
+
+impl BootedProfile {
+    pub(super) fn boot(
+        sandbox_config: &Path,
+        profile: &str,
+        hour_cycle: Option<&str>,
+    ) -> Result<Self, BootFailure> {
+        let failed = |what: &str, error: &dyn std::fmt::Display| {
+            BootFailure::Failed(format!("{what}: {error}"))
+        };
+        let dir = tempfile::Builder::new()
+            .prefix("mesh-doctor-variant-")
+            .tempdir()
+            .map_err(|error| failed("temporary directory", &error))?;
+        std::fs::write(
+            sandbox_config.join("active-profile"),
+            format!("{profile}\n"),
+        )
+        .map_err(|error| failed("writing active-profile", &error))?;
+        let settings_path = dir.path().join("settings.json");
+        let settings = match hour_cycle {
+            Some(hour_cycle) => {
+                serde_json::json!({ "shell": { "i18n": { "hour_cycle": hour_cycle } } })
+            }
+            None => serde_json::json!({}),
+        };
+        std::fs::write(&settings_path, settings.to_string())
+            .map_err(|error| failed("writing settings.json", &error))?;
+
+        let env = EnvOverride::set(&[
+            (
+                "MESH_MODULE_GRAPH_PATH",
+                sandbox_config.join("module.json").into_os_string(),
+            ),
+            ("MESH_SETTINGS_PATH", settings_path.into_os_string()),
+            ("MESH_HOME", dir.path().join("home").into_os_string()),
+            ("XDG_STATE_HOME", dir.path().join("state").into_os_string()),
+            ("MESH_BACKEND", "testing".into()),
+        ]);
+        let clock = ManualClock::hold();
+        let mut shell = Shell::new();
+        shell.service_stand_ins = Some(ServiceStandIns::default());
+        shell.discover_modules();
+        if let Some(reason) = shell.composition_mode.recovery_reason() {
+            return Err(BootFailure::Recovery(reason.to_string()));
+        }
+        if let Some(graph) = shell.installed_module_graph.as_ref()
+            && let Some(prepared) =
+                crate::shell::surface_layout::prepare_theme_state_for_graph(&shell.settings, graph)
+                    .map_err(|error| failed("theme", &error))?
+        {
+            shell.install_prepared_theme(prepared);
+        }
+        shell
+            .resolve_modules()
+            .map_err(|error| failed("resolve_modules", &error))?;
+        shell
+            .load_frontend_components()
+            .map_err(|error| failed("load_frontend_components", &error))?;
+        let mut requests = shell
+            .mount_components()
+            .map_err(|error| failed("mount_components", &error))?;
+        (|| -> Result<(), ShellRunError> {
+            requests.extend(shell.sync_theme_service_state()?);
+            requests.extend(shell.mark_components_locale_changed()?);
+            requests.extend(shell.sync_locale_service_state()?);
+            requests.extend(shell.broadcast_core_event(CoreEvent::Started)?);
+            shell.drain_requests(&mut requests)?;
+            Ok(())
+        })()
+        .map_err(|error| failed("startup sync", &error))?;
+
+        shell.presentation_engine.testing_set_output_logical_size(
+            TEST_OUTPUT_ID,
+            (DEFAULT_OUTPUT.width, DEFAULT_OUTPUT.height),
+        );
+        settle_shell(&mut shell).map_err(|error| failed("initial settle", &error))?;
+        let visible_surfaces: Vec<String> = shell
+            .components
+            .iter()
+            .filter(|runtime| {
+                shell
+                    .core
+                    .surfaces
+                    .get(&runtime.surface_id)
+                    .is_some_and(|state| state.visible)
+            })
+            .map(|runtime| runtime.surface_id.clone())
+            .collect();
+        for surface_id in &visible_surfaces {
+            shell
+                .presentation_engine
+                .testing_set_surface_output(surface_id, TEST_OUTPUT_ID, true);
+        }
+        settle_shell(&mut shell).map_err(|error| failed("output settle", &error))?;
+        clock.advance(FRAME);
+        tick_shell(&mut shell).map_err(|error| failed("tick settle", &error))?;
+        Ok(Self {
+            shell,
+            clock,
+            visible_surfaces,
+            _env: env,
+            _dir: dir,
+        })
+    }
+}
+
+/// Run the tasks that are due at the held time and render what they changed.
+pub(super) fn tick_shell(shell: &mut Shell) -> Result<(), ShellRunError> {
+    let mut ticked = shell.tick_components()?;
+    shell.drain_requests(&mut ticked)?;
+    settle_shell(shell)
+}
+
+pub(super) fn settle_shell(shell: &mut Shell) -> Result<(), ShellRunError> {
     for _ in 0..MAX_SETTLE_RENDERS {
         shell.render_components()?;
         let mut paint = take_paint_requests(shell);
@@ -416,10 +459,10 @@ fn tree_has_error_placeholder(node: &mesh_core_elements::WidgetNode) -> bool {
 }
 
 /// Restores the process-global hour-cycle override after checking profiles.
-struct HourCycleGuard(Option<mesh_core_locale::HourCycle>);
+pub(super) struct HourCycleGuard(Option<mesh_core_locale::HourCycle>);
 
 impl HourCycleGuard {
-    fn capture() -> Self {
+    pub(super) fn capture() -> Self {
         Self(mesh_core_locale::hour_cycle_preference())
     }
 }

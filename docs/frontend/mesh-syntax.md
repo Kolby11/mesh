@@ -807,7 +807,7 @@ end
 | ---------------------- | ------------------------------------------------------------- |
 | `:focus()`              | Routes through the canonical focus path (fires `onfocus`). An element the next frame will show, such as one the same handler just unhid, takes focus once that frame paints; keys typed meanwhile (up to 300 ms) reach it in order, except the text of the key press whose handler asked for focus. |
 | `:blur()`               | Clears focus if this element currently holds it (fires `onblur`). |
-| `:click()`              | Synthesizes a click on the node through the real dispatch path (fires `onclick`, or activation handlers for menu/list items). |
+| `:click()`              | Synthesizes a click on the node through the real dispatch path (fires `onclick`, or activation handlers for menu/list items). A switch or checkbox toggles, a radio or option is picked, and `onchange` fires; a popover trigger without its own `onclick` toggles its popover. |
 | `:scroll_into_view()`   | Smoothly scrolls each scrollable ancestor just enough to reveal the element (CSS "nearest" alignment; handles nested scroll regions). |
 | `:scroll_to(top[,left])`| Sets this element's own scroll offset (DOM `element.scrollTop`), clamped to its scrollable range; omitted axes stay put. |
 | `:set_value(text)`      | Sets an input's text (DOM `input.value = ...`); does not fire `oninput`/`onchange`. Equivalent to `refs.x.value = text`. |

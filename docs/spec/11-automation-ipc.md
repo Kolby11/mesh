@@ -253,6 +253,10 @@ element.scroll_into_view { node_ref }
 element.scroll_to        { node_ref, top?, left? }
 ```
 
+`element.click` does what a press does: it runs the element's handler, toggles a
+native `switch` or `checkbox`, picks a `radio` or `option`, and opens or closes
+the popover a trigger manages.
+
 `element.set_value` is a user's edit of a text field, slider or combobox, so
 `oninput` and `onchange` run. A click on a node that is disabled or does nothing
 is refused. A `node_ref` that is gone answers `stale_node`; clients take a new

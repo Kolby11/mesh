@@ -173,3 +173,60 @@ fn bubblegum_accents_contrast_with_light_surfaces_and_filled_controls() {
         check(&fill, "inverse-surface");
     }
 }
+
+/// Every text role on the surface it is meant for (WCAG 2.1 AA: 4.5:1), and
+/// the focus ring on the surfaces it is drawn over (3:1).
+#[test]
+fn shipped_token_pairs_meet_wcag_aa() {
+    const PAIRS: &[(&str, &str, f64)] = &[
+        ("on-background", "background", 4.5),
+        ("on-surface", "surface", 4.5),
+        ("on-surface", "surface-container", 4.5),
+        ("on-surface", "surface-container-high", 4.5),
+        ("on-surface-variant", "surface", 4.5),
+        ("on-surface-variant", "surface-container", 4.5),
+        ("on-primary", "primary", 4.5),
+        ("on-primary-container", "primary-container", 4.5),
+        ("on-secondary", "secondary", 4.5),
+        ("on-secondary-container", "secondary-container", 4.5),
+        ("on-tertiary", "tertiary", 4.5),
+        ("on-error", "error", 4.5),
+        ("on-error-container", "error-container", 4.5),
+        ("on-success", "success", 4.5),
+        ("on-warning", "warning", 4.5),
+        ("on-info", "info", 4.5),
+        ("link", "surface", 4.5),
+        ("focus-ring", "surface", 3.0),
+        ("focus-ring", "surface-container", 3.0),
+    ];
+    let catalog = shipped_catalog();
+    let mut failures = Vec::new();
+    for descriptor in catalog.iter() {
+        for mode in descriptor.modes.keys() {
+            let theme = catalog.load_pack(&descriptor.id, mode).unwrap();
+            let resolve = |role: &str| {
+                let value = theme
+                    .resolve_token_references(&format!("var(--color-{role}, var(--color-primary))"))
+                    .unwrap();
+                parse_color_rgba(&value)
+            };
+            let Some(background) = resolve("background") else {
+                continue;
+            };
+            let backdrop = composite(background, [0.0; 3]);
+            for &(ink, fill, needed) in PAIRS {
+                let (Some(ink_color), Some(fill_color)) = (resolve(ink), resolve(fill)) else {
+                    continue;
+                };
+                let ratio = contrast(ink_color, composite(fill_color, backdrop));
+                if ratio < needed {
+                    failures.push(format!(
+                        "{}/{mode} {ink} on {fill}: {ratio:.2} (needs {needed})",
+                        descriptor.local_id
+                    ));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

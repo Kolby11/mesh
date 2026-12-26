@@ -13,6 +13,8 @@ pub use stand_ins::{RecordedServiceCall, RecordedSurfaceRequest, ServiceStandIns
 #[cfg(any(test, feature = "harness"))]
 mod accessibility;
 #[cfg(any(test, feature = "harness"))]
+mod accessibility_check;
+#[cfg(any(test, feature = "harness"))]
 mod component;
 #[cfg(any(test, feature = "harness"))]
 mod luau;
@@ -25,6 +27,10 @@ mod profiles;
 #[cfg(any(test, feature = "harness"))]
 mod query;
 
+#[cfg(any(test, feature = "harness"))]
+pub use accessibility_check::{AccessibilityIssue, AccessibilityReport, check_accessibility};
+#[cfg(any(test, feature = "harness"))]
+pub use mesh_core_interaction::AccessibilitySeverity;
 #[cfg(any(test, feature = "harness"))]
 pub use component::{
     ComponentHarness, DEFAULT_OUTPUT, HarnessError, MountOptions, OutputSize, PointerAction,
