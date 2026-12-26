@@ -2757,6 +2757,7 @@ dependencies = [
  "tokio",
  "tracing",
  "ureq",
+ "url",
  "wayland-client 0.31.14",
  "wayland-protocols 0.32.12",
  "wayland-protocols-wlr",

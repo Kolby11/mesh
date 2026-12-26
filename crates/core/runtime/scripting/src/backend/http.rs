@@ -1,15 +1,18 @@
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
+use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use url::{Host, Url};
 
 const MAX_BODY_BYTES: usize = 8 * 1024 * 1024;
 const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 const CACHE_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_REDIRECTS: usize = 5;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -94,26 +97,7 @@ pub(super) fn request(spec: Request, output_limit: usize, cache_root: &Path) -> 
 
 fn execute(spec: Request, output_limit: usize, cache_root: &Path) -> Result<Value, String> {
     spec.validate()?;
-    let config = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_millis(spec.timeout_ms)))
-        .max_redirects(5)
-        .https_only(
-            spec.url
-                .parse::<ureq::http::Uri>()
-                .ok()
-                .is_some_and(|uri| uri.scheme_str() == Some("https")),
-        )
-        .http_status_as_error(false)
-        .build();
-    let agent: ureq::Agent = config.into();
-    let mut builder = ureq::http::Request::builder()
-        .method(spec.method.as_str())
-        .uri(&spec.url);
-    for (name, value) in &spec.headers {
-        builder = builder.header(name, value);
-    }
-    let request = builder.body(spec.body).map_err(|error| error.to_string())?;
-    let mut response = agent.run(request).map_err(|error| error.to_string())?;
+    let mut response = send(&spec)?;
     let status = response.status().as_u16();
     let success = (200..300).contains(&status);
     let mut headers = BTreeMap::<String, String>::new();
@@ -172,12 +156,106 @@ fn execute(spec: Request, output_limit: usize, cache_root: &Path) -> Result<Valu
     )
 }
 
+/// Send the request and follow its redirects here rather than in the client:
+/// a server must not be able to forward the caller's headers to another
+/// origin, downgrade HTTPS, or steer the request to this machine or its
+/// local network.
+fn send(spec: &Request) -> Result<ureq::http::Response<ureq::Body>, String> {
+    let deadline = Instant::now() + Duration::from_millis(spec.timeout_ms);
+    let mut url = Url::parse(&spec.url).map_err(|error| error.to_string())?;
+    let first_is_local = is_local(&url);
+    let mut method = spec.method.clone();
+    let mut headers = Some(&spec.headers);
+    let mut body = spec.body.as_str();
+    for _ in 0..=MAX_REDIRECTS {
+        let config = ureq::Agent::config_builder()
+            .timeout_global(Some(deadline.saturating_duration_since(Instant::now())))
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .build();
+        let agent: ureq::Agent = config.into();
+        let mut builder = ureq::http::Request::builder()
+            .method(method.as_str())
+            .uri(url.as_str());
+        for (name, value) in headers.into_iter().flatten() {
+            builder = builder.header(name, value);
+        }
+        let request = builder.body(body).map_err(|error| error.to_string())?;
+        let response = agent.run(request).map_err(|error| error.to_string())?;
+        let status = response.status().as_u16();
+        let Some(location) = matches!(status, 301 | 302 | 303 | 307 | 308)
+            .then(|| response.headers().get("location"))
+            .flatten()
+        else {
+            return Ok(response);
+        };
+        let next = location
+            .to_str()
+            .ok()
+            .and_then(|location| url.join(location).ok())
+            .ok_or("HTTP redirect has an invalid location")?;
+        if !matches!(next.scheme(), "http" | "https")
+            || url.scheme() == "https" && next.scheme() != "https"
+        {
+            return Err("HTTP redirect leaves HTTPS".into());
+        }
+        if !first_is_local && is_local(&next) {
+            return Err("HTTP redirect to a local address refused".into());
+        }
+        if next.origin() != url.origin() {
+            headers = None;
+        }
+        if status == 303 && method != "HEAD" || matches!(status, 301 | 302) && method == "POST" {
+            method = "GET".into();
+            body = "";
+        } else if next.origin() != url.origin() && !body.is_empty() {
+            return Err("HTTP redirect would send the body to another origin".into());
+        }
+        url = next;
+    }
+    Err("HTTP request exceeded its redirect limit".into())
+}
+
+/// Whether a URL names this machine or its local network. Only literal
+/// addresses and local names are recognized; a public name that resolves to a
+/// private address is not.
+fn is_local(url: &Url) -> bool {
+    let local_v4 = |address: Ipv4Addr| {
+        address.is_loopback()
+            || address.is_private()
+            || address.is_link_local()
+            || address.is_unspecified()
+    };
+    match url.host() {
+        Some(Host::Ipv4(address)) => local_v4(address),
+        Some(Host::Ipv6(address)) => {
+            address.is_loopback()
+                || address.is_unspecified()
+                || address.is_unique_local()
+                || address.is_unicast_link_local()
+                || address.to_ipv4_mapped().is_some_and(local_v4)
+        }
+        Some(Host::Domain(name)) => {
+            let name = name.trim_end_matches('.').to_ascii_lowercase();
+            name == "localhost"
+                || [".localhost", ".local", ".internal", ".lan"]
+                    .iter()
+                    .any(|suffix| name.ends_with(suffix))
+        }
+        None => true,
+    }
+}
+
 fn cache_bytes(root: &Path, bytes: &[u8], content_type: &str) -> Result<PathBuf, String> {
-    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     if !root.is_absolute() {
         return Err("HTTP cache needs an absolute XDG_CACHE_HOME or HOME".into());
     }
-    std::fs::create_dir_all(root).map_err(|error| error.to_string())?;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(root)
+        .map_err(|error| error.to_string())?;
     let extension = match content_type.split(';').next().unwrap_or("").trim() {
         "image/png" => "png",
         "image/jpeg" => "jpg",
@@ -325,6 +403,49 @@ mod tests {
             "https://user:secret@example.test/",
         ] {
             assert!(spec(url.into()).validate().is_err());
+        }
+    }
+
+    #[test]
+    fn redirects_drop_headers_across_origins_and_never_reach_a_local_address() {
+        let answer = |reply: String| {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let handle = thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = [0; 4096];
+                let length = stream.read(&mut request).unwrap();
+                stream.write_all(reply.as_bytes()).unwrap();
+                String::from_utf8_lossy(&request[..length]).to_lowercase()
+            });
+            (port, handle)
+        };
+        let (target, target_server) =
+            answer("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".into());
+        let (first, first_server) = answer(format!(
+            "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{target}/next\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        ));
+        let mut input = spec(format!("http://127.0.0.1:{first}/"));
+        input.headers.insert("X-Api-Key".into(), "hunter2".into());
+        let result = request(input, 4096, Path::new("/unused"));
+        assert_eq!(result["body"], "ok", "{result}");
+        assert!(first_server.join().unwrap().contains("hunter2"));
+        let forwarded = target_server.join().unwrap();
+        assert!(forwarded.starts_with("get /next") && !forwarded.contains("hunter2"));
+
+        for (url, local) in [
+            ("http://127.0.0.1/", true),
+            ("http://2130706433/", true),
+            ("http://169.254.169.254/latest", true),
+            ("http://192.168.1.1/", true),
+            ("http://[::1]/", true),
+            ("http://[::ffff:10.0.0.1]/", true),
+            ("http://router.lan/", true),
+            ("http://LOCALHOST./", true),
+            ("https://example.com/", false),
+            ("https://1.1.1.1/", false),
+        ] {
+            assert_eq!(is_local(&Url::parse(url).unwrap()), local, "{url}");
         }
     }
 
