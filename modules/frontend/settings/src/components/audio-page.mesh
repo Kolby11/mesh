@@ -13,30 +13,38 @@
             </button>
         </SettingsHero>
 
-        <SettingsGroup title={t('audio.effects')} hidden={not sound_available}>
-            <SettingsRow first={true} icon="audio-x-generic" title={t('audio.effects')}>
-                <switch checked={effects_enabled} onchange={onEffectsToggle} aria-label={t("audio.effects")} />
+        <SettingsGroup title={t('sounds.title')} hidden={not sound_available}>
+            <SettingsRow first={true} icon="audio-x-generic" title={t('sounds.enabled')}>
+                <switch checked={sounds_enabled} onchange={onSoundsToggle} aria-label={t("sounds.enabled")} />
             </SettingsRow>
-            <SettingsRow icon="audio-volume-medium" title={t('audio.effects_volume')}>
+            <SettingsRow icon="audio-volume-medium" title={t('sounds.volume')}>
                 <row class="kit-slider">
-                    <slider class="kit-slider-track" min="0" max="100" value="{effects_volume}" onrelease={onEffectsVolume}
-                        disabled={not effects_enabled} aria-label={t("audio.effects_volume")} />
-                    <text class="kit-slider-value">{effects_volume_label}</text>
+                    <slider class="kit-slider-track" min="0" max="100" value="{sounds_volume}" onrelease={onSoundsVolume}
+                        aria-label={t("sounds.volume")} />
+                    <text class="kit-slider-value">{sounds_volume_label}</text>
                 </row>
             </SettingsRow>
-            {#if has_notification_cue}
-                <SettingsRow icon="notifications" title={t("audio.notification_sounds")}>
-                    <switch ref="notificationSound" checked={notification_enabled} disabled={not effects_enabled}
-                        onchange={onNotificationSound} aria-label={t("audio.notification_sounds")} />
-                </SettingsRow>
-            {/if}
-            <SettingsRow stacked={true} icon="media-playback-start" title={t('audio.preview')}>
-                {#for preview in previews key={preview.cue}}
-                    <button class="kit-button" disabled={not effects_enabled or effects_volume == 0 or (preview.cue == "notification" and not notification_enabled)} onclick={onPreview(preview.cue)}>
-                        <text>{t(preview.label)}</text>
-                    </button>
-                {/for}
+            <SettingsRow stacked={true} icon="audio-volume-high" title={t("sounds.theme")} description={t('sounds.theme.copy')}>
+                <SettingsChoices label={t('sounds.theme')} choices={theme_choices} onpick={onSoundTheme} />
             </SettingsRow>
+            <SettingsRow stacked={true} icon="media-playback-start" title={t('sounds.preview')}>
+                <row class="sound-previews" role="group" aria-label={t('sounds.preview')}>
+                    {#for preview in previews key={preview.cue}}
+                        <button class="kit-button" disabled={sounds_volume == 0} onclick={onPreview(preview.cue)}>
+                            <text>{preview.label}</text>
+                        </button>
+                    {/for}
+                </row>
+            </SettingsRow>
+        </SettingsGroup>
+
+        <SettingsGroup title={t('sounds.when')} hidden={not sound_available}>
+            {#for category in categories key={category.field}}
+                <SettingsRow first={category.first} icon={category.icon} title={category.title} description={category.copy}>
+                    <switch checked={category.on} disabled={category.disabled} onchange={onCategory(category.field)}
+                        aria-label={category.title} />
+                </SettingsRow>
+            {/for}
         </SettingsGroup>
     </column>
 </template>
@@ -45,8 +53,10 @@
 local SettingsGroup = require("@mesh/settings-kit/group")
 local SettingsHero = require("@mesh/settings-kit/hero")
 local SettingsRow = require("@mesh/settings-kit/row")
+local SettingsChoices = require("@mesh/settings-kit/choices")
 local WriteNotice = require("./write-notice.mesh")
 local outcome = require("@mesh/settings/outcome")
+local theme_catalog = require("@mesh/theme-catalog/model")
 
 hidden = false
 
@@ -59,64 +69,140 @@ end
 
 local has_settings, settings = pcall(require, "mesh.settings")
 local has_sounds, sounds = pcall(require, "mesh.sounds")
+local has_theme, theme = pcall(require, "mesh.theme")
 local provider = "@mesh/pipewire-sounds"
+local DEFAULT_VOLUME = 80
 sound_available = false
-effects_enabled = false
-notification_enabled = true
-has_notification_cue = false
-effects_volume = 35
+sounds_enabled = true
+sounds_volume = DEFAULT_VOLUME
+sounds_volume_label = ""
+theme_choices = {}
 previews = {}
-local cue_labels = { confirm = "audio.preview_confirm", volume = "audio.preview_volume", notification = "audio.preview_notification" }
-local function supportsCue(cue)
-    return sound_available and table.find(sounds.cues, cue) ~= nil
+categories = {}
+
+-- Cues worth hearing before choosing a theme; a theme may resolve many more.
+local PREVIEWS = {
+    "notification", "notification-critical", "message-new-instant", "message-new-email", "complete", "alarm-clock-elapsed",
+    "dialog-warning", "dialog-error", "battery-caution", "device-added", "device-removed", "screen-capture",
+    "desktop-login", "desktop-screen-lock", "audio-volume-change",
+}
+-- The provider's switches and their defaults.
+local CATEGORIES = {
+    { field = "notification_enabled", icon = "notifications", default = true },
+    { field = "critical_in_dnd", icon = "dialog-warning", default = true, needs = "notification_enabled" },
+    { field = "app_sound_files", icon = "applications-all", default = false, needs = "notification_enabled" },
+    { field = "alert_enabled", icon = "dialog-warning", default = true },
+    { field = "device_enabled", icon = "bluetooth", default = true },
+    { field = "session_enabled", icon = "lock", default = false },
+    { field = "feedback_enabled", icon = "audio-volume-medium", default = false },
+    { field = "window_enabled", icon = "window-new", default = false },
+}
+
+local function choice(config, entry)
+    if config[entry.field] == nil then return entry.default end
+    return config[entry.field] == true
 end
 
 effect(function()
     local config = has_settings and settings.namespaces and settings.namespaces[provider] or {}
-    effects_enabled = config.enabled == true
-    notification_enabled = config.notification_enabled ~= false
-    effects_volume = tonumber(config.volume) or 35
-    effects_volume_label = mesh.locale.format_percent(effects_volume)
-    sound_available = has_settings and has_sounds and sounds.available
-    local rows = {}
-    if sound_available then
-        for _, cue in sounds.cues do
-            if cue_labels[cue] then table.insert(rows, {cue = cue, label = cue_labels[cue]}) end
+    sounds_enabled = config.enabled ~= false
+    sounds_volume = tonumber(config.volume) or DEFAULT_VOLUME
+    sounds_volume_label = mesh.locale.format_percent(sounds_volume)
+    sound_available = has_settings and has_sounds and sounds.available == true
+
+    local defaults, rows = {}, {}
+    for _, entry in CATEGORIES do defaults[entry.field] = choice(config, entry) end
+    for index, entry in CATEGORIES do
+        rows[index] = {
+            field = entry.field,
+            icon = entry.icon,
+            first = index == 1,
+            title = t("sounds." .. entry.field),
+            copy = entry.field ~= "critical_in_dnd" and t("sounds." .. entry.field .. ".copy") or "",
+            on = defaults[entry.field],
+            disabled = not sounds_enabled or (entry.needs ~= nil and not defaults[entry.needs]),
+        }
+    end
+    categories = rows
+
+    local cues = {}
+    for _, cue in PREVIEWS do
+        if sound_available and table.find(sounds.cues, cue) then
+            cues[#cues + 1] = { cue = cue, label = t("sounds.cue." .. cue) }
         end
     end
-    has_notification_cue = sound_available and supportsCue("notification")
-    previews = rows
+    previews = cues
+end)
+
+local function theme_label(candidate)
+    return candidate.kind == "host" and t("sounds.theme.system", { name = candidate.name }) or candidate.name
+end
+
+local function show_themes(resources)
+    local selected = type(resources.sound_theme) == "string" and resources.sound_theme or ""
+    local installed = resources.sound_themes or {}
+    local follow = t("sounds.theme.follow")
+    for _, candidate in installed do
+        if selected == "" and candidate.id == resources.active_sound_theme then
+            follow = t("sounds.theme.following", { name = theme_label(candidate) })
+        end
+    end
+    local rows = { { id = "follow", label = follow, value = "", active = selected == "" } }
+    for _, candidate in installed do
+        rows[#rows + 1] = { id = candidate.id, label = theme_label(candidate), value = candidate.id, active = candidate.id == selected }
+    end
+    theme_choices = rows
+end
+
+-- A large theme state leaves its resources out; they are read from the details.
+local details_shown = nil
+effect(function()
+    if not has_theme then return end
+    if theme.system_resources ~= nil then return show_themes(theme.system_resources) end
+    local revision = theme.details and theme.details.revision
+    if revision == nil or revision == details_shown then return end
+    details_shown = revision
+    task.spawn(function()
+        local full = theme_catalog.read_state(theme, revision)
+        if details_shown == revision and full then show_themes(full.system_resources or {}) end
+    end)
 end)
 
 write_notice = ""
 function onDismissNotice() write_notice = "" end
 
-local function save(field, value)
+local function report(call)
     write_notice = ""
-    local call = settings.set_provider_setting(provider, field, value)
     task.spawn(function()
         local succeeded, completion = pcall(function() return call:await() end)
         if not succeeded or outcome.failed(completion) then write_notice = t("pref.write_failed") end
     end)
 end
 
-function onEffectsToggle()
-    save("enabled", not effects_enabled)
+local function save(field, value)
+    report(settings.set_provider_setting(provider, field, value))
 end
 
-function onNotificationSound(value)
-    if effects_enabled and has_notification_cue then
-        save("notification_enabled", value)
+function onSoundsToggle()
+    save("enabled", not sounds_enabled)
+end
+
+function onSoundsVolume(event)
+    save("volume", tonumber(type(event) == "table" and event.value or event) or DEFAULT_VOLUME)
+end
+
+function onCategory(field)
+    for _, category in categories do
+        if category.field == field and not category.disabled then save(field, not category.on) end
     end
 end
 
-function onEffectsVolume(event)
-    save("volume", tonumber(type(event) == "table" and event.value or event) or 35)
+function onSoundTheme(id)
+    report(theme.set_sound_theme(id))
 end
 
 function onPreview(cue)
-    if cue == "notification" and not notification_enabled then return end
-    if effects_enabled and effects_volume > 0 and cue_labels[cue] and supportsCue(cue) then sounds.play(cue) end
+    if sounds_volume > 0 then report(sounds.preview(cue)) end
 end
 
 local audio = require("@mesh/audio/model")
@@ -169,7 +255,6 @@ end
 function onVolumeCommit(value)
     if controls_disabled then return end
     set_volume(value)
-    if effects_enabled and effects_volume > 0 and supportsCue("volume") then sounds.play("volume") end
 end
 
 function onToggleMute()
@@ -179,5 +264,6 @@ end
 
 <style>
     .audio-page { width: 100%; height: auto; flex-shrink: 0; }
+    .sound-previews { width: 100%; height: auto; gap: 6px; flex-wrap: wrap; }
     .audio-volume { width: 100%; height: auto; gap: 12px; align-items: center; }
 </style>

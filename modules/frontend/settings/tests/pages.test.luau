@@ -139,6 +139,52 @@ test("the sound page without device support shows no mixer", function(h)
     h.expect(ui:diagnostics()).count(0)
 end)
 
+local function sound_services()
+    return {
+        ["mesh.audio"] = { percent = 40, muted = false },
+        ["mesh.sounds"] = { available = true, theme = "@mesh/sounds-calm", cues = { "dialog-error", "notification" } },
+    }
+end
+
+test("the sound page previews cues and picks a sound theme from the keyboard", function(h)
+    local ui = open(h, "Sound", sound_services())
+    -- The shell itself serves mesh.theme here, so the choice really is stored.
+    local function chosen()
+        for _, el in ui:all({ role = "radio" }) do
+            if el.checked and (el.name == "Glass" or el.name:find("Match the desktop", 1, true)) then return el.name end
+        end
+        return nil
+    end
+    h.expect(chosen() or "").contains("Match the desktop (")
+    ui:find({ role = "radio", name = "Glass" }):press("Enter")
+    h.advance(300)
+    h.expect(chosen()).equals("Glass")
+    -- Only what the theme resolves can be previewed.
+    h.expect(ui:query({ role = "button", name = "Email" })).missing()
+    ui:find({ role = "button", name = "Error" }):press("Enter")
+    local calls = ui:calls("mesh.sounds")
+    h.expect(calls).count(1)
+    h.expect(calls[1].method).equals("preview")
+    h.expect(calls[1].args.cue).equals("dialog-error")
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("notification sounds start on and interaction sounds start off", function(h)
+    local ui = open(h, "Sound", sound_services())
+    for name, on in { ["Play sounds"] = true, Notifications = true, ["Warnings and alarms"] = true,
+        ["Volume and brightness"] = false, Windows = false, ["Sign-in and lock"] = false } do
+        h.expect(labelled(ui, "switch", name).checked).equals(on)
+    end
+    labelled(ui, "switch", "Windows"):click()
+    local calls = ui:calls("mesh.settings")
+    h.expect(calls[#calls].method).equals("set_provider_setting")
+    h.expect(calls[#calls].args.field).equals("window_enabled")
+    h.expect(calls[#calls].args.value).equals(true)
+    -- Moving the output volume leaves the sound to the provider.
+    labelled(ui, "slider", "Output volume"):press("ArrowUp")
+    h.expect(ui:calls("mesh.sounds")).count(0)
+end)
+
 test("a changed glass strength is kept as a custom style", function(h)
     local ui = h.mount({ theme = "@mesh/liquid-glass", width = 1200, output = { width = 1320, height = 900 } })
     h.advance(200)

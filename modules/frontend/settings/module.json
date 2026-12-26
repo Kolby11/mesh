@@ -15,7 +15,7 @@
         "mesh.keybinds": ">=1.0"
       },
       "optionalInterfaces": {
-        "mesh.sounds": ">=1.0",
+        "mesh.sounds": ">=2.0",
         "mesh.wallpapers": ">=1.0",
         "mesh.network": ">=1.0",
         "mesh.bluetooth": ">=1.0",
@@ -106,7 +106,7 @@
       "modules": {
         "@mesh/theme-catalog": ">=0.1.0",
         "@mesh/presets": ">=0.1.0",
-        "@mesh/sounds-interface": "^1.0.0",
+        "@mesh/sounds-interface": "^2.0.0",
         "@mesh/notifications-interface": ">=1.0.0",
         "@mesh/apps-interface": ">=1.0.0",
         "@mesh/session-interface": ">=1.0.0",

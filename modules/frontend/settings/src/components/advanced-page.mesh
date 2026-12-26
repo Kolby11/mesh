@@ -176,7 +176,7 @@ local SettingsRow = require("@mesh/settings-kit/row")
 
 local MODULE_ICONS = {
     frontend = "view-dashboard", backend = "utilities-system-monitor", theme = "palette", composition = "view-grid",
-    library = "applications-all", ["icon-pack"] = "emblem-photos", ["font-pack"] = "document-edit", ["language-pack"] = "language",
+    library = "applications-all", ["icon-pack"] = "emblem-photos", ["font-pack"] = "document-edit", ["sound-pack"] = "audio-x-generic", ["language-pack"] = "language",
 }
 hidden = false
 
