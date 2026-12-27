@@ -21,7 +21,7 @@
             </row>
             <row class="bc-weekdays" aria-hidden="true">
                 {#for day in weekdays key={day.id}}
-                    <text class="bc-weekday" class:bc-weekend={day.weekend}>{day.label}</text>
+                    <text class="bc-weekday" class:bc-weekend={day.weekend}>{day.text}</text>
                 {/for}
             </row>
             <row class="bc-days" role="grid" aria-label={month_label}>
@@ -117,6 +117,7 @@
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 local calendar = require("@mesh/calendar/model")
+local dates = require("@mesh/clock/calendar")
 local task_model = require("@mesh/tasks/model")
 local ContextMenu = require("@mesh/overlay-kit/menu")
 local OverlayDialog = require("@mesh/overlay-kit/dialog")
@@ -137,7 +138,7 @@ end)
 offset = 0
 week_label = ""
 month_label = ""
-weekdays = {}
+weekdays = computed(dates.weekdays)
 cells = {}
 events = {}
 has_events = false
@@ -159,66 +160,40 @@ local menu_task = nil
 -- Bumped once a minute so the effects below follow the clock.
 minute = 0
 
--- ISO 8601 week: the week holding the year's first Thursday is week 1.
-local function iso_week(stamp)
-    local date = os.date("*t", stamp)
-    local weekday = (date.wday + 5) % 7 + 1
-    local week = math.floor((date.yday - weekday + 10) / 7)
-    if week < 1 then
-        return iso_week(os.time({ year = date.year - 1, month = 12, day = 28, hour = 12 }))
-    end
-    if week == 53 then
-        local last = os.date("*t", os.time({ year = date.year, month = 12, day = 31, hour = 12 })).yday
-        if last - date.yday < 4 - weekday then return 1 end
-    end
-    return week
-end
-
 local function day_label(event)
     if event.days_away <= 0 then return t("calendar.today") end
     if event.days_away == 1 then return t("calendar.tomorrow") end
     return mesh.locale.format_weekday(event.start, "short") .. " " .. mesh.locale.format_date(event.start, "month_day")
 end
 
-effect(function()
+local today = computed(function()
     local _ = minute
-    local now = os.time()
-    local today = os.date("*t", now)
-    local month = today.month + offset
-    local year = today.year + (month - 1) // 12
-    month = (month - 1) % 12 + 1
-    local first = os.time({ year = year, month = month, day = 1, hour = 12 })
-    month_label = mesh.locale.format_month(first, "long")
-    week_label = t("calendar.week", { year = tostring(year), week = tostring(iso_week(offset == 0 and now or first)) })
+    return dates.day(os.time())
+end)
 
+effect(function()
+    local now = today()
+    local first = dates.first(now, offset)
+    month_label = mesh.locale.format_month(first, "long")
+    week_label = t("calendar.week", {
+        year = os.date("%Y", first),
+        week = tostring(tonumber(os.date("%V", offset == 0 and now or first))),
+    })
     local busy = calendar.busy_days()
-    local today_key = calendar.day_of(now)
-    -- Weeks start on Monday; os.date's wday counts Sunday as 1.
-    local lead = (os.date("*t", first).wday + 5) % 7
     local list = {}
-    for index = 1, 42 do
-        local stamp = os.time({ year = year, month = month, day = index - lead, hour = 12 })
-        local date = os.date("*t", stamp)
-        local key = calendar.day_of(stamp)
-        local full = mesh.locale.format_date(stamp, "full")
+    for index, day in dates.cells(now, first) do
+        local marked = busy[calendar.day_of(day.stamp)] == true
         list[index] = {
             key = index,
-            day = tostring(date.day),
-            outside = date.month ~= month,
-            weekend = date.wday == 1 or date.wday == 7,
-            today = key == today_key,
-            busy = busy[key] == true,
-            label = busy[key] and t("calendar.day_busy", { date = full }) or full,
+            day = day.text,
+            outside = not day.inside,
+            weekend = day.weekend,
+            today = day.today and day.inside,
+            busy = marked,
+            label = marked and t("calendar.day_busy", { date = day.label }) or day.label,
         }
     end
     cells = list
-
-    local names = {}
-    for index = 0, 6 do
-        local stamp = os.time({ year = 2024, month = 1, day = 1 + index, hour = 12 })
-        names[#names + 1] = { id = index, label = mesh.locale.format_weekday(stamp, "short"), weekend = index >= 5 }
-    end
-    weekdays = names
 end)
 
 effect(function()
@@ -246,7 +221,7 @@ local function due_label(due, now)
     if due == task_model.date_after(now, 0) then return t("tasks.due_today"), t("tasks.due_today") end
     if due == task_model.date_after(now, 1) then return t("tasks.due_tomorrow"), t("tasks.due_tomorrow") end
     local parts = task_model.date_parts(due)
-    local stamp = os.time({ year = parts.year, month = parts.month, day = parts.day, hour = 12 })
+    local stamp = dates.noon(parts.year, parts.month, parts.day)
     return mesh.locale.format_date(stamp, "month_day"), mesh.locale.format_date(stamp, "long")
 end
 

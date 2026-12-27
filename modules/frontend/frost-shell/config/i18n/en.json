@@ -56,6 +56,7 @@
   "gadget.cpu": "Processor",
   "gadget.memory": "Memory",
   "gadget.disk": "Disk",
+  "calendar.current": "Return to today",
   "calendar.title": "Date and time",
   "calendar.previous": "Previous month",
   "calendar.next": "Next month"

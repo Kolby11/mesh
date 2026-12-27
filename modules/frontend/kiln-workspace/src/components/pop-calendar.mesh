@@ -29,47 +29,43 @@ popup_placement = computed(function()
     return placement.popup(surface.edge, 14, nil, "top")
 end)
 
-
+local calendar = require("@mesh/clock/calendar")
 calendar_open = false
 month_offset = 0
-date_label = ""
+now = os.time()
+local today = computed(function() return calendar.day(now) end)
+local first = computed(function() return calendar.first(today(), month_offset) end)
+date_label = computed(function() return mesh.locale.format_date(today(), "full") end)
+month_label = computed(function()
+    local date = os.date("*t", first())
+    return t("month." .. date.month) .. " " .. date.year
+end)
 
-local function buildCalendar()
-    local now = os.date("*t")
-    local month = now.month + month_offset
-    local year = now.year + (month - 1) // 12
-    month = (month - 1) % 12 + 1
-    local first = os.time({ year = year, month = month, day = 1, hour = 12 })
-    local next_first = os.time({ year = year + (month == 12 and 1 or 0), month = month % 12 + 1, day = 1, hour = 12 })
-    local length = math.floor((next_first - first) / 86400 + 0.5)
-    local lead = (os.date("*t", first).wday + 5) % 7
+weekday_names = computed(function()
+    local names = {}
+    for index, name in calendar.weekdays() do
+        names[index] = { id = index, label = t("weekday." .. name.weekday) }
+    end
+    return names
+end)
+
+days = computed(function()
     local list = {}
-    for blank = 1, lead do
-        list[#list + 1] = { id = "b" .. blank, label = "", blank = true, today = false }
+    for index, day in calendar.cells(today(), first()) do
+        if not day.inside and index >= 7 then break end
+        list[index] = {
+            id = index, label = day.inside and day.text or "",
+            blank = not day.inside, today = day.inside and day.today,
+        }
     end
-    for day = 1, length do
-        list[#list + 1] = { id = "d" .. day, label = tostring(day), blank = false, today = month_offset == 0 and day == now.day }
-    end
-    days = list
-    month_label = t("month." .. tostring(month)) .. " " .. tostring(year)
-    date_label = mesh.locale.format_date(os.time(), "full")
-end
-
-weekday_names = {}
-for index = 1, 7 do
-    weekday_names[index] = { id = index, label = t("weekday." .. tostring(index)) }
-end
-buildCalendar()
+    return list
+end)
 
 function onCalendar(event)
-    if event.open then
-        month_offset = 0
-        buildCalendar()
-    end
+    if event.open then month_offset = 0 end
 end
 
 function shiftMonth(step)
     month_offset += step
-    buildCalendar()
 end
 </script>

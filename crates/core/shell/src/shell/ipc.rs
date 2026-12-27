@@ -1,6 +1,9 @@
 use super::WakeHandle;
 use super::automation::{GrantOutcome, Scopes, valid_client_name};
-use super::types::{CoreRequest, IpcActionResponse, IpcLockResponse, IpcProfileSwitchResponse, ShellMessage};
+use super::types::{
+    CoreRequest, IpcActionResponse, IpcFocusResponse, IpcLockResponse, IpcProfileSwitchResponse,
+    ShellMessage,
+};
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::PathBuf;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -279,6 +282,32 @@ async fn handle_ipc_client(
         }
 
         let request = parse_ipc_command(command);
+        if let Some(CoreRequest::FocusSurface { surface_id }) = request {
+            let (response, acknowledged) = oneshot::channel();
+            tx.send(ShellMessage::IpcFocus {
+                surface_id,
+                response,
+            })
+            .map_err(|_| {
+                std::io::Error::new(std::io::ErrorKind::BrokenPipe, "shell is not running")
+            })?;
+            wake.wake();
+            match acknowledged
+                .await
+                .map_err(|_| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "shell closed"))?
+            {
+                IpcFocusResponse::Queued => writer.write_all(b"ok\n").await?,
+                IpcFocusResponse::ShuttingDown => {
+                    writer.write_all(b"error shell-shutting-down\n").await?;
+                }
+                IpcFocusResponse::UnknownSurface(id) => {
+                    writer
+                        .write_all(format!("error unknown-surface {id:?}\n").as_bytes())
+                        .await?;
+                }
+            }
+            continue;
+        }
         let profile_switch = match (command, &request) {
             ("shell:switch_profile_next", _) => Some(None),
             (_, Some(CoreRequest::SwitchProfile { profile_id })) => Some(Some(profile_id.clone())),
@@ -1049,6 +1078,41 @@ mod tests {
                     expected
                 );
             }
+        });
+    }
+
+    #[test]
+    fn focus_ipc_reports_only_one_line_after_resolving_the_target() {
+        let runtime = Runtime::new().unwrap();
+        runtime.block_on(async {
+            let (mut client, server) = tokio::net::UnixStream::pair().unwrap();
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let task = tokio::spawn(handle_ipc_client(server, tx, test_wake_handle()));
+            client
+                .write_all(b"shell:focus_surface:bad\rid\nshell:focus_surface:bar\n")
+                .await
+                .unwrap();
+            client.shutdown().await.unwrap();
+            for id in ["bad\rid", "bar"] {
+                let Some(ShellMessage::IpcFocus {
+                    surface_id,
+                    response,
+                }) = rx.recv().await
+                else {
+                    panic!("expected a focus IPC message");
+                };
+                assert_eq!(surface_id, id);
+                let result = if id == "bar" {
+                    IpcFocusResponse::Queued
+                } else {
+                    IpcFocusResponse::UnknownSurface(surface_id)
+                };
+                response.send(result).unwrap();
+            }
+            let mut lines = String::new();
+            client.read_to_string(&mut lines).await.unwrap();
+            task.await.unwrap().unwrap();
+            assert_eq!(lines, "error unknown-surface \"bad\\rid\"\nok\n");
         });
     }
 

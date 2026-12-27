@@ -19,14 +19,14 @@
         </row>
         <row class="cl-weekdays" aria-hidden="true">
             {#for day in weekdays key={day.id}}
-                <text class="cl-weekday">{day.label}</text>
+                <text class="cl-weekday">{day.text}</text>
             {/for}
         </row>
         {#for sheet in sheets key={sheet.key}}
             <row class={sheet.class} role="grid" aria-label={month_label}>
-                {#for cell in cells key={cell.key}}
-                    <box class={cell.class} aria-label={cell.label}>
-                        <text class="cl-day-number" font-features="tnum">{cell.day}</text>
+                {#for cell in cells key={cell.id}}
+                    <box class="cl-day" class:cl-day-outside={not cell.inside} class:cl-day-today={cell.inside and cell.today} aria-label={cell.label}>
+                        <text class="cl-day-number" font-features="tnum">{cell.text}</text>
                     </box>
                 {/for}
             </row>
@@ -37,58 +37,23 @@
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 
-offset = 0
-month_label = ""
-today_label = ""
-weekdays = {}
-cells = {}
-sheets = { { key = 0, class = "cl-days" } }
+local calendar = require("@mesh/clock/calendar")
 
-local function render()
-    local now = os.date("*t")
-    local month = now.month + offset
-    local year = now.year + (month - 1) // 12
-    month = (month - 1) % 12 + 1
-    local first = os.time({ year = year, month = month, day = 1, hour = 12 })
-    month_label = mesh.locale.format_month(first, "long") .. " " .. year
-    today_label = mesh.locale.format_date(os.time(), "full")
-    -- Weeks start on Monday; os.date's wday counts Sunday as 1.
-    local lead = (os.date("*t", first).wday + 5) % 7
-    local days = os.date("*t", os.time({ year = year, month = month + 1, day = 0, hour = 12 })).day
-    local list = {}
-    for index = 1, 42 do
-        local day = index - lead
-        local stamp = os.time({ year = year, month = month, day = day, hour = 12 })
-        local date = os.date("*t", stamp)
-        local class = "cl-day"
-        if day < 1 or day > days then
-            class = "cl-day cl-day-outside"
-        elseif offset == 0 and day == now.day then
-            class = "cl-day cl-day-today"
-        end
-        table.insert(list, {
-            key = index,
-            day = tostring(date.day),
-            class = class,
-            label = mesh.locale.format_date(stamp, "full"),
-        })
-    end
-    cells = list
-    local names = {}
-    for index = 0, 6 do
-        local stamp = os.time({ year = 2024, month = 1, day = 1 + index, hour = 12 })
-        table.insert(names, { id = index, label = mesh.locale.format_weekday(stamp, "short") })
-    end
-    weekdays = names
-end
-render()
-task.every(60000, render, { align = "minute" })
+offset = 0
+today = calendar.day(os.time())
+task.every(60000, function() today = calendar.day(os.time()) end, { align = "minute" })
+
+local first = computed(function() return calendar.first(today, offset) end)
+month_label = computed(function() return calendar.title(first()) end)
+today_label = computed(function() return mesh.locale.format_date(today, "full") end)
+weekdays = computed(calendar.weekdays)
+cells = computed(function() return calendar.cells(today, first()) end)
+sheets = { { key = 0, class = "cl-days" } }
 
 local function step(delta)
     offset += delta
     -- A new key mounts a fresh grid, so the slide replays on every step.
     sheets = { { key = sheets[1].key + 1, class = delta > 0 and "cl-days cl-days-next" or "cl-days cl-days-previous" } }
-    render()
 end
 
 function previousMonth() step(-1) end

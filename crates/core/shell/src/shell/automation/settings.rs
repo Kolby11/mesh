@@ -18,6 +18,7 @@ const WRITABLE_SHELL_KEYS: &[&str] = &[
     "theme.mode",
     "i18n.locale",
     "i18n.hour_cycle",
+    "i18n.first_day",
     "icons.default_pack",
     "fonts.ui_family",
     "fonts.base_size",
@@ -401,6 +402,15 @@ fn shell_setting_request(key: &str, value: Option<&Value>) -> Result<CoreRequest
         },
         "theme.mode" => CoreRequest::SetThemeMode { mode: text()? },
         "i18n.locale" => CoreRequest::SetLocale { locale: text()? },
+        "i18n.first_day" => {
+            let first_day = optional_text()?;
+            if let Some(value) = first_day.as_deref()
+                && mesh_core_locale::WeekStart::parse(value).is_none()
+            {
+                return Err(RpcError::params("expected monday, sunday or saturday"));
+            }
+            CoreRequest::SetFirstDay { first_day }
+        }
         "i18n.hour_cycle" => CoreRequest::SetHourCycle {
             hour_cycle: optional_text()?,
         },

@@ -50,3 +50,29 @@ test("Appearance sizing buttons name and reset only their own slider", function(
     h.expect(last_call(ui).args.size).equals(14)
     h.expect(sizes(ui)).equals({ 14, 100 })
 end)
+
+test("Slovak Appearance labels fit above sliders and a scrolled reset takes a tap", function(h)
+    local ui = h.mount({
+        theme = "@mesh/liquid-glass",
+        width = 900, output = { width = 1024, height = 768 },
+        settings = { shell = { i18n = { locale = "sk" }, fonts = { base_size = 16, shell_scale = 110 } } },
+    })
+    h.advance(200)
+    ui:find({ role = "tab", name = "Vzhľad" }):click()
+    h.advance(300)
+    for _, label in { "Základná veľkosť textu", "Veľkosť prostredia", "Sila rozmazania", "Sila lomu" } do
+        local title = ui:find({ text = label }).rect
+        local slider = ui:find({ role = "slider", name = label }).rect
+        h.expect(title.y + title.height <= slider.y).truthy()
+    end
+    local query = { role = "button", name = "Obnoviť veľkosť prostredia" }
+    local reset = ui:find(query)
+    reset:scroll_into_view()
+    h.advance(300)
+    h.expect(ui:find(query).rect.y).below(reset.rect.y)
+    reset:tap()
+    h.advance(300)
+    h.expect(last_call(ui).method).equals("set_shell_scale")
+    h.expect(last_call(ui).args.scale).equals(100)
+    h.expect(tonumber(ui:find({ role = "slider", name = "Základná veľkosť textu" }).value)).equals(16)
+end)

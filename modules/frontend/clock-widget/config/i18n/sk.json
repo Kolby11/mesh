@@ -1,3 +1,8 @@
 {
-  "nav.clock_full_date": "{date} o {time}"
+  "nav.clock_full_date": "{date} o {time}",
+  "calendar.open": "Kalendár, {date}",
+  "calendar.title": "Kalendár",
+  "calendar.previous": "Predchádzajúci mesiac",
+  "calendar.next": "Nasledujúci mesiac",
+  "calendar.today": "Dnes"
 }

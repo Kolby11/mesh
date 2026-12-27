@@ -247,6 +247,9 @@ fn doc_for(path: &str) -> &'static str {
         "shell.i18n.fallback_locale" => {
             "Locale used for keys the active locale has no translation for."
         }
+        "shell.i18n.first_day" => {
+            "Leading weekday in calendars. Choose `monday` (default), `sunday` or `saturday`."
+        }
         "shell.i18n.hour_cycle" => {
             "`h12` or `h23` for formatted times; absent follows the locale's convention."
         }

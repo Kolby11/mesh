@@ -111,7 +111,7 @@
         </row>
         <shape class="kiln-plank" type="path" d="M0,4 Q50,74 100,4 L100,32 Q50,102 0,32 Z" aria-hidden="true" />
         <shape class="kiln-plank-lip" type="path" d="M0,4 Q50,74 100,4 L100,11 Q50,81 0,11 Z" aria-hidden="true" />
-        <CalendarPop />
+        <CalendarPop now={clock_now} />
         <MediaPop />
         <VolumePop />
         <NotesPop />
@@ -159,18 +159,17 @@ function lift(index)
     return drops[index]
 end
 
+clock_now = os.time()
 clock = "00:00"
 short_date = ""
 date_label = ""
 
-local function tick()
-    local now = os.time()
-    clock = mesh.locale.format_time(now)
-    short_date = mesh.locale.format_date(now, "month_day")
-    date_label = mesh.locale.format_date(now, "full")
-end
-tick()
-task.every(60000, tick, { align = "minute" })
+effect(function()
+    clock = mesh.locale.format_time(clock_now)
+    short_date = mesh.locale.format_date(clock_now, "month_day")
+    date_label = mesh.locale.format_date(clock_now, "full")
+end)
+task.every(60000, function() clock_now = os.time() end, { align = "minute" })
 
 effect(function()
     local list = {}

@@ -1,3 +1,8 @@
 {
-  "nav.clock_full_date": "{date} at {time}"
+  "nav.clock_full_date": "{date} at {time}",
+  "calendar.open": "Calendar, {date}",
+  "calendar.title": "Calendar",
+  "calendar.previous": "Previous month",
+  "calendar.next": "Next month",
+  "calendar.today": "Today"
 }

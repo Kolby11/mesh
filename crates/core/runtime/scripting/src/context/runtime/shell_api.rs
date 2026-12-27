@@ -64,6 +64,7 @@ fn effect_bytes(effect: &FrontendEffect) -> usize {
             },
             FrontendEffect::SetLocale { locale } => locale.len(),
             FrontendEffect::SetHourCycle { hour_cycle } => hour_cycle.as_ref().map_or(0, String::len),
+            FrontendEffect::SetFirstDay { first_day } => first_day.as_ref().map_or(0, String::len),
             FrontendEffect::WriteClipboard { text } => text.len(),
             FrontendEffect::Service(_) | FrontendEffect::Debug(_) => 0,
         }

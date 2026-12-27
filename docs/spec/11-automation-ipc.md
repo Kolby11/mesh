@@ -300,7 +300,10 @@ bind = SUPER, S, exec, mesh-shell ipc shell:toggle_surface_role:@mesh/settings
 
 `shell:focus_surface:<id>` (CLI `mesh-shell focus <id>`) moves the keyboard
 to a visible surface for the same reason; [10 §3](10-keyboard.md) states its
-focus rules. **Status: shipped** on the raw line protocol.
+focus rules. A known target returns `ok` when queued, including a hidden surface
+that will ignore focus. An unresolved instance, module or alias returns
+`error unknown-surface` followed by the quoted identifier.
+**Status: shipped** on the raw line protocol.
 
 The widget forms apply the same non-destructive transition to one retained
 widget embedded in a surface. The parent surface and shared component VM stay
@@ -366,6 +369,7 @@ answered once it is saved, with the value then in effect. A value the shell does
 not accept is refused. A module's setting is validated against its declaration
 ([08 §1](08-settings.md)); a provider's setting cannot be unset. Of the `shell`
 namespace, `theme.active`, `theme.mode`, `i18n.locale`, `i18n.hour_cycle`,
+`i18n.first_day`,
 `icons.default_pack`, `fonts.ui_family`, `fonts.base_size`, `fonts.shell_scale`,
 `layout.dock_side`, `layout.banner_position`, `outputs.mode`, `outputs.primary` and
 `render.backdrop.image` can be written: the ones with a validated writer. Secret

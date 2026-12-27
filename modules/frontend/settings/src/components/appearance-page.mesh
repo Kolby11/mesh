@@ -83,7 +83,7 @@
         </SettingsGroup>
 
         <SettingsGroup title={t('appearance.colour')}>
-            <SettingsRow first={true} icon="palette" title={t('appearance.mode')} value={#available_modes > 1 and "" or single_mode_note}>
+            <SettingsRow first={true} stacked={#available_modes > 1} icon="palette" title={t('appearance.mode')} value={#available_modes > 1 and "" or single_mode_note}>
                 {#if #available_modes > 1}
                     <row class="glass-style-options" role="radiogroup" aria-label={t('appearance.mode')}>
                         {#for mode in available_modes key={mode.name}}
@@ -92,7 +92,7 @@
                     </row>
                 {/if}
             </SettingsRow>
-            <SettingsRow title={t('appearance.accent')}>
+            <SettingsRow stacked={true} title={t('appearance.accent')}>
                 <row class="accent-options">
                     {#for accent in accents key={accent.name}}
                         <button class="accent-swatch" style:background={accent.color} aria-label={t('appearance.accent.' .. accent.name)} aria-pressed={accent_value == accent.color} class:accent-swatch-active={accent_value == accent.color} onclick={onAccent(accent.name)} />
@@ -140,7 +140,7 @@
                 </scroll>
                 <GlassButton label={t('appearance.show_more')} onclick={onShowMoreFonts} hidden={font_more_hidden} />
             </column>
-            <SettingsRow title={t('appearance.base_size')}>
+            <SettingsRow stacked={true} title={t('appearance.base_size')}>
                 <row class="appearance-size-control">
                     <slider class="appearance-size" min="10" max="32" step="1" value={base_size} onchange={onBaseSize} onrelease={onBaseSizeCommit} aria-label={t('appearance.base_size')} />
                     <text class="settings-value">{tostring(base_size) .. " px"}</text>
@@ -164,7 +164,7 @@
                 </scroll>
                 <GlassButton label={t('appearance.show_more')} onclick={onShowMoreIcons} hidden={icon_more_hidden} />
             </column>
-            <SettingsRow title={t('appearance.shell_scale')}>
+            <SettingsRow stacked={true} title={t('appearance.shell_scale')}>
                 <row class="appearance-size-control">
                     <slider class="appearance-size" min="70" max="200" step="5" value={shell_scale} onchange={onShellScale} onrelease={onShellScaleCommit} aria-label={t('appearance.shell_scale')} />
                     <text class="settings-value">{tostring(shell_scale) .. "%"}</text>
@@ -182,13 +182,13 @@
                     <button class="glass-style-option" class:glass-style-option-active={glass_style == "frosted"} role="radio" aria-checked={glass_style == "frosted"} onclick={onGlassPresetFrosted}><text class="glass-style-label" class:glass-style-label-active={glass_style == "frosted"}>{t('appearance.glass.style.frosted')}</text></button>
                 </row>
             </SettingsRow>
-            <SettingsRow icon="blur" title={t('appearance.glass.blur')}>
+            <SettingsRow stacked={true} icon="blur" title={t('appearance.glass.blur')}>
                 <row class="appearance-size-control">
                     <slider class="glass-strength" min="0" max="100" step="1" value="{glass_blur}" onchange={onGlassBlur} onrelease={onGlassBlurRelease} aria-label={t('appearance.glass.blur')} />
                     <text class="settings-value">{glass_blur_label}</text>
                 </row>
             </SettingsRow>
-            <SettingsRow icon="water-drop" title={t('appearance.glass.liquid')}>
+            <SettingsRow stacked={true} icon="water-drop" title={t('appearance.glass.liquid')}>
                 <row class="appearance-size-control">
                     <slider class="glass-strength" min="0" max="100" step="1" value="{glass_liquid}" onchange={onGlassLiquid} onrelease={onGlassLiquidRelease} aria-label={t('appearance.glass.liquid')} />
                     <text class="settings-value">{glass_liquid_label}</text>
@@ -975,9 +975,9 @@ end
         padding: 0 var(--glass-settings-group-inset) 12px calc(var(--glass-settings-group-inset) + 38px);
     }
     .kit-more { width: 100%; height: auto; justify-content: center; margin-top: 6px; }
-    .appearance-size-control { width: 300px; flex-shrink: 0; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm); }
-    .appearance-size { min-width: 120px; flex-grow: 1; }
-    .accent-options { flex-shrink: 0; gap: 6px; align-items: center; }
+    .appearance-size-control { width: 100%; max-width: 560px; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm); }
+    .appearance-size, .glass-strength { min-width: 120px; flex-grow: 1; }
+    .accent-options { width: 100%; flex-wrap: wrap; gap: 6px; align-items: center; }
     .accent-swatch { width: 20px; height: 20px; padding: 0; flex-shrink: 0; border-radius: var(--radius-full); }
     .accent-swatch-active { border: 2px solid var(--glass-settings-text); }
     .wallpaper-grid { width: 100%; gap: 10px; flex-wrap: wrap; }
@@ -1125,15 +1125,17 @@ end
     }
 
     .glass-style-options {
-        flex-shrink: 0;
+        max-width: 100%;
+        flex-wrap: wrap;
         gap: 2px;
         padding: 2px;
-        border-radius: var(--radius-full);
+        border-radius: 16px;
         background: color-mix(in srgb, var(--glass-settings-text) 8%, transparent);
     }
 
     .glass-style-option {
-        height: 28px;
+        flex-shrink: 0;
+        min-height: 28px;
         padding-inline: 12px;
         align-items: center;
         justify-content: center;
@@ -1161,11 +1163,6 @@ end
 
     .glass-style-label-active {
         color: var(--color-on-primary);
-    }
-
-    .glass-strength {
-        width: 200px;
-        flex-shrink: 0;
     }
 
     .language-check {

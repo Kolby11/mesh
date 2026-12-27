@@ -846,7 +846,10 @@ Both scroll methods accept a trailing **options table** `{ smooth = true,
 duration = <ms> }` (DOM `behavior: "smooth"`). `scroll_into_view` is smooth by
 default; pass `{ smooth = false }` for an immediate reveal. `scroll_to` remains
 immediate by default and opts into easing with `{ smooth = true }`. A later
-instant scroll on the same container cancels the animation.
+instant scroll on the same container cancels the animation. You can call
+`:scroll_into_view()` in the same handler that adds or shows a row. The
+last pending request gets one attempt after layout. A missing or hidden
+row does not keep a request alive.
 
 Scroll position and extent are readable live on the reference:
 `refs.x.scroll_top` / `scroll_left` (current offset), `refs.x.scroll_height` /

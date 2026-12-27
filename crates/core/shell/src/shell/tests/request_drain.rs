@@ -255,6 +255,38 @@ fn durable_writes_wait_for_the_pending_write_and_the_latest_wins() {
     assert!(!shell.pending_service_call_routes.contains_key(&2));
 }
 
+#[test]
+fn first_day_hour_cycle_and_language_writes_do_not_supersede_each_other() {
+    let mut shell = Shell::new();
+    shell.pending_profile_write = Some(crate::shell::runtime::PendingProfileWrite {
+        worker: std::thread::spawn(|| {}),
+        call_ids: Vec::new(),
+    });
+    let mut requests = VecDeque::from([
+        CoreRequest::SetFirstDay {
+            first_day: Some("saturday".into()),
+        },
+        CoreRequest::SetLocale {
+            locale: "sk".into(),
+        },
+        CoreRequest::SetHourCycle {
+            hour_cycle: Some("h23".into()),
+        },
+        CoreRequest::SetFirstDay {
+            first_day: Some("sunday".into()),
+        },
+    ]);
+    shell.drain_requests(&mut requests).unwrap();
+    assert_eq!(shell.parked_durable_writes.len(), 3);
+    shell
+        .pending_profile_write
+        .take()
+        .unwrap()
+        .worker
+        .join()
+        .unwrap();
+}
+
 fn switch_profile_call(call_id: u64, profile_id: &str) -> CoreRequest {
     CoreRequest::ServiceCall {
         interface: "mesh.packages".to_string(),

@@ -655,6 +655,33 @@ fn approval_through_the_service_needs_a_shown_consent_prompt() {
 }
 
 #[test]
+fn first_day_automation_only_commits_valid_calendar_choices() {
+    let mut fixture = fixture();
+    let client = granted_client(&mut fixture, Scopes::ALL, ALL);
+    let shell = &mut fixture.shell;
+    let choose = |day: &str| json!({ "namespace": "shell", "key": "i18n.first_day", "value": day });
+    let written = client
+        .call(shell, "settings.set", choose("saturday"))
+        .unwrap();
+    assert_eq!(written["value"], "saturday");
+    assert_eq!(written["layer"], "global");
+    assert!(
+        client
+            .call(shell, "settings.set", choose("anyday"))
+            .is_err()
+    );
+    let current = client
+        .call(
+            shell,
+            "settings.get",
+            json!({ "namespace": "shell", "key": "i18n.first_day" }),
+        )
+        .unwrap();
+    assert_eq!(current["value"], "saturday");
+    mesh_core_locale::set_week_start(mesh_core_locale::WeekStart::default());
+}
+
+#[test]
 fn settings_can_be_changed_but_grants_cannot_be_seen_or_forged() {
     let mut fixture = fixture();
     let client = granted_client(&mut fixture, Scopes::ALL, ALL);

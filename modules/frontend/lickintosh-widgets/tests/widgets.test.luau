@@ -33,3 +33,15 @@ for _, mountain in {false, true} do
         h.expect(ui:diagnostics()).count(0)
     end)
 end
+
+test("the month grid starts on the preferred weekday with local day alignment", function(h)
+    local ui = h.mount({ width = 1280, settings = { shell = { i18n = { locale = "sk", first_day = "sunday" } } } })
+    h.advance(400)
+    local names = ui:all({ class = "caption" })
+    h.expect(names[1].text).equals("n")
+    h.expect(names[2].text).equals("p")
+    local today = ui:find({ class = "today" }).rect
+    local column = names[os.date("*t", h.now()).wday].rect
+    h.expect(math.abs(today.x + today.width / 2 - column.x - column.width / 2)).below(2)
+    h.expect(ui:diagnostics()).count(0)
+end)

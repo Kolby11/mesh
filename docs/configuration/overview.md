@@ -137,6 +137,23 @@ are not emitted into user settings.
 Settings are watched: editing the file re-applies theme, locale, surface
 placement, and module props to the running shell without a restart.
 
+### Calendar preferences
+
+In Settings → Language & Time, choose **First day of the week**. Desk,
+XP, Frost, Glass, Zenith, Bubblegum, Dynamic Island, Material, Graphite,
+Kiln, Prose and Lickintosh use the same choice.
+Use Page Up, Page Down and Home inside the Desk, XP and Frost calendars
+to go back a month, advance a month or return to today.
+
+`shell.i18n.first_day` accepts `monday`, `sunday` or `saturday`. The active
+profile overrides the shared setting. If neither has a value, MESH uses
+the earlier Settings preference when present and otherwise starts weeks
+on Monday. This choice leaves ISO week numbers unchanged.
+
+```json
+{ "shell": { "i18n": { "first_day": "sunday" } } }
+```
+
 ### Layout preferences
 
 `shell.layout` holds where-things-sit choices that are yours rather than a

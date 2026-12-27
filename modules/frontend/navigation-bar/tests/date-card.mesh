@@ -1,0 +1,14 @@
+<template>
+    <column>
+        <Calendar now={stamp} />
+        <button onclick={onChange}>Change month</button>
+    </column>
+</template>
+
+<script lang="luau">
+local Calendar = require("@mesh/clock-widget/calendar")
+stamp = os.time({ year = 2024, month = 2, day = 15, hour = 12 })
+function onChange()
+    stamp = os.time({ year = 2025, month = 2, day = 15, hour = 12 })
+end
+</script>

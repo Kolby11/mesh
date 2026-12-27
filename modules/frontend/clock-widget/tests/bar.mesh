@@ -1,0 +1,11 @@
+<template>
+    <row class="test-bar"><Clock /></row>
+</template>
+
+<script lang="luau">
+local Clock = require("../src/main.mesh")
+</script>
+
+<style>
+.test-bar { width: 100%; height: 40px; padding-block: 6px; justify-content: center; }
+</style>

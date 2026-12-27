@@ -35,7 +35,7 @@
             <text class="clock-hour">{time.hh}</text>
             <text class="clock-minute">{time.mm}</text>
         </button>
-        <ClockPanel side={panel_side} />
+        <ClockPanel side={panel_side} now={day} />
 
         <column class="status">
             <PrivacyIndicator />
@@ -73,6 +73,7 @@ local BrightnessControl = require("@mesh/brightness-widget")
 local Notifications = require("@mesh/dnd-widget")
 local ClockPanel = require("./clock-panel.mesh")
 local clock_model = require("@mesh/clock/model")
+local calendar = require("@mesh/clock/calendar")
 local workspaces_model = require("@mesh/workspaces/model")
 local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
@@ -126,6 +127,7 @@ end)
 now = os.time()
 task.every(60000, function() now = os.time() end, { align = "minute" })
 
+day = computed(function() return calendar.day(now) end)
 time = computed(function() return clock_model.parts(now) end)
 date_label = computed(function() return mesh.locale.format_date(now, "full") end)
 

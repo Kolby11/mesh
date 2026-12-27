@@ -120,6 +120,13 @@ pub const SHELL_SETTINGS_FIELDS: &[FieldSpec] = &[
                     values: HOUR_CYCLES,
                 },
             ),
+            FieldSpec::new(
+                "first_day",
+                FieldKind::Enum {
+                    canonicalize: canonical_first_day,
+                    values: &["monday", "sunday", "saturday"],
+                },
+            ),
         ]),
     ),
     FieldSpec::new(
@@ -558,6 +565,10 @@ pub const LOCALE_POLICIES: &[&str] = &["manual", "follow_system"];
 /// `h12` or `h23`; absent means the locale's own hour cycle.
 pub const HOUR_CYCLES: &[&str] = &["h12", "h23"];
 
+fn canonical_first_day(value: &str) -> Option<&'static str> {
+    mesh_core_locale::WeekStart::parse(value).map(mesh_core_locale::WeekStart::as_str)
+}
+
 fn canonical_hour_cycle(value: &str) -> Option<&'static str> {
     HOUR_CYCLES
         .iter()
@@ -584,6 +595,8 @@ pub struct I18nSettings {
     /// the locale's convention.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hour_cycle: Option<mesh_core_locale::HourCycle>,
+    #[serde(default)]
+    pub first_day: mesh_core_locale::WeekStart,
 }
 
 impl Default for I18nSettings {
@@ -593,6 +606,7 @@ impl Default for I18nSettings {
             locale: default_locale(),
             fallback_locale: default_fallback_locale(),
             hour_cycle: None,
+            first_day: mesh_core_locale::WeekStart::default(),
         }
     }
 }

@@ -1377,6 +1377,53 @@ fn has_dotted_capital_i(locale: &str) -> Result<bool, LocaleFormatError> {
     Ok(matches!(language.as_str(), "tr" | "az"))
 }
 
+/// The first weekday for calendar columns in the active shell.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[repr(u8)]
+pub enum WeekStart {
+    #[default]
+    Monday,
+    Sunday,
+    Saturday,
+}
+
+impl WeekStart {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Monday => "monday",
+            Self::Sunday => "sunday",
+            Self::Saturday => "saturday",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim() {
+            "monday" => Some(Self::Monday),
+            "sunday" => Some(Self::Sunday),
+            "saturday" => Some(Self::Saturday),
+            _ => None,
+        }
+    }
+}
+
+static WEEK_START: std::sync::atomic::AtomicU8 =
+    std::sync::atomic::AtomicU8::new(WeekStart::Monday as u8);
+
+/// Publish the first weekday from the shell's committed settings.
+pub fn set_week_start(start: WeekStart) {
+    WEEK_START.store(start as u8, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The shell's first weekday, defaulting to Monday.
+pub fn week_start() -> WeekStart {
+    match WEEK_START.load(std::sync::atomic::Ordering::Relaxed) {
+        value if value == WeekStart::Saturday as u8 => WeekStart::Saturday,
+        value if value == WeekStart::Sunday as u8 => WeekStart::Sunday,
+        _ => WeekStart::Monday,
+    }
+}
+
 /// The user's choice between 12- and 24-hour times, stored as
 /// `shell.i18n.hour_cycle` (`h12` or `h23`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

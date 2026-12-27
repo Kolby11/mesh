@@ -3,6 +3,7 @@
     embedded = { type = "bool", default = false },
     modern = { type = "bool", default = false },
     start_on_appearance = { type = "bool", default = false },
+    -- Saved profile values here supply the fallback for shell.i18n.first_day.
     first_day = { type = "enum", options = { "monday", "sunday", "saturday" }, default = "monday" },
     show_battery_percent = { type = "bool", default = true },
     low_battery_percent = { type = "int", default = 15, min = 5, max = 50 },

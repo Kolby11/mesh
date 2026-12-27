@@ -30,7 +30,13 @@ local BLUETOOTH = {
 
 local function mount(h, services, tab, options)
     options = options or {}
-    local ui = h.mount({ services = services, theme = options.theme, width = 1200, output = { width = 1320, height = 900 } })
+    local ui = h.mount({
+        services = services,
+        theme = options.theme,
+        settings = options.settings,
+        width = 1200,
+        output = { width = 1320, height = 900 },
+    })
     h.advance(200)
     ui:find({ role = "tab", name = tab }):click()
     h.advance(300)
@@ -222,17 +228,21 @@ test("page and group titles carry heading roles with levels", function(h)
     h.expect(ui:diagnostics()).count(0)
 end)
 
-test("choice rows render through SettingsChoices and write the selected option", function(h)
-    local ui = mount(h, {}, "Language & Time")
-    local sunday = ui:find({ role = "radio", name = "Sunday" })
-    h.expect(sunday.checked).equals(false)
-    sunday:click()
-    h.advance(100)
-    local wrote = nil
+test("the first weekday follows the old preference until a locale choice is committed", function(h)
+    local ui = mount(h, {}, "Language & Time", {
+        settings = { ["@mesh/settings"] = { props = { global = { first_day = "saturday" } } } },
+    })
+    local function day(name) return ui:find({ role = "radio", name = name }) end
+    h.expect(day("Saturday").checked).truthy()
+    day("Sunday"):click()
+    h.advance(300)
+    h.expect(day("Sunday").checked).truthy()
+    h.expect(day("Saturday").checked).falsy()
+    day("Monday"):press("Space")
+    h.advance(300)
+    h.expect(day("Monday").checked).truthy()
     for _, call in ui:calls("mesh.settings") do
-        if call.method == "set_prop" and call.args.prop == "first_day" then wrote = call end
+        h.expect(call.method == "set_prop" and call.args.prop == "first_day").falsy()
     end
-    h.expect(wrote).exists()
-    h.expect(wrote.args.value).equals("sunday")
     h.expect(ui:diagnostics()).count(0)
 end)

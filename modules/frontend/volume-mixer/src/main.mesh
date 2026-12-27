@@ -49,19 +49,21 @@
                         <icon class="output-glyph" name={app.open and "go-up" or "go-down"} size="16" aria-hidden="true" />
                     </button>
                     {#if app.open}
-                        <column class="route-list" role="radiogroup" aria-label={app.route_label}>
-                            {#for sink in outputs key={sink.id}}
-                                <button class="output" class:output-active={app.output_id == sink.id}
-                                    role="radio" aria-checked={app.output_id == sink.id} aria-label={sink.label}
-                                    disabled={routing} onclick={onRoute(app.key, sink.id)}>
-                                    <icon class="output-glyph" name={app.output_id == sink.id and "object-select" or "audio-volume-high"} size="16" aria-hidden="true" />
-                                    <text class="output-name">{sink.label}</text>
-                                </button>
-                            {/for}
+                        <column ref="routeChoices" class="route-choices">
+                            <column class="route-list" role="radiogroup" aria-label={app.route_label}>
+                                {#for sink in outputs key={sink.id}}
+                                    <button class="output" class:output-active={app.output_id == sink.id}
+                                        role="radio" aria-checked={app.output_id == sink.id} aria-label={sink.label}
+                                        disabled={routing} onclick={onRoute(app.key, sink.id)}>
+                                        <icon class="output-glyph" name={app.output_id == sink.id and "object-select" or "audio-volume-high"} size="16" aria-hidden="true" />
+                                        <text class="output-name">{sink.label}</text>
+                                    </button>
+                                {/for}
+                            </column>
+                            <button class="output" disabled={routing} onclick={onRoute(app.key, 0)}>
+                                <text class="output-name">{t("mixer.follow")}</text>
+                            </button>
                         </column>
-                        <button class="output" disabled={routing} onclick={onRoute(app.key, 0)}>
-                            <text class="output-name">{t("mixer.follow")}</text>
-                        </button>
                     {/if}
                 {/if}
             {/for}
@@ -199,6 +201,7 @@ function onToggleRoute(key)
     local row = "app:" .. key
     open_route = open_route == row and "" or row
     route_notice = ""
+    if open_route == row then refs.routeChoices:scroll_into_view() end
 end
 
 function onRoute(key, id)
@@ -276,6 +279,14 @@ end
         border-radius: var(--radius-md);
         background: prop(fill);
         color: prop(ink);
+    }
+
+    .route-choices {
+        width: 100%;
+        height: fit;
+        max-height: 216px;
+        overflow-y: auto;
+        gap: var(--spacing-xs);
     }
 
     .route-list {

@@ -2172,6 +2172,9 @@ impl Shell {
             CoreRequest::SetHourCycle { hour_cycle } => {
                 self.apply_set_hour_cycle(hour_cycle.as_deref())
             }
+            CoreRequest::SetFirstDay { first_day } => {
+                self.apply_set_first_day(first_day.as_deref())
+            }
             CoreRequest::SetIconTheme { theme_id } => self.apply_set_icon_theme(&theme_id),
             CoreRequest::SetSoundTheme { theme_id } => self.apply_set_sound_theme(&theme_id),
             CoreRequest::SetFontSize { size } => self.apply_set_font_size(size),
@@ -3377,14 +3380,22 @@ impl Shell {
     /// whose manifest declares `name` in `mesh.surface.aliases`. An unknown
     /// name is returned as is, so the caller reports it as before.
     pub(in crate::shell) fn resolve_surface_targets(&self, name: SurfaceId) -> Vec<SurfaceId> {
+        self.try_resolve_surface_targets(name)
+            .unwrap_or_else(|unknown| vec![unknown])
+    }
+
+    pub(super) fn try_resolve_surface_targets(
+        &self,
+        name: SurfaceId,
+    ) -> Result<Vec<SurfaceId>, SurfaceId> {
         let resolved = self.resolve_root_surface_id(name.clone());
         let known = self.surfaces.contains_key(&resolved)
             || self
                 .components
                 .iter()
-                .any(|runtime| runtime.surface_id == resolved.as_str());
+                .any(|runtime| runtime.target_ref_for_surface(&resolved).is_some());
         if known {
-            return vec![resolved];
+            return Ok(vec![resolved]);
         }
         let catalog = self.frontend_catalog.snapshot().catalog;
         let aliased: Vec<SurfaceId> = self
@@ -3403,9 +3414,9 @@ impl Shell {
             .map(|runtime| runtime.surface_id.to_string())
             .collect();
         if aliased.is_empty() {
-            vec![resolved]
+            Err(resolved)
         } else {
-            aliased
+            Ok(aliased)
         }
     }
 
@@ -4334,6 +4345,7 @@ fn profiling_trigger_for_request(request: &CoreRequest) -> &'static str {
         CoreRequest::SetBackdropImage { .. } => "set_backdrop_image",
         CoreRequest::SetLocale { .. } => "set_locale",
         CoreRequest::SetHourCycle { .. } => "set_hour_cycle",
+        CoreRequest::SetFirstDay { .. } => "set_first_day",
         CoreRequest::SetProvider { .. } => "set_provider",
         CoreRequest::SetModuleEnabled { .. } => "set_module_enabled",
         CoreRequest::InstallModule { .. } => "install_module",
@@ -4424,7 +4436,9 @@ fn durable_write_key(request: &CoreRequest) -> Option<String> {
     Some(match request {
         CoreRequest::SetTheme { .. } => "theme".into(),
         CoreRequest::SetThemeMode { .. } => "theme_mode".into(),
-        CoreRequest::SetLocale { .. } | CoreRequest::SetHourCycle { .. } => "locale".into(),
+        CoreRequest::SetLocale { .. } => "locale".into(),
+        CoreRequest::SetHourCycle { .. } => "hour_cycle".into(),
+        CoreRequest::SetFirstDay { .. } => "first_day".into(),
         CoreRequest::SetIconTheme { .. } => "icon_theme".into(),
         CoreRequest::SetSoundTheme { .. } => "sound_theme".into(),
         CoreRequest::SetFontSize { .. } => "font_size".into(),

@@ -14,7 +14,7 @@
                 <row class="heading">
                     <column class="date-copy">
                         <text class="weekday">{weekday_label}</text>
-                        <text class="date">{date_label}</text>
+                        <text class="date" aria-label={full_date} title={full_date}>{date_label}</text>
                     </column>
                     <row class="weather" hidden={not wx.available} title={wx.location} aria-label={weather_summary}>
                         <icon class="weather-glyph" name={wx.icon} size="22" aria-hidden="true" />
@@ -39,10 +39,10 @@
                             <text class="cell cell-head">{name.label}</text>
                         {/for}
                     </row>
-                    {#for week in weeks key={week.key}}
+                    {#for week in weeks key={week.id}}
                         <row class="week">
-                            {#for day in week.days key={day.key}}
-                                <text class="cell" class:cell-outside={day.outside} class:cell-today={day.today}>{day.label}</text>
+                            {#for day in week.days key={day.id}}
+                                <text class="cell" class:cell-outside={not day.inside} class:cell-today={day.today} aria-label={day.label}>{day.text}</text>
                             {/for}
                         </row>
                     {/for}
@@ -61,6 +61,7 @@
 </template>
 
 <script lang="luau">
+local calendar = require("@mesh/clock/calendar")
 local weather = require("@mesh/weather/model")
 
 local DASHBOARD = "@mesh/zenith-dashboard"
@@ -72,8 +73,8 @@ local DAYS = { "day.mo", "day.tu", "day.we", "day.th", "day.fr", "day.sa", "day.
 
 weekdays = computed(function()
     local names = {}
-    for index, key in DAYS do
-        names[index] = { key = index, label = t(key) }
+    for index, name in calendar.weekdays() do
+        names[index] = { key = index, label = t(DAYS[name.weekday]) }
     end
     return names
 end)
@@ -84,56 +85,22 @@ local function heading(name)
     return mesh.locale.upper(string.sub(name, 1, rest - 1)) .. string.sub(name, rest)
 end
 
--- Noon keeps day arithmetic clear of daylight-saving shifts.
-local function noon(year, month, day)
-    return os.time({ year = year, month = month, day = day, hour = 12 })
-end
-
 weekday_label = computed(function()
     return heading(mesh.locale.format_weekday(now, "long"))
 end)
 
-date_label = computed(function()
-    return mesh.locale.format_date(now, "month_day_long")
-end)
+full_date = computed(function() return mesh.locale.format_date(now, "long") end)
+date_label = computed(function() return mesh.locale.format_date(now, "month_day") end)
 
--- The shown month's year, month and noon of its first day.
-local function shown_month()
-    local today = os.date("*t", now)
-    local total = today.year * 12 + today.month - 1 + month_offset
-    local year, month = total // 12, total % 12 + 1
-    return year, month, noon(year, month, 1)
-end
-
+local first = computed(function() return calendar.first(now, month_offset) end)
 month_label = computed(function()
-    local year, _, first_noon = shown_month()
-    local name = heading(mesh.locale.format_month(first_noon, "long"))
-    return year == os.date("*t", now).year and name or name .. " " .. tostring(year)
+    local stamp = first()
+    local year = os.date("%Y", stamp)
+    local name = heading(mesh.locale.format_month(stamp, "long"))
+    return year == os.date("%Y", now) and name or name .. " " .. year
 end)
 
-weeks = computed(function()
-    local today = os.date("*t", now)
-    local _, month, first_noon = shown_month()
-    local first = os.date("*t", first_noon)
-    local start = first_noon - ((first.wday + 5) % 7) * 86400
-    local list = {}
-    for week = 1, 6 do
-        local days = {}
-        for column = 1, 7 do
-            local day = os.date("*t", start + ((week - 1) * 7 + column - 1) * 86400)
-            days[column] = {
-                key = column,
-                label = tostring(day.day),
-                outside = day.month ~= month,
-                today = day.year == today.year and day.month == today.month and day.day == today.day,
-            }
-        end
-        if week < 6 or not days[1].outside then
-            list[#list + 1] = { key = week, days = days }
-        end
-    end
-    return list
-end)
+weeks = computed(function() return calendar.weeks(now, first(), nil, true) end)
 
 wx = computed(weather.current)
 
@@ -144,7 +111,6 @@ end)
 
 function onOpenChange(event)
     if event.open then
-        now = os.time()
         month_offset = 0
     end
 end
@@ -164,6 +130,7 @@ end
     drawer: square against the bar, rounded toward the desktop, with concave
     fillets joining the bar above and below. */
     .shell {
+        flex-shrink: 0;
         width: fit;
         height: fit;
         overflow: hidden;

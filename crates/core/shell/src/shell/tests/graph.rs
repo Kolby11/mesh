@@ -529,6 +529,36 @@ fn surface_requests_reach_roots_through_their_manifest_alias() {
         shell.resolve_surface_targets("inspector".into()),
         vec![inspector.clone()]
     );
+    use crate::shell::types::{IpcFocusResponse, ShellMessage};
+    for (name, known) in [
+        ("inspector", true),
+        ("@mesh/debug-inspector", true),
+        (inspector.as_str(), true),
+        ("no-such-alias", false),
+    ] {
+        let (response, mut received) = tokio::sync::oneshot::channel();
+        let mut pending = std::collections::VecDeque::new();
+        shell
+            .handle_shell_message(
+                &mut pending,
+                ShellMessage::IpcFocus {
+                    surface_id: name.into(),
+                    response,
+                },
+            )
+            .unwrap();
+        let result = received.try_recv().unwrap();
+        if known {
+            assert_eq!(result, IpcFocusResponse::Queued);
+            assert!(matches!(
+                &pending.pop_front().unwrap().request,
+                CoreRequest::FocusSurface { surface_id } if surface_id == &inspector
+            ));
+        } else {
+            assert_eq!(result, IpcFocusResponse::UnknownSurface(name.into()));
+        }
+        assert!(pending.is_empty());
+    }
     let visible = |shell: &Shell| {
         shell
             .core

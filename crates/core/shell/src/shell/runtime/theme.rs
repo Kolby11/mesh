@@ -792,10 +792,14 @@ impl Shell {
             self.settings.render.backdrop.image != commit.store.shell().render.backdrop.image;
         let layout_changed = self.settings.layout != commit.store.shell().layout;
         let sounds_changed = self.settings.sounds != commit.store.shell().sounds;
+        let locale_effect = locale_effect
+            || self.settings.i18n.hour_cycle != commit.store.shell().i18n.hour_cycle
+            || self.settings.i18n.first_day != commit.store.shell().i18n.first_day;
         self.settings_store = Arc::new(commit.store);
         self.settings =
             mesh_core_config::resolve_shell_locale_settings(self.settings_store.shell());
         mesh_core_locale::set_hour_cycle(self.settings.i18n.hour_cycle);
+        mesh_core_locale::set_week_start(self.settings.i18n.first_day);
         self.control_plane_revision = commit.revision;
 
         if let Some((theme, watch)) = theme {
@@ -2124,7 +2128,33 @@ impl Shell {
         if cycle == self.settings.i18n.hour_cycle {
             return Ok(VecDeque::new());
         }
-        // Sparse settings: the locale's own convention is the absent key.
+        self.apply_calendar_preference("hour_cycle", cycle.map(mesh_core_locale::HourCycle::as_str))
+    }
+
+    /// Set the leading weekday in the active profile or, without one, in
+    /// shared settings. Clearing the override restores the inherited value.
+    pub(in crate::shell) fn apply_set_first_day(
+        &mut self,
+        first_day: Option<&str>,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
+        let start = match first_day {
+            None => None,
+            Some(value) => match mesh_core_locale::WeekStart::parse(value) {
+                Some(day) => Some(day.as_str()),
+                None => {
+                    tracing::warn!(value, "ignoring an unknown first weekday");
+                    return self.sync_locale_service_state();
+                }
+            },
+        };
+        self.apply_calendar_preference("first_day", start)
+    }
+
+    fn apply_calendar_preference(
+        &mut self,
+        key: &str,
+        value: Option<&str>,
+    ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
         let write = move |shell: &mut serde_json::Value| {
             if !shell.is_object() {
                 *shell = serde_json::json!({});
@@ -2135,12 +2165,12 @@ impl Shell {
                 .entry("i18n")
                 .or_insert_with(|| serde_json::json!({}));
             if let Some(i18n) = i18n.as_object_mut() {
-                match cycle {
-                    Some(cycle) => {
-                        i18n.insert("hour_cycle".into(), cycle.as_str().into());
+                match value {
+                    Some(value) => {
+                        i18n.insert(key.into(), value.into());
                     }
                     None => {
-                        i18n.remove("hour_cycle");
+                        i18n.remove(key);
                     }
                 }
             }
@@ -2163,7 +2193,7 @@ impl Shell {
         match candidate {
             Ok(candidate) => self.commit_control_plane_settings(candidate, None, None, false, true),
             Err(error) => {
-                tracing::warn!(%error, "hour cycle change rejected");
+                tracing::warn!(%error, key, "calendar preference change rejected");
                 self.sync_locale_service_state()
             }
         }

@@ -23,6 +23,7 @@
         ]
       },
       "modules": {
+        "@mesh/clock": ">=0.1.0",
         "@mesh/privacy-indicator": ">=0.1.0",
         "@mesh/presets": ">=0.1.0",
         "@mesh/workspaces": ">=0.1.0",
@@ -171,6 +172,23 @@
       "defaultLocale": "en"
     },
     "contributes": {
+      "keybinds": {
+        "calendar_previous": {
+          "label": { "t": "calendar.previous", "fallback": "Previous month" },
+          "category": { "t": "calendar.title", "fallback": "Calendar" },
+          "trigger": { "kind": "shortcut", "key": "PageUp" }
+        },
+        "calendar_next": {
+          "label": { "t": "calendar.next", "fallback": "Next month" },
+          "category": { "t": "calendar.title", "fallback": "Calendar" },
+          "trigger": { "kind": "shortcut", "key": "PageDown" }
+        },
+        "calendar_today": {
+          "label": { "t": "calendar.current", "fallback": "Return to today" },
+          "category": { "t": "calendar.title", "fallback": "Calendar" },
+          "trigger": { "kind": "shortcut", "key": "Home" }
+        }
+      },
       "i18n": [
         {
           "id": "en",

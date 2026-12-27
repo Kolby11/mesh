@@ -64,6 +64,7 @@ pub struct AccessKitTreePublisher {
     promoted: HashMap<NodeId, Node>,
     /// Promoted subtree roots by the published node they hang under.
     attachments: BTreeMap<NodeId, Vec<NodeId>>,
+    scroll_offsets: BTreeMap<NodeId, (f32, f32)>,
     window: Option<Node>,
     main_focus: Option<NodeId>,
     promoted_focus: Option<NodeId>,
@@ -92,7 +93,8 @@ impl AccessKitTreePublisher {
 
     /// The nodes that differ from the last update, or `None` when the
     /// published tree is current. A frame whose semantic diff holds only
-    /// in-place changes converts those nodes alone; a structural frame, or one
+    /// in-place changes converts those nodes and the descendants of any
+    /// scroll viewport that moved. A structural frame, or one
     /// that skips a revision, converts the tree and still names only the
     /// nodes that differ. Promoted subtrees are converted on every call.
     pub fn incremental_update(&mut self, source: &SemanticSource<'_>) -> Option<TreeUpdate> {
@@ -135,7 +137,7 @@ impl AccessKitTreePublisher {
         } else {
             self.project_promoted(source)
         };
-        let mut reattached: Vec<NodeId> = self
+        let mut reproject: Vec<NodeId> = self
             .attachments
             .iter()
             .filter(|(parent, roots)| attachments.get(*parent) != Some(*roots))
@@ -147,8 +149,6 @@ impl AccessKitTreePublisher {
                     .copied(),
             )
             .collect();
-        reattached.sort_unstable();
-        reattached.dedup();
 
         for (id, node) in &promoted {
             if self.promoted.get(id) != Some(node) {
@@ -169,15 +169,38 @@ impl AccessKitTreePublisher {
             }
             _ => MainStep::Rebuild,
         };
+        let offsets = snapshot.scroll_offsets();
+        if self.scroll_offsets != *offsets {
+            if matches!(step, MainStep::Changed) {
+                let moved = self
+                    .scroll_offsets
+                    .iter()
+                    .filter(|(id, offset)| offsets.get(*id) != Some(*offset))
+                    .map(|(id, _)| id)
+                    .chain(
+                        offsets
+                            .keys()
+                            .filter(|id| !self.scroll_offsets.contains_key(*id)),
+                    );
+                for &owner in moved {
+                    if let Some(node) = snapshot.node_by_id(owner) {
+                        collect_scrolled_children(snapshot, node, &mut reproject);
+                    }
+                }
+            }
+            self.scroll_offsets.clone_from(offsets);
+        }
         let in_place = match step {
             MainStep::Unchanged => true,
             MainStep::Changed => self.apply_in_place_changes(snapshot, &attachments, &mut changed),
             MainStep::Rebuild => false,
         };
         if in_place {
-            for &parent in &reattached {
-                if parent != ACCESSIBILITY_WINDOW_NODE {
-                    self.convert_main_into_mirror(snapshot, parent, &attachments, &mut changed);
+            reproject.sort_unstable();
+            reproject.dedup();
+            for id in reproject {
+                if id != ACCESSIBILITY_WINDOW_NODE {
+                    self.convert_main_into_mirror(snapshot, id, &attachments, &mut changed);
                 }
             }
         } else {
@@ -380,11 +403,9 @@ impl AccessKitTreePublisher {
                         .and_then(FrameNode::semantic)
                         .and_then(|trigger| trigger.info.label.clone());
                 }
-                let bounds = LayoutRect {
-                    x: node.bounds.x + subtree.offset.0,
-                    y: node.bounds.y + subtree.offset.1,
-                    ..node.bounds
-                };
+                let mut bounds = surface_bounds(snapshot, root_id, node.id, node.bounds);
+                bounds.x += subtree.offset.0;
+                bounds.y += subtree.offset.1;
                 for (id, converted) in convert_node(
                     node.id,
                     &info,
@@ -433,6 +454,47 @@ fn diff_is_in_place(snapshot: &FrameSnapshot) -> bool {
                 .iter()
                 .any(|field| matches!(field, SemanticField::Tree | SemanticField::Visibility))
     })
+}
+
+fn collect_scrolled_children(snapshot: &FrameSnapshot, parent: &FrameNode, out: &mut Vec<NodeId>) {
+    let Some(semantic) = parent.semantic() else {
+        return;
+    };
+    for identity in &semantic.children {
+        if let Some(child) = snapshot.node(identity) {
+            out.push(child.id());
+            collect_scrolled_children(snapshot, child, out);
+        }
+    }
+}
+
+// A viewport moves its content, never its own box. A promoted subtree starts
+// a new coordinate space even when its trigger is inside a scrolling list.
+fn surface_bounds(
+    snapshot: &FrameSnapshot,
+    root: NodeId,
+    id: NodeId,
+    mut bounds: LayoutRect,
+) -> LayoutRect {
+    let offsets = snapshot.scroll_offsets();
+    if offsets.is_empty() || id == root {
+        return bounds;
+    }
+    let mut node = snapshot.node_by_id(id);
+    while let Some(parent) = node
+        .and_then(FrameNode::parent)
+        .and_then(|id| snapshot.node(id))
+    {
+        if let Some(&(x, y)) = offsets.get(&parent.id()) {
+            bounds.x -= x;
+            bounds.y -= y;
+        }
+        if parent.id() == root {
+            break;
+        }
+        node = Some(parent);
+    }
+    bounds
 }
 
 fn convert_frame_node(
@@ -485,7 +547,7 @@ fn convert_frame_node(
     convert_node(
         id,
         &semantic.info,
-        semantic.bounds,
+        surface_bounds(snapshot, snapshot.root().id(), id, semantic.bounds),
         children,
         &relations,
         Some(node.attributes()),
@@ -1309,6 +1371,89 @@ mod tests {
         popover.children.push(secret);
         root.children[0].children.push(popover);
         root
+    }
+
+    #[test]
+    fn scrolled_content_moves_in_sparse_and_complete_accessibility_updates() {
+        let mut root = bar();
+        let first = FrameSnapshot::complete(&root, 1, None).unwrap();
+        let mut publisher = AccessKitTreePublisher::new();
+        let mut consumer = Consumer::new(publisher.full_update(&source(&first)));
+        root.children[0].scroll_metrics = Some(mesh_core_elements::WidgetScrollMetrics {
+            x: 3.5,
+            y: 1.0,
+            ..Default::default()
+        });
+        let dirty = HashSet::from([11]);
+        let second = FrameSnapshot::capture_dirty_split(
+            &root,
+            2,
+            mesh_core_elements::FramePhaseStamps::complete(2),
+            &first,
+            &dirty,
+            &dirty,
+        )
+        .unwrap();
+        let update = publisher.incremental_update(&source(&second)).unwrap();
+        assert_eq!(updated_ids(&update), HashSet::from([12]));
+        let bounds = find(&update, 12).bounds().unwrap();
+        assert_eq!((bounds.x0, bounds.y0), (8.5, 1.0));
+        assert_eq!(publisher.converted_nodes(), 1);
+        consumer.apply(update);
+        assert!(publisher.incremental_update(&source(&second)).is_none());
+        assert_eq!(publisher.converted_nodes(), 0);
+
+        root.scroll_metrics = Some(mesh_core_elements::WidgetScrollMetrics {
+            y: 10.0,
+            ..Default::default()
+        });
+        let third = FrameSnapshot::complete(&root, 3, Some(&second)).unwrap();
+        let update = publisher.incremental_update(&source(&third)).unwrap();
+        assert_eq!(find(&update, 11).bounds().unwrap().y0, -8.0);
+        assert_eq!(find(&update, 12).bounds().unwrap().y0, -9.0);
+        consumer.apply(update);
+        root.children[0].scroll_metrics = None;
+        let fourth = FrameSnapshot::capture_dirty(
+            &root,
+            4,
+            mesh_core_elements::FramePhaseStamps::complete(4),
+            &third,
+            &dirty,
+        )
+        .unwrap();
+        let update = publisher.incremental_update(&source(&fourth)).unwrap();
+        assert_eq!(updated_ids(&update), HashSet::from([12]));
+        assert_eq!(find(&update, 12).bounds().unwrap().x0, 12.0);
+        assert_eq!(find(&update, 12).bounds().unwrap().y0, -8.0);
+        consumer.apply(update);
+    }
+
+    #[test]
+    fn scrolled_promoted_content_uses_only_the_child_surface_offsets() {
+        let mut root = bar_with_popover();
+        root.scroll_metrics = Some(mesh_core_elements::WidgetScrollMetrics {
+            y: 50.0,
+            ..Default::default()
+        });
+        let popup = &mut root.children[0].children[1];
+        popup.scroll_metrics = Some(mesh_core_elements::WidgetScrollMetrics {
+            x: 5.0,
+            y: 1.0,
+            ..Default::default()
+        });
+        let frame = FrameSnapshot::complete(&root, 1, None).unwrap();
+        let promoted = [PromotedSubtree {
+            root: &root.children[0].children[1],
+            offset: (100.0, 20.0),
+        }];
+        let update = AccessKitTreePublisher::new().full_update(&SemanticSource {
+            promoted: &promoted,
+            ..source(&frame)
+        });
+        let bounds = find(&update, 61).bounds().unwrap();
+        assert_eq!((bounds.x0, bounds.y0), (156.0, 21.0));
+        assert_eq!(find(&update, 60).bounds().unwrap().y0, 22.0);
+        Consumer::new(update);
     }
 
     #[test]

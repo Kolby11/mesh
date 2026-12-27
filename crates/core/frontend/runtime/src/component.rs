@@ -990,6 +990,7 @@ pub struct FrontendSurfaceComponent {
     /// surface's leading control is a stop of its own.
     unshown_auto_focus: Option<String>,
     deferred_script_focus: Option<DeferredScriptFocus>,
+    deferred_script_reveal: Option<Box<mesh_core_scripting::ElementAction>>,
     focus_reveal_after_frame: Option<FocusReveal>,
     /// Set while a key press is being dispatched, including the element
     /// actions its handlers queued.
@@ -1743,6 +1744,7 @@ impl FrontendSurfaceComponent {
                 && settings_state.layout.keyboard_mode != KeyboardMode::None,
             unshown_auto_focus: None,
             deferred_script_focus: None,
+            deferred_script_reveal: None,
             focus_reveal_after_frame: None,
             dispatching_key_press: false,
             pending_embedded_popover_focus: None,

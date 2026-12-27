@@ -93,6 +93,10 @@ test("the clock opens a calendar that pages through months", function(h)
     local ui = h.mount({ services = services() })
     h.expect(ui:query({ class = "month-text" })).missing()
     open_calendar(h, ui)
+    local shell = ui:find({ class = "shell" }).rect
+    local next_button = ui:find({ role = "button", name = "Next month" }).rect
+    h.expect(shell.width).above(next_button.x + next_button.width)
+    h.expect(ui:find({ class = "date" }).attrs["aria-label"]).contains(os.date("%B", h.now()))
     h.expect(ui:find({ class = "month-text" }).text).contains(os.date("%B", h.now()))
     h.expect(ui:text()).contains("21°C").contains("Mo")
     h.expect(ui:find({ class = "weather" }).attrs["aria-label"]).equals("21°C, Bratislava")
@@ -141,5 +145,18 @@ test("the bar reads in Slovak", function(h)
     h.expect(labels(ui, "status-glyph")).equals({ "Attic · 55 %", "Bluetooth zapnutý", "Batéria 64 %" })
     open_calendar(h, ui)
     h.expect(ui:text()).contains("Ut").contains("Otvoriť prehľad")
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("the calendar keeps its short labels in the selected weekday order", function(h)
+    local ui = h.mount({
+        services = services(),
+        settings = { shell = { i18n = { locale = "sk", first_day = "saturday" } } },
+    })
+    open_calendar(h, ui)
+    local names = ui:all({ class = "cell-head" })
+    h.expect(names[1].text).equals("So")
+    h.expect(names[2].text).equals("Ne")
+    h.expect(names[3].text).equals("Po")
     h.expect(ui:diagnostics()).count(0)
 end)

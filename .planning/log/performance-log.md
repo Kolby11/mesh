@@ -14810,3 +14810,15 @@ and 374×156 at 2× in all runs. The preferred-scale event caused one
 full redraw in each baseline trace and zero in each revised trace.
 Both sets of traces still had two samples. This measures the reason
 for redrawing and the initial resolution, not total work or frame time.
+
+## 2026-12-27 · Closed theme selector
+
+Debug revision 9 CLI with debug symbols and incremental compilation off.
+The `@mesh/theme-widget` component test mounted one Material trigger with
+the shipped catalog, kept the popover closed and advanced the harness
+400 ms. Three fresh processes per version recorded 36–36 `mesh.theme`
+detail calls before and 0–0 after deferring paged reads until open.
+Inline catalogs still work. The navigation bar had hit its 50 ms task
+budget in three of four debug checks. After the change all 15 navigation
+bar, selector and widget tests passed, including hover and keyboard open.
+The measurement covers requests, with no inference about startup time.

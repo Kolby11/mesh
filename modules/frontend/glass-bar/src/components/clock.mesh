@@ -15,12 +15,12 @@
             {:else}
                 <text>{compact_label}</text>
             {/if}
-            <DatePanel compact={true} />
+            <DatePanel compact={true} calendar_timestamp={today} />
         </button>
     {:else}
         <button class="clock-group" ref="glassCalendar" title={full_label} aria-label={full_label} aria-haspopup="true">
             <text class="clock-label" font-features="tnum">{bar_label}</text>
-            <DatePanel />
+            <DatePanel calendar_timestamp={today} />
         </button>
     {/if}
 </template>
@@ -28,6 +28,8 @@
 <script lang="luau">
 local DatePanel = require("./date-panel.mesh")
 local clock_model = require("@mesh/clock/model")
+local calendar = require("@mesh/clock/calendar")
+today = calendar.day(os.time())
 hours = "--"
 minutes = "--"
 bar_label = ""
@@ -36,6 +38,7 @@ compact_label = ""
 
 local function tick()
     local parts = clock_model.parts()
+    today = calendar.day(parts.now)
     hours = parts.hh
     minutes = parts.mm
     bar_label = parts.time .. "  " .. parts.weekday_short .. ", " .. parts.month_short .. " " .. tostring(parts.day)

@@ -827,7 +827,10 @@ PAGES.language = {
             get = function() return mesh.locale.hour_cycle() == "h23" end,
             set = function(value) return mesh.locale.set_hour_cycle(value and "h23" or "h12") end,
         }),
-        choice("first_day", { "monday", "sunday", "saturday" }),
+        choice("first_day", { "monday", "sunday", "saturday" }, mesh.locale.first_day and {
+            get = function() return mesh.locale.first_day() end,
+            set = function(day) return mesh.locale.set_first_day(day) end,
+        } or nil),
         choice("units", { "metric", "imperial" }, {
             get = function() return provider_setting("@mesh/open-meteo-weather", "unit", "C") == "F" and "imperial" or "metric" end,
             set = function(value) return write_provider_setting("@mesh/open-meteo-weather", "unit", value == "imperial" and "F" or "C") end,

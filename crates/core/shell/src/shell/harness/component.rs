@@ -775,14 +775,7 @@ impl ComponentHarness {
         let Some((tree, children)) = self.composed_tree() else {
             return Vec::new();
         };
-        let mut found = query::query_all(&tree, query);
-        for element in &mut found {
-            element.surface = children
-                .iter()
-                .find(|(_, key)| within_subtree(&element.key, key))
-                .map(|(surface, _)| surface.clone());
-        }
-        found
+        query::query_surfaces(&tree, query, &children)
     }
 
     /// Apply an element action (`click`, `focus`, `blur`, `set_value`,
@@ -1118,14 +1111,6 @@ impl ComponentHarness {
             .flat_map(|instance| instance.active_issues)
             .collect()
     }
-}
-
-/// `key` is `ancestor` or a descendant of it in the runtime key path.
-fn within_subtree(key: &str, ancestor: &str) -> bool {
-    key == ancestor
-        || key
-            .strip_prefix(ancestor)
-            .is_some_and(|rest| rest.starts_with('/'))
 }
 
 /// Put `replacement` where the node keyed `key` is in `tree`.

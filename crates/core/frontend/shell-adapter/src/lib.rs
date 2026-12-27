@@ -671,6 +671,9 @@ pub enum CoreRequest {
     SetHourCycle {
         hour_cycle: Option<String>,
     },
+    SetFirstDay {
+        first_day: Option<String>,
+    },
     SetIconTheme {
         theme_id: String,
     },
@@ -1455,6 +1458,7 @@ impl ShellEffectAdapter {
             },
             FrontendEffect::SetLocale { locale } => CoreRequest::SetLocale { locale },
             FrontendEffect::SetHourCycle { hour_cycle } => CoreRequest::SetHourCycle { hour_cycle },
+            FrontendEffect::SetFirstDay { first_day } => CoreRequest::SetFirstDay { first_day },
             FrontendEffect::WriteClipboard { text } => CoreRequest::WriteClipboard { text },
             FrontendEffect::Debug(effect) => match effect {
                 DebugEffect::ToggleOverlay => CoreRequest::ToggleDebugOverlay,

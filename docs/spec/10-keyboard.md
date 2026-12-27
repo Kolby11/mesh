@@ -410,7 +410,8 @@ it is. `none` surfaces never take it.
 compositor for focus, so a compositor keybind can reach `on_demand` chrome such
 as a bar or dock without a pointer press. Focus lands on the surface's focused
 element, else its first Tab stop, and shows a ring. Hidden and `none` surfaces
-are ignored.
+are ignored. Both `mesh-shell focus` and `mesh-shell surface focus` report
+an unknown surface or alias and exit unsuccessfully.
 
 ```
 # Hyprland

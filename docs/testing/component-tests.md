@@ -170,7 +170,8 @@ h.expect(ui:calls("mesh.media")[1].method).equals("next")
 ### Elements
 
 An element is a snapshot: `key`, `tag`, `role`, `name`, `text`, `classes`,
-`ref`, `rect` (`{ x, y, width, height }` in surface coordinates, logical pixels), `visible`,
+`ref`, `rect` (`{ x, y, width, height }` in logical surface coordinates after
+ancestor scrolling), `visible`,
 `focusable`, `focused`, `disabled`, `checked`, `expanded`, `selected`,
 `pressed`, `value` and `attrs`. Masked inputs omit `value`, `attrs.value` and
 the ARIA value attributes `aria-valuenow` and `aria-valuetext`. Find the element
@@ -179,6 +180,9 @@ mods?)` and `el:type(text)` (focus it, then as `ui:press`/`ui:type`), `el:set_va
 (like assigning `refs.x.value`, it fires no `oninput`), `el:scroll_to(top,
 left?)`, `el:scroll_into_view()`, and the pointer at the element's centre:
 `el:hover()`, `el:tap()`, `el:wheel(dy, dx?)`.
+These actions use the current location. After scrolling, find the element
+again to read its updated rectangle. Each child surface starts its own
+coordinate space, independent of scrolling above its trigger.
 
 ### Measuring the work an action causes
 

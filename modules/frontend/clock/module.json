@@ -1,7 +1,7 @@
 {
   "name": "@mesh/clock",
   "version": "0.1.0",
-  "description": "Clock presentation model: the digits, hour-cycle, date numbers and locale names of a timestamp, for any clock or date frontend.",
+  "description": "Local time, hour cycles, date labels and month grids with a configurable first weekday.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "library",

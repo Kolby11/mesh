@@ -71,3 +71,24 @@ test("every slab opens without diagnostics", function(h)
         h.expect(ui:diagnostics()).equals({})
     end
 end)
+
+test("the kiln calendar keeps the chosen weekday when stepping between months", function(h)
+    local ui = h.mount({
+        props = { view = "shelf" },
+        settings = { shell = { i18n = { locale = "sk", first_day = "sunday" } } },
+    })
+    h.advance(750)
+    ui:find({ ref = "kilnJar" }):tap()
+    h.advance(400)
+    h.expect(ui:all({ class = "kiln-week-name" })[1].text).equals("Ne")
+    local today = ui:find({ class = "kiln-day-today" }).rect
+    local name = ui:all({ class = "kiln-week-name" })[os.date("*t", h.now()).wday].rect
+    h.expect(math.abs(today.x + today.width / 2 - name.x - name.width / 2)).below(2)
+    ui:find({ role = "button", name = "Ďalší mesiac" }):click()
+    h.advance(250)
+    h.expect(ui:query({ class = "kiln-day-today" })).missing()
+    h.expect(ui:all({ class = "kiln-week-name" })[1].text).equals("Ne")
+    ui:find({ role = "button", name = "Predchádzajúci mesiac" }):click()
+    h.expect(ui:all({ class = "kiln-day-today" })).count(1)
+    h.expect(ui:diagnostics()).count(0)
+end)

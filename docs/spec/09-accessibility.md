@@ -101,6 +101,7 @@ a generic container, so decoration is not announced.
 | Case | Behavior |
 | ---- | -------- |
 | Promoted popover or window | Published inside its owner's window, under the node that holds it. Focus inside it is the owner's focus. Popover bounds follow the content position the compositor configures, including flips and slides, excluding the shadow reserve |
+| Scroll viewport | Content bounds include all ancestor scroll offsets on the same surface. Scrolling moves the content and leaves the viewport's own bounds in place. A promoted popup starts a new coordinate space. |
 | Tooltip | Not a node: its text is its trigger's description |
 | Hidden surface | Has no window; showing it publishes it again |
 | Several outputs | Each per-output instance of a root is its own window |
@@ -128,7 +129,7 @@ interface. A disabled control offers no action.
 | increment / decrement | One slider step |
 | set selection | Moves an input's caret and selects from the anchor to it |
 | replace selection | Types the text over an editable input's selection, or at its caret, and runs `oninput` then `onchange` |
-| scroll into view | As `refs.<name>:scroll_into_view()` |
+| scroll into view | As `refs.<name>:scroll_into_view()`, including targets in an open popup's own scroll containers |
 
 AT-SPI itself offers a screen reader press, focus, scroll into view, caret and
 selection placement, and a numeric set value; the others are reachable through AccessKit only.
@@ -137,8 +138,8 @@ selection placement, and a numeric set value; the others are reachable through A
 (`org.a11y.Status.IsEnabled`, which a starting screen reader sets) turns on.
 Before that the shell holds one idle thread watching that switch, opens no
 window and converts no tree, and it drops every window when the switch turns
-off. While it is on, a frame whose semantic diff holds only in-place changes
-converts those nodes alone; a structural frame converts the surface's tree and
+off. While it is on, an in-place update converts changed nodes and the
+descendants of any viewport whose scroll offset changed. A structural frame converts the surface's tree and
 still sends only the nodes that differ. A promoted popover has no dirty record
 of its own, so its subtree is converted on every frame of its owner while it
 is open. All D-Bus work happens on the adapter's thread. A missing session

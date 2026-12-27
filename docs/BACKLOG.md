@@ -20,14 +20,7 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 ---
 
 - [ ] Prevent the clock and timer from overlapping on narrow Glass bars using the `islands` layout. Make the calendar reachable at 380 px.
-- [ ] Resolve a script reveal for a newly inserted or unhidden row once its first layout is known. A same-handler scroll request is lost against the old tree.
-- [ ] Keep mixer output choices visible when the last application is at the bottom of Sound. Opening the row currently expands below the viewport.
-- [ ] Keep a clipped fit-width host measurable while its child enters with a horizontal transform. Zenith can collapse to one pixel.
-- [ ] Make ScrollTo reveal accessible nodes inside open promoted popups. Following the hidden parent wrapper currently discards the request.
-- [ ] Correct scrolled harness coordinates, AT-SPI bounds and pointer helpers. Settings Reset appears in the viewport but element bounds and taps still use content coordinates.
-- [ ] Keep pending language, clock and first-day changes independent when preference requests share a refresh.
-- [ ] Apply the chosen start of week consistently across calendars and use correct local dates across UTC offsets and daylight-saving transitions.
-- [ ] Give the Desk clock a keyboard-accessible calendar with shared month calculations and no event permission.
+- [ ] Check whether a clipped fit-width host can shrink to one pixel while its child enters with a horizontal transform. Zenith now protects its own host from flex shrink.
 - [ ] Check the desktop controls across profiles for consistent focus, placement, legibility, empty states and feedback. Cover the missing interaction cases with component tests.
 
 - [ ] Continue manual review outside the source sample in the [16-section audit](../.planning/codebase/audits/2026-12-26-whole-codebase/FINAL.md). Automated coverage alone cannot establish correctness.
@@ -61,7 +54,6 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] Continue extending the theme and component collection and improving shell interactions after the first ten themes and fifty components.
 - [ ] Verify the core-held password input with the owner on a physical multi-output session. A `transform` on the lock screen's wallpaper `<image>` paints the missing-image marker instead of the image, so its edges stay blur-faded (no oversize/scale workaround works; `calc()` widths paint nothing).
 - [ ] Measure per-target resource-tracking overhead on unchanged, idle frames. The dock profile covers hover during Settings preview loading.
-- [ ] Validate independent text size and shell scale in a running shell, including controls, profile switching, popup geometry and accessibility. [Design](../.planning/todos/pending/2026-11-06-shell-scaling.md).
 - [ ] Measure end-to-end theme, font-family and size changes across visible surfaces and resource readiness, including compositor presentation feedback; preserve valid retained work and final-value correctness.
 - [ ] Isolate hyprglass/compositor GPU cost during widget resize; native-namespace replay confirms plugin draws and removes parent rebuilds, but plugin stage timers remain disabled and display latency is unmeasured.
 - [ ] **Component test harness, remaining:** a width for a fit-content widget (`width` only affects surfaces that span; a bar mounts correctly); a screenshot that composes popups onto the parent. Later mounts still spend ~200 ms (debug) on resource and theme preparation a run could share. [Design](../.planning/todos/pending/2026-12-17-component-test-harness.md).
@@ -519,7 +511,6 @@ of payoff.
 - [ ] The Material theme gives every `text` a fixed 22 px height and most themes extend it, so wrapping text is cut off unless its module sets `height: auto`. Change
       the theme default and re-check each shell's layout.
 - [ ] Cyanotype's drawing polls its size every 5 s because element metrics are not observed; make them, or the surface's logical size, reactive.
-- [ ] Observatory's lunar almanac keeps the date it was mounted with after midnight.
 - [ ] Type `mesh.insights` `usage` and `lyrics`; they are still JSON strings that `modern-bar`, Orbit's activity card and the lock screen decode themselves.
 - [ ] Owner decision: `@mesh/coinbase-quotes` is off by default, as quotes were under `modern-insights`, so Orbit's market card says quotes are off until `enabled` is set; Dark Modern enables it. Decide whether Orbit should too.
 - [ ] `mesh.quotes` carries one instrument per provider setting and no display name unless the user sets one; add an instrument list and names if a card needs several.
@@ -527,7 +518,6 @@ of payoff.
 - [ ] Map `edit-redo` in `@mesh/icons-material-symbols` for the Material toolbar.
 - [ ] Material widget grid toward the 08 artboard: drag a widget back to the picker to remove it; device and photo widgets; a session widget needs new grants. On-grid buttons shrink to about 23 px next to the open picker at 1366 px. [Design](../.planning/todos/pending/2026-10-27-reference-shells.md).
 - [ ] `ics-calendar` publishes nothing when its files exceed 64 KB together; reading them in pieces needs a changed exact `sh` grant (owner decision).
-- [ ] Paper's agenda clips the time after some dates ("Sun Dec 27,") and says "Nothing in the calendar" when the calendar cannot be read.
 - [ ] Frontend `self.storage` flushes only on unmount, so notes written since then are lost if the shell is killed; flush dirty storage on an idle turn.
 - [ ] Backend host API has no scoped file write or directory listing; `xdg-autostart` writes through a fixed `sh` script.
 - [ ] Eleven profiles name wallpapers missing from `~/Pictures/Wallpapers/`; ship them or drop the paths. Profiles are owner state.
@@ -584,7 +574,6 @@ From source review only; nothing here was reproduced.
 - [ ] Give the consent and authentication prompts a presentation other surfaces cannot imitate.
 - [ ] The Settings privacy page can exceed the script time budget on first open in a loaded debug build; measure it in release.
 - [ ] `text_shadow_paints_alike_on_gpu_and_recorded_scenes` differs by up to three colour levels in 112 pixels; find out why.
-- [ ] `mesh-shell surface focus` says nothing for an unknown surface id.
 - [ ] `@mesh/debug-inspector` logged an `effect` handler failure in the `anserin` profile; reproduce it.
 - [ ] `mesh-shell doctor --accessibility` sees only the open Settings page; let it walk pages, as the module's tests do.
 - [ ] Try the shipped shells with a real screen reader, and walk the deeper popups of Forest, Minimal and Orbit by keyboard.

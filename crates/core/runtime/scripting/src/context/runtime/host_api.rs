@@ -305,6 +305,15 @@ impl ScriptContext {
                 )
                 .map_err(lua_err)?;
 
+            mesh_locale
+                .set(
+                    "first_day",
+                    self.lua()
+                        .create_function(|_lua, ()| Ok(mesh_core_locale::week_start().as_str()))
+                        .map_err(lua_err)?,
+                )
+                .map_err(lua_err)?;
+
             let locale_cell_for_cycle = Arc::clone(&self.locale_cell);
             mesh_locale
                 .set(
@@ -450,6 +459,26 @@ impl ScriptContext {
                                 ));
                             }
                             queue.push(mesh_core_frontend_abi::FrontendEffect::SetLocale { locale })
+                        })
+                        .map_err(lua_err)?,
+                )
+                .map_err(lua_err)?;
+            let queue = self.shell_effects.clone();
+            mesh_locale
+                .set(
+                    "set_first_day",
+                    self.lua()
+                        .create_function(move |_lua, first_day: Option<String>| {
+                            if let Some(value) = first_day.as_deref()
+                                && mesh_core_locale::WeekStart::parse(value).is_none()
+                            {
+                                return Err(LuaError::external(
+                                    "mesh.locale.set_first_day expects monday, sunday, saturday or nil",
+                                ));
+                            }
+                            queue.push(mesh_core_frontend_abi::FrontendEffect::SetFirstDay {
+                                first_day,
+                            })
                         })
                         .map_err(lua_err)?,
                 )
@@ -865,8 +894,8 @@ impl ScriptContext {
                         let allowed = match key_name.as_str() {
                             "current" | "is" | "format_number" | "format_date"
                             | "format_duration" => has_locale_read,
-                            "set" | "set_hour_cycle" => has_locale_write,
-                            "hour_cycle" => has_locale_read,
+                            "set" | "set_hour_cycle" | "set_first_day" => has_locale_write,
+                            "hour_cycle" | "first_day" => has_locale_read,
                             _ => true,
                         };
                         if !allowed {

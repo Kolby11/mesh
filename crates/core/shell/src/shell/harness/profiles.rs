@@ -74,7 +74,7 @@ pub fn check_profiles(graph_path: &Path) -> Result<ProfilesDoctorReport, Harness
         _dir,
     } = ProfileSandbox::prepare(graph_path)?;
 
-    let _hour_cycle_guard = HourCycleGuard::capture();
+    let _locale_preferences = LocalePreferencesGuard::capture();
     let mut results = Vec::with_capacity(profile_ids.len());
     let mut passed = 0usize;
     let mut failed = 0usize;
@@ -458,17 +458,24 @@ fn tree_has_error_placeholder(node: &mesh_core_elements::WidgetNode) -> bool {
     node.is_error_placeholder() || node.children.iter().any(tree_has_error_placeholder)
 }
 
-/// Restores the process-global hour-cycle override after checking profiles.
-pub(super) struct HourCycleGuard(Option<mesh_core_locale::HourCycle>);
+/// Restores the calling shell locale preferences after checking profiles.
+pub(super) struct LocalePreferencesGuard {
+    cycle: Option<mesh_core_locale::HourCycle>,
+    start: mesh_core_locale::WeekStart,
+}
 
-impl HourCycleGuard {
+impl LocalePreferencesGuard {
     pub(super) fn capture() -> Self {
-        Self(mesh_core_locale::hour_cycle_preference())
+        Self {
+            cycle: mesh_core_locale::hour_cycle_preference(),
+            start: mesh_core_locale::week_start(),
+        }
     }
 }
 
-impl Drop for HourCycleGuard {
+impl Drop for LocalePreferencesGuard {
     fn drop(&mut self) {
-        mesh_core_locale::set_hour_cycle(self.0);
+        mesh_core_locale::set_hour_cycle(self.cycle);
+        mesh_core_locale::set_week_start(self.start);
     }
 }

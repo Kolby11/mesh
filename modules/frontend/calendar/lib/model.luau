@@ -88,7 +88,9 @@ function model.busy_days()
             local parts = os.date("*t", start)
             for offset = 0, MAX_SPAN_DAYS do
                 local noon = os.time({ year = parts.year, month = parts.month, day = parts.day + offset, hour = 12 })
-                local key = day_key(os.date("*t", noon))
+                -- These are already local date fields. Normalize overflow
+                -- with the same UTC convention Luau uses for os.time(table).
+                local key = day_key(os.date("!*t", noon))
                 if offset > 0 and key > model.day_of(last) then break end
                 days[key] = true
             end

@@ -189,6 +189,8 @@ pub enum FrontendEffect {
     SetLocale { locale: String },
     /// `h12`, `h23`, or `None` for the locale's own convention.
     SetHourCycle { hour_cycle: Option<String> },
+    /// A calendar's leading weekday, or `None` to remove the override.
+    SetFirstDay { first_day: Option<String> },
     WriteClipboard { text: String },
     Debug(DebugEffect),
 }
@@ -200,6 +202,7 @@ impl FrontendEffect {
             Self::Service(effect) => effect.kind(),
             Self::SetLocale { .. } => "set-locale",
             Self::SetHourCycle { .. } => "set-hour-cycle",
+            Self::SetFirstDay { .. } => "set-first-day",
             Self::WriteClipboard { .. } => "write-clipboard",
             Self::Debug(effect) => effect.kind(),
         }
@@ -209,7 +212,7 @@ impl FrontendEffect {
         match self {
             Self::Surface(_) => vec![Capability::new("shell.surface")],
             Self::Service(_) => Vec::new(),
-            Self::SetLocale { .. } | Self::SetHourCycle { .. } => {
+            Self::SetLocale { .. } | Self::SetHourCycle { .. } | Self::SetFirstDay { .. } => {
                 vec![Capability::new("locale.write")]
             }
             Self::WriteClipboard { .. } => vec![Capability::new("shell.clipboard.write")],
@@ -388,6 +391,30 @@ mod tests {
         );
 
         assert_eq!(effect.authorize(), Ok(()));
+    }
+
+    #[test]
+    fn first_day_writes_require_locale_write_at_dispatch() {
+        let effect = |grant| {
+            ScopedFrontendEffect::new(
+                EffectScope::new(
+                    EffectSource::new("@mesh/clock", None),
+                    CapabilitySet::from_ids([grant]),
+                ),
+                FrontendEffect::SetFirstDay {
+                    first_day: Some("saturday".into()),
+                },
+            )
+        };
+        assert_eq!(
+            effect("locale.read").authorize(),
+            Err(EffectRejection::MissingCapability {
+                module_id: "@mesh/clock".into(),
+                effect: "set-first-day".into(),
+                required: vec!["locale.write".into()],
+            })
+        );
+        assert!(effect("locale.write").authorize().is_ok());
     }
 
     #[test]

@@ -33,7 +33,7 @@ end
 function model.date_after(now, days)
     local today = os.date("*t", now)
     local stamp = os.time({ year = today.year, month = today.month, day = today.day + days, hour = 12 })
-    return os.date("%Y-%m-%d", stamp)
+    return os.date("!%Y-%m-%d", stamp)
 end
 
 -- Tasks in the order they were added, each with `overdue` relative to the

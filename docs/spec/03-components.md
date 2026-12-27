@@ -75,6 +75,12 @@ Component rules (shipped):
   and actions alike. The surface's module sees an imported module's nodes, but
   not the text of its masked inputs. Geometry reads are published to the root
   and to every child instance whose own script or template reads `refs`.
+  `scroll_into_view` reveals the target inside its own surface. In an open
+  child popup this moves the popup's scroll containers and leaves the parent
+  scroll position alone. Closed popups and hidden, disabled or inert owners
+  cannot be used to reveal descendants. When a handler inserts or unhides
+  its target, the last pending reveal resolves once after the next layout.
+  It expires if the target is still missing or cannot receive the action.
 - Service data comes from interface proxies (`require("mesh.audio@>=1.0")`);
   display state (icon names, labels) is computed in the component's own
   script — never injected by the core.

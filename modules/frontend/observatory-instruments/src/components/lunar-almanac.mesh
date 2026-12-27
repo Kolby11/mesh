@@ -16,12 +16,16 @@ const cycleDays = 29.530588853;
 const referenceNewMoon = Date.UTC(2000, 0, 6, 18, 14);
 const phases = ["newMoon", "waxingCrescent", "firstQuarter", "waxingGibbous",
                 "fullMoon", "waningGibbous", "lastQuarter", "waningCrescent"];
-let offset = 0;
-function sample(dayOffset: number) {
-    const date = new Date();
-    date.setUTCHours(12, 0, 0, 0);
-    date.setUTCDate(date.getUTCDate() + dayOffset);
-    const cycles = (date.getTime() - referenceNewMoon) / 86400000 / cycleDays;
+const dayMs = 86400000;
+// Choose the local calendar day, then sample it at a fixed UTC hour so
+// crossing a daylight-saving boundary never skips or repeats a date.
+function today(): number {
+    const now = new Date();
+    return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate(), 12);
+}
+function sample(instant: number) {
+    const date = new Date(instant);
+    const cycles = (instant - referenceNewMoon) / dayMs / cycleDays;
     const age = cycles - Math.floor(cycles);
     return {
         date: date.toISOString().slice(0, 10),
@@ -29,11 +33,23 @@ function sample(dayOffset: number) {
         light: Math.round(50 * (1 - Math.cos(2 * Math.PI * age))),
     };
 }
-let model = sample(offset);
+let selected: number | null = null;
+let model = sample(today());
 function dispatch(step: number) {
-    offset = step === 0 ? 0 : offset + Math.sign(step);
-    model = sample(offset);
+    const now = today();
+    const day = (selected ?? now) + Math.sign(step) * dayMs;
+    selected = step === 0 || day === now ? null : day;
+    model = sample(selected ?? now);
 }
+function followMidnight(): void {
+    const now = new Date();
+    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    mesh.after(Math.max(1, tomorrow.getTime() - now.getTime()), () => {
+        if (selected === null) model = sample(today());
+        followMidnight();
+    });
+}
+followMidnight();
 </script>
 
 <style>

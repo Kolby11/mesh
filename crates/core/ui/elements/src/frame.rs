@@ -21,7 +21,7 @@ use crate::tree::{
     NodeId, NodeState, WidgetNode, WidgetTreeValidationError, popover_open,
     popover_toggles_from_trigger, validate_widget_tree,
 };
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::sync::{Arc, LazyLock};
 
@@ -601,6 +601,7 @@ struct FrameSnapshotData {
     index: Arc<HashMap<StableNodeIdentity, usize>>,
     id_index: Arc<HashMap<NodeId, usize>>,
     paths: Arc<Vec<Box<[usize]>>>,
+    scroll_offsets: BTreeMap<NodeId, (f32, f32)>,
     dependents: Arc<HashMap<usize, Vec<usize>>>,
     /// Trigger index to the popovers anchored to it; see
     /// `apply_frame_popover_expansion`.
@@ -658,9 +659,16 @@ impl FrameSnapshot {
             index: HashMap::with_capacity(count),
             node_index: HashMap::with_capacity(count),
             paths: Vec::with_capacity(count),
+            scroll_offsets: BTreeMap::new(),
         };
         capture.append(root, None, NodeEligibility::ROOT, &mut Vec::new())?;
-        let FrameCapture { mut nodes, index, node_index, paths } = capture;
+        let FrameCapture {
+            mut nodes,
+            index,
+            node_index,
+            paths,
+            scroll_offsets,
+        } = capture;
         let (accessibility, popover_anchors) = AccessibilityTree::from_validated_widget_tree(root);
 
         for semantic in &accessibility.nodes {
@@ -720,6 +728,7 @@ impl FrameSnapshot {
             index: Arc::new(index),
             id_index: Arc::new(node_index),
             paths: Arc::new(paths),
+            scroll_offsets,
             dependents: Arc::new(dependents),
             popover_triggers: Arc::new(popover_triggers),
             comboboxes: Arc::new(comboboxes),
@@ -801,10 +810,12 @@ impl FrameSnapshot {
         if !previous.live_policies(root, &resolved, &mut policies) {
             return fallback();
         }
+        let mut scroll_offsets = previous.0.scroll_offsets.clone();
         for (id, index) in dirty_indices {
             let live = previous
                 .live_node_at(root, index)
                 .expect("resolved with its policy");
+            record_scroll_offset(live, &mut scroll_offsets);
             let policy = policies[&index];
             let old = previous.0.nodes.get(index);
             if !same_structure_and_references(live, old)
@@ -959,6 +970,7 @@ impl FrameSnapshot {
             index: previous.0.index.clone(),
             id_index: previous.0.id_index.clone(),
             paths: previous.0.paths.clone(),
+            scroll_offsets,
             dependents: previous.0.dependents.clone(),
             popover_triggers: previous.0.popover_triggers.clone(),
             comboboxes: previous.0.comboboxes.clone(),
@@ -1176,6 +1188,12 @@ impl FrameSnapshot {
             .map(|index| self.0.nodes.get(*index))
     }
 
+    /// Nonzero content offsets in this finalized frame, in logical pixels
+    /// keyed by the node whose descendants move.
+    pub fn scroll_offsets(&self) -> &BTreeMap<NodeId, (f32, f32)> {
+        &self.0.scroll_offsets
+    }
+
     pub fn node_by_id(&self, id: NodeId) -> Option<&FrameNode> {
         self.0
             .id_index
@@ -1368,6 +1386,20 @@ struct FrameCapture {
     index: HashMap<StableNodeIdentity, usize>,
     node_index: HashMap<NodeId, usize>,
     paths: Vec<Box<[usize]>>,
+    scroll_offsets: BTreeMap<NodeId, (f32, f32)>,
+}
+
+// Scrolling changes descendants' surface coordinates, not their layout or
+// semantics. Keep the sparse offsets with the frame so only readers that
+// need screen coordinates have to visit the affected descendants.
+fn record_scroll_offset(node: &WidgetNode, offsets: &mut BTreeMap<NodeId, (f32, f32)>) {
+    if let Some(scroll) = node.scroll_metrics
+        && (scroll.x != 0.0 || scroll.y != 0.0)
+    {
+        offsets.insert(node.id, (scroll.x, scroll.y));
+    } else if !offsets.is_empty() {
+        offsets.remove(&node.id);
+    }
 }
 
 impl FrameCapture {
@@ -1388,6 +1420,9 @@ impl FrameCapture {
         }
         validate_layout(node)?;
         self.paths.push(path.as_slice().into());
+        if node.scroll_metrics.is_some() {
+            record_scroll_offset(node, &mut self.scroll_offsets);
+        }
         let policy = parent_policy.child(node);
 
         // Reserve preorder positions before descending. Accessibility labels

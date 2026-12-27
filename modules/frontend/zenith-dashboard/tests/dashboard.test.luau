@@ -102,3 +102,15 @@ test("the dashboard reads in Slovak", function(h)
     h.expect(ui:text()).contains("Ut").lacks("Dashboard").lacks("Good ")
     h.expect(ui:diagnostics()).count(0)
 end)
+
+test("the calendar keeps its short labels in the selected weekday order", function(h)
+    local ui = h.mount({
+        services = services(),
+        settings = { shell = { i18n = { locale = "sk", first_day = "saturday" } } },
+    })
+    local names = ui:all({ class = "calendar-head" })
+    h.expect(names[1].text).equals("So")
+    h.expect(names[2].text).equals("Ne")
+    h.expect(names[3].text).equals("Po")
+    h.expect(ui:diagnostics()).count(0)
+end)

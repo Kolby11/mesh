@@ -51,7 +51,7 @@
                             {#if cell.today}
                                 <box class="gk-anchor"><Sketch shape_kind={"loop"} span_x={40} span_y={34} seed_value={5} bleed={6} /></box>
                             {/if}
-                            <text class="gk-cal-day" class:gk-cal-faint={not cell.current} class:gk-cal-strong={cell.today}>{cell.label}</text>
+                            <text class="gk-cal-day" class:gk-cal-faint={not cell.inside} class:gk-cal-strong={cell.today} aria-label={cell.label}>{cell.text}</text>
                         </box>
                     {/for}
                 </row>
@@ -145,6 +145,7 @@
 local Sketch = require("./components/sketch.mesh")
 local MarginColumn = require("./components/margin.mesh")
 local clock_model = require("@mesh/clock/model")
+local dates = require("@mesh/clock/calendar")
 local media = require("@mesh/media/model")
 local notifications = require("@mesh/notifications/model")
 
@@ -252,39 +253,16 @@ end)
 
 weekdays = computed(function()
     local names = {}
-    for i = 1, 7 do
-        names[i] = { id = i, label = t("weekday." .. i) }
+    for index, day in dates.weekdays() do
+        names[index] = { id = index, label = t("weekday." .. day.weekday) }
     end
     return names
 end)
 
--- Weeks from Monday, padded with the neighbouring months' days.
+local today = computed(function() return dates.day(now) end)
 calendar = computed(function()
-    local first = os.time({ year = time.year, month = time.month, day = 1, hour = 12 })
-    local lead = (os.date("*t", first).wday + 5) % 7
-    local next_month = os.time({ year = time.year + (time.month == 12 and 1 or 0), month = time.month % 12 + 1, day = 1, hour = 12 })
-    local days_in_month = math.floor((next_month - first) / 86400 + 0.5)
-    local previous_days = os.date("*t", first - 86400).day
-    local weeks = {}
-    local cursor = 1 - lead
-    for week = 1, 6 do
-        local days = {}
-        for column = 1, 7 do
-            local label, current
-            if cursor < 1 then
-                label, current = previous_days + cursor, false
-            elseif cursor > days_in_month then
-                label, current = cursor - days_in_month, false
-            else
-                label, current = cursor, true
-            end
-            days[column] = { id = week * 10 + column, label = tostring(label), current = current, today = current and cursor == time.day }
-            cursor += 1
-        end
-        weeks[week] = { id = week, days = days }
-        if cursor > days_in_month and week >= 5 then break end
-    end
-    return weeks
+    local day = today()
+    return dates.weeks(day, dates.first(day, 0), nil, true)
 end)
 
 playing = computed(function()

@@ -128,3 +128,69 @@ test("the agenda is translated to Slovak", function(h)
     h.expect(ui:text()).contains("ÚLOHY")
     h.expect(ui:find({ role = "button", name = "Premenovať Kúpiť atrament" })).exists()
 end)
+
+test("the calendar distinguishes an unavailable source from an empty one", function(h)
+    local ui = h.mount({ output = OUTPUT })
+    h.expect(ui:text()).contains("Calendar unavailable.").lacks("Nothing in the calendar.")
+    h.service("mesh.calendar", { available = true, upcoming = {} })
+    h.expect(ui:text()).contains("Nothing in the calendar.").lacks("Calendar unavailable.")
+    h.service("mesh.calendar", { upcoming = { event(h, "a", "Workshop", 1) } })
+    h.expect(ui:text()).contains("Workshop").lacks("Calendar unavailable.")
+    h.service("mesh.calendar", { available = false })
+    h.expect(ui:text()).contains("Calendar unavailable.").lacks("Workshop")
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+for _, locale in { "en", "sk" } do
+    test("distant event dates and times stay legible in " .. locale, function(h)
+        local ui = h.mount({
+            output = { width = 1366, height = 768 },
+            settings = { shell = { i18n = { locale = locale } } },
+            services = { ["mesh.calendar"] = { upcoming = {
+                event(h, "a", "Workshop", 118, { location = "Studio" }),
+                event(h, "b", "Conference", 160, { all_day = true }),
+            } } },
+        })
+        local days = ui:all({ class = "pp-event-day" })
+        local times = ui:all({ class = "pp-event-time" })
+        h.expect(days).count(2)
+        h.expect(times).count(2)
+        h.expect(times[1].attrs.content).contains(":")
+        h.expect(times[2].attrs.content).equals(locale == "sk" and "celý deň" or "all day")
+        for index, row in ui:all({ class = "pp-event" }) do
+            local day, time = days[index].rect, times[index].rect
+            h.expect(day.y + day.height <= time.y).truthy()
+            h.expect(time.y + time.height <= row.rect.y + row.rect.height).truthy()
+            h.expect(time.height).above(12)
+            h.expect(row.name).contains(times[index].attrs.content)
+        end
+        h.expect(ui:diagnostics()).count(0)
+    end)
+end
+
+test("a full day leaves the task input reachable on a short display", function(h)
+    local events, tasks = {}, {}
+    for i = 1, 5 do events[i] = event(h, "e" .. i, "Meeting " .. i, 50 + i, { location = "Studio" }) end
+    for i = 1, 12 do tasks[i] = task("t" .. i, "Follow up " .. i) end
+    local ui = h.mount({
+        output = { width = 1366, height = 768 },
+        services = {
+            ["mesh.calendar"] = { upcoming = events },
+            ["mesh.tasks"] = { tasks = tasks },
+        },
+    })
+    local agenda = ui:find({ class = "pp-agenda" })
+    local input = ui:find({ ref = "agendaInput" }).rect
+    local last = ui:find({ class = "pp-listening" }).rect
+    local bottom = agenda.rect.y + agenda.rect.height
+    h.expect(input.y).above(bottom)
+    local distance = input.y + input.height - bottom + 42
+    h.expect(last.y - input.y).above(input.height + 42)
+    agenda:scroll_to(distance)
+    h.advance(500)
+    local revealed = ui:find({ ref = "agendaInput" })
+    h.expect(revealed.rect.y + revealed.rect.height).below(bottom)
+    revealed:tap()
+    h.expect(ui:find({ ref = "agendaInput" }).focused).truthy()
+    h.expect(ui:diagnostics()).count(0)
+end)

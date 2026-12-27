@@ -300,6 +300,18 @@ pub static MESH_API_ENTRIES: &[MeshApiEntry] = &[
         backend_only: false,
     },
     MeshApiEntry {
+        path: "locale.first_day",
+        signature: "mesh.locale.first_day() -> \"monday\"|\"sunday\"|\"saturday\"",
+        description: "The active first weekday in calendars, defaulting to Monday (requires locale.read).",
+        backend_only: false,
+    },
+    MeshApiEntry {
+        path: "locale.set_first_day",
+        signature: "mesh.locale.set_first_day(day: \"monday\"|\"sunday\"|\"saturday\"|nil)",
+        description: "Set the first calendar weekday or clear this preference to inherit it (requires locale.write).",
+        backend_only: false,
+    },
+    MeshApiEntry {
         path: "locale.hour_cycle",
         signature: "mesh.locale.hour_cycle() -> \"h12\"|\"h23\"",
         description: "The effective hour cycle: the user's `shell.i18n.hour_cycle`, or the active locale's convention (requires the locale.read capability).",

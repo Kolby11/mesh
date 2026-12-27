@@ -75,15 +75,20 @@ pub fn scroll_limits(node: &WidgetNode) -> (f32, f32) {
 
 /// Root-to-target node chain, inclusive of both ends, or `None` if the key is
 /// absent. `[..len-1]` are the target's ancestors, outer to inner.
-fn node_path_by_key<'a>(node: &'a WidgetNode, target_key: &str) -> Option<Vec<&'a WidgetNode>> {
-    if !node_admits(node, InteractionTarget::Scroll) {
+fn node_path_by_key<'a>(
+    node: &'a WidgetNode,
+    target_key: &str,
+    parent: NodeEligibility,
+) -> Option<Vec<&'a WidgetNode>> {
+    let policy = parent.target_child(node);
+    if !policy.is_visible() || policy.is_disabled() || policy.is_inert() {
         return None;
     }
-    if node.mesh_key().is_some_and(|value| value == target_key) {
-        return node_allows(node, InteractionTarget::Scroll).then(|| vec![node]);
+    if node.mesh_key() == Some(target_key) {
+        return policy.allows(InteractionTarget::Scroll).then(|| vec![node]);
     }
     for child in &node.children {
-        if let Some(mut path) = node_path_by_key(child, target_key) {
+        if let Some(mut path) = node_path_by_key(child, target_key, policy) {
             path.insert(0, node);
             return Some(path);
         }
@@ -110,7 +115,7 @@ fn path_screen_transforms(
 }
 
 /// Minimal scroll adjustments bringing `target_key` into view within each
-/// scrollable ancestor, as changed `(container_key, new_offset)` pairs.
+/// scrollable ancestor on its own surface, as changed `(container_key, new_offset)` pairs.
 ///
 /// The math mirrors the wheel handler so results compose with manual scrolling.
 /// Containers settle deepest-first: adjusting an inner region moves the target,
@@ -122,9 +127,19 @@ pub fn scroll_into_view_offsets(
     target_key: &str,
     current_offsets: &HashMap<NodeId, ScrollOffsetState>,
 ) -> Vec<(NodeId, ScrollOffsetState)> {
-    let Some(path) = node_path_by_key(root, target_key) else {
+    let Some(path) = node_path_by_key(root, target_key, NodeEligibility::ROOT) else {
         return Vec::new();
     };
+    // The trigger's scroll position does not move content in the child surface.
+    let boundary = path
+        .iter()
+        .rposition(|node| {
+            node.is_promoted_popover()
+                || node.is_promoted_window()
+                || (node.is_popover() && node.is_popover_open())
+        })
+        .unwrap_or(0);
+    let path = &path[boundary..];
     let target_idx = path.len() - 1;
     if target_idx == 0 {
         return Vec::new();
@@ -146,7 +161,7 @@ pub fn scroll_into_view_offsets(
         let container = path[i];
         let node_id = container.id;
 
-        let screens = path_screen_transforms(&path, &offsets);
+        let screens = path_screen_transforms(path, &offsets);
         let Some(to_container) = screens[i].inverse() else {
             continue;
         };
@@ -741,6 +756,54 @@ mod scroll_into_view_tests {
                 expected[0].1
             );
         }
+    }
+
+    #[test]
+    fn reveal_in_promoted_popover_only_scrolls_its_own_surface() {
+        use mesh_core_elements::{Prop, style::Overflow};
+
+        let mut popup = list_tree();
+        let viewport = popup.children[0].id;
+        popup
+            .attributes
+            .insert(Prop::DataMeshElement, "popover".into());
+        popup.attributes.insert(Prop::Open, "true".into());
+        let mut wrapper = node("wrapper", "box", 0.0, 0.0, 0.0, 0.0);
+        wrapper.mark_promoted_popover();
+        wrapper.attributes.insert(Prop::Hidden, "true".into());
+        wrapper.children.push(popup);
+        let mut owner = scrollable(node("owner", "column", 0.0, 0.0, 100.0, 50.0), 0.0, 400.0);
+        owner.children.push(wrapper);
+        let reveal =
+            |tree: &WidgetNode| scroll_into_view_offsets(tree, "root/0/0", &HashMap::new());
+        let check_reveal = |owner: &WidgetNode| {
+            let updates = reveal(owner);
+            assert_eq!(updates.len(), 1);
+            assert_eq!(updates[0].0, viewport);
+            assert!((updates[0].1.y - 250.0).abs() < 0.01);
+        };
+        check_reveal(&owner);
+
+        owner.layout.height = 0.0;
+        owner.computed_style.overflow_y = Overflow::Hidden;
+        check_reveal(&owner);
+        for attr in [Prop::Hidden, Prop::Disabled, Prop::Inert] {
+            owner.attributes.insert(attr, "true".into());
+            assert!(reveal(&owner).is_empty(), "{attr:?}");
+            owner.attributes.remove(attr);
+        }
+        owner.children[0].children[0]
+            .attributes
+            .insert(Prop::Open, "false".into());
+        assert!(reveal(&owner).is_empty());
+    }
+
+    #[test]
+    fn reveal_stays_blocked_inside_a_clipped_ordinary_owner() {
+        let mut owner = list_tree();
+        owner.layout.height = 0.0;
+        owner.computed_style.overflow_y = mesh_core_elements::style::Overflow::Hidden;
+        assert!(scroll_into_view_offsets(&owner, "root/0/0", &HashMap::new()).is_empty());
     }
 
     #[test]

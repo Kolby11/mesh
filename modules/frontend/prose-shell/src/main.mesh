@@ -79,6 +79,7 @@
 
 <script lang="luau">
 local clock_model = require("@mesh/clock/model")
+local dates = require("@mesh/clock/calendar")
 local Line = require("./components/line.mesh")
 local Note = require("./components/note.mesh")
 local HoverNote = require("./components/hover-note.mesh")
@@ -821,25 +822,20 @@ local function iso_week(parts)
     return week
 end
 
+local calendar_day = computed(function() return dates.day(clock) end)
 local calendar = computed(function()
-    local now = clock
+    local now = calendar_day()
     local parts = os.date("*t", now)
     local cells = {}
-    for index = 1, 7 do
-        cells[#cells + 1] = { id = "wd" .. index, text = t("cal.wd." .. index), head = true, weekend = index >= 6, today = false }
+    for index, day in dates.weekdays() do
+        cells[index] = { id = "wd" .. index, text = t("cal.wd." .. day.weekday), head = true, weekend = day.weekend, today = false }
     end
-    local first = os.date("*t", os.time({ year = parts.year, month = parts.month, day = 1, hour = 12 }))
-    local lead = (first.wday + 5) % 7
-    for index = 1, lead do
-        cells[#cells + 1] = { id = "pad" .. index, text = "", head = false, weekend = false, today = false }
-    end
-    local day = 1
-    while day <= 31 do
-        local probe = os.date("*t", os.time({ year = parts.year, month = parts.month, day = day, hour = 12 }))
-        if probe.month ~= parts.month then break end
-        local column = (lead + day - 1) % 7
-        cells[#cells + 1] = { id = "d" .. day, text = tostring(day), head = false, weekend = column >= 5, today = day == parts.day }
-        day += 1
+    for index, day in dates.cells(now, dates.first(now, 0)) do
+        if not day.inside and index >= 7 then break end
+        cells[#cells + 1] = {
+            id = "d" .. index, text = day.inside and day.text or "", head = false,
+            weekend = day.weekend, today = day.today,
+        }
     end
     return {
         title = mesh.locale.format_date(now, "long"),

@@ -869,3 +869,62 @@ end
         "refs.field.value should read back the live input string"
     );
 }
+
+#[test]
+fn refs_scroll_into_view_waits_one_layout_for_a_newly_inserted_row() {
+    let mut component = test_frontend_component(
+        r#"
+<style>
+scroll { width: 160px; height: 60px; overflow-y: auto; }
+.content { height: 240px; flex-shrink: 0; }
+.spacer { height: 200px; }
+.target { height: 40px; }
+</style>
+<template>
+    <scroll>
+        <column class="content">
+            <box class="spacer" />
+            {#if expanded}<box ref="newRow" class="target" />{/if}
+        </column>
+    </scroll>
+</template>
+<script lang="luau">
+expanded = false
+function reveal()
+    expanded = true
+    refs.newRow:scroll_into_view({ smooth = false })
+end
+function lose_target()
+    expanded = false
+    refs.absent:scroll_into_view()
+end
+</script>
+"#,
+    );
+    let theme = default_theme();
+    let mut buffer = PixelBuffer::new(160, 120);
+    let extent = SurfaceExtent::unpadded(160, 120).bound_by_compositor(true);
+    component
+        .paint_raster(&theme, extent, &mut buffer, 1.0)
+        .unwrap();
+    component.call_namespaced_handler("reveal", &[]).unwrap();
+    assert!(component.deferred_script_reveal.is_some());
+    component
+        .paint_raster(&theme, extent, &mut buffer, 1.0)
+        .unwrap();
+    assert!(component.deferred_script_reveal.is_none());
+    assert!(
+        component
+            .scroll_offsets
+            .values()
+            .any(|offset| offset.y > 170.0)
+    );
+    assert!(component.scroll_animations.is_empty());
+    component
+        .call_namespaced_handler("lose_target", &[])
+        .unwrap();
+    component
+        .paint_raster(&theme, extent, &mut buffer, 1.0)
+        .unwrap();
+    assert!(component.deferred_script_reveal.is_none());
+}

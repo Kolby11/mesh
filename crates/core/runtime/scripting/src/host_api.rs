@@ -17,6 +17,8 @@
 /// mesh.locale.format_number(value) → string   (requires locale.read)
 /// mesh.locale.format_date(timestamp, style?)  (requires locale.read)
 /// mesh.locale.format_time(timestamp, style?)  (requires locale.read)
+/// mesh.locale.first_day()     → "monday" | "sunday" | "saturday" (requires locale.read)
+/// mesh.locale.set_first_day("monday" | "sunday" | "saturday" | nil) (requires locale.write)
 /// mesh.locale.hour_cycle()    → "h12" | "h23" (requires locale.read)
 /// mesh.locale.format_weekday(timestamp, style?) (requires locale.read)
 /// mesh.locale.format_month(timestamp, style?) (requires locale.read)

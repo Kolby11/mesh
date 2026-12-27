@@ -50,6 +50,7 @@
 local t = import("mesh.i18n","t")
 local weather = require("@mesh/weather/model")
 local clock = require("@mesh/clock/model")
+local dates = require("@mesh/clock/calendar")
 wx = {}
 condition = ""
 bounds = ""
@@ -71,32 +72,33 @@ effect(function()
     end
     hours = nextHours
 end)
-local function calendar()
-    local c = clock.parts()
+now = os.time()
+local today = computed(function() return dates.day(now) end)
+effect(function()
+    local c = clock.parts(now)
     stamp = c.hh .. ":" .. c.mm
     day = tostring(c.day)
     weekday = mesh.locale.upper(c.weekday_name)
     month = c.month_name .. " " .. tostring(c.year)
-    local first = (c.weekday-2-(c.day-1))%7
-    local last = os.date("*t",os.time({year=c.year,month=c.month+1,day=0,hour=12})).day
-    local result = {}
-    for row=0,math.ceil((first+last)/7) do
+end)
+effect(function()
+    local current = today()
+    local names = {}
+    for index, name in dates.weekdays() do
+        local initial = string.sub(name.text, 1, (utf8.offset(name.text, 2) or 2) - 1)
+        names[index] = { index = index, value = initial, today = false }
+    end
+    local result = { { id = 0, cells = names } }
+    for row, week in dates.weeks(current, dates.first(current, 0), nil, true) do
         local cells = {}
-        for col=1,7 do
-            local num = (row-1)*7+col-first
-            local text = ""
-            if row == 0 then
-                local label = mesh.locale.format_weekday(os.time({year=2024,month=1,day=col,hour=12}),"short")
-                text = label:sub(1,(utf8.offset(label,2) or 2)-1)
-            elseif num >= 1 and num <= last then text = tostring(num) end
-            cells[col] = {index=col,value=text,today=num==c.day}
+        for index, date in week.days do
+            cells[index] = { index = index, value = date.inside and date.text or "", today = date.today }
         end
-        table.insert(result,{id=row,cells=cells})
+        result[#result + 1] = { id = row, cells = cells }
     end
     weeks = result
-end
-calendar()
-task.every(60000,calendar,{align="minute"})
+end)
+task.every(60000, function() now = os.time() end, { align = "minute" })
 </script>
 <style>
     .canvas { width: 100%; padding: 20px; gap: 20px; exclusive-zone: none; color: #ffffff; }

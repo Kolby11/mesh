@@ -453,6 +453,79 @@ fn manual_locale_change_commits_the_active_profile_revision_before_broadcast() {
 }
 
 #[test]
+fn first_day_write_is_profile_scoped_and_unset_restores_the_shared_preference() {
+    let _env_lock = settings_env_lock();
+    let dir = tempfile::tempdir().unwrap();
+    let settings_path = dir.path().join("settings.json");
+    let graph_path = dir.path().join("module.json");
+    let profiles = dir.path().join("profiles");
+    fs::create_dir_all(&profiles).unwrap();
+    let shared = r#"{"shell":{"i18n":{"first_day":"saturday"}}}"#;
+    fs::write(&settings_path, shared).unwrap();
+    fs::write(&graph_path, "{}").unwrap();
+    fs::write(
+        profiles.join("default.json"),
+        r#"{"schemaVersion":3,"roots":{},"settings":{"shell":{"i18n":{"locale":"sk"}}}}"#,
+    )
+    .unwrap();
+    fs::write(dir.path().join("active-profile"), "default\n").unwrap();
+    let _settings_path = EnvGuard::set("MESH_SETTINGS_PATH", &settings_path);
+    let _graph_path = EnvGuard::set("MESH_MODULE_GRAPH_PATH", &graph_path);
+    let mut shell = Shell::new();
+    let paths = mesh_core_module::package::ProfilePaths::from_root_graph(&graph_path).unwrap();
+
+    shell.apply_set_first_day(Some("sunday")).unwrap();
+    let profile = paths.load("default").unwrap();
+    assert_eq!(profile.revision, 1);
+    assert_eq!(profile.settings["shell"]["i18n"]["first_day"], "sunday");
+    assert_eq!(profile.settings["shell"]["i18n"]["locale"], "sk");
+    assert_eq!(
+        shell.latest_service_state["mesh.locale"].state["first_day"],
+        "sunday"
+    );
+    shell.apply_set_first_day(Some("unknown")).unwrap();
+    assert_eq!(paths.load("default").unwrap().revision, 1);
+
+    shell.apply_set_first_day(None).unwrap();
+    let profile = paths.load("default").unwrap();
+    assert_eq!(profile.revision, 2);
+    assert!(profile.settings["shell"]["i18n"].get("first_day").is_none());
+    assert_eq!(shell.settings.i18n.first_day.as_str(), "saturday");
+    assert_eq!(
+        shell.latest_service_state["mesh.locale"].state["first_day"],
+        "saturday"
+    );
+    assert_eq!(fs::read_to_string(settings_path).unwrap(), shared);
+    mesh_core_locale::set_week_start(mesh_core_locale::WeekStart::default());
+}
+
+#[test]
+fn first_day_file_reload_publishes_the_new_state_without_a_language_change() {
+    let _env_lock = settings_env_lock();
+    let dir = tempfile::tempdir().unwrap();
+    let settings_path = dir.path().join("settings.json");
+    fs::write(&settings_path, "{}").unwrap();
+    let _settings_path = EnvGuard::set("MESH_SETTINGS_PATH", &settings_path);
+    let _graph_path = isolated_module_graph(dir.path());
+    let mut shell = Shell::new();
+    let language = shell.locale.current().to_string();
+    fs::write(
+        &settings_path,
+        r#"{"revision":1,"shell":{"i18n":{"first_day":"sunday","hour_cycle":"h23"}}}"#,
+    )
+    .unwrap();
+    shell.settings_watch.modified_at = None;
+    shell.next_shell_settings_reload_check = std::time::Instant::now();
+    shell.reload_locale_if_settings_changed().unwrap();
+    let state = &shell.latest_service_state["mesh.locale"].state;
+    assert_eq!(state["current"], language);
+    assert_eq!(state["first_day"], "sunday");
+    assert_eq!(state["hour_cycle"], "h23");
+    mesh_core_locale::set_week_start(mesh_core_locale::WeekStart::default());
+    mesh_core_locale::set_hour_cycle(None);
+}
+
+#[test]
 fn manual_locale_change_reuses_the_active_graph_catalog_snapshot() {
     let dir = tempfile::tempdir().unwrap();
     let _settings = isolated_settings_file(dir.path());

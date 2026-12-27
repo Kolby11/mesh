@@ -1129,7 +1129,8 @@ named channel.** There is no second messaging mechanism.
   `mesh.shell.show_surface`, `hide_surface`, `toggle_surface`, `hide_popover`,
   `activate_popover`, `set_surface_role`, `toggle_surface_role`,
   `promote_widget`, `demote_widget`, `set_widget_role` and
-  `position_surface`, plus `mesh.locale.set` and the `task` library. Each
+  `position_surface`, plus `mesh.locale.set`, `mesh.locale.set_hour_cycle`,
+  `mesh.locale.set_first_day` and the `task` library. Each
   validates its arguments and the `shell.surface` (or `locale.write`)
   capability at the call and raises a Luau error there; the request reaches
   the shell as a typed effect with no JSON payload. Publishing one of the
@@ -1780,10 +1781,10 @@ A module that needs a newer runtime appears as an issue with category
 and `error` when it is not loaded, and a `remedy` of `restart` or `update`;
 `remedy` is null on every other issue.
 
-Locale writes remain on the `mesh.locale.set` host API, which enforces
-`locale.write` before publishing the shell request. The `mesh.locale` service
-projection is read only and carries the committed locale, fallback chain,
-direction, selection revision, policy, and durable control-plane revision.
+The [locale setters](07-i18n.md) enforce `locale.write` before publishing
+the shell request. The read-only `mesh.locale` service carries the committed
+locale, fallback chain, direction, hour cycle, first weekday, selection
+revision, policy and durable control-plane revision.
 
 A command whose payload does not match the declared arguments is reported as
 unsupported and applied nowhere — core-provided methods never substitute a

@@ -5,7 +5,7 @@
 
 use super::component::{ComponentHarness, HarnessError};
 use super::profiles::{
-    BootFailure, BootedProfile, HourCycleGuard, ProfileSandbox, settle_shell, tick_shell,
+    BootFailure, BootedProfile, LocalePreferencesGuard, ProfileSandbox, settle_shell, tick_shell,
 };
 use crate::shell::{Shell, ShellRunError, SourcedRequest};
 use mesh_core_elements::{NodeState, WidgetNode, normalize_accessibility_with_validated_structure};
@@ -60,7 +60,7 @@ pub fn check_accessibility(
     {
         return Err(HarnessError::Setup(format!("no profile named {unknown}")));
     }
-    let _hour_cycle = HourCycleGuard::capture();
+    let _locale_preferences = LocalePreferencesGuard::capture();
     let mut report = AccessibilityReport::default();
     let mut issues: BTreeMap<(String, &'static str, String, String), AccessibilityIssue> =
         BTreeMap::new();

@@ -224,7 +224,9 @@
             <Inbox active={notices_open} surface="var(--frost-menu-pane)" ink="var(--frost-menu-pane-ink)" muted="var(--frost-menu-pane-muted)" outline="var(--frost-menu-pane-edge)" card="var(--frost-menu-rule)" accent="var(--frost-menu-select-ink)" radius="8px" card_radius="4px" />
         </popover>
         <popover class="fr-calendar-shell" open={calendar_open} anchor-ref="frClock" anchor={tray_placement.anchor} gravity={tray_placement.gravity} open-on="click" grab="click" onopenchange={onCalendarOpenChange} aria-label={t("calendar.title")}>
-            <Calendar now={now} />
+            {#if calendar_open}
+                <Calendar bind:this={calendar} now={now} />
+            {/if}
         </popover>
     </row>
 </template>
@@ -255,6 +257,7 @@ menu_open = false
 notices_open = false
 start_placement = computed(function() return placement.popup(surface.edge, 0, "start", "top") end)
 tray_placement = computed(function() return placement.popup(surface.edge, 0, "end", "top") end)
+calendar = nil
 calendar_open = false
 all_open = false
 power_open = false
@@ -483,6 +486,7 @@ clock_label = computed(function() return clock .. ", " .. date_label end)
 
 function onCalendarOpenChange(event)
     calendar_open = event ~= nil and event.open == true
+    if not calendar_open and calendar then calendar.onToday() end
 end
 
 function onMenuOpenChange(event)

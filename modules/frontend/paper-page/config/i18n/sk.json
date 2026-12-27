@@ -38,7 +38,7 @@
   "agenda.today": "Dnes",
   "agenda.tomorrow": "Zajtra",
   "agenda.all_day": "celý deň",
-  "agenda.when": "{day}, {time}",
+  "agenda.calendar_unavailable": "Kalendár nie je dostupný.",
   "agenda.event_aria": "{title}, {day}, {time}",
   "agenda.event_aria_place": "{title}, {day}, {time}, {place}",
   "agenda.unavailable": "Zoznam nie je dostupný.",

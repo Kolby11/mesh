@@ -1376,6 +1376,49 @@ nested_default = thermal.state.temperature
 }
 
 #[test]
+fn locale_first_day_guards_named_imports_and_only_queues_valid_writes() {
+    use mesh_core_frontend_abi::FrontendEffect;
+    for (capability, read, write) in [("locale.read", true, false), ("locale.write", false, true)] {
+        let mut ctx =
+            ScriptContext::new("@mesh/calendar-test", CapabilitySet::from_ids([capability]))
+                .unwrap();
+        ctx.load_script(
+            r#"
+function init()
+    read_ok = pcall(import, "mesh.locale", "first_day")
+    write_ok = pcall(import, "mesh.locale", "set_first_day")
+    if mesh.locale.first_day then
+        local day = mesh.locale.first_day()
+        assert(day == "monday" or day == "sunday" or day == "saturday")
+    end
+    if mesh.locale.set_first_day then
+        assert(not pcall(mesh.locale.set_first_day, "funday"))
+        mesh.locale.set_first_day("sunday")
+        mesh.locale.set_first_day(nil)
+    end
+end
+"#,
+        )
+        .unwrap();
+        ctx.call_init().unwrap();
+        assert_eq!(ctx.state.get("read_ok"), Some(serde_json::json!(read)));
+        assert_eq!(ctx.state.get("write_ok"), Some(serde_json::json!(write)));
+        let effects = ctx.drain_shell_effects();
+        if write {
+            assert!(matches!(
+                effects.as_slice(),
+                [
+                    FrontendEffect::SetFirstDay { first_day: Some(day) },
+                    FrontendEffect::SetFirstDay { first_day: None }
+                ] if day == "sunday"
+            ));
+        } else {
+            assert!(effects.is_empty());
+        }
+    }
+}
+
+#[test]
 fn locale_hour_cycle_reports_the_effective_cycle() {
     let caps = CapabilitySet::from_ids(["locale.read"]);
     let mut ctx = ScriptContext::new("@mesh/locale-test", caps).unwrap();

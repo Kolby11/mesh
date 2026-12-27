@@ -806,6 +806,7 @@ impl Shell {
                 // (control-plane writes, reloads, profile switches); time
                 // formatting reads the preference process-wide.
                 mesh_core_locale::set_hour_cycle(self.settings.i18n.hour_cycle);
+                mesh_core_locale::set_week_start(self.settings.i18n.first_day);
                 self.reload_frontend_components_if_changed()?;
                 self.dispatch_wayland_inner()?;
                 #[cfg(test)]
@@ -1115,6 +1116,8 @@ impl Shell {
                     generation: self.activation_generation,
                     reason: format!("shell is shutting down ({:?})", self.shutdown_phase),
                 });
+            } else if let ShellMessage::IpcFocus { response, .. } = message {
+                let _ = response.send(super::types::IpcFocusResponse::ShuttingDown);
             } else if let ShellMessage::IpcLock { response } = message {
                 let _ = response.send(IpcLockResponse::Refused {
                     reason: format!("shell is shutting down ({:?})", self.shutdown_phase),
@@ -1148,6 +1151,7 @@ impl Shell {
             ShellMessage::FileWatcherStatus { .. } => "file_watcher_status",
             ShellMessage::FileWatcherStopped { .. } => "file_watcher_stopped",
             ShellMessage::Ipc(_) => "ipc",
+            ShellMessage::IpcFocus { .. } => "ipc_focus",
             ShellMessage::IpcProfileSwitch { .. } => "ipc_profile_switch",
             ShellMessage::IpcLock { .. } => "ipc_lock",
             ShellMessage::IpcAction { .. } => "ipc_action",
@@ -1448,6 +1452,22 @@ impl Shell {
                     });
                 }
                 pending.push_back(request.into());
+            }
+            ShellMessage::IpcFocus {
+                surface_id,
+                response,
+            } => {
+                use super::types::IpcFocusResponse;
+                let result = match self.try_resolve_surface_targets(surface_id) {
+                    Ok(targets) => {
+                        if let Some(surface_id) = targets.into_iter().next() {
+                            pending.push_back(CoreRequest::FocusSurface { surface_id }.into());
+                        }
+                        IpcFocusResponse::Queued
+                    }
+                    Err(id) => IpcFocusResponse::UnknownSurface(id),
+                };
+                let _ = response.send(result);
             }
             ShellMessage::IpcProfileSwitch {
                 profile_id,
@@ -2225,6 +2245,21 @@ mod tests {
         assert!(!shell.begin_shutdown());
 
         let mut pending = VecDeque::new();
+        let (response, mut received) = tokio::sync::oneshot::channel();
+        shell
+            .handle_shell_message(
+                &mut pending,
+                ShellMessage::IpcFocus {
+                    surface_id: "bar".into(),
+                    response,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            received.try_recv().unwrap(),
+            crate::shell::types::IpcFocusResponse::ShuttingDown
+        );
+        assert!(pending.is_empty());
         shell
             .handle_shell_message(
                 &mut pending,

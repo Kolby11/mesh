@@ -38,7 +38,7 @@
   "agenda.today": "Today",
   "agenda.tomorrow": "Tomorrow",
   "agenda.all_day": "all day",
-  "agenda.when": "{day}, {time}",
+  "agenda.calendar_unavailable": "Calendar unavailable.",
   "agenda.event_aria": "{title}, {day}, {time}",
   "agenda.event_aria_place": "{title}, {day}, {time}, {place}",
   "agenda.unavailable": "The list is not available.",

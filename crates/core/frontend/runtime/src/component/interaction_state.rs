@@ -678,36 +678,20 @@ impl FrontendSurfaceComponent {
                     }
                 }
                 "scroll_into_view" => {
-                    // Nudge each scrollable ancestor's offset just enough to reveal
-                    // the target, routing through the same scroll_offsets map the
-                    // wheel handler mutates. Geometry lives in mesh-core-interaction.
-                    if let Some(key) = ref_keys.get(&action.target) {
-                        let updates = scroll_into_view_offsets(tree, key, &self.scroll_offsets);
-                        let default_options;
-                        let options = if action.options.get("smooth").is_some() {
-                            &action.options
-                        } else {
-                            default_options = serde_json::json!({
-                                "smooth": true,
-                                "duration": 220,
-                            });
-                            &default_options
-                        };
-                        let mut moved = false;
-                        for (container_key, target) in updates {
-                            let current = self
-                                .scroll_offsets
-                                .get(&container_key)
-                                .copied()
-                                .unwrap_or_default();
-                            moved |=
-                                self.apply_scroll_target(container_key, current, target, options);
-                        }
-                        if moved {
-                            self.invalidate(
-                                ComponentDirtyFlags::PAINT | ComponentDirtyFlags::METRICS,
-                            );
-                        }
+                    let key = ref_keys.get(&action.target);
+                    let frame_pending =
+                        self.dirty || self.style_only_dirty || !self.dirty_types.is_empty();
+                    if frame_pending
+                        && key.is_none_or(|key| {
+                            !node_can_receive_interaction(tree, key, InteractionTarget::Scroll)
+                        })
+                    {
+                        // This handler may have just inserted its target. Let
+                        // the next layout resolve the scoped reference once.
+                        self.deferred_script_reveal = Some(Box::new(action));
+                    } else if let Some(key) = key {
+                        self.deferred_script_reveal = None;
+                        self.reveal_script_element(tree, key, &action.options);
                     }
                 }
                 other => {
@@ -716,6 +700,33 @@ impl FrontendSurfaceComponent {
             }
         }
         Ok(requests)
+    }
+
+    pub(super) fn reveal_script_element(
+        &mut self,
+        tree: &WidgetNode,
+        key: &str,
+        options: &serde_json::Value,
+    ) {
+        let default_options;
+        let options = if options.get("smooth").is_some() {
+            options
+        } else {
+            default_options = serde_json::json!({ "smooth": true, "duration": 220 });
+            &default_options
+        };
+        let mut moved = false;
+        for (container, target) in scroll_into_view_offsets(tree, key, &self.scroll_offsets) {
+            let current = self
+                .scroll_offsets
+                .get(&container)
+                .copied()
+                .unwrap_or_default();
+            moved |= self.apply_scroll_target(container, current, target, options);
+        }
+        if moved {
+            self.invalidate(ComponentDirtyFlags::PAINT | ComponentDirtyFlags::METRICS);
+        }
     }
 
     /// Synthesize a click on a live element node, routing through the exact paths

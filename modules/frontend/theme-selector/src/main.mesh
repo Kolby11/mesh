@@ -61,6 +61,7 @@ open = false
 -- Whether the last render saw the popover open, so closing it re-centres the
 -- ring once.
 local was_open = false
+local last_catalog_reads = 0
 
 -- One descriptor per visible slot; BubbleOptions owns its structural classes.
 items = {}
@@ -211,12 +212,20 @@ local function initials(label)
     return letters
 end
 
+-- The full catalog can span many detail pages. A closed trigger only needs
+-- the active id, which is already in the service snapshot.
+local function installed_themes()
+    if not theme then return nil end
+    if not open then return theme.themes end
+    local _ = catalog_reads
+    return catalog.themes(theme, onCatalogRead)
+end
+
 -- The ring offers the installed themes: shipped ones keep their tuned swatch,
 -- and any other installed theme gets a generic bubble. Without a catalog the
 -- shipped list stands in.
 local function theme_options()
-    local _ = catalog_reads
-    local installed = theme and catalog.themes(theme, onCatalogRead)
+    local installed = installed_themes()
     if type(installed) ~= "table" or #installed == 0 then
         return THEME_OPTIONS
     end
@@ -254,8 +263,8 @@ local function theme_options()
     return options
 end
 
-local function normalize_index(index)
-    local count = #theme_options()
+local function normalize_index(index, count)
+    count = count or #theme_options()
     return ((index - 1) % count) + 1
 end
 
@@ -263,7 +272,7 @@ local function sync_options(current)
     local next_items = {}
     local options = theme_options()
     for slot = 1, VISIBLE_SLOTS do
-        local option = options[normalize_index(window_start + slot - 1)]
+        local option = options[normalize_index(window_start + slot - 1, #options)]
         next_items[slot] = build_option(option, current)
     end
     items = next_items
@@ -273,9 +282,10 @@ end
 -- browsed: on first paint and once the popover has closed, so the next open
 -- starts centred rather than wherever the last scroll left it.
 local function centre_window_on(theme_id)
-    for index, option in theme_options() do
+    local options = theme_options()
+    for index, option in options do
         if same_theme(option.id, theme_id) then
-            window_start = normalize_index(index - 1)
+            window_start = normalize_index(index - 1, #options)
             rotation = ""
             return
         end
@@ -338,15 +348,15 @@ effect(function(self)
         centred_on_report = true
         centre_window_on(current)
     end
-    if was_open and not open then
-        -- Closed: the next open starts from the active theme again.
+    if was_open ~= open or (open and last_catalog_reads ~= catalog_reads and rotation == "") then
         centre_window_on(current)
     end
+    last_catalog_reads = catalog_reads
     was_open = open
     sync_options(current)
     coverage_label = ""
     current_label = ""
-    for _, option in ipairs(catalog.themes(theme, onCatalogRead) or {}) do
+    for _, option in ipairs(installed_themes() or {}) do
         if same_theme(option.id, current) then
             current_label = t('theme.current', { name = tostring(option.label or short_id(option.id)) })
             if type(option.coverage) == "table" then

@@ -761,6 +761,13 @@ pub(super) enum IpcLockResponse {
 
 pub(super) type IpcLockResponseSender = oneshot::Sender<IpcLockResponse>;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum IpcFocusResponse {
+    Queued,
+    UnknownSurface(SurfaceId),
+    ShuttingDown,
+}
+
 /// How a `shell:action:<surface>:<action>` request ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum IpcActionResponse {
@@ -848,6 +855,11 @@ pub(super) enum ShellMessage {
         generation: u64,
     },
     Ipc(CoreRequest),
+    /// Acknowledges a known target once the request is queued for normal dispatch.
+    IpcFocus {
+        surface_id: SurfaceId,
+        response: oneshot::Sender<IpcFocusResponse>,
+    },
     /// `None` switches to the profile after the active one.
     IpcProfileSwitch {
         profile_id: Option<String>,

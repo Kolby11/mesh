@@ -1,0 +1,7 @@
+<template>
+    <LunarAlmanac />
+</template>
+
+<script lang="luau">
+local LunarAlmanac = require("../src/components/lunar-almanac.mesh")
+</script>

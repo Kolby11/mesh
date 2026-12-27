@@ -190,6 +190,19 @@ mod tests {
     }
 
     #[test]
+    fn first_day_completes_and_validates_the_calendar_choices() {
+        let mut labels = complete_at(r#"{ "shell": { "i18n": { "first_day": "|" } } }"#);
+        labels.sort();
+        assert_eq!(labels, ["monday", "saturday", "sunday"]);
+        let diagnostics = diagnose(r#"{ "shell": { "i18n": { "first_day": "funday" } } }"#);
+        assert!(
+            diagnostics
+                .iter()
+                .any(|d| d.message.contains("not a valid value"))
+        );
+    }
+
+    #[test]
     fn completes_discovered_locales() {
         let labels = complete_at(r#"{ "shell": { "i18n": { "locale": "|" } } }"#);
         assert_eq!(labels, vec!["en".to_string(), "sk".to_string()]);

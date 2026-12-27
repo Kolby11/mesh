@@ -92,8 +92,18 @@ impl ElementQuery {
     }
 }
 
-/// Every element under `root` that `query` matches, in document order.
+#[cfg(test)]
 pub(super) fn query_all(root: &WidgetNode, query: &ElementQuery) -> Vec<ElementSnapshot> {
+    query_surfaces(root, query, &[])
+}
+
+/// Every match in document order, with bounds in its own surface's
+/// coordinates. Each pair names a child surface and its root element.
+pub(super) fn query_surfaces(
+    root: &WidgetNode,
+    query: &ElementQuery,
+    surfaces: &[(String, String)],
+) -> Vec<ElementSnapshot> {
     // Widget-local labels do not resolve aria-labelledby or popover anchors.
     // Match and report the same name the published tree exposes.
     let tree = AccessibilityTree::publish(root);
@@ -103,8 +113,19 @@ pub(super) fn query_all(root: &WidgetNode, query: &ElementQuery) -> Vec<ElementS
         .map(|node| (node.id, &node.info))
         .collect();
     let mut found = Vec::new();
-    collect(root, query, &published, true, &mut found);
+    let space = QuerySpace {
+        surfaces,
+        ..QuerySpace::default()
+    };
+    collect(root, query, &published, true, space, &mut found);
     found
+}
+
+#[derive(Clone, Copy, Default)]
+struct QuerySpace<'a> {
+    surfaces: &'a [(String, String)],
+    surface: Option<&'a str>,
+    scroll: (f32, f32),
 }
 
 fn promoted_surface_is_open(node: &WidgetNode) -> bool {
@@ -124,6 +145,7 @@ fn collect(
     query: &ElementQuery,
     published: &HashMap<NodeId, &AccessibilityInfo>,
     shown: bool,
+    mut space: QuerySpace<'_>,
     found: &mut Vec<ElementSnapshot>,
 ) {
     let mut surface_root;
@@ -149,15 +171,30 @@ fn collect(
         .copied()
         .unwrap_or(&node.accessibility);
     let name = info.label.as_deref().unwrap_or_default();
+    if let Some(key) = node.mesh_key()
+        && let Some((id, _)) = space.surfaces.iter().find(|(_, root)| key == root.as_str())
+    {
+        space.surface = Some(id);
+        space.scroll = (0.0, 0.0);
+    }
     if node.mesh_key().is_some() && query.matches(node, name) {
-        found.push(snapshot(node, info, shown));
+        found.push(snapshot(node, info, shown, space));
+    }
+    if let Some(scroll) = node.scroll_metrics {
+        space.scroll.0 += scroll.x;
+        space.scroll.1 += scroll.y;
     }
     for child in node.children.iter() {
-        collect(child, query, published, shown, found);
+        collect(child, query, published, shown, space, found);
     }
 }
 
-fn snapshot(node: &WidgetNode, info: &AccessibilityInfo, shown: bool) -> ElementSnapshot {
+fn snapshot(
+    node: &WidgetNode,
+    info: &AccessibilityInfo,
+    shown: bool,
+    space: QuerySpace<'_>,
+) -> ElementSnapshot {
     let accessibility = &node.accessibility;
     let masked = node.is_masked_input();
     ElementSnapshot {
@@ -169,12 +206,12 @@ fn snapshot(node: &WidgetNode, info: &AccessibilityInfo, shown: bool) -> Element
         classes: classes(node).map(str::to_string).collect(),
         reference: node.attributes.get(Prop::Ref).cloned(),
         rect: Rect {
-            x: node.layout.x,
-            y: node.layout.y,
+            x: node.layout.x - space.scroll.0,
+            y: node.layout.y - space.scroll.1,
             width: node.layout.width,
             height: node.layout.height,
         },
-        surface: None,
+        surface: space.surface.map(str::to_owned),
         visible: shown && accessibility.visible,
         focusable: accessibility.focusable,
         focused: accessibility.focused,
@@ -249,6 +286,43 @@ fn push_text(node: &WidgetNode, texts: &mut Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scrolled_queries_reset_offsets_at_each_promoted_surface() {
+        let element = |key: &str, x, y| {
+            let mut node = WidgetNode::new("box");
+            node.set_mesh_key(key);
+            node.layout.x = 100.0;
+            node.layout.y = 200.0;
+            node.layout.width = 100.0;
+            node.layout.height = 100.0;
+            node.scroll_metrics = Some(mesh_core_elements::WidgetScrollMetrics {
+                x,
+                y,
+                ..Default::default()
+            });
+            node
+        };
+        let mut root = element("outer", 5.0, 90.0);
+        let mut middle = element("middle", 3.5, 5.0);
+        middle.children.push(element("content", 0.0, 0.0));
+        let mut popup = element("popup", 0.0, 30.0);
+        popup.children.push(element("inside", 0.0, 0.0));
+        middle.children.push(popup);
+        root.children.push(middle);
+        mesh_core_elements::normalize_accessibility(&mut root);
+        let surfaces = [("child".into(), "popup".into())];
+        let found = query_surfaces(&root, &ElementQuery::default(), &surfaces);
+        let position = |index: usize| {
+            let item = &found[index];
+            (item.surface.as_deref(), item.rect.x, item.rect.y)
+        };
+        assert_eq!(position(0), (None, 100.0, 200.0));
+        assert_eq!(position(1), (None, 95.0, 110.0));
+        assert_eq!(position(2), (None, 91.5, 105.0));
+        assert_eq!(position(3), (Some("child"), 100.0, 200.0));
+        assert_eq!(position(4), (Some("child"), 100.0, 170.0));
+    }
 
     #[test]
     fn queries_resolve_label_and_trigger_references_without_reading_container_children() {

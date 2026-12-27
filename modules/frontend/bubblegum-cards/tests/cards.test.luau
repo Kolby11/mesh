@@ -211,15 +211,14 @@ test("short calendars scroll to the agenda and the return button", function(h)
     h.advance(300)
     local calendar = ui:find({ class = "bc-calendar" })
     local bottom = calendar.rect.y + calendar.rect.height
-    local back = ui:find({ role = "button", name = "Back to this month" }).rect
-    local last = ui:all({ class = "bc-event" })[3].rect
+    local back = ui:find({ role = "button", name = "Back to this month" })
     h.expect(bottom <= 600).truthy()
-    h.expect(back.y + back.height / 2).above(bottom)
+    h.expect(back.rect.y + back.rect.height / 2).above(bottom)
     calendar:wheel(-300)
     h.advance(500)
-    local inset = ui:find({ class = "bc-band" }).rect.y - calendar.rect.y
-    local offset = last.y + last.height + inset - bottom
-    ui:tap(back.x + back.width / 2, back.y + back.height / 2 - offset)
+    local last = ui:all({ class = "bc-event" })[3].rect
+    h.expect(last.y + last.height <= bottom).truthy()
+    back:tap()
     h.expect(ui:all({ class = "bc-day-today" })).count(1)
     h.expect(ui:diagnostics()).count(0)
 end)
@@ -239,7 +238,9 @@ test("a narrow output wraps the desktop cards and scrolls to the add field", fun
     local padding = task.x - root.x
     ui:wheel(root.x + padding / 2, root.y + root.height / 2, -300)
     h.advance(500)
-    ui:tap(input.x + input.width / 2, y - (task.y + task.height + padding - bottom))
+    local field = ui:find({ ref = "taskInput" })
+    h.expect(field.rect.y + field.rect.height / 2).below(bottom)
+    field:tap()
     h.expect(ui:find({ ref = "taskInput" }).focused).truthy()
     h.expect(ui:diagnostics()).count(0)
 end)
@@ -289,3 +290,24 @@ for _, size in { { 1920, 1080 }, { 1366, 768 } } do
         end
     end)
 end
+
+test("calendar busy marks and weekend colors follow the first weekday", function(h)
+    local ui = h.mount({
+        theme = BUBBLEGUM,
+        settings = { shell = { i18n = { first_day = "sunday" } } },
+        services = {
+            ["mesh.calendar"] = { upcoming = { event(h, "a", "Workshop", 0, { finish = h.now() + 1 }) } },
+            ["mesh.tasks"] = { tasks = {} },
+        },
+    })
+    local names = ui:all({ class = "bc-weekday", hidden = true })
+    h.expect(names[1].attrs.content).equals("Sun")
+    h.expect(names[1].classes).contains("bc-weekend")
+    h.expect(names[2].classes).lacks("bc-weekend")
+    h.expect(names[7].classes).contains("bc-weekend")
+    local today = ui:find({ class = "bc-day-today" }).rect
+    local dot = ui:find({ class = "bc-dot-on" }).rect
+    h.expect(dot.x >= today.x and dot.x + dot.width <= today.x + today.width).truthy()
+    h.expect(dot.y >= today.y and dot.y + dot.height <= today.y + today.height).truthy()
+    h.expect(ui:diagnostics()).count(0)
+end)

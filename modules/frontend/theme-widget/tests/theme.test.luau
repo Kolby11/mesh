@@ -15,6 +15,8 @@ test("the trigger is a named button that opens a popup", function(h)
     h.expect(button.name).equals("Select theme")
     h.expect(button.attrs.title).equals("Select theme")
     h.expect(button.attrs["aria-haspopup"]).equals("true")
+    h.advance(400)
+    h.expect(ui:calls()).count(0)
     h.expect(ui:diagnostics()).count(0)
 end)
 

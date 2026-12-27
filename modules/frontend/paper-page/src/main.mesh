@@ -26,14 +26,17 @@
             <column class="pp-events" aria-label={t("agenda.events")}>
                 {#for event in events key={event.id}}
                     <row class="pp-event" aria-label={event.label}>
-                        <text class="pp-event-when">{event.when}</text>
+                        <column class="pp-event-when">
+                            <text class="pp-event-day">{event.day}</text>
+                            <text class="pp-event-time">{event.time}</text>
+                        </column>
                         <column class="pp-event-what">
                             <text class="pp-event-title">{event.title}</text>
                             <text class="pp-event-place" hidden={event.location == ""}>{event.location}</text>
                         </column>
                     </row>
                 {/for}
-                <text class="pp-empty" hidden={has_events}>{t("agenda.no_events")}</text>
+                <text class="pp-empty" hidden={has_events}>{events_empty_label}</text>
             </column>
 
             <text class="pp-section pp-section-near">{t("agenda.todo")}</text>
@@ -96,6 +99,7 @@ local media = require("@mesh/media/model")
 local notifications = require("@mesh/notifications/model")
 local weather = require("@mesh/weather/model")
 local calendar = require("@mesh/calendar/model")
+local dates = require("@mesh/clock/calendar")
 local tasks = require("@mesh/tasks/model")
 local week = require("@mesh/paper-page/week")
 
@@ -108,6 +112,7 @@ almanac_label = ""
 weather_label = ""
 events = {}
 has_events = false
+events_empty_label = ""
 items = {}
 has_items = false
 items_empty_label = ""
@@ -138,13 +143,15 @@ effect(function()
             id = event.id,
             title = event.title,
             location = event.location,
-            when = t("agenda.when", { day = day, time = time }),
+            day = day,
+            time = time,
             label = t(event.location ~= "" and "agenda.event_aria_place" or "agenda.event_aria",
                 { title = event.title, day = day, time = time, place = event.location }),
         }
     end
     events = list
     has_events = #list > 0
+    events_empty_label = calendar.available() and t("agenda.no_events") or t("agenda.calendar_unavailable")
 end)
 
 effect(function()
@@ -156,7 +163,7 @@ effect(function()
         local due_label = ""
         local due = tasks.date_parts(task.due)
         if due then
-            local stamp = os.time({ year = due.year, month = due.month, day = due.day, hour = 12 })
+            local stamp = dates.noon(due.year, due.month, due.day)
             due_label = mesh.locale.format_date(stamp, "month_day")
         end
         list[#list + 1] = {
@@ -363,8 +370,14 @@ end
     .pp-agenda {
         width: 600px;
         height: 100%;
-        padding: 150px 150px 0 72px;
+        padding: 150px 150px 36px 72px;
         gap: 0;
+        overflow-y: auto;
+    }
+
+    .pp-heading, .pp-hairline, .pp-events, .pp-section, .pp-items,
+    .pp-input, .pp-actions, .pp-letter, .pp-empty, .pp-listening {
+        flex-shrink: 0;
     }
 
     .pp-heading { width: 100%; height: 44px; align-items: flex-end; }
@@ -414,9 +427,14 @@ end
     .pp-event { width: 100%; min-height: 36px; padding: 4px 0; gap: 14px; align-items: flex-start; }
 
     .pp-event-when {
-        width: 132px;
-        height: 22px;
+        width: 118px;
+        gap: 0;
         flex-shrink: 0;
+    }
+
+    .pp-event-day, .pp-event-time {
+        width: 100%;
+        height: auto;
         font-family: "TeX Gyre Pagella";
         font-size: 15px;
         color: var(--page-ink-soft);
@@ -612,6 +630,6 @@ end
         .pp-clock { height: 270px; }
         .pp-clock-digits { height: 270px; font-size: 250px; }
         .pp-clock-colon { height: 270px; font-size: 200px; }
-        .pp-agenda { width: 500px; padding: 110px 80px 0 56px; }
+        .pp-agenda { width: 500px; padding: 110px 80px 32px 56px; }
     }
 </style>

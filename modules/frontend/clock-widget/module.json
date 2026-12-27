@@ -1,11 +1,16 @@
 {
   "name": "@mesh/clock-widget",
   "version": "0.1.0",
-  "description": "Localized time and date for any navigation bar.",
+  "description": "Localized clock with a keyboard-accessible month calendar for any navigation bar.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
+    "minRuntime": 5,
     "uses": {
+      "modules": {
+        "@mesh/clock": ">=0.1.0",
+        "@mesh/overlay-kit": ">=0.1.0"
+      },
       "capabilities": [
         "locale.read"
       ]
@@ -15,6 +20,23 @@
     },
     "entry": "src/main.mesh",
     "contributes": {
+      "keybinds": {
+        "calendar_previous": {
+          "label": { "t": "calendar.previous", "fallback": "Previous month" },
+          "category": { "t": "calendar.title", "fallback": "Calendar" },
+          "trigger": { "kind": "shortcut", "key": "PageUp" }
+        },
+        "calendar_next": {
+          "label": { "t": "calendar.next", "fallback": "Next month" },
+          "category": { "t": "calendar.title", "fallback": "Calendar" },
+          "trigger": { "kind": "shortcut", "key": "PageDown" }
+        },
+        "calendar_today": {
+          "label": { "t": "calendar.today", "fallback": "Today" },
+          "category": { "t": "calendar.title", "fallback": "Calendar" },
+          "trigger": { "kind": "shortcut", "key": "Home" }
+        }
+      },
       "i18n": [
         {
           "id": "en",
@@ -29,6 +51,9 @@
       ]
     },
     "provides": {
+      "components": {
+        "calendar": { "entry": "src/calendar.mesh" }
+      },
       "extensionPoints": {
         "mesh.navigation.item": [
           {

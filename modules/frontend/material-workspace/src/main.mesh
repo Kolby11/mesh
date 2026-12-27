@@ -508,27 +508,23 @@ function onWater(delta)
     water = math.clamp(water + delta, 0, 99)
     if saved then saved.water = { day = today, count = water } end
 end
+local calendar = require("@mesh/clock/calendar")
+local local_day = computed(function() return calendar.day(clock_now) end)
 month_label = ""
 weeks = {}
 effect(function()
-    local year, month, current = string.match(today, "(%d+)-(%d+)-(%d+)")
-    year, month, current = tonumber(year), tonumber(month), tonumber(current)
-    local function noon(day) return os.time({ year = year, month = month, day = day, hour = 12 }) end
-    month_label = mesh.locale.format_month(noon(1), "long") .. " " .. tostring(year)
-    -- Weeks start on Monday; os.date's wday counts Sunday as 1.
-    local lead = (os.date("*t", noon(1)).wday + 5) % 7
+    local current = local_day()
+    local first = calendar.first(current, 0)
+    month_label = calendar.title(first)
     local list = { { key = "names", days = {} } }
-    for index = 1, 7 do
-        local stamp = os.time({ year = 2024, month = 1, day = index, hour = 12 })
-        list[1].days[index] = { key = index, class = "day day-name", label = mesh.locale.format_weekday(stamp, "short") }
+    for index, name in calendar.weekdays() do
+        list[1].days[index] = { key = index, class = "day day-name", label = name.text }
     end
-    for week = 1, 6 do
+    for week, row in calendar.weeks(current, first) do
         local days = {}
-        for index = 1, 7 do
-            local number = (week - 1) * 7 + index - lead
-            local date = os.date("*t", noon(number))
-            local class = date.month ~= month and "day day-outside" or number == current and "day day-today" or "day"
-            days[index] = { key = index, class = class, label = tostring(date.day) }
+        for index, day in row.days do
+            local class = not day.inside and "day day-outside" or day.today and "day day-today" or "day"
+            days[index] = { key = index, class = class, label = day.text }
         end
         list[#list + 1] = { key = tostring(week), days = days }
     end

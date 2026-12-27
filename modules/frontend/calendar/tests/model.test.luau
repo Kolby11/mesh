@@ -41,11 +41,11 @@ test("upcoming sorts by start, drops finished events and honours the limit", fun
     h.expect(calendar.upcoming(now, 2)).count(2)
 end)
 
--- Noon of the local day `offset` days from the held clock's day. Noon keeps
--- the day stable whichever zone `os.time` reads a table in.
+-- Use a consistent local hour for the synthetic event boundaries.
 local function noon(h, offset)
-    local today = os.date("*t", h.now())
-    return os.time({ year = today.year, month = today.month, day = today.day + offset, hour = 12 })
+    local now = h.now()
+    local today = os.date("*t", now)
+    return now - today.hour * 3600 - today.min * 60 - today.sec + (offset * 24 + 12) * 3600
 end
 
 local function midnight(h, offset)
@@ -81,4 +81,16 @@ test("busy days cover every day of a long event but not the midnight it ends on"
     h.expect(days[calendar.day_of(noon(h, 5))]).equals(nil)
     h.expect(days[calendar.day_of(noon(h, 10))]).equals(true)
     h.expect(days[calendar.day_of(noon(h, 11))]).equals(nil)
+end)
+
+test("a point event marks exactly the local date containing its timestamp", function(h)
+    local now = h.now()
+    local calendar = load_with({ available = true, upcoming = {
+        { id = "point", start = now, finish = now },
+    } })
+    local busy = calendar.busy_days()
+    h.expect(busy[calendar.day_of(now)]).truthy()
+    local count = 0
+    for _ in busy do count += 1 end
+    h.expect(count).equals(1)
 end)

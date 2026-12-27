@@ -33,6 +33,7 @@
         "mesh.wm-keybinds": ">=1.0"
       },
       "modules": {
+        "@mesh/clock": ">=0.1.0",
         "@mesh/privacy-indicator": ">=0.1.0",
         "@mesh/workspaces": ">=0.1.0",
         "@mesh/media": ">=0.1.0",

@@ -66,6 +66,7 @@
   "desktop.open": "Open {name}",
   "volume.title": "Volume",
   "volume.mute": "Mute",
+  "calendar.current": "Return to today",
   "calendar.title": "Date",
   "calendar.previous": "Previous month",
   "calendar.next": "Next month",

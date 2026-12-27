@@ -1,17 +1,33 @@
 <template>
-  <row
-    class="clock-btn"
-    title={clockLabel()}
-    aria-label={clockLabel()}
-  >
-    <column class="clock-content">
-      <text class="clock-time">{clockTime()}</text>
-      <text class="clock-date">{clockDate()}</text>
-    </column>
-  </row>
+    <stack class="clock-shell">
+        <button ref="clockButton" class="clock-btn" aria-haspopup="true"
+            title={clockLabel()} aria-label={t("calendar.open", { date = clockLabel() })}>
+            <column class="clock-content">
+                <text class="clock-time" font-features="tnum">{clockTime()}</text>
+                <text class="clock-date">{clockDate()}</text>
+            </column>
+        </button>
+        <popover class="clock-popover" open={open} anchor-ref="clockButton"
+            anchor={popup.anchor} gravity={popup.gravity} offset-x={popup.x} offset-y={popup.y}
+            open-on="click" grab="click" onopenchange={onOpenChange} aria-label={t("calendar.title")}>
+            {#if open}
+                <Calendar bind:this={calendar} now={clock_now} />
+            {/if}
+        </popover>
+    </stack>
 </template>
 
 <script lang="luau">
+local Calendar = require("./calendar.mesh")
+local placement = require("@mesh/overlay-kit/placement")
+popup = computed(function() return placement.popup(surface.edge, 8) end)
+calendar = nil
+open = false
+
+function onOpenChange(event)
+    open = event ~= nil and event.open == true
+    if not open and calendar then calendar.onToday() end
+end
 
 clock_now = os.time()
 
@@ -35,26 +51,51 @@ end
 </script>
 
 <style>
+.clock-shell {
+    height: 100%;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+}
+
+.clock-popover {
+    width: fit-content;
+    height: fit-content;
+    padding: 0;
+    background: transparent;
+}
+
 .clock-btn {
     height: 100%;
     flex-shrink: 0;
     justify-content: center;
     align-items: center;
-    padding-inline: var(--spacing-sm);
+    padding: 0 var(--spacing-sm);
+    border-width: 0;
     border-radius: var(--radius-md);
     background: transparent;
     color: var(--color-on-surface-variant);
     text-wrap: none;
 }
 
-.clock-content {
-    align-items: center;
-    gap: 0;
+.clock-btn:hover,
+.clock-btn:focus-visible {
+    color: var(--color-on-surface);
+    background: var(--color-surface-container-high);
 }
 
-/* Themes give `text` a fixed 22px row. Two of those stack to 44px inside a
-button with 24px of content, spilling past its border; size each line to its
-own line-height instead. */
+.clock-btn:expanded,
+.clock-btn:active {
+    color: var(--color-on-primary);
+    background: var(--color-primary);
+}
+
+.clock-content {
+    align-items: center;
+    gap: 1px;
+}
+
+/* Both clock lines must fit inside the navigation bar’s padded row. */
 .clock-time,
 .clock-date {
     height: auto;
@@ -73,7 +114,6 @@ own line-height instead. */
     font-size: 9px;
     font-weight: 500;
     text-wrap: none;
-    opacity: 0.75;
     line-height: 1.1;
 }
 </style>

@@ -23,12 +23,12 @@
                         <button class="cal-month-nav" ref="calendarNext" onclick={onNext} aria-label={t("calendar.next")}><text>›</text></button>
                     </row>
                     <row class="cal-week">{#for label in weekday_labels key={label.key}}<text class="cal-cell cal-weekday">{label.text}</text>{/for}</row>
-                    {#for week in weeks key={week.index}}
+                    {#for week in weeks key={week.id}}
                         <row class="cal-week">
-                            {#for day in week.days key={day.key}}
-                                <row class="cal-cell">
-                                    <row class="cal-day" class:cal-today={day.today}>
-                                        <text class="cal-day-label" class:cal-day-muted={not day.current} class:cal-today-label={day.today}>{day.label}</text>
+                            {#for day in week.days key={day.id}}
+                                <row class="cal-cell" aria-label={day.label}>
+                                    <row class="cal-day" class:cal-today={day.inside and day.today}>
+                                        <text class="cal-day-label" class:cal-day-muted={not day.inside} class:cal-today-label={day.inside and day.today}>{day.text}</text>
                                     </row>
                                 </row>
                             {/for}
@@ -54,7 +54,7 @@ popup_placement = computed(function()
 end)
 
 local NotificationCenter = require("./notification-center.mesh")
-local clock_model = require("@mesh/clock/model")
+local calendar = require("@mesh/clock/calendar")
 local settings_service = require("mesh.settings")
 -- Preferences the Settings module stores under its own namespace.
 local function pref(name, fallback)
@@ -71,11 +71,6 @@ date_label = ""
 month_label = ""
 weekday_labels = {}
 weeks = {}
-local function leap(year) return year % 4 == 0 and (year % 100 ~= 0 or year % 400 == 0) end
-local function days_in_month(year, month)
-    if month == 2 then return leap(year) and 29 or 28 end
-    return ({31,28,31,30,31,30,31,31,30,31,30,31})[month]
-end
 -- CLDR names are lower-case in many locales; the panel sets them as headings.
 local function heading(name)
     local rest = utf8.offset(name, 2) or #name + 1
@@ -83,45 +78,22 @@ local function heading(name)
 end
 effect(function()
     local now = calendar_timestamp
-    local parts = clock_model.parts(now)
-    local year, month, today = parts.year, parts.month, parts.day
-    weekday_label = heading(parts.weekday_name)
+    weekday_label = heading(mesh.locale.format_weekday(now, "long"))
     date_label = mesh.locale.format_date(now, "long")
-    local total = year * 12 + month - 1 + month_offset
-    local shown_year, shown_month = math.floor(total / 12), total % 12 + 1
-    local month_name = heading(mesh.locale.format_month(os.time({ year = shown_year, month = shown_month, day = 15, hour = 12 })))
-    month_label = shown_year == year and month_name or month_name .. " " .. tostring(shown_year)
-    local week_start = ({ monday = 1, sunday = 7, saturday = 6 })[pref("first_day", "monday")] or 1
+    local first = calendar.first(now, month_offset)
+    local year = os.date("%Y", first)
+    local month = heading(mesh.locale.format_month(first, "long"))
+    month_label = year == os.date("%Y", now) and month or month .. " " .. year
+    local start = mesh.locale.first_day and mesh.locale.first_day() or pref("first_day", "monday")
     local initials = {}
-    for index = 1, 7 do
-        initials[index] = { key = index, text = t("calendar.weekday_initial." .. tostring((week_start + index - 2) % 7 + 1)) }
+    for index, name in calendar.weekdays(start) do
+        initials[index] = { key = index, text = t("calendar.weekday_initial." .. tostring(name.weekday)) }
     end
     weekday_labels = initials
-    -- Gregorian weekday of the first, Sunday = 0 (week_start 7 is Sunday too); no timezone/DST arithmetic.
-    local y = shown_year - (shown_month < 3 and 1 or 0)
-    local offsets = {0,3,2,5,0,3,5,1,4,6,2,4}
-    local sunday_first = (y + math.floor(y/4) - math.floor(y/100) + math.floor(y/400) + offsets[shown_month] + 1) % 7
-    local first = (sunday_first - week_start + 7) % 7
-    local previous_month = shown_month == 1 and 12 or shown_month - 1
-    local previous_year = shown_month == 1 and shown_year - 1 or shown_year
-    local previous_days = days_in_month(previous_year, previous_month)
-    local count = days_in_month(shown_year, shown_month)
-    local rows = {}
-    for row = 0, 5 do
-        local cells = {}
-        for col = 0, 6 do
-            local value = row * 7 + col - first + 1
-            local current = value >= 1 and value <= count
-            local label = value < 1 and previous_days + value or value > count and value - count or value
-            cells[#cells + 1] = { key = col, label = tostring(label), current = current, today = current and month_offset == 0 and value == today }
-        end
-        rows[#rows + 1] = { index = row, days = cells }
-    end
-    weeks = rows
+    weeks = calendar.weeks(now, first, start)
 end)
 function onOpenChange(event)
     if event.open then
-        calendar_timestamp = os.time()
         month_offset = 0
     end
 end

@@ -913,6 +913,16 @@ fn resolve_shell_settings(
         Ok(value) => value,
         Err(_) => return (ShellSettings::default(), diagnostics),
     };
+    // Profiles with only the Settings prop still own that value.
+    // Apply it below explicit shell overrides and leave the document untouched.
+    if let Some(day) = root
+        .get("@mesh/settings")
+        .and_then(|settings| settings.pointer("/props/global/first_day"))
+        .and_then(JsonValue::as_str)
+        .and_then(mesh_core_locale::WeekStart::parse)
+    {
+        resolved["i18n"]["first_day"] = day.as_str().into();
+    }
     if let Some(overrides) = &overrides {
         merge_json(&mut resolved, overrides);
     }
@@ -1314,6 +1324,33 @@ mod tests {
             store.shell().keyboard.button_activation_keys,
             vec!["Enter".to_string(), "Space".to_string()]
         );
+    }
+
+    #[test]
+    fn first_day_inherits_the_legacy_calendar_prop_without_rewriting_the_document() {
+        let legacy = json!({
+            "@mesh/settings": { "props": { "global": { "first_day": "saturday" } } }
+        });
+        let mut settings = store(legacy.clone());
+        assert_eq!(settings.shell().i18n.first_day.as_str(), "saturday");
+        assert_eq!(
+            settings.to_value()["@mesh/settings"],
+            legacy["@mesh/settings"]
+        );
+        assert!(settings.to_value().get("shell").is_none());
+
+        settings.set_namespace("shell", json!({ "i18n": { "first_day": " sunday " } }));
+        assert_eq!(settings.shell().i18n.first_day.as_str(), "sunday");
+        assert!(settings.diagnostics().is_empty());
+        settings.set_namespace("shell", json!({ "i18n": { "first_day": "funday" } }));
+        assert_eq!(settings.shell().i18n.first_day.as_str(), "saturday");
+        assert!(
+            settings
+                .diagnostics()
+                .iter()
+                .any(|issue| { issue.key_path == "i18n.first_day" && issue.is_error() })
+        );
+        assert_eq!(store(json!({})).shell().i18n.first_day.as_str(), "monday");
     }
 
     #[test]

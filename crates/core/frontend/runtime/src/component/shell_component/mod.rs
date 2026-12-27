@@ -742,6 +742,7 @@ impl ShellComponent for FrontendSurfaceComponent {
                     self.pending_auto_focus = false;
                     self.unshown_auto_focus = None;
                     self.deferred_script_focus = None;
+                    self.deferred_script_reveal = None;
                     self.focus_reveal_after_frame = None;
                     self.pending_embedded_popover_focus = None;
                     self.embedded_popover_return_focus = None;
@@ -2101,6 +2102,7 @@ impl ShellComponent for FrontendSurfaceComponent {
         self.portal_hidden_bindings.get_mut().clear();
         self.pending_surface_states.get_mut().clear();
         self.ref_node_keys.get_mut().clear();
+        self.deferred_script_reveal = None;
         self.reactive_effects_pending = true;
         self.reset_render_caches(false);
         self.invalidate_script_state();
@@ -3980,6 +3982,12 @@ impl FrontendSurfaceComponent {
                 &tree,
                 &self.component_prop_recipes.borrow(),
             );
+        }
+        if let Some(action) = self.deferred_script_reveal.take() {
+            let key = self.ref_node_keys.get_mut().get(&action.target).cloned();
+            if let Some(key) = key {
+                self.reveal_script_element(&tree, &key, &action.options);
+            }
         }
         if let Some(previous) = self.last_tree.replace(tree) {
             crate::deferred_drop::defer_drop(previous);
