@@ -38,8 +38,8 @@ impl ResolvedAttributeValueRef<'_> {
     /// Matches the string-backed interpretation without formatting first.
     pub fn legacy_bool(self) -> bool {
         match self.value {
-            StoredAttributeValue::String(value) => {
-                matches!(value.trim(), "" | "true" | "1")
+            StoredAttributeValue::String(_) | StoredAttributeValue::Projected(_) => {
+                matches!(self.value.as_string().trim(), "" | "true" | "1")
             }
             StoredAttributeValue::Typed(value) => match &value.value {
                 serde_json::Value::Null => true,
@@ -58,7 +58,9 @@ impl ResolvedAttributeValueRef<'_> {
     /// Matches the string parse numeric attribute consumers use.
     pub fn parse_f32(self) -> Option<f32> {
         match self.value {
-            StoredAttributeValue::String(value) => value.trim().parse::<f32>().ok(),
+            StoredAttributeValue::String(_) | StoredAttributeValue::Projected(_) => {
+                self.value.as_string().trim().parse::<f32>().ok()
+            }
             StoredAttributeValue::Typed(value) => match &value.value {
                 serde_json::Value::Number(value) => value.as_f64().map(|value| value as f32),
                 serde_json::Value::String(value) => value.trim().parse::<f32>().ok(),
@@ -73,7 +75,9 @@ impl ResolvedAttributeValueRef<'_> {
     /// For consumers whose data model still requires owned text.
     pub fn to_legacy_string(self) -> String {
         match self.value {
-            StoredAttributeValue::String(value) => value.clone(),
+            StoredAttributeValue::String(_) | StoredAttributeValue::Projected(_) => {
+                self.value.as_string().clone()
+            }
             StoredAttributeValue::Typed(value) => value_ref_to_string(&value.value),
         }
     }
@@ -81,7 +85,9 @@ impl ResolvedAttributeValueRef<'_> {
     /// Return the resolved value while preserving its JSON scalar/structured type.
     pub fn to_json_value(self) -> serde_json::Value {
         match self.value {
-            StoredAttributeValue::String(value) => serde_json::Value::String(value.clone()),
+            StoredAttributeValue::String(_) | StoredAttributeValue::Projected(_) => {
+                serde_json::Value::String(self.value.as_string().clone())
+            }
             StoredAttributeValue::Typed(value) => value.value.clone(),
         }
     }
@@ -89,7 +95,7 @@ impl ResolvedAttributeValueRef<'_> {
     #[cfg(test)]
     fn is_string(self) -> bool {
         match self.value {
-            StoredAttributeValue::String(_) => true,
+            StoredAttributeValue::String(_) | StoredAttributeValue::Projected(..) => true,
             StoredAttributeValue::Typed(value) => {
                 matches!(&value.value, serde_json::Value::String(_))
             }
@@ -100,7 +106,9 @@ impl ResolvedAttributeValueRef<'_> {
 impl fmt::Debug for ResolvedAttributeValueRef<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.value {
-            StoredAttributeValue::String(value) => fmt::Debug::fmt(value, formatter),
+            StoredAttributeValue::String(_) | StoredAttributeValue::Projected(_) => {
+                fmt::Debug::fmt(self.value.as_string(), formatter)
+            }
             StoredAttributeValue::Typed(value) => fmt::Debug::fmt(&value.value, formatter),
         }
     }
@@ -116,6 +124,13 @@ struct TypedAttributeValue {
 enum StoredAttributeValue {
     String(String),
     Typed(Box<TypedAttributeValue>),
+    Projected(Box<ProjectedValue>),
+}
+
+#[derive(Clone)]
+struct ProjectedValue {
+    source: StoredAttributeValue,
+    text: String,
 }
 
 impl StoredAttributeValue {
@@ -129,6 +144,13 @@ impl StoredAttributeValue {
         }
     }
 
+    fn authored(&self) -> &Self {
+        match self {
+            Self::Projected(projected) => &projected.source,
+            value => value,
+        }
+    }
+
     fn value_ref(&self) -> ResolvedAttributeValueRef<'_> {
         ResolvedAttributeValueRef { value: self }
     }
@@ -136,6 +158,7 @@ impl StoredAttributeValue {
     fn as_string(&self) -> &String {
         match self {
             Self::String(value) => value,
+            Self::Projected(projected) => &projected.text,
             Self::Typed(value) => value
                 .rendered
                 .get_or_init(|| value_ref_to_string(&value.value)),
@@ -145,6 +168,7 @@ impl StoredAttributeValue {
     fn into_string(self) -> String {
         match self {
             Self::String(value) => value,
+            Self::Projected(projected) => projected.text,
             Self::Typed(value) => value
                 .rendered
                 .into_inner()
@@ -153,13 +177,13 @@ impl StoredAttributeValue {
     }
 
     fn as_string_mut(&mut self) -> &mut String {
-        if matches!(self, Self::Typed(_)) {
+        if !matches!(self, Self::String(_)) {
             let previous = std::mem::replace(self, Self::String(String::new()));
             *self = Self::String(previous.into_string());
         }
         match self {
             Self::String(value) => value,
-            Self::Typed(_) => unreachable!("typed attribute converted to a string above"),
+            _ => unreachable!("attribute converted to a string above"),
         }
     }
 }
@@ -276,7 +300,7 @@ impl AttributeMap {
             None => self.find(key.as_str()).ok(),
         };
         index.is_some_and(|index| {
-            let stored = &self.entries[index].1;
+            let stored = self.entries[index].1.authored();
             match stored {
                 StoredAttributeValue::Typed(previous) if previous.value == *value => true,
                 StoredAttributeValue::String(previous) if value.as_str().is_some() => {
@@ -306,7 +330,7 @@ impl AttributeMap {
             .map(Ok)
             .unwrap_or_else(|| self.find(key.as_str()));
         match slot {
-            Ok(index) if self.entries[index].1 == value => ChangeClass::empty(),
+            Ok(index) if self.entries[index].1.authored() == &value => ChangeClass::empty(),
             Ok(index) => {
                 self.entries_mut()[index].1 = value;
                 key.change_class()
@@ -361,6 +385,40 @@ impl AttributeMap {
     pub fn get_value(&self, prop: Prop) -> Option<ResolvedAttributeValueRef<'_>> {
         self.find_prop(prop)
             .map(|index| self.entries[index].1.value_ref())
+    }
+
+    /// The template's value before a control projected its interactive state.
+    pub fn authored_text(&self, prop: Prop) -> Option<&str> {
+        self.find_prop(prop)
+            .map(|index| self.entries[index].1.authored().as_string().as_str())
+    }
+
+    /// Return the display buffer for an interactive value, keeping the source
+    /// available to retained binding patches. Repeated projections share one
+    /// baseline until an authored write replaces it.
+    pub fn project_text(&mut self, prop: Prop) -> &mut String {
+        let index = match self.find(prop.name()) {
+            Ok(index) => index,
+            Err(index) => {
+                self.entries_mut().insert(
+                    index,
+                    (prop.into(), StoredAttributeValue::String(String::new())),
+                );
+                index
+            }
+        };
+        let value = &mut self.entries_mut()[index].1;
+        if !matches!(value, StoredAttributeValue::Projected(..)) {
+            let source = std::mem::replace(value, StoredAttributeValue::String(String::new()));
+            *value = StoredAttributeValue::Projected(Box::new(ProjectedValue {
+                source,
+                text: String::new(),
+            }));
+        }
+        let StoredAttributeValue::Projected(projected) = value else {
+            unreachable!()
+        };
+        &mut projected.text
     }
 
     pub fn get_mut(&mut self, prop: Prop) -> Option<&mut String> {
@@ -1068,6 +1126,31 @@ mod tests {
         assert_eq!(json, r#"{"class":"panel","zzz-custom":"value"}"#);
         let restored: AttributeMap = serde_json::from_str(&json).unwrap();
         assert_eq!(restored, map);
+    }
+
+    #[test]
+    fn interactive_projection_preserves_its_binding_until_an_authored_write() {
+        let mut attributes = AttributeMap::new();
+        attributes.set_value(Prop::Value, serde_json::json!(12));
+        attributes.project_text(Prop::Value).push_str("45.50");
+        let text = attributes.project_text(Prop::Value);
+        text.clear();
+        text.push_str("76.25");
+        assert_eq!(attributes.authored_text(Prop::Value), Some("12"));
+        assert_eq!(attributes.text(Prop::Value), Some("76.25"));
+        assert_eq!(
+            attributes.get_value(Prop::Value).unwrap().parse_f32(),
+            Some(76.25)
+        );
+        assert!(attributes.matches_value(&Prop::Value.into(), &serde_json::json!(12)));
+        let retained = attributes.clone();
+        assert!(
+            !attributes
+                .set_value(Prop::Value, serde_json::json!(76.25))
+                .is_empty()
+        );
+        assert_eq!(attributes.authored_text(Prop::Value), Some("76.25"));
+        assert_eq!(retained.authored_text(Prop::Value), Some("12"));
     }
 
     #[test]

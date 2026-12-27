@@ -13,7 +13,7 @@
 //! - the active theme (`Arc` pointer identity — `refresh_active_theme` swaps
 //!   the `Arc` whenever the theme actually changes),
 //! - the active locale,
-//! - the container size the subtree was built against.
+//! - the container size for subtrees with responsive rules or error cards.
 //!
 //! Build side effects are replayed or vetoed via the mark counters on
 //! `FrontendSurfaceComponent`: promoted-popover wrappers and error
@@ -49,6 +49,7 @@ pub(super) struct ComponentMemoEntry {
     props_fingerprint: u64,
     props: MemoProps,
     container_bits: (u32, u32),
+    marks_container_query: bool,
     theme_ptr: usize,
     locale: String,
     /// Aggregate generation for the instance and all currently registered
@@ -117,6 +118,7 @@ impl MemoProps {
 pub(super) struct MemoEffectMarks {
     popover: u64,
     error: u64,
+    container_query: u64,
     portal: u64,
     template_failure: u64,
 }
@@ -228,7 +230,8 @@ impl FrontendSurfaceComponent {
         let entry = memo.get(instance_key)?;
         if entry.props_fingerprint != props_fingerprint
             || !entry.props.matches(props)
-            || entry.container_bits != (container_width.to_bits(), container_height.to_bits())
+            || ((entry.marks_container_query || entry.marks_error)
+                && entry.container_bits != (container_width.to_bits(), container_height.to_bits()))
             || entry.theme_ptr != std::sync::Arc::as_ptr(&self.active_theme.borrow()) as usize
             || entry.locale != self.locale.current()
         {
@@ -252,6 +255,9 @@ impl FrontendSurfaceComponent {
             self.error_placeholder_marks
                 .set(self.error_placeholder_marks.get().wrapping_add(1));
         }
+        if entry.marks_container_query {
+            self.mark_container_query();
+        }
         self.component_memo_hits
             .set(self.component_memo_hits.get().wrapping_add(1));
         let node = entry.node.clone();
@@ -262,13 +268,33 @@ impl FrontendSurfaceComponent {
         Some(node)
     }
 
-    pub(super) fn memo_effect_marks(&self) -> MemoEffectMarks {
-        MemoEffectMarks {
+    fn mark_container_query(&self) {
+        self.container_query_marks
+            .set(self.container_query_marks.get().wrapping_add(1));
+    }
+
+    pub(super) fn begin_component_memo_build(
+        &self,
+        module_id: &str,
+        projected: bool,
+    ) -> MemoEffectMarks {
+        let before = MemoEffectMarks {
             popover: self.popover_wrapper_marks.get(),
             error: self.error_placeholder_marks.get(),
+            container_query: self.container_query_marks.get(),
             portal: self.portal_state_writes.get(),
             template_failure: self.template_expression_failure_marks.get(),
+        };
+        // A nested query can see a percentage-sized or padded container. Its
+        // breakpoint need not coincide with a query on the outer instance.
+        // Forwarded slots can also bring rules from any projecting ancestor.
+        if self.cached_restyle_rules.is_none()
+            || (!self.cached_container_query_modules.is_empty()
+                && (projected || self.cached_container_query_modules.contains(module_id)))
+        {
+            self.mark_container_query();
         }
+        before
     }
 
     /// Stores the built subtree for `instance_key` unless the build performed
@@ -312,6 +338,8 @@ impl FrontendSurfaceComponent {
                 props_fingerprint,
                 props: MemoProps::new(props),
                 container_bits: (container_width.to_bits(), container_height.to_bits()),
+                marks_container_query: self.container_query_marks.get()
+                    != marks_before.container_query,
                 theme_ptr: std::sync::Arc::as_ptr(&self.active_theme.borrow()) as usize,
                 locale: self.locale.current().to_string(),
                 subtree_generation,

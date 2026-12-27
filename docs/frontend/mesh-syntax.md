@@ -95,6 +95,11 @@ can both declare `width` with no collision), and it is a typed reference
 checked at the use site — `width: prop(density)` is a compile error.
 `prop(name)` is usable anywhere `var()` is, including inside `calc()`.
 
+Forward a live value directly with `<Badge ink={props.ink} />`. The child can
+read `prop(ink)` in its styles without copying the input to a script variable
+or adding a hidden binding. A direct assignment such as `props.ink = "#245c89"`
+in a handler or effect also updates the styles. This works across module imports.
+
 ---
 
 ## Markup
@@ -1030,9 +1035,11 @@ fields are unchanged; collection snapshots still require item comparisons.
 Event handlers in the body
 are re-bound to the patched item, so `onclick={pick(item.id)}` acts on its
 current value. Nested control flow, child components and two-way bindings
-still rebuild. Writes made by input handlers patch the same way once the event
-has been dispatched. Structural conditions, unkeyed loops and component props
-use template evaluation and retained diffing. Calls
+inside these loops still rebuild. Writes made by input handlers patch the
+same way once the event has been dispatched. Outside loops, one-way component
+props also patch in place, including when a component forwards a value to
+another component. Structural conditions and unkeyed loops use template
+evaluation and retained diffing. Calls
 conservatively invalidate on public writes because a helper can capture state.
 `local` variables and functions stay private to the script.
 

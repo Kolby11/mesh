@@ -633,15 +633,18 @@ pub(super) fn annotate_slider_node(
 ) {
     let script_value = node
         .attributes
-        .get(Prop::Value)
-        .and_then(|value: &String| value.parse::<f32>().ok());
+        .authored_text(Prop::Value)
+        .and_then(|value| value.parse::<f32>().ok());
     let value = resolved_slider_value(node_id, script_value, context);
     {
         use std::fmt::Write as _;
-        let entry = node
-            .attributes
-            .entry(Prop::Value)
-            .or_insert_with(String::new);
+        let entry = if context.slider_values.contains_key(&node_id) {
+            node.attributes.project_text(Prop::Value)
+        } else {
+            node.attributes
+                .entry(Prop::Value)
+                .or_insert_with(String::new)
+        };
         entry.clear();
         let _ = write!(entry, "{:.2}", value);
     }

@@ -598,6 +598,75 @@ end)
 }
 
 #[test]
+fn a_controlled_slider_settles_on_the_bound_value_after_repeated_drags() {
+    let mut component = test_frontend_component(
+        r#"
+<template><slider min="0" max="300" value={seconds} onchange={preview} onrelease={commit} /></template>
+<script lang="luau">
+seconds = 10
+function preview(value) seconds = math.floor(value) end
+function commit(value) seconds = math.floor(value) end
+</script>
+<style>slider { width: 360px; height: 24px; }</style>
+"#,
+    );
+    let theme = default_theme();
+    let mut pixels = PixelBuffer::new(360, 24);
+    let mut paint = |component: &mut FrontendSurfaceComponent| {
+        component
+            .paint_raster(&theme, SurfaceExtent::unpadded(360, 24), &mut pixels, 1.0)
+            .unwrap();
+    };
+    paint(&mut component);
+    let slider = first_node_by_tag(component.last_tree.as_ref().unwrap(), "slider").unwrap();
+    let start = slider.layout.x + 0.5 * slider.layout.width;
+    let y = slider.layout.y + 0.5 * slider.layout.height;
+    for distance in [110., -61., 75., -32.] {
+        let button = |pressed, x| ComponentInput::PointerButton {
+            button: 0x110,
+            pressed,
+            x,
+            y,
+        };
+        component
+            .handle_input(&theme, 360, 24, button(true, start))
+            .unwrap();
+        paint(&mut component);
+        for step in 1..=4 {
+            component
+                .handle_input(
+                    &theme,
+                    360,
+                    24,
+                    ComponentInput::PointerMove {
+                        x: start + distance * step as f32 / 4.,
+                        y,
+                    },
+                )
+                .unwrap();
+            paint(&mut component);
+        }
+        component
+            .handle_input(&theme, 360, 24, button(false, start + distance))
+            .unwrap();
+        paint(&mut component);
+        let slider = first_node_by_tag(component.last_tree.as_ref().unwrap(), "slider").unwrap();
+        let shown = slider
+            .attributes
+            .text(Prop::Value)
+            .unwrap()
+            .parse::<f64>()
+            .unwrap();
+        let seconds = runtime_number(&component, "seconds");
+        assert_eq!(shown, seconds);
+        assert!(
+            component.slider_values.is_empty(),
+            "the binding should take over after release"
+        );
+    }
+}
+
+#[test]
 fn slider_change_handler_receives_number_on_pointer_move() {
     let mut component = test_frontend_component(
         r#"

@@ -30,7 +30,10 @@ pub(crate) use elements::template_has_dynamic_structure;
 pub(crate) use expr_eval::collect_component_tags;
 pub(crate) use style_context::BuildStyleContext;
 pub use mesh_core_component::props_settings_schema;
-pub use style_context::{PreparedComponentStyleRules, declare_instance_css_props, resolve_css_props};
+pub use style_context::{
+    PreparedComponentStyleRules, declare_instance_css_props, refresh_instance_css_props,
+    resolve_css_props,
+};
 
 thread_local! {
     static CURRENT_COMPONENT_SOURCE_PATH: std::cell::RefCell<Option<PathBuf>> =
@@ -261,7 +264,9 @@ fn build_widget_tree_from_component_inner(
         let mut container = WidgetNode::new("box");
         container.mark_component_wrapper();
         attach_module_id(&mut container, &host_manifest.package.id);
-        style_context::declare_instance_css_props(&mut container, &css_props);
+        if composition.is_none_or(|resolver| resolver.projects_instance_css_props()) {
+            style_context::declare_instance_css_props(&mut container, &css_props);
+        }
         container.children = children.into();
         normalize_accessibility(&mut container);
         container
@@ -1183,7 +1188,9 @@ fn promoted_popover_content(node: &WidgetNode) -> Option<&WidgetNode> {
 /// A popover that is the template root keeps its own surface (or, embedded,
 /// the composition wrapper), so it is not wrapped.
 pub(crate) fn unwrap_root_popover(node: &mut WidgetNode) {
-    if promoted_popover_content(node).is_some() {
+    // A component used as the root can itself host a promoted popover.
+    // Its wrapper owns its CSS props, bindings and instance identity.
+    if !node.is_component_wrapper() && promoted_popover_content(node).is_some() {
         let popover = node.children.first().expect("checked above").clone();
         *node = popover;
     }
@@ -1814,7 +1821,7 @@ pub fn patch_template_bindings(
             && target.prop() == Some(Prop::Value)
             && value.as_f64().is_some_and(|value| {
                 node.attributes
-                    .text(Prop::Value)
+                    .authored_text(Prop::Value)
                     .and_then(|stored| stored.parse::<f64>().ok())
                     == Some(value)
             });

@@ -106,20 +106,25 @@ keys retain runtime validation. Write-time indexed collection tracking remains
 a target. Template function calls can patch
 element properties, with conservative invalidation for captured public state.
 For recorded, non-loop child component boundaries, changed one-way prop
-bindings (including function calls) reevaluate the child inputs and refresh
-that child subtree at paint without evaluating the parent template. Repeated
-input writes coalesce while references keep the last painted geometry. Callback
-and live-reference writes in neighboring component instances join the same
-patch batch. The child runtime,
-prop validation and script-override precedence are preserved; structural child
-changes refresh layout, interaction and retained indexes conservatively. This
-is a child-subtree refresh, not an element-only patch inside the child.
+bindings (including function calls) update covered inputs in parent-to-child
+order. A mounted local component, named export or imported UI component can
+forward a value into another component, an element binding or both. The
+runtime patches the affected bindings in place. A script or effect that
+writes a declared prop updates its CSS `prop()` values on the next paint,
+even when only styles read it. Callback and live-reference writes in
+neighboring instances join the same batch. The child runtime, prop validation
+and script-override precedence are preserved.
+
+An input that controls a branch, a list or other content outside binding
+coverage queues a refresh of the affected child subtree at paint. Repeated
+writes coalesce while references keep the last painted geometry. A refresh
+updates layout, interaction and retained indexes conservatively.
 Readers in structural conditions, unsupported loop sources or keys, unkeyed loop bodies,
 unrecorded component boundaries, two-way component props or handler bindings
 use template evaluation and retained diffing instead. Service updates and reactive-effect writes patch together;
 failed expressions retain the last good tree and use normal failure reporting.
 A service update whose changed fields no evaluated expression reads settles
-effects at delivery; when they write nothing a template reads, no frame is
+effects at delivery. When they write nothing a template or style reads, no frame is
 scheduled.
 The script body runs once as setup. Templates, lexical helpers and
 `computed(fn)` derive presentation. A computed is lazy and cached: it runs when
@@ -393,6 +398,11 @@ root that sets no flex-item property keeps its content size, and a root that
 clips its overflow has a zero automatic minimum size, as in CSS. An
 `align-self: auto` root follows the parent's `align-items`.
 
+A resize can reuse an unchanged embedded template. Layout still resolves
+percentages against the new box. The runtime keeps size-dependent templates
+current across local components, imported components and slot contributions,
+including `@container` rules on projected content.
+
 Runtime revision 3 accepts `space-evenly` for `justify-content` and
 `align-content`. The first shares free space equally before, between and
 after items. The second applies that distribution to flex lines on the
@@ -469,9 +479,9 @@ Child-to-content data passing (scoped slots) is not part of the model.
 parent, so a parent write that only changes them is patched in place inside
 the child without rebuilding either template. An instance that holds
 projected content is reused from the component memo only while nothing in the
-parent's runtime subtree changed, and it is rebuilt with its parent instead of
-taking the child-only prop refresh, because its content exists only while the
-parent's template is being built.
+parent's runtime subtree changed. Its props can still patch in place.
+If a prop controls its structure, rebuilding the instance also rebuilds
+its parent because the parent supplies the slot content.
 
 ## 3. The `<props>` block
 
@@ -535,7 +545,9 @@ its sub-property's domain.
 An embedded instance's `prop()` always resolves to that instance's value, on
 the first build and on later restyles alike, for local components and for
 components imported from other modules, including inside a `<popover>`
-promoted to a child surface. Style rules are scoped to their module
+promoted to a child surface. When a component's only root is another
+component that hosts a popover, the inner instance keeps its own defaults,
+bound props and style scope. Style rules are scoped to their module
 ([04 §6.1](04-styling.md#61-selector-support--cascade-order)), so a rule that
 reads `prop(ink)` never lands on another module's node, where `ink` would
 resolve against the wrong instance or not at all. A value may itself be a `var()` reference

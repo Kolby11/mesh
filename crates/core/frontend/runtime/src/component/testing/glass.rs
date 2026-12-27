@@ -115,6 +115,7 @@ impl GlassCatalog {
         for interface in [
             "apps",
             "audio",
+            "audio-devices",
             "brightness",
             "calendar",
             "device",

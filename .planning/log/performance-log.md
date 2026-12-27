@@ -14680,3 +14680,38 @@ rounds. It is not a comparable baseline. An unoptimized diagnostic build hit
 the fallback before submitting Forest with the original timeout origin.
 Neither release run reproduced a seven-second wait. Physical multi-output
 timing still needs checking.
+
+## 2026-12-27 · Forwarded props, named exports and embedded component sizing
+
+`mesh-core-frontend-runtime` with `test-support`, one test thread, incremental
+off, default theme, reduced motion and CPU painting at 1×. Ranges give mean
+CPU time per frame from /proc/thread-self/schedstat across five alternating
+pairs of runs. The unoptimized test build had debug symbols disabled.
+
+- `forwarded_label_update_profile` updates a label through a parent, child
+  and value component with 8 or 96 static siblings on a 224×128 surface.
+  Each run warmed up four times then dispatched and painted 64 increments.
+  Local, 8 siblings, 5.00–6.19 → 2.05–2.28 ms. Local, 96 siblings,
+  13.55–14.50 → 2.75–3.15 ms. Imported, 8 siblings, 4.19–5.41 → 1.52–1.70 ms.
+  Imported, 96 siblings, 12.86–14.33 → 2.49–2.71 ms. Queued subtree builds
+  went from 64 to zero. At 96 siblings the local annotation, style and sync
+  counts per frame went from 206/201/103 to 16/0/6 and imported counts
+  from 204/199/102 to 13/0/5. Real input and effect fixtures also caught
+  a CSS-only prop that stayed 60 px wide instead of taking the 100 px write.
+- `named_export_label_update_profile` uses a named mixer export, an untyped
+  title, nested Tick, a slot and a static Kit sibling. Each fresh mount
+  warms up four times before 64 title increments and paints at 224×128.
+  The control denies patch coverage only for the title to force the general
+  child refresh. Both paths produce the same final pixels. Release results
+  were 482.65–644.60 → 335.90–403.50 µs and unoptimized results were
+  4.324–4.832 → 2.980–3.453 ms. Queued builds went from 64 to zero and
+  annotation, style and sync counts per frame from 18/5/9 to 13/0/5.
+- `component_memo_resize_profile` changes the compositor-bound width by
+  one pixel per frame from 320 to 371 at a height of 300, invalidating
+  script state and painting twelve full-width rows with quarter-width
+  swatches and Luau text. Four warmups and 48 measured frames. Unoptimized
+  local cases went from 11.825–13.755 to 7.477–9.188 ms and imported from
+  12.930–15.935 to 7.482–9.559 ms. Memo hits in both went from 0 to 576
+  out of 576. Local and imported frames matched fresh trees on width and
+  height changes. Exact sizing still applies to container queries, their
+  ancestors, responsive slots and size-dependent error cards.

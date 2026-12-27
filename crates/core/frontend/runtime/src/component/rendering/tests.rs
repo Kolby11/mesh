@@ -2,6 +2,26 @@ use super::layer_surface_request_size;
 use mesh_core_wayland::Edge;
 
 #[test]
+fn css_prop_coverage_keeps_inline_dynamic_and_projected_reads() {
+    let reads = |body: &str| {
+        let source =
+            format!(r#"<props>{{ size = {{ type = "size", default = "12px" }} }}</props>{body}"#,);
+        super::uses_instance_css_props(&mesh_core_component::parse_component(&source).unwrap())
+    };
+    assert!(!reads(r#"<template><text>{props.size}</text></template>"#));
+    assert!(reads(
+        r#"<template><box style="width: prop(size)" /></template>"#
+    ));
+    assert!(reads(
+        r#"<template><box style:width={props.size} /></template>"#
+    ));
+    assert!(reads(r#"<template><box><slot /></box></template>"#));
+    assert!(reads(
+        r#"<template><box /></template><style>box { width: calc(2 * prop(size)); }</style>"#
+    ));
+}
+
+#[test]
 fn floating_side_surface_keeps_its_measured_height() {
     assert_eq!(
         layer_surface_request_size(Edge::Right, 0, false, true, false, (380, 220)),

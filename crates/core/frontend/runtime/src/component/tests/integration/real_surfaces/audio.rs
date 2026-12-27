@@ -641,7 +641,7 @@ fn shipped_navigation_volume_icon_inherits_button_click_and_tooltip() {
         .expect("rendered localized navigation bar");
     assert_eq!(
         find_tooltip_text_by_key(tree, &icon_key).as_deref(),
-        Some("Hlasitost 50\u{a0}%"),
+        Some("Hlasitosť 50\u{a0}%"),
         "volume tooltip should update when the shell locale changes"
     );
 

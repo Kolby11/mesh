@@ -96,6 +96,66 @@ fn declares_motion(property: &str) -> bool {
         || property.starts_with("animation-")
 }
 
+/// A custom property inherited from a wrapper invalidates every descendant
+/// when it changes. Skip these declarations only when the entire composition
+/// has no CSS consumers. Dynamic styles and projected content stay conservative.
+fn uses_instance_css_props(component: &mesh_core_component::ComponentFile) -> bool {
+    use mesh_core_component::style::{PROP_VAR_PREFIX, StyleValue};
+    use mesh_core_component::template::{Attribute, AttributeValue, TemplateNode};
+
+    fn references_prop(value: &str) -> bool {
+        value.contains("prop(") || value.contains(PROP_VAR_PREFIX)
+    }
+
+    fn inline(attributes: &[Attribute]) -> bool {
+        attributes.iter().any(|attr| {
+            (attr.name == "style" || attr.name.starts_with("style:"))
+                && match &attr.value {
+                    AttributeValue::Static(value) => references_prop(value),
+                    _ => true,
+                }
+        })
+    }
+
+    fn template_reads(nodes: &[TemplateNode]) -> bool {
+        nodes.iter().any(|node| match node {
+            TemplateNode::Slot(_) => true,
+            TemplateNode::Element(element) => {
+                inline(&element.attributes) || template_reads(&element.children)
+            }
+            TemplateNode::Component(child) => {
+                inline(&child.props) || template_reads(&child.children)
+            }
+            TemplateNode::If(branch) => {
+                template_reads(&branch.then_children) || template_reads(&branch.else_children)
+            }
+            TemplateNode::For(list) => template_reads(&list.children),
+            TemplateNode::Text(_) | TemplateNode::Expr(_) => false,
+        })
+    }
+
+    component.style.as_ref().is_some_and(|style| {
+        style
+            .rules
+            .iter()
+            .flat_map(|rule| &rule.declarations)
+            .chain(
+                style
+                    .keyframes
+                    .iter()
+                    .flat_map(|rule| &rule.stops)
+                    .flat_map(|stop| &stop.declarations),
+            )
+            .any(|decl| match &decl.value {
+                StyleValue::Prop(_) => true,
+                StyleValue::Var(value) | StyleValue::Literal(value) => references_prop(value),
+            })
+    }) || component
+        .template
+        .as_ref()
+        .is_some_and(|template| template_reads(&template.root))
+}
+
 /// The nodes among `ids` that host control parts.
 fn collect_part_hosts(
     node: &mesh_core_elements::WidgetNode,
@@ -177,19 +237,26 @@ impl FrontendSurfaceComponent {
             // the other's elements. Components within one module share its
             // rules.
             let mut rules = Vec::new();
-            let extend_module_rules =
+            let mut uses_css_props = false;
+            let mut query_modules = HashSet::new();
+            let mut extend_module_rules =
                 |rules: &mut Vec<mesh_core_component::style::StyleRule>,
                  compiled: &mesh_core_frontend::CompiledFrontendModule| {
                     let owner = mesh_core_component::style::ModuleScope::intern(
                         &compiled.manifest.package.id,
                     );
-                    let styles = std::iter::once(&*compiled.component)
-                        .chain(compiled.all_local_components())
-                        .filter_map(|component| component.style.as_ref());
-                    for style in styles {
-                        rules.extend(
-                            style.rules.iter().map(|rule| scoped_to_module(rule, &owner)),
-                        );
+                    let components = std::iter::once(&*compiled.component)
+                        .chain(compiled.all_local_components());
+                    for component in components {
+                        uses_css_props = uses_css_props || uses_instance_css_props(component);
+                        if let Some(style) = &component.style {
+                            if style.rules.iter().any(|rule| rule.container_query.is_some()) {
+                                query_modules.insert(compiled.manifest.package.id.clone());
+                            }
+                            rules.extend(
+                                style.rules.iter().map(|rule| scoped_to_module(rule, &owner)),
+                            );
+                        }
                     }
                 };
             extend_module_rules(&mut rules, &self.compiled);
@@ -253,6 +320,11 @@ impl FrontendSurfaceComponent {
             self.cached_style_rule_index =
                 Some(mesh_core_elements::style::StyleRuleIndex::for_owned_rules(&rules));
             self.cached_restyle_rules = Some(rules);
+            self.cached_restyle_uses_css_props = uses_css_props;
+            if self.cached_container_query_modules != query_modules {
+                self.clear_component_memo();
+                self.cached_container_query_modules = query_modules;
+            }
             self.style_rules_generation = self.style_rules_generation.saturating_add(1);
         }
         let summary_key = (self.active_theme.borrow().revision(), self.style_rules_generation);
@@ -537,9 +609,8 @@ impl FrontendSurfaceComponent {
     ///
     /// Built from this surface component's own `<props>` and script state, so the
     /// restyle and animation passes resolve `prop()` references identically to the
-    /// initial `build_tree_with_state` pass. (Embedded child components with their
-    /// own `<props>` are resolved during build; the flat restyle pass uses the
-    /// surface root's props — full per-instance restyle is future work.)
+    /// initial `build_tree_with_state` pass. Embedded wrappers supply their own
+    /// inherited declarations when the composition can read props in CSS.
     pub(super) fn surface_css_props(&self) -> SurfaceCssProps {
         let state = self
             .runtime_state(self.root_instance_key())

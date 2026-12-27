@@ -101,6 +101,13 @@ fn modules(root: &Path) -> HashMap<String, ModuleInstance> {
 }
 
 fn mount(catalog: FrontendCatalog) -> FrontendSurfaceComponent {
+    mount_with_theme(catalog, &default_theme())
+}
+
+fn mount_with_theme(
+    catalog: FrontendCatalog,
+    theme: &mesh_core_theme::Theme,
+) -> FrontendSurfaceComponent {
     let host = catalog.modules[HOST_ID].clone();
     let mut component = FrontendSurfaceComponent::new_for_test(
         host.compiled,
@@ -120,12 +127,7 @@ fn mount(catalog: FrontendCatalog) -> FrontendSurfaceComponent {
     reduce_motion(&mut component);
     let mut buffer = PixelBuffer::new(240, 200);
     component
-        .paint_raster(
-            &default_theme(),
-            SurfaceExtent::unpadded(240, 200),
-            &mut buffer,
-            1.0,
-        )
+        .paint_raster(theme, SurfaceExtent::unpadded(240, 200), &mut buffer, 1.0)
         .unwrap();
     component
 }
@@ -135,6 +137,64 @@ fn texts(component: &FrontendSurfaceComponent) -> Vec<String> {
         .into_iter()
         .filter(|text| !text.trim().is_empty())
         .collect()
+}
+
+#[test]
+fn nested_export_replays_its_container_dependency_on_a_memo_hit() {
+    let root = workspace(
+        r#"<template><HostCard /></template>
+<script lang="luau">local HostCard = require("./panel.mesh")</script>"#,
+    );
+    write(
+        root.path(),
+        "host/src/panel.mesh",
+        r#"<template><column><Mixer /></column></template>
+<script lang="luau">local Mixer = require("@mesh/test-kit/mixer")</script>"#,
+    );
+    write(
+        root.path(),
+        "kit/src/mixer.mesh",
+        r#"<template><box class="size-test" /></template>
+<style>
+.size-test { width: 120px; height: 24px; }
+@container (max-width: 260px) { .size-test { width: 60px; } }
+</style>"#,
+    );
+    let catalog = FrontendCatalog::from_modules(&modules(root.path()), None).unwrap();
+    assert!(
+        catalog.diagnostics().is_empty(),
+        "{:?}",
+        catalog.diagnostics()
+    );
+    let mut component = mount(catalog);
+    let theme = default_theme();
+    let mut pixels = PixelBuffer::new(320, 200);
+    let mut paint = |component: &mut FrontendSurfaceComponent, width| {
+        component.surface_size_changed(width, 200);
+        component.invalidate_script_state();
+        component
+            .paint_raster(
+                &theme,
+                SurfaceExtent::unpadded(width, 200).bound_by_compositor(true),
+                &mut pixels,
+                1.0,
+            )
+            .unwrap();
+        first_node_by_class(component.last_tree.as_ref().unwrap(), "size-test")
+            .unwrap()
+            .layout
+            .width
+    };
+    assert_eq!(paint(&mut component, 240), 60.);
+    component
+        .component_memo
+        .borrow_mut()
+        .retain(|key, _| key.contains("Mixer"));
+    let before = component.component_memo_hit_count();
+    assert_eq!(paint(&mut component, 240), 60.);
+    assert_eq!(component.component_memo_hit_count(), before + 1);
+    assert_eq!(paint(&mut component, 320), 120.);
+    assert_eq!(component.component_memo_hit_count(), before + 1);
 }
 
 #[test]
@@ -162,6 +222,61 @@ fn named_export_renders_beside_the_default_component() {
         first_node_by_class(tree, "mine").unwrap().module_id(),
         Some(HOST_ID)
     );
+}
+
+#[test]
+fn named_export_resolves_host_colors_on_build_and_prop_refresh() {
+    let root = workspace(
+        r#"<template><Mixer tint={tint} /></template>
+<script lang="luau">
+local Mixer = require("@mesh/test-kit/mixer")
+tint = "var(--deck-base)"
+function change() tint = "var(--deck-active)" end
+</script>"#,
+    );
+    write(
+        root.path(),
+        "kit/src/mixer.mesh",
+        r##"<props>{ tint = { type = "color", default = "#ffffff" } }</props>
+<template><box class="panel" /></template>
+<style>.panel { width: 40px; height: 20px; background: prop(tint); }</style>"##,
+    );
+    let catalog = FrontendCatalog::from_modules(&modules(root.path()), None).unwrap();
+    let mut theme = default_theme();
+    for (id, base, active) in [
+        (HOST_ID, "#123456", "#654321"),
+        (KIT_ID, "#eeeeee", "#222222"),
+    ] {
+        theme.modules_mut().insert(
+            id.into(),
+            mesh_core_theme::ThemeModule {
+                tokens: HashMap::from([
+                    (
+                        "deck.base".into(),
+                        mesh_core_theme::TokenValue::String(base.into()),
+                    ),
+                    (
+                        "deck.active".into(),
+                        mesh_core_theme::TokenValue::String(active.into()),
+                    ),
+                ]),
+                ..Default::default()
+            },
+        );
+    }
+    let background = |component: &FrontendSurfaceComponent| {
+        let panel = first_node_by_class(component.last_tree.as_ref().unwrap(), "panel").unwrap();
+        let color = panel.computed_style.background_color;
+        [color.r, color.g, color.b, color.a]
+    };
+    let mut component = mount_with_theme(catalog, &theme);
+    assert_eq!(background(&component), [0x12, 0x34, 0x56, 255]);
+    component.call_namespaced_handler("change", &[]).unwrap();
+    let mut buffer = PixelBuffer::new(240, 200);
+    component
+        .paint_raster(&theme, SurfaceExtent::unpadded(240, 200), &mut buffer, 1.0)
+        .unwrap();
+    assert_eq!(background(&component), [0x65, 0x43, 0x21, 255]);
 }
 
 #[test]
@@ -232,6 +347,61 @@ fn projected_content_must_target_a_slot_the_export_declares() {
         "{}",
         failure.message
     );
+}
+
+#[test]
+#[ignore = "CPU and visit profile for a bound input on a named export"]
+fn named_export_label_update_profile() {
+    let root = workspace(
+        r#"<template>
+<column style="width: 224px; height: 128px">
+    <Mixer title={heading} />
+    <Kit />
+</column>
+</template>
+<script lang="luau">
+local Kit = require("@mesh/test-kit")
+local Mixer = require("@mesh/test-kit/mixer")
+heading = 100
+function step() heading += 1 end
+</script>"#,
+    );
+    let catalog = FrontendCatalog::from_modules(&modules(root.path()), None).unwrap();
+    assert!(
+        catalog.diagnostics().is_empty(),
+        "{:?}",
+        catalog.diagnostics()
+    );
+    for pair in 0..5 {
+        let mut reference: Option<PixelBuffer> = None;
+        for subtree in [pair % 2 == 0, pair % 2 != 0] {
+            let component = mount(catalog.clone());
+            if subtree {
+                // Force the supported child-refresh path without rebuilding
+                // the parent or changing the authored workload.
+                component
+                    .runtimes
+                    .lock()
+                    .unwrap()
+                    .values_mut()
+                    .find(|runtime| runtime.source_path.ends_with("mixer.mesh"))
+                    .unwrap()
+                    .unpatchable_template_expressions
+                    .insert("title".into());
+            }
+            let metric = format!("named_export_label_update pair={pair} subtree={subtree}");
+            let (pixels, queued) = super::component_memo::profile_label_updates(component, &metric);
+            assert_eq!(queued, if subtree { 64 } else { 0 });
+            if let Some(previous) = &reference {
+                assert!(
+                    pixels.data() == previous.data(),
+                    "named export pixels differ"
+                );
+            } else {
+                reference = Some(pixels);
+            }
+        }
+    }
 }
 
 #[test]

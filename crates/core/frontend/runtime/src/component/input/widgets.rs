@@ -298,15 +298,23 @@ impl FrontendSurfaceComponent {
         value: f32,
     ) {
         if let Some(node) = find_node_by_key(tree, slider_key) {
-            if let Some(script_value) = node
-                .attributes
-                .get(Prop::Value)
-                .and_then(|value| value.parse::<f32>().ok())
-            {
-                self.slider_script_values.insert(node.id, script_value);
-            }
-            self.slider_values.insert(node.id, value);
+            self.record_slider_position(node, value);
         }
+    }
+
+    fn record_slider_position(&mut self, node: &WidgetNode, value: f32) {
+        // A drag can span many binding patches. Compare the final response
+        // with the pre-drag value, never with the previous pointer sample.
+        if let Some(script_value) = node
+            .attributes
+            .authored_text(Prop::Value)
+            .and_then(|value| value.parse::<f32>().ok())
+        {
+            self.slider_script_values
+                .entry(node.id)
+                .or_insert(script_value);
+        }
+        self.slider_values.insert(node.id, value);
     }
 
     /// Move a slider as a key press does: `change` then `release` run with
@@ -406,46 +414,12 @@ impl FrontendSurfaceComponent {
         x: f32,
         y: f32,
     ) {
-        let Some((node, (left, top, right, bottom))) =
-            find_node_with_bounds_by_key(tree, slider_key)
-        else {
-            return;
-        };
-        let is_vertical = node
-            .attributes
-            .get(Prop::Orient)
-            .map(|v| v == "vertical")
-            .unwrap_or(false);
-        let min = node
-            .attributes
-            .get(Prop::Min)
-            .and_then(|value: &String| value.parse::<f32>().ok())
-            .unwrap_or(0.0);
-        let max = node
-            .attributes
-            .get(Prop::Max)
-            .and_then(|value: &String| value.parse::<f32>().ok())
-            .unwrap_or(100.0);
-
-        if max <= min {
-            return;
+        if let Some((node, bounds)) = find_node_with_bounds_by_key(tree, slider_key) {
+            self.update_slider_from_bounds(node, bounds, x, y);
         }
-
-        let pct = if is_vertical {
-            // Vertical: top = 100%, bottom = 0% (inverted Y axis).
-            let height = (bottom - top).max(1.0);
-            let local_y = (y - top).clamp(0.0, height);
-            1.0 - (local_y / height).clamp(0.0, 1.0)
-        } else {
-            let width = (right - left).max(1.0);
-            let local_x = (x - left).clamp(0.0, width);
-            (local_x / width).clamp(0.0, 1.0)
-        };
-        let value = min + (max - min) * pct;
-        self.preserve_slider_value(tree, slider_key, value);
     }
 
-    pub(super) fn update_slider_from_resolved_press(
+    pub(super) fn update_slider_from_bounds(
         &mut self,
         node: &WidgetNode,
         bounds: (f32, f32, f32, f32),
@@ -484,14 +458,7 @@ impl FrontendSurfaceComponent {
             (local_x / width).clamp(0.0, 1.0)
         };
         let value = min + (max - min) * pct;
-        if let Some(script_value) = node
-            .attributes
-            .get(Prop::Value)
-            .and_then(|value| value.parse::<f32>().ok())
-        {
-            self.slider_script_values.insert(node.id, script_value);
-        }
-        self.slider_values.insert(node.id, value);
+        self.record_slider_position(node, value);
     }
 
     pub(super) fn slider_value(&self, tree: &WidgetNode, slider_key: &str) -> Option<f32> {

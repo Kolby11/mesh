@@ -11,7 +11,7 @@ mod toasts;
 mod widget_resize;
 mod theme_preview;
 use mesh_core_diagnostics::Diagnostics;
-use mesh_core_elements::popover::PopoverAnchor;
+use mesh_core_elements::popover::{PopoverAnchor, PopoverGravity};
 use mesh_core_frontend::compile_frontend_module;
 use mesh_core_theme::{Theme, ThemeModule, ThemeModuleLayer};
 
@@ -82,8 +82,9 @@ fn themed(name: &str, title: &str) -> Theme {
     .unwrap()
 }
 
-const GLASS_MODULES: [&str; 14] = [
+const GLASS_MODULES: [&str; 15] = [
     "focus-timer",
+    "privacy-indicator",
     "volume-mixer",
     "app-launcher",
     "glass-bar",
@@ -130,6 +131,7 @@ impl GlassCatalog {
         for interface in [
             "apps",
             "audio",
+            "audio-devices",
             "brightness",
             "media",
             "network",
@@ -218,6 +220,7 @@ impl GlassCatalog {
         let mut locale = mesh_core_locale::LocaleEngine::new("en");
         for module in [
             "app-launcher",
+            "privacy-indicator",
             "glass-bar",
             "glass-widgets",
             "glass-dock",
@@ -336,22 +339,31 @@ fn update(component: &mut FrontendSurfaceComponent, service: &str, payload: serd
 #[test]
 fn desktop_rail_launchers_open_inward() {
     let catalog = GlassCatalog::new();
-    for (module, direction) in [
-        ("glass-bar", PopoverAnchor::Right),
-        ("glass-dock", PopoverAnchor::Left),
-    ] {
-        let mut component = catalog.mount(module);
-        let mut settings = component.settings.clone();
-        Arc::make_mut(&mut settings).set_namespace(
-            &format!("@mesh/{module}"),
-            serde_json::json!({"props":{"global":{"desktop_layout":"rail"}}}),
-        );
-        component.apply_settings(&settings).unwrap();
-        paint(&mut component, 74, 868);
-        press(&mut component, "glassLauncher", 74, 868);
-        let requests = component.child_surface_requests();
-        assert_eq!(requests.len(), 1, "{module}");
-        assert_eq!(requests[0].placement.anchor, direction);
+    for module in ["glass-bar", "glass-dock"] {
+        for (edge, anchor, gravity, width, height) in [
+            ("left", PopoverAnchor::Right, PopoverGravity::Right, 74, 868),
+            ("right", PopoverAnchor::Left, PopoverGravity::Left, 74, 868),
+            ("top", PopoverAnchor::Bottom, PopoverGravity::Bottom, 1440, 96),
+            ("bottom", PopoverAnchor::Top, PopoverGravity::Top, 1440, 96),
+        ] {
+            let mut component = catalog.mount(module);
+            let mut settings = component.settings.clone();
+            let layout = if width < height { "rail" } else { "floating" };
+            Arc::make_mut(&mut settings).set_namespace(
+                &format!("@mesh/{module}"),
+                serde_json::json!({
+                    "surface": { "anchor": edge },
+                    "props": { "global": { "desktop_layout": layout } }
+                }),
+            );
+            component.apply_settings(&settings).unwrap();
+            paint(&mut component, width, height);
+            press(&mut component, "glassLauncher", width, height);
+            let requests = component.child_surface_requests();
+            assert_eq!(requests.len(), 1, "{module} {edge}");
+            assert_eq!(requests[0].placement.anchor, anchor, "{module} {edge}");
+            assert_eq!(requests[0].placement.gravity, gravity, "{module} {edge}");
+        }
     }
 }
 
@@ -3390,14 +3402,15 @@ fn glass_bar_active_workspace_pill_scales_up_from_circle() {
     let (start, end) = (first.x, second.x + second.width);
 
     // A higher workspace grows from its left edge, a lower one from its right.
+    let clock = mesh_core_scripting::clock::ManualClock::hold();
     for (id, direction, origin) in [(2, "ws-active-right", 0.0), (1, "ws-active-left", PILL)] {
         activate(&mut component, id);
         let index = id as usize - 1;
         let mut widths = Vec::new();
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let deadline = mesh_core_scripting::clock::now() + Duration::from_secs(5);
         while component.wants_render() {
             assert!(
-                std::time::Instant::now() < deadline,
+                mesh_core_scripting::clock::now() < deadline,
                 "the strip never settled"
             );
             component
@@ -3409,7 +3422,7 @@ fn glass_bar_active_workspace_pill_scales_up_from_circle() {
                 "the strip's edges move: {first:?} {second:?}"
             );
             widths.push(if index == 0 { first.width } else { second.width });
-            std::thread::sleep(Duration::from_millis(8));
+            clock.advance(Duration::from_millis(8));
         }
         assert!(
             widths

@@ -414,6 +414,7 @@ end
 
     .theme-picker-name {
         width: 100%;
+        min-height: 22px;
         font-size: var(--typography-size-sm);
         font-weight: 700;
         color: var(--color-on-surface);

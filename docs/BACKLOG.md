@@ -19,6 +19,9 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 
 ---
 
+- [ ] Window switcher closes onto the window under the pointer on Hyprland, losing the selected same-app window when an exclusive overlay unmaps.
+- [ ] Rapid profile switches can leave two instances of the compositor settings provider writing the same storage revision. Reproduce in a two-output session and order the handoff.
+- [ ] Island can leave a fractional drag value in the playback slider after the second seek settles. Check that the time label and thumb follow the same playback clock.
 - [ ] Check the desktop controls across profiles for consistent focus, placement, legibility, empty states and feedback. Cover the missing interaction cases with component tests.
 
 - [ ] Continue manual review outside the source sample in the [16-section audit](../.planning/codebase/audits/2026-12-26-whole-codebase/FINAL.md). Automated coverage alone cannot establish correctness.
@@ -164,7 +167,6 @@ migration plan, §8 open questions for the owner).
 - [ ] Step 2 is partial (75 of 327 bindings removed): sole-provider inference covers only required `uses.interfaces`, and most shell UI declares domain interfaces optional, so 226 bindings are the only thing that starts their providers. Either let activation start a sole provider for optional interfaces (spec 01 §5) or move them to step 3's host preset.
 - [ ] A source containing several module directories cannot be installed or reviewed as a unit. Implement explicit `bundle.json` membership, transactional review, grouped update, rollback and removal (steps 9–10).
 - [ ] Add host presets (step 3), shared domain UI and regions (steps 5–7), profile sharing and read-only search roots (steps 12–13). A separate gallery repository (14) needs the owner's publication decision.
-- [ ] Record a release frame-cost measurement for the named component export child-only prop refresh (`refresh_local_component_props` landed 2026-12-20).
 
 ## Authoring model
 
@@ -350,7 +352,6 @@ at the top of this file; prefer it over further single-pass scoping.
 - [ ] Diagnose intermittent missing Appearance navigation in Settings on battery during the GPU replay. The translated tab was present with zero layout bounds after presentation.
 - [ ] The backdrop keeps one output-sized prepared wallpaper copy per small blur radius on the CPU (20.7 MiB each at 2880×1800; radii below 4 px round to half pixels). Derive blurred copies at reduced size and keep GPU-uploaded copies GPU-only.
 - [ ] A launcher keystroke that narrows 300 results to 111 costs ~8 ms (`launcher_typing_profile`, `MESH_TYPING_QUERY="n 2"`): 19 of the 20 results shown are new, so row reuse saves little. The rest is per-row build cost (~110 µs), the rest of the dock (1.4 ms) and restyling the reused rows (2026-12-11 and 2026-12-22 performance log).
-- [ ] An embedded component is rebuilt whenever its container's size changes, though only `@container` rules read that size (`ComponentMemoEntry::container_bits`).
 - [ ] A theme switch rebuilds every surface's tree: `theme_changed` drops all retained caches and invalidates script state, so `theme_switch_frame_cost_profile` spends 12.8 ms of a 25.9 ms first paint in `tree_build`. Restyling the retained tree instead was tried and paints stale colors: the flat restyle pass resolves `prop()` only from the surface root's props, so it first needs per-instance restyle of embedded components and their module theme layers (2026-12-11 performance log).
 - [ ] Demand-driven providers idle only when nothing reads them, but hidden Glass surfaces read `mesh.system` (glass-dashboard), `mesh.wallpapers` (glass-wallpapers) and `mesh.time` plus visited pages' services (Settings `prefs-page`) inside effects, which count as demand, and recorded reads never expire. Decide how display-only effects of hidden surfaces stop holding demand without breaking OSD-style surfaces, and let recorded reads expire. [Design](../.planning/todos/pending/2026-12-10-demand-driven-providers.md).
 - [ ] A wheel notch scrolls `dy * 28` px, and Wayland's continuous axis value for one notch is usually 15, so one notch may move ~420 px. Check against a real mouse and use `value120`/discrete steps if so.

@@ -200,7 +200,6 @@ fn script_write_to_props_reprojects_into_css() {
 
     // A script write to props.track_width must round-trip to state and reproject.
     component.call_namespaced_handler("bump", &[]).unwrap();
-    component.invalidate_script_state();
     component
         .paint_raster(&theme, SurfaceExtent::unpadded(200, 80), &mut buffer, 1.0)
         .unwrap();

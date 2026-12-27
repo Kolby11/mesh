@@ -303,6 +303,7 @@ end
 
     .language-caption {
         padding: 2px 8px;
+        min-height: 22px;
         border-radius: var(--radius-full);
         background-color: var(--effect-backdrop-blur-popup-background);
         font-size: var(--typography-size-xs);

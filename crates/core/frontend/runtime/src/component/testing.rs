@@ -398,7 +398,7 @@ pub fn audio_network_power_catalog() -> InterfaceCatalog {
 pub fn navigation_bar_catalog() -> InterfaceCatalog {
     let mut catalog = navigation_bar_catalog_without_wm();
     catalog
-        .try_register_contract(shipped_wm_contract())
+        .try_register_contract(shipped_contract("wm"))
         .expect("shipped mesh.wm contract should register");
     catalog.register_provider(InterfaceProvider {
         interface: "mesh.wm".into(),
@@ -415,6 +415,15 @@ pub fn navigation_bar_catalog() -> InterfaceCatalog {
 /// `mesh.wm` components cannot be created.
 pub fn navigation_bar_catalog_without_wm() -> InterfaceCatalog {
     let mut catalog = audio_network_power_catalog();
+    catalog.register_contract(shipped_contract("audio-devices"));
+    catalog.register_provider(InterfaceProvider {
+        interface: "mesh.audio-devices".into(),
+        version: Some("1.2".into()),
+        base_module: Some("@mesh/audio-devices-interface".into()),
+        provider_module: "@mesh/wpctl-audio-devices".into(),
+        backend_name: "PipeWire".into(),
+        priority: 100,
+    });
     for (interface, base_module, provider_module, backend_name) in [
         (
             "mesh.brightness",
@@ -508,19 +517,20 @@ pub fn navigation_bar_catalog_without_wm() -> InterfaceCatalog {
     catalog
 }
 
-/// The standard `mesh.wm` contract, independent of its provider module.
-fn shipped_wm_contract() -> InterfaceContract {
+fn shipped_contract(directory: &str) -> InterfaceContract {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../modules/interfaces/wm/module.json");
+        .join("../../../../modules/interfaces")
+        .join(directory)
+        .join("module.json");
     let manifest: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     let declaration = &manifest["mesh"]["interface"];
     mesh_core_service::parse_interface_contract(
-        "mesh.wm",
+        declaration["name"].as_str().unwrap(),
         declaration["version"].as_str().unwrap(),
         &declaration["contract"],
     )
-    .expect("shipped mesh.wm contract should parse")
+    .expect("shipped interface contract should parse")
 }
 
 pub fn debug_catalog() -> InterfaceCatalog {
@@ -1084,7 +1094,7 @@ pub fn test_frontend_component_with_catalog(
 }
 
 /// Shipped modules contributing the navigation bar's default items.
-pub const NAVIGATION_WIDGET_MODULES: [&str; 9] = [
+pub const NAVIGATION_WIDGET_MODULES: [&str; 10] = [
     "workspaces-widget",
     "window-title-widget",
     "clock-widget",
@@ -1094,6 +1104,7 @@ pub const NAVIGATION_WIDGET_MODULES: [&str; 9] = [
     "language-widget",
     "battery-widget",
     "settings-widget",
+    "privacy-indicator",
 ];
 
 /// Add the component modules that loaded modules require, as the shell's graph
@@ -1480,6 +1491,7 @@ pub fn real_frontend_module_component(
             &["en", "sk"],
         ),
         ("@mesh/settings", &settings_dir, &["en", "sk"]),
+        ("@mesh/debug-inspector", &debug_inspector_dir, &["en", "sk"]),
         ("@mesh/volume-mixer", &volume_mixer_dir, &["en", "sk"]),
         ("@mesh/theme-selector", &theme_selector_dir, &["en", "sk"]),
         ("@mesh/quick-settings", &quick_settings_dir, &["en", "sk"]),

@@ -3,6 +3,19 @@ use super::*;
 use mesh_core_frontend_abi::{EffectScope, EffectSource, FrontendEffect};
 use mesh_core_scripting::{ScriptDiagnosticCategory, ScriptError};
 
+impl EmbeddedFrontendRuntime {
+    pub(super) fn dirty_state_affects_rendering(&self) -> bool {
+        // A prop may be visible only through CSS, outside the expression cache.
+        self.script_ctx.dirty_state_affects_template()
+            || (!self.prop_definitions.is_empty()
+                && self.script_ctx.state().is_dirty()
+                && self
+                    .script_ctx
+                    .template_expressions_reading_changes()
+                    .is_some_and(|(_, members)| members.iter().any(|name| name == "props")))
+    }
+}
+
 /// Drain a runtime's typed `mesh.shell` effects together with the caller
 /// scope they are lowered under. The scope is only built when there is
 /// something to lower.
@@ -616,12 +629,7 @@ impl FrontendSurfaceComponent {
         if runtime.script_ctx.state().mutation_generation() == generation_before {
             return false;
         }
-        // An effect that refreshed state no template expression reads has
-        // no effect on the tree, exactly as for an event handler. Clear the
-        // dirty flag so the frame is not rebuilt for an invisible write.
-        if runtime.script_ctx.state().is_dirty()
-            && !runtime.script_ctx.dirty_state_affects_template()
-        {
+        if runtime.script_ctx.state().is_dirty() && !runtime.dirty_state_affects_rendering() {
             runtime.script_ctx.state_mut().clear_dirty();
             return false;
         }
@@ -1708,7 +1716,7 @@ impl FrontendSurfaceComponent {
             Self::record_script_call_error(&self.diagnostics, runtime, "effect", &error);
         }
         let state_dirty = runtime.script_ctx.state().is_dirty();
-        let state_affects_template = runtime.script_ctx.dirty_state_affects_template();
+        let state_affects_template = runtime.dirty_state_affects_rendering();
         if state_dirty && !state_affects_template {
             runtime.script_ctx.state_mut().clear_dirty();
         }

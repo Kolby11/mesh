@@ -36,7 +36,7 @@ pub use render::{
     NestedItemLocals, build_widget_tree_from_component, keyed_template_list_member,
     patch_template_bindings, rebind_nested_keyed_item,
     props_settings_schema, refresh_keyed_template_items, refresh_keyed_template_list,
-    resolve_css_props,
+    refresh_instance_css_props, resolve_css_props,
 };
 pub use tags::UiTag;
 
@@ -112,6 +112,12 @@ pub enum FrontendRenderMode {
 }
 
 pub trait FrontendCompositionResolver {
+    /// Whether embedded wrappers need inherited CSS `prop()` values.
+    /// Only a resolver with coverage of the entire composition may opt out.
+    fn projects_instance_css_props(&self) -> bool {
+        true
+    }
+
     fn bind_handler_expression(
         &self,
         _instance_key: &str,
@@ -1140,7 +1146,9 @@ impl CompiledFrontendModule {
         let css_props = render::resolve_css_props(self.component.props.as_ref(), state);
         if mode == FrontendRenderMode::Embedded {
             root.mark_component_wrapper();
-            render::declare_instance_css_props(&mut root, &css_props);
+            if composition.is_none_or(|resolver| resolver.projects_instance_css_props()) {
+                render::declare_instance_css_props(&mut root, &css_props);
+            }
         }
         let resolver = StyleResolver::new(theme).with_props(css_props);
         let rules = self

@@ -53,7 +53,11 @@ and the first render waits for it.
 Shell tree builds defer layout until runtime annotation and the final cascade
 are applied. Overflow then uses that geometry. Component memo entries preserve
 pre-animation styles and semantic projections while retaining original authored
-inputs; previews continue to produce a complete laid-out tree.
+inputs. Rebuilding at a new size reuses unchanged embedded trees and lays
+them out again. Subtrees that include modules with `@container` rules or
+height-dependent error cards keep the exact size in their memo key.
+Projected content also keeps the size when a projecting ancestor could
+supply responsive rules. Previews continue to produce a complete laid-out tree.
 
 GPU frames compose a complete immutable Skia scene on the UI thread with pinned
 raster resources and explicit frame paint settings. Each surface reuses bounded
@@ -97,10 +101,13 @@ locals across its bindings. A list read directly from a script member
 takes its changed items from the state sync, which records which array items differ
 when it stores the member, so only those items are compared and key-checked. Their property writes feed the same frame dirty
 set and restyle targets, including writes made by hover handlers. Inherited-value
-changes alone propagate beyond those targets. Recorded one-way child prop bindings queue child-subtree refreshes for paint,
-retaining the parent template and child runtime. Callback and live-reference
-writes in neighboring instances join the same patch batch; structural child
-refreshes conservatively rebuild finalized indexes. Content written between an imported component's tags is built when the child's
+changes alone propagate beyond those targets. Recorded one-way child prop
+bindings update mounted components in tree order and patch dependent bindings
+and inherited CSS props. A composition with no potential CSS prop readers
+omits the inherited declarations. Callback and live-reference writes in
+neighboring instances join the same patch batch. Structural child changes
+queue a subtree refresh at paint and conservatively rebuild finalized indexes.
+Content written between an imported component's tags is built when the child's
 `<slot>` outlet is reached, with the parent's state, instance key, module id and
 style rules, so its bindings, handlers and keyed lists stay the parent's and are
 patched by the same path wherever they sit. A component memo entry for an

@@ -109,38 +109,69 @@ impl FrontendSurfaceComponent {
         )
     }
 
-    /// Push `recipe`'s current prop values into the existing runtime of the
-    /// local or named-export child `instance_key`, as a rebuild of that child
-    /// would, without building it. `false` when the child is not a live
-    /// file-backed component.
-    pub(super) fn refresh_local_component_props(
+    /// Publish the same resolved inputs as a child build. Only already
+    /// mounted components qualify. Surface portals still require a build.
+    pub(super) fn refresh_component_props(
         &self,
         instance_key: &str,
         recipe: &ComponentPropRecipe,
-    ) -> bool {
+    ) -> Option<std::sync::Arc<mesh_core_component::ComponentFile>> {
         if !self.runtimes.lock().unwrap().contains_key(instance_key) {
-            return false;
+            return None;
         }
-        let Some((compiled, resolved)) = self
-            .local_component(&recipe.host, recipe.owner.as_deref(), &recipe.alias)
-            .or_else(|| {
-                self.exported_component(&recipe.host, recipe.owner.as_deref(), &recipe.alias)
-                    .and_then(Result::ok)
-            })
-        else {
-            return false;
+        let host = &recipe.host;
+        let owner = recipe.owner.as_deref();
+        let alias = &recipe.alias;
+        let file = match self.local_component(host, owner, alias) {
+            Some(file) => Some(file),
+            None => self.exported_component(host, owner, alias).transpose().ok()?,
         };
-        let props_json = normalized_runtime_props_json(&recipe.props, &resolved.component);
-        self.ensure_local_component_runtime(
-            instance_key,
-            &compiled.manifest.package.id,
-            &compiled.manifest,
-            &recipe.alias,
-            &resolved.component,
-            &resolved.source_path,
-            &props_json,
-        )
-        .is_ok()
+        if let Some((compiled, resolved)) = file {
+            let props_json = self.props_for_import(
+                &host.package.id,
+                &compiled.manifest.package.id,
+                &recipe.props,
+                &resolved.component,
+            );
+            self.ensure_local_component_runtime(
+                instance_key,
+                &compiled.manifest.package.id,
+                &compiled.manifest,
+                alias,
+                &resolved.component,
+                &resolved.source_path,
+                &props_json,
+            )
+            .ok()?;
+            return Some(resolved.component);
+        }
+        let module_id = self.frontend_catalog.imported_component_module_id(host, owner, alias).ok()?;
+        let compiled = &self.frontend_catalog.modules.get(&module_id)?.compiled;
+        if compiled.manifest.package.module_type == ModuleType::Surface {
+            return None;
+        }
+        let props_json = self.props_for_import(
+            &host.package.id,
+            &module_id,
+            &recipe.props,
+            &compiled.component,
+        );
+        self.ensure_runtime_for_compiled(instance_key, compiled, &props_json).ok()?;
+        Some(std::sync::Arc::clone(&compiled.component))
+    }
+
+    fn props_for_import(
+        &self,
+        host_id: &str,
+        child_id: &str,
+        props: &ComponentCompositionProps,
+        component: &mesh_core_component::ComponentFile,
+    ) -> HashMap<String, serde_json::Value> {
+        let mut values = normalized_runtime_props_json(props, component);
+        if host_id != child_id {
+            qualify_authored_module_tokens(&self.active_theme.borrow(), host_id, &mut values);
+        }
+        values
     }
 
     fn record_filled_slots(&self, instance_key: &std::sync::Arc<str>, props: &ComponentCompositionProps) {
@@ -214,6 +245,10 @@ impl FrontendSurfaceComponent {
 }
 
 impl FrontendCompositionResolver for FrontendSurfaceComponent {
+    fn projects_instance_css_props(&self) -> bool {
+        self.cached_restyle_rules.is_none() || self.cached_restyle_uses_css_props
+    }
+
     fn bind_handler_expression(
         &self,
         instance_key: &str,
@@ -424,10 +459,18 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
             if projection.is_some() {
                 self.begin_projected_build(&instance_key);
             }
-            let marks_before = self.memo_effect_marks();
+            let marks_before = self.begin_component_memo_build(
+                &compiled.manifest.package.id,
+                projection.is_some(),
+            );
             let build_started = self.profiling_enabled.then(std::time::Instant::now);
             let bind_this = props.bind_this.clone();
-            let props_json = normalized_runtime_props_json(props, &resolved.component);
+            let props_json = self.props_for_import(
+                &host.package.id,
+                &compiled.manifest.package.id,
+                props,
+                &resolved.component,
+            );
             let mut node = self.render_local_component(
                 &compiled.manifest,
                 alias,
@@ -562,13 +605,13 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
         if projection.is_some() {
             self.begin_projected_build(&instance_key);
         }
-        let marks_before = self.memo_effect_marks();
+        let marks_before = self.begin_component_memo_build(&module_id, projection.is_some());
         let build_started = self.profiling_enabled.then(std::time::Instant::now);
-        let mut props_json = normalized_runtime_props_json(props, &entry.compiled.component);
-        qualify_authored_module_tokens(
-            &self.active_theme.borrow(),
+        let props_json = self.props_for_import(
             &host.package.id,
-            &mut props_json,
+            &module_id,
+            props,
+            &entry.compiled.component,
         );
         let bind_this = props.bind_this.clone();
         let mut node = self.render_embedded_instance(
@@ -781,7 +824,8 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
                 self.record_avoided_component_build();
                 node
             } else {
-                let marks_before = self.memo_effect_marks();
+                let marks_before =
+                    self.begin_component_memo_build(&compiled.manifest.package.id, false);
                 let build_started = self.profiling_enabled.then(std::time::Instant::now);
                 let props_json: HashMap<String, serde_json::Value> = contribution
                     .props

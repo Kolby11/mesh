@@ -1374,8 +1374,7 @@ pub struct FrontendSurfaceComponent {
     /// Memoized built subtrees for embedded/local component instances, keyed
     /// by instance key. An entry is reused wholesale on rebuild when the
     /// instance's props, script-state generations (own + descendants), theme,
-    /// locale, and container size are unchanged — skipping template
-    /// re-evaluation, style resolution, and prop sync for that subtree.
+    /// locale and any size-dependent inputs are unchanged.
     component_memo: RefCell<HashMap<Arc<str>, memo::ComponentMemoEntry>>,
     /// The last rebuild of each instance that holds projected content.
     projection_epochs: RefCell<HashMap<Arc<str>, u64>>,
@@ -1403,6 +1402,7 @@ pub struct FrontendSurfaceComponent {
     /// stored entry.
     popover_wrapper_marks: Cell<u64>,
     error_placeholder_marks: Cell<u64>,
+    container_query_marks: Cell<u64>,
     portal_state_writes: Cell<u64>,
     /// Number of `render_import` calls served from `component_memo`.
     component_memo_hits: Cell<u64>,
@@ -1454,6 +1454,8 @@ pub struct FrontendSurfaceComponent {
     /// first restyle and invalidated whenever the compiled module is replaced
     /// (source reload). Avoids allocating + cloning every StyleRule per paint.
     cached_restyle_rules: Option<Vec<mesh_core_component::style::StyleRule>>,
+    cached_restyle_uses_css_props: bool,
+    cached_container_query_modules: HashSet<String>,
     /// The number of contribution entries the cached rules were built from.
     /// A contribution root appearing or disappearing changes the rule set
     /// without replacing the compiled module, so the count is compared on
@@ -1921,6 +1923,7 @@ impl FrontendSurfaceComponent {
             prepared_component_styles: RefCell::new(HashMap::new()),
             popover_wrapper_marks: Cell::new(0),
             error_placeholder_marks: Cell::new(0),
+            container_query_marks: Cell::new(0),
             portal_state_writes: Cell::new(0),
             component_memo_hits: Cell::new(0),
             narrow_path_active: false,
@@ -1946,6 +1949,8 @@ impl FrontendSurfaceComponent {
             visual_damage_scratch: Vec::new(),
             effective_damage_scratch: Vec::new(),
             cached_restyle_rules: None,
+            cached_restyle_uses_css_props: true,
+            cached_container_query_modules: HashSet::new(),
             cached_restyle_rules_contribution_count: 0,
             restyle_summary_key: None,
             cached_restyle_state_dependencies: StyleStateDependencies::default(),

@@ -120,8 +120,15 @@ pub fn resolve_css_props(
     let Some(block) = block else {
         return StyleVariables::default();
     };
+    resolve_css_prop_definitions(&block.props, state)
+}
+
+fn resolve_css_prop_definitions(
+    definitions: &[mesh_core_component::PropDef],
+    state: Option<&dyn VariableStore>,
+) -> StyleVariables {
     let mut map = StyleVariables::with_capacity_and_hasher(
-        block.props.len(),
+        definitions.len(),
         Default::default(),
     );
     // The shell publishes one `props` table in script state (the precedence-
@@ -133,7 +140,7 @@ pub fn resolve_css_props(
         None
     };
     let props_state = props_state_borrowed.or(props_state_owned.as_ref());
-    for def in &block.props {
+    for def in definitions {
         let value =
             props_state
                 .and_then(|obj| obj.get(&def.name))
@@ -210,6 +217,31 @@ pub fn declare_instance_css_props(node: &mut WidgetNode, props: &StyleVariables)
         style.push_str(existing);
     }
     node.attributes.insert(Prop::Style, style);
+}
+
+/// Refresh the inherited `prop()` declarations of an embedded wrapper.
+/// Returns whether its style changed, or `None` if refreshing the wrapper
+/// could overwrite an authored declaration.
+pub fn refresh_instance_css_props(
+    node: &mut WidgetNode,
+    definitions: &[mesh_core_component::PropDef],
+    state: &dyn VariableStore,
+) -> Option<bool> {
+    if !node.is_component_wrapper()
+        || node.attributes.get(Prop::Style).is_some_and(|style| {
+            style.split(';').any(|entry| {
+                !entry
+                    .trim_start()
+                    .starts_with(mesh_core_component::style::PROP_VAR_PREFIX)
+            })
+        })
+    {
+        return None;
+    }
+    let old = node.attributes.remove(Prop::Style);
+    let css = resolve_css_prop_definitions(definitions, Some(state));
+    declare_instance_css_props(node, &css);
+    Some(node.attributes.get(Prop::Style) != old.as_ref())
 }
 
 pub(super) struct BoundTemplateStore<'a> {

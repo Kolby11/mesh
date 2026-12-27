@@ -1582,7 +1582,10 @@ local Value = require("./components/value.mesh")
         return super::props::cross_module_component(
             &parent.replace("./components/child.mesh", "@mesh/test-prop-child"),
             &child
-                .replace(r#"<Value count={props.count} />"#, "<text>{props.count}</text>")
+                .replace(
+                    r#"<Value count={props.count} />"#,
+                    "<text>{props.count}</text>",
+                )
                 .replace(r#"local Value = require("./components/value.mesh")"#, ""),
         );
     }
@@ -1600,57 +1603,702 @@ local Value = require("./components/value.mesh")
 }
 
 #[test]
-#[ignore = "CPU and visit profile for dynamically bound component props"]
-fn forwarded_label_update_profile() {
-    let cpu_ns = || {
-        std::fs::read_to_string("/proc/thread-self/schedstat")
-            .unwrap()
-            .split_whitespace()
-            .next()
-            .unwrap()
-            .parse::<u64>()
-            .unwrap()
-    };
+fn nested_component_root_preserves_promoted_popover_props() {
+    let theme = default_theme();
+    let extent = SurfaceExtent::unpadded(240, 80);
+    for (input, width) in [("", 96.0), (r#"width="144px""#, 144.0)] {
+        let outer = format!(
+            r#"<template><Inner {input} /></template>
+<script lang="luau">local Inner = require("./components/inner.mesh")</script>"#,
+        );
+        let mut component = memo_surface(
+            r#"<template><row class="frame"><button ref="trigger">Open</button><Outer /></row></template>
+<script lang="luau">local Outer = require("./components/outer.mesh")</script>
+<style>.frame { width: 240px; height: 80px; }</style>"#,
+            &[
+                ("Outer", &outer),
+                (
+                    "Inner",
+                    r#"<props>{ width = { type = "size", default = "96px" } }</props>
+<template><popover open="true" anchor-ref="trigger"><box class="panel" /></popover></template>
+<style>.panel { width: prop(width); height: 36px; }</style>"#,
+                ),
+            ],
+        );
+        let mut pixels = rebuild(&mut component, 240, 80);
+        for _ in 0..2 {
+            let panel =
+                first_node_by_class(component.last_tree.as_ref().unwrap(), "panel").unwrap();
+            assert_eq!(
+                panel.computed_style.width,
+                mesh_core_elements::Dimension::Px(width)
+            );
+            assert_eq!(panel.layout.width, width);
+            assert_eq!(component.child_surface_requests().len(), 1);
+            component.invalidate_interaction_restyle();
+            component
+                .paint_raster(&theme, extent, &mut pixels, 1.0)
+                .unwrap();
+        }
+    }
+}
+
+#[test]
+fn first_effect_sees_untyped_instance_inputs_and_tracks_later_changes() {
+    let parent = r#"<template><column><Child label={label} /></column></template>
+<script lang="luau">
+local Child = require("./components/child.mesh")
+label = "initial"
+function change() label = "changed" end
+</script>"#;
+    let child = r#"<template><text>{first} {current}</text></template>
+<script lang="luau">
+label = "default"
+first = ""
+current = ""
+runs = 0
+effect(function()
+    runs += 1
+    if runs == 1 then first = label end
+    current = label
+end)
+</script>"#;
+    for imported in [false, true] {
+        let mut component = if imported {
+            super::props::cross_module_component(
+                &parent.replace("./components/child.mesh", "@mesh/test-prop-child"),
+                child,
+            )
+        } else {
+            memo_surface(parent, &[("Child", child)])
+        };
+        let mut pixels = rebuild(&mut component, 180, 60);
+        assert!(
+            node_with_content(component.last_tree.as_ref().unwrap(), "initial initial").is_some()
+        );
+        component.call_namespaced_handler("change", &[]).unwrap();
+        component
+            .paint_raster(
+                &default_theme(),
+                SurfaceExtent::unpadded(180, 60),
+                &mut pixels,
+                1.0,
+            )
+            .unwrap();
+        assert!(
+            node_with_content(component.last_tree.as_ref().unwrap(), "initial changed").is_some()
+        );
+    }
+}
+
+#[test]
+fn forwarded_label_updates_patch_imports_and_descendants_without_rebuilding() {
     let theme = default_theme();
     let extent = SurfaceExtent::unpadded(224, 128);
     for imported in [false, true] {
-        for siblings in [8, 96] {
-            let mut component = forwarded_label(imported, siblings);
-            let handler = format!("__mesh_embed__::{}::step", component.root_instance_key());
-            let mut pixels = rebuild(&mut component, 224, 128);
-            component.set_profiling_enabled(true);
-            let mut counts = std::collections::BTreeMap::<String, u64>::new();
-            let mut queued = 0;
-            let frames = 64;
-            let mut elapsed = 0;
-            for frame in 0..frames + 4 {
-                let start = cpu_ns();
-                component.call_namespaced_handler(&handler, &[]).unwrap();
-                let pending = component.pending_component_prop_refreshes.len();
-                component.paint_raster(&theme, extent, &mut pixels, 1.0).unwrap();
-                let duration = cpu_ns() - start;
-                let snapshot = component.take_invalidation_snapshot().unwrap();
-                component.take_profiling_records();
-                if frame < 4 {
-                    continue;
-                }
-                elapsed += duration;
-                queued += pending;
-                for (pass, count) in snapshot.node_visits {
-                    *counts.entry(pass.to_string()).or_default() += count;
-                }
-            }
-            assert!(node_with_content(component.last_tree.as_ref().unwrap(), "168").is_some());
-            let per_frame = |pass: &str| counts[pass] / frames;
-            println!(
-                "MESH_PERF metric=forwarded_label_update imported={imported} siblings={siblings} frames={frames} cpu_us={:.2} queued={queued} discovery={} annotation={} style={} sync={}",
-                elapsed as f64 / frames as f64 / 1000.0,
-                per_frame("binding_target_discovery"),
-                per_frame("annotation"),
-                per_frame("style_resolve"),
-                per_frame("retained_sync"),
-            );
+        let mut component = forwarded_label(imported, 96);
+        let handler = format!("__mesh_embed__::{}::step", component.root_instance_key());
+        let mut pixels = rebuild(&mut component, 224, 128);
+        let before = pixels.data().to_vec();
+        component.set_profiling_enabled(true);
+        for expected in ["101", "102"] {
+            component.call_namespaced_handler(&handler, &[]).unwrap();
+            assert!(component.pending_component_prop_refreshes.is_empty());
+            assert!(node_with_content(component.last_tree.as_ref().unwrap(), expected).is_some());
         }
+        component
+            .paint_raster(&theme, extent, &mut pixels, 1.0)
+            .unwrap();
+        let snapshot = component.take_invalidation_snapshot().unwrap();
+        assert!(!snapshot.full_rebuild);
+        assert_eq!(snapshot.node_visits["binding_target_discovery"], 0);
+        assert!(
+            snapshot.node_visits["style_resolve"] < 8,
+            "{:?}",
+            snapshot.node_visits
+        );
+        assert!(
+            pixels.data() != before,
+            "unchanged label, imported={imported}"
+        );
+        let full = rebuild(&mut component, 224, 128);
+        assert!(
+            pixels.data() == full.data(),
+            "label mismatch, imported={imported}"
+        );
+    }
+}
+
+#[test]
+fn unrecorded_nested_prop_rebuilds_child_even_with_matching_text_reader() {
+    let mut component = memo_surface(
+        r#"<template><Child label={label} /></template>
+<script lang="luau">
+local Child = require("./components/child.mesh")
+label = "before"
+function change() label = "after" end
+</script>"#,
+        &[
+            (
+                "Child",
+                r#"<template><column><text>{label}</text><Value text={label} /></column></template>
+<script lang="luau">
+local Value = require("./components/value.mesh")
+label = ""
+</script>"#,
+            ),
+            (
+                "Value",
+                r#"<template><text>nested {text}</text></template>
+<script lang="luau">text = ""</script>"#,
+            ),
+        ],
+    );
+    let mut pixels = rebuild(&mut component, 160, 80);
+    let mut recipes = component.component_prop_recipes.get_mut().clone();
+    recipes.retain(|_, recipe| recipe.alias != "Value");
+    component.template_binding_index =
+        crate::component::template_patch::TemplateBindingIndex::build(
+            component.last_tree.as_ref().unwrap(),
+            &recipes,
+        );
+    component.call_namespaced_handler("change", &[]).unwrap();
+    let pending = &component.pending_component_prop_refreshes;
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].1.alias, "Child");
+    component
+        .paint_raster(
+            &default_theme(),
+            SurfaceExtent::unpadded(160, 80),
+            &mut pixels,
+            1.0,
+        )
+        .unwrap();
+    let tree = component.last_tree.as_ref().unwrap();
+    assert!(node_with_content(tree, "after").is_some());
+    assert!(node_with_content(tree, "nested after").is_some());
+}
+
+#[test]
+fn child_props_read_only_by_css_refresh_the_live_wrapper() {
+    let parent = r##"
+<template><column class="frame"><Child ink={ink} /></column></template>
+<script lang="luau">
+local Child = require("./components/child.mesh")
+ink = "#ff0000"
+function change() ink = "#0000ff" end
+</script>
+<style>.frame { width: 120px; height: 60px; }</style>
+"##;
+    let child = r##"
+<props>{ ink = { type = "color", default = "#00ff00" } }</props>
+<template><box class="swatch" /></template>
+<style>.swatch { width: 40px; height: 20px; background: prop(ink); }</style>
+"##;
+    let theme = default_theme();
+    for imported in [false, true] {
+        let mut component = if imported {
+            super::props::cross_module_component(
+                &parent.replace("./components/child.mesh", "@mesh/test-prop-child"),
+                child,
+            )
+        } else {
+            memo_surface(parent, &[("Child", child)])
+        };
+        let mut pixels = rebuild(&mut component, 120, 60);
+        let swatch = |component: &FrontendSurfaceComponent, pixels: &PixelBuffer| {
+            let node =
+                first_node_by_class(component.last_tree.as_ref().unwrap(), "swatch").unwrap();
+            let rect = node.layout;
+            let pixel = pixels.get_pixel(
+                (rect.x + rect.width * 0.5) as u32,
+                (rect.y + rect.height * 0.5) as u32,
+            );
+            (pixel.r, pixel.g, pixel.b, pixel.a)
+        };
+        assert_eq!(
+            swatch(&component, &pixels),
+            (255, 0, 0, 255),
+            "imported={imported}"
+        );
+        let handler = format!("__mesh_embed__::{}::change", component.root_instance_key());
+        component.call_namespaced_handler(&handler, &[]).unwrap();
+        assert!(component.pending_component_prop_refreshes.is_empty());
+        component
+            .paint_raster(&theme, SurfaceExtent::unpadded(120, 60), &mut pixels, 1.0)
+            .unwrap();
+        assert_eq!(
+            swatch(&component, &pixels),
+            (0, 0, 255, 255),
+            "imported={imported}"
+        );
+        let full = rebuild(&mut component, 120, 60);
+        assert!(
+            pixels.data() == full.data(),
+            "swatch mismatch, imported={imported}"
+        );
+    }
+}
+
+#[test]
+fn embedded_script_and_effect_writes_restyle_css_without_a_template_reader() {
+    let parent = r#"<template><column class="frame"><Child /></column></template>
+<script lang="luau">local Child = require("./components/child.mesh")</script>
+<style>.frame { width: 120px; height: 60px; }</style>"#;
+    let child = r##"
+<props>{ ink = { type = "color", default = "#ff0000" } }</props>
+<template><box class="swatch" /></template>
+<script lang="luau">
+active = false
+effect(function()
+    if active then props.ink = "#00ff00" end
+end)
+function paint_blue() props.ink = "#0000ff" end
+function activate() active = true end
+</script>
+<style>.swatch { width: 40px; height: 20px; background: prop(ink); }</style>
+"##;
+    let color = |component: &FrontendSurfaceComponent| {
+        let color = first_node_by_class(component.last_tree.as_ref().unwrap(), "swatch")
+            .unwrap()
+            .computed_style
+            .background_color;
+        (color.r, color.g, color.b)
+    };
+    for imported in [false, true] {
+        let mut component = if imported {
+            super::props::cross_module_component(
+                &parent.replace("./components/child.mesh", "@mesh/test-prop-child"),
+                child,
+            )
+        } else {
+            memo_surface(parent, &[("Child", child)])
+        };
+        let mut pixels = rebuild(&mut component, 120, 60);
+        let instance = component
+            .runtimes
+            .lock()
+            .unwrap()
+            .keys()
+            .find(|key| key.as_ref() != component.root_instance_key())
+            .cloned()
+            .unwrap();
+        assert_eq!(color(&component), (255, 0, 0));
+        component.set_profiling_enabled(true);
+        for (handler, expected) in [("paint_blue", (0, 0, 255)), ("activate", (0, 255, 0))] {
+            let target = format!("__mesh_embed__::{instance}::{handler}");
+            component.call_namespaced_handler(&target, &[]).unwrap();
+            component
+                .paint_raster(
+                    &default_theme(),
+                    SurfaceExtent::unpadded(120, 60),
+                    &mut pixels,
+                    1.0,
+                )
+                .unwrap();
+            assert_eq!(color(&component), expected, "imported={imported}");
+            let snapshot = component.take_invalidation_snapshot().unwrap();
+            assert!(!snapshot.full_rebuild);
+            if handler == "activate" {
+                assert_eq!(snapshot.node_visits["binding_target_discovery"], 0);
+            }
+        }
+    }
+}
+
+#[test]
+fn projected_swatch_inherits_the_nearest_changed_instance_prop() {
+    let mut component = memo_surface(
+        r##"
+<props>{ ink = { type = "color", default = "#00ff00" } }</props>
+<template><column class="frame"><Child ink={fill}><box class="swatch" /></Child></column></template>
+<script lang="luau">
+local Child = require("./components/child.mesh")
+fill = "#ff0000"
+function change() fill = "#0000ff" end
+</script>
+<style>
+.frame { width: 120px; height: 60px; }
+.swatch { width: 40px; height: 20px; background: prop(ink); }
+</style>
+"##,
+        &[(
+            "Child",
+            r##"
+<props>{ ink = { type = "color", default = "#ff00ff" } }</props>
+<template><column><slot /></column></template>
+"##,
+        )],
+    );
+    let mut pixels = rebuild(&mut component, 120, 60);
+    let color = |component: &FrontendSurfaceComponent| {
+        first_node_by_class(component.last_tree.as_ref().unwrap(), "swatch")
+            .unwrap()
+            .computed_style
+            .background_color
+    };
+    assert_eq!(color(&component).r, 255);
+    component.call_namespaced_handler("change", &[]).unwrap();
+    assert!(component.pending_component_prop_refreshes.is_empty());
+    component
+        .paint_raster(
+            &default_theme(),
+            SurfaceExtent::unpadded(120, 60),
+            &mut pixels,
+            1.0,
+        )
+        .unwrap();
+    assert_eq!(color(&component).b, 255);
+    let full = rebuild(&mut component, 120, 60);
+    assert!(pixels.data() == full.data(), "projection mismatch");
+}
+
+#[test]
+fn forwarded_prop_with_a_structural_reader_refreshes_only_the_affected_descendant() {
+    let make = || {
+        memo_surface(
+            r#"
+<template><column><Child label={label} /></column></template>
+<script lang="luau">
+local Child = require("./components/child.mesh")
+label = ""
+function show() label = "ready" end
+function hide() label = "" end
+</script>
+"#,
+            &[
+                (
+                    "Child",
+                    r#"
+<template><column><text>{label}</text><Value label={label} /></column></template>
+<script lang="luau">
+local Value = require("./components/value.mesh")
+label = ""
+</script>
+"#,
+                ),
+                (
+                    "Value",
+                    r#"
+<template><column>{#if label ~= ""}<text>visible</text>{/if}<text>{label}</text></column></template>
+<script lang="luau">label = ""</script>
+"#,
+                ),
+            ],
+        )
+    };
+    let mut component = make();
+    let mut full = make();
+    full.force_full_template_build = true;
+    let mut pixels = rebuild(&mut component, 160, 96);
+    let mut reference = rebuild(&mut full, 160, 96);
+    let theme = default_theme();
+    let extent = SurfaceExtent::unpadded(160, 96);
+    for (frame, handler) in ["show", "hide", "show"].into_iter().enumerate() {
+        component.call_namespaced_handler(handler, &[]).unwrap();
+        full.call_namespaced_handler(handler, &[]).unwrap();
+        let pending = &component.pending_component_prop_refreshes;
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].1.alias, "Value");
+        component
+            .paint_raster(&theme, extent, &mut pixels, 1.0)
+            .unwrap();
+        full.paint_raster(&theme, extent, &mut reference, 1.0)
+            .unwrap();
+        let tree = component.last_tree.as_ref().unwrap();
+        assert_eq!(
+            node_with_content(tree, "visible").is_some(),
+            handler == "show"
+        );
+        assert_eq!(
+            node_with_content(tree, "ready").is_some(),
+            handler == "show"
+        );
+        assert_eq!(tree.layout, full.last_tree.as_ref().unwrap().layout);
+        assert!(
+            pixels.data() == reference.data(),
+            "conditional child mismatch at frame {frame}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "CPU and visit profile for dynamically bound component props"]
+fn forwarded_label_update_profile() {
+    for imported in [false, true] {
+        for siblings in [8, 96] {
+            let component = forwarded_label(imported, siblings);
+            let metric = format!("forwarded_label_update imported={imported} siblings={siblings}");
+            profile_label_updates(component, &metric);
+        }
+    }
+}
+
+fn cpu_ns() -> u64 {
+    std::fs::read_to_string("/proc/thread-self/schedstat")
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .parse::<u64>()
+        .unwrap()
+}
+
+pub(super) fn profile_label_updates(
+    mut component: FrontendSurfaceComponent,
+    metric: &str,
+) -> (PixelBuffer, usize) {
+    let theme = default_theme();
+    let extent = SurfaceExtent::unpadded(224, 128);
+    let handler = format!("__mesh_embed__::{}::step", component.root_instance_key());
+    let mut pixels = rebuild(&mut component, 224, 128);
+    component.set_profiling_enabled(true);
+    let mut counts = std::collections::BTreeMap::<String, u64>::new();
+    let mut queued = 0;
+    let frames = 64;
+    let mut elapsed = 0;
+    for frame in 0..frames + 4 {
+        let start = cpu_ns();
+        component.call_namespaced_handler(&handler, &[]).unwrap();
+        let pending = component.pending_component_prop_refreshes.len();
+        component
+            .paint_raster(&theme, extent, &mut pixels, 1.0)
+            .unwrap();
+        let duration = cpu_ns() - start;
+        let snapshot = component.take_invalidation_snapshot().unwrap();
+        component.take_profiling_records();
+        if frame < 4 {
+            continue;
+        }
+        elapsed += duration;
+        queued += pending;
+        for (pass, count) in snapshot.node_visits {
+            *counts.entry(pass.to_string()).or_default() += count;
+        }
+    }
+    assert!(node_with_content(component.last_tree.as_ref().unwrap(), "168").is_some());
+    let per_frame = |pass: &str| counts[pass] / frames;
+    println!(
+        "MESH_PERF metric={metric} frames={frames} cpu_us={:.2} queued={queued} discovery={} annotation={} style={} sync={}",
+        elapsed as f64 / frames as f64 / 1000.0,
+        per_frame("binding_target_discovery"),
+        per_frame("annotation"),
+        per_frame("style_resolve"),
+        per_frame("retained_sync"),
+    );
+    (pixels, queued)
+}
+
+fn resize_tiles(imported: bool, tiles: usize) -> FrontendSurfaceComponent {
+    let parent = r#"
+<template><column class="stage">TILES</column></template>
+<script lang="luau">
+local Child = require("./components/child.mesh")
+</script>
+<style>
+.stage { width: 100%; height: 100%; gap: 0px; padding: 0px; }
+</style>
+"#
+    .replace("TILES", &"<Child />".repeat(tiles));
+    let child = r#"
+<template><row class="tile"><box class="swatch" /><text>{label}</text></row></template>
+<script lang="luau">label = "Ready"</script>
+<style>
+.tile { width: 100%; height: 24px; padding: 0px; gap: 4px; background: #222b32; }
+.swatch { width: 25%; height: 20px; background: #208078; }
+</style>
+"#;
+    if imported {
+        return super::props::cross_module_component(
+            &parent.replace("./components/child.mesh", "@mesh/test-prop-child"),
+            child,
+        );
+    }
+    memo_surface(&parent, &[("Child", child)])
+}
+
+fn rebuild_resized(
+    component: &mut FrontendSurfaceComponent,
+    theme: &mesh_core_theme::Theme,
+    pixels: &mut PixelBuffer,
+    width: u32,
+    height: u32,
+) {
+    component.surface_size_changed(width, height);
+    component.invalidate_script_state();
+    component
+        .paint_raster(
+            theme,
+            SurfaceExtent::unpadded(width, height).bound_by_compositor(true),
+            pixels,
+            1.0,
+        )
+        .unwrap();
+}
+
+#[test]
+fn component_memo_reuses_query_free_instances_across_resizes_and_reflows_percentages() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
+    let theme = default_theme();
+    let tiles = 3;
+    for imported in [false, true] {
+        let mut memo = resize_tiles(imported, tiles);
+        let mut fresh = resize_tiles(imported, tiles);
+        reduce_motion(&mut memo);
+        reduce_motion(&mut fresh);
+        let mut pixels = PixelBuffer::new(380, 180);
+        let mut reference = PixelBuffer::new(380, 180);
+        let mut previous_width = 0.0;
+        for (frame, (width, height)) in [(320, 160), (320, 160), (220, 160), (380, 180), (260, 120)]
+            .into_iter()
+            .enumerate()
+        {
+            let before = memo.component_memo_hit_count();
+            rebuild_resized(&mut memo, &theme, &mut pixels, width, height);
+            fresh.clear_component_memo();
+            rebuild_resized(&mut fresh, &theme, &mut reference, width, height);
+            let swatch = first_node_by_class(memo.last_tree.as_ref().unwrap(), "swatch").unwrap();
+            if frame >= 2 {
+                assert_eq!(memo.component_memo_hit_count() - before, tiles as u64);
+                assert_ne!(swatch.layout.width, previous_width);
+            }
+            assert!(
+                pixels.data() == reference.data(),
+                "imported={imported} frame={frame}"
+            );
+            previous_width = swatch.layout.width;
+        }
+    }
+
+    let mut slot = memo_slot_surface(1);
+    reduce_motion(&mut slot);
+    let mut pixels = PixelBuffer::new(320, 120);
+    for _ in 0..2 {
+        rebuild_resized(&mut slot, &theme, &mut pixels, 300, 90);
+    }
+    let before = slot.component_memo_hit_count();
+    rebuild_resized(&mut slot, &theme, &mut pixels, 320, 120);
+    assert_eq!(slot.component_memo_hit_count() - before, 1);
+}
+
+#[test]
+fn component_memo_tracks_container_rules_inside_and_across_module_boundaries() {
+    let theme = default_theme();
+    let query = r#"<style>
+.responsive { width: 120px; height: 24px; }
+@container (max-width: 260px) { .responsive { width: 60px; } }
+@container (max-height: 120px) { .responsive { height: 12px; } }
+</style>"#;
+    let child_element = r#"<box class="responsive" />"#;
+    for (parent, child, reusable) in [
+        (
+            format!("<template><Child /></template>{query}"),
+            format!(
+                "<template>{child_element}</template><style>.responsive {{ width: 120px; height: 24px; }}</style>"
+            ),
+            true,
+        ),
+        (
+            "<template><Child /></template>".to_string(),
+            format!("<template>{child_element}</template>{query}"),
+            false,
+        ),
+        (
+            format!("<template><Child>{child_element}</Child></template>{query}"),
+            "<template><column><slot /></column></template>".to_string(),
+            false,
+        ),
+    ] {
+        let parent = format!(
+            r#"{parent}<script lang="luau">local Child = require("@mesh/test-prop-child")</script>"#
+        );
+        let mut component = super::props::cross_module_component(&parent, &child);
+        reduce_motion(&mut component);
+        let mut pixels = PixelBuffer::new(320, 160);
+        for (width, height, desired) in [
+            (320, 160, (120., 24.)),
+            (220, 160, (60., 24.)),
+            (220, 100, (60., 12.)),
+            (320, 160, (120., 24.)),
+        ] {
+            let before = component.component_memo_hit_count();
+            rebuild_resized(&mut component, &theme, &mut pixels, width, height);
+            let swatch =
+                first_node_by_class(component.last_tree.as_ref().unwrap(), "responsive").unwrap();
+            let expected = if reusable { (120., 24.) } else { desired };
+            assert_eq!(
+                (swatch.layout.width, swatch.layout.height),
+                expected,
+                "{parent}"
+            );
+            if width == 220 {
+                assert_eq!(
+                    component.component_memo_hit_count() > before,
+                    reusable,
+                    "{parent}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn component_memo_keeps_error_cards_responsive_without_container_rules() {
+    let mut component = memo_surface(
+        r#"<template><Child /></template><script lang="luau">local Child = require("./components/child.mesh")</script>"#,
+        &[
+            (
+                "Child",
+                r#"<template><Broken /></template><script lang="luau">local Broken = require("./components/broken.mesh")</script>"#,
+            ),
+            (
+                "Broken",
+                r#"<template><text>Never mounted</text></template><script lang="luau">error("broken child")</script>"#,
+            ),
+        ],
+    );
+    reduce_motion(&mut component);
+    let theme = default_theme();
+    let mut pixels = PixelBuffer::new(320, 180);
+    for height in [180, 180, 40, 180] {
+        rebuild_resized(&mut component, &theme, &mut pixels, 320, height);
+        let tree = component.last_tree.as_ref().unwrap();
+        assert!(component.has_error_placeholders.get());
+        assert_eq!(
+            first_node_by_class(tree, "mesh-error-placeholder-cause").is_some(),
+            height == 180
+        );
+    }
+}
+
+#[test]
+#[ignore = "CPU and reuse profile for script rebuilds during a resize"]
+fn component_memo_resize_profile() {
+    let theme = default_theme();
+    let frames = 48;
+    let tiles = 12;
+    for imported in [false, true] {
+        let mut component = resize_tiles(imported, tiles);
+        reduce_motion(&mut component);
+        let mut pixels = PixelBuffer::new(372, 300);
+        let mut hits = 0;
+        let mut elapsed = 0;
+        for frame in 0..frames + 4 {
+            let width = 320 + frame;
+            let before = component.component_memo_hit_count();
+            let start = cpu_ns();
+            rebuild_resized(&mut component, &theme, &mut pixels, width, 300);
+            let duration = cpu_ns() - start;
+            if frame >= 4 {
+                hits += component.component_memo_hit_count() - before;
+                elapsed += duration;
+            }
+        }
+        assert!(node_with_content(component.last_tree.as_ref().unwrap(), "Ready").is_some());
+        println!(
+            "MESH_PERF metric=component_memo_resize imported={imported} tiles={tiles} frames={frames} cpu_us={:.2} hits={hits}",
+            elapsed as f64 / frames as f64 / 1000.0,
+        );
     }
 }
 
@@ -2108,7 +2756,7 @@ fn memo_reuse_confirms_equal_fingerprints_by_value() {
         None,
         10.0,
         10.0,
-        component.memo_effect_marks(),
+        component.begin_component_memo_build(PARENT_ID, false),
         &mut node,
     );
     let lookup = |props: &mesh_core_elements::ComponentCompositionProps| {

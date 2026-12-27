@@ -708,7 +708,7 @@ impl FrontendSurfaceComponent {
                         if target.node.tag == "slider" {
                             self.active_slider_id = Some(target.node.id);
                             self.slider_press_glides = true;
-                            self.update_slider_from_resolved_press(
+                            self.update_slider_from_bounds(
                                 target.node,
                                 target.bounds,
                                 x,
