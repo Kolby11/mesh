@@ -105,7 +105,7 @@ fn mode_theme_shell(dir: &Path) -> Shell {
     .unwrap();
     let mut shell = Shell::new();
     shell.presentation_engine =
-        mesh_core_presentation::PresentationEngine::testing_with_popup_support(false);
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
     shell.installed_module_graph = Some(graph_with_theme_modes(
         dir,
         "mode-theme",
@@ -168,7 +168,11 @@ fn mode_switch_crossfades_from_the_old_frame_and_ends_on_the_new_one() {
     );
 
     shell.render_components().unwrap();
-    assert_eq!(pixel(&shell), 0x10, "the first faded frame still shows the old one");
+    assert_eq!(
+        pixel(&shell),
+        0x10,
+        "the first faded frame still shows the old one"
+    );
 
     runtime(&mut shell)
         .parent
@@ -187,9 +191,17 @@ fn mode_switch_crossfades_from_the_old_frame_and_ends_on_the_new_one() {
         .unwrap()
         .rewind(Duration::from_millis(100));
     shell.render_components().unwrap();
-    assert_eq!(pixel(&shell), 0xf0, "the fade ends exactly on the new frame");
+    assert_eq!(
+        pixel(&shell),
+        0xf0,
+        "the fade ends exactly on the new frame"
+    );
     assert!(runtime(&mut shell).parent.appearance_fade.is_none());
-    assert_eq!(shell.appearance_fade_bytes(), 0, "the old frame is released");
+    assert_eq!(
+        shell.appearance_fade_bytes(),
+        0,
+        "the old frame is released"
+    );
     assert!(
         !runtime(&mut shell).component.wants_render(),
         "an ended fade stops repainting"
@@ -256,4 +268,119 @@ fn zero_duration_token_disables_the_fade() {
     shell.render_components().unwrap();
     assert_eq!(pixel(&shell), 0xf0);
     assert_eq!(shell.appearance_fade_bytes(), 0);
+}
+
+#[test]
+fn an_open_popup_fades_even_when_resized_and_its_paint_generation_stays_constant() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let mut shell = mode_theme_shell(dir.path());
+    let state = Arc::new(Mutex::new(PopoverHarnessState {
+        paint_generation: Some(7),
+        ..Default::default()
+    }));
+    let index = shell.components.len();
+    shell.register_component(Box::new(PopoverHarnessComponent::new(Arc::clone(&state))));
+    shell.render_components().unwrap();
+    shell.render_components().unwrap();
+    let child = &mut shell.components[index].children[0];
+    let child_id = child.target.surface_id.clone();
+    child
+        .target
+        .paint_buffer
+        .as_mut()
+        .unwrap()
+        .as_raster_mut()
+        .unwrap()
+        .clear(Color {
+            r: 210,
+            g: 42,
+            b: 42,
+            a: 255,
+        });
+    let red = |shell: &Shell| {
+        shell.components[index].children[0]
+            .target
+            .paint_buffer
+            .as_ref()
+            .unwrap()
+            .as_raster()
+            .unwrap()
+            .get_pixel(5, 5)
+            .r
+    };
+    assert_eq!(red(&shell), 210);
+    shell.apply_set_theme_mode("light").unwrap();
+    assert!(
+        shell.components[index].children[0]
+            .target
+            .appearance_fade
+            .is_some()
+    );
+    state.lock().unwrap().content_size = (76, 35);
+    shell.render_components().unwrap();
+    assert_eq!(
+        red(&shell),
+        210,
+        "the resized first frame still shows the old popup"
+    );
+    let paints = state.lock().unwrap().painted_nodes.len();
+    shell
+        .presentation_engine
+        .testing_set_surface_frame_pending(&child_id, true);
+    shell.render_components().unwrap();
+    assert_eq!(state.lock().unwrap().painted_nodes.len(), paints);
+    assert!(shell.components[index].children[0].paint_deferred);
+    shell
+        .presentation_engine
+        .testing_set_surface_frame_pending(&child_id, false);
+    shell.components[index].children[0]
+        .target
+        .appearance_fade
+        .as_mut()
+        .unwrap()
+        .rewind(Duration::from_millis(70));
+    shell.render_components().unwrap();
+    assert!((25..210).contains(&red(&shell)));
+    shell.components[index].children[0]
+        .target
+        .appearance_fade
+        .as_mut()
+        .unwrap()
+        .rewind(Duration::from_secs(1));
+    shell.render_components().unwrap();
+    let child = &shell.components[index].children[0];
+    assert_eq!(red(&shell), 24);
+    assert!(!child.paint_deferred && child.target.appearance_fade.is_none());
+    assert_eq!(child.last_paint_generation, Some(7));
+    let paints = state.lock().unwrap().painted_nodes.len();
+    shell.render_components().unwrap();
+    assert_eq!(state.lock().unwrap().painted_nodes.len(), paints);
+}
+
+#[test]
+fn unpresented_and_closing_popups_do_not_capture_frames() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let mut shell = mode_theme_shell(dir.path());
+    let state = Arc::new(Mutex::new(PopoverHarnessState {
+        nested_node_key: Some("nested".into()),
+        ..Default::default()
+    }));
+    let index = shell.components.len();
+    shell.register_component(Box::new(PopoverHarnessComponent::new(state)));
+    for _ in 0..3 {
+        shell.render_components().unwrap();
+    }
+    let children = &mut shell.components[index].children;
+    assert_eq!(children.len(), 2);
+    children[0].present_deferred = true;
+    children[1].closing_until = Some(std::time::Instant::now() + Duration::from_secs(1));
+    shell.apply_set_theme_mode("light").unwrap();
+    assert!(
+        shell.components[index]
+            .children
+            .iter()
+            .all(|c| c.target.appearance_fade.is_none())
+    );
 }

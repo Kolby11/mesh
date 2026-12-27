@@ -34,17 +34,15 @@ impl CrossfadeSnapshot {
     /// Mix `self` into the frame on `canvas` as `(1 - opacity) · new +
     /// opacity · old`. Both frames are premultiplied, so the sum is an exact
     /// crossfade for translucent surfaces too.
-    fn draw(&self, canvas: &Canvas, opacity: f32) {
+    fn draw(&self, canvas: &Canvas, opacity: f32, extent: (u32, u32), offset: (i32, i32)) {
         let opacity = opacity.clamp(0.0, 1.0);
         canvas.save();
         canvas.reset_matrix();
         let mut fade_new = Paint::default();
         fade_new.set_blend_mode(BlendMode::DstIn);
         fade_new.set_alpha_f(1.0 - opacity);
-        canvas.draw_rect(
-            Rect::from_wh(self.size.0 as f32, self.size.1 as f32),
-            &fade_new,
-        );
+        canvas.draw_rect(Rect::from_wh(extent.0 as f32, extent.1 as f32), &fade_new);
+        canvas.translate((offset.0 as f32, offset.1 as f32));
         let mut add_old = Paint::default();
         add_old.set_blend_mode(BlendMode::Plus);
         add_old.set_alpha_f(opacity);
@@ -97,6 +95,20 @@ impl SurfaceCanvas {
         if (self.width(), self.height()) != snapshot.size {
             return false;
         }
+        self.draw_crossfade_at(snapshot, opacity, (0, 0))
+    }
+
+    /// Blend the old frame at a physical pixel offset without stretching it.
+    /// The new frame fades in from transparent outside the old extent. As
+    /// with [Self::draw_crossfade], the next paint must restore all pixels.
+    /// Returns false if a scene recording is not open.
+    pub fn draw_crossfade_at(
+        &mut self,
+        snapshot: &CrossfadeSnapshot,
+        opacity: f32,
+        offset: (i32, i32),
+    ) -> bool {
+        let extent = (self.width(), self.height());
         if let Self::Scene(scene) = self {
             if !scene.recording_open() {
                 return false;
@@ -107,7 +119,7 @@ impl SurfaceCanvas {
             }
         }
         self.session()
-            .with_canvas(|canvas| snapshot.draw(canvas, opacity))
+            .with_canvas(|canvas| snapshot.draw(canvas, opacity, extent, offset))
             .is_some()
     }
 }
@@ -218,9 +230,68 @@ mod tests {
     }
 
     #[test]
+    fn aligned_crossfade_clips_the_old_frame_and_fades_new_gutters() {
+        let mut canvas = SurfaceCanvas::from(PixelBuffer::new(8, 8));
+        fill(&mut canvas, rgba(200, 0, 0, 255));
+        canvas.session().clear_rect(
+            DamageRect {
+                x: 4,
+                y: 1,
+                width: 1,
+                height: 1,
+            },
+            rgba(0, 200, 0, 255),
+        );
+        let old = canvas.crossfade_snapshot().unwrap();
+        let mut resized = SurfaceCanvas::from(PixelBuffer::new(6, 12));
+        let paint = |canvas: &mut SurfaceCanvas| {
+            canvas.session().clear_rect(
+                DamageRect {
+                    width: 6,
+                    height: 12,
+                    ..FULL
+                },
+                rgba(0, 0, 100, 255),
+            )
+        };
+        paint(&mut resized);
+        assert!(resized.draw_crossfade_at(&old, 1.0, (-2, 4)));
+        let pixels = resized.as_raster().unwrap();
+        assert_eq!(pixels.get_pixel(2, 5), rgba(0, 200, 0, 255));
+        assert_eq!(pixels.get_pixel(3, 5), rgba(200, 0, 0, 255));
+        assert_eq!(pixels.get_pixel(2, 3).a, 0);
+        paint(&mut resized);
+        assert!(resized.draw_crossfade_at(&old, 0.5, (-2, 4)));
+        let pixels = resized.as_raster().unwrap();
+        assert!((127..=129).contains(&pixels.get_pixel(2, 3).a));
+        assert_eq!(pixels.get_pixel(2, 11).a, 255);
+        assert!((99..=101).contains(&pixels.get_pixel(2, 5).g));
+    }
+
+    #[test]
+    fn an_aligned_scene_mixes_only_the_overlap_and_fades_its_new_gutter() {
+        let mut canvas = scene_canvas();
+        begin(&mut canvas);
+        fill(&mut canvas, rgba(200, 0, 0, 255));
+        rasterize(&mut canvas);
+        let old = canvas.crossfade_snapshot().unwrap();
+        begin(&mut canvas);
+        fill(&mut canvas, rgba(0, 0, 100, 255));
+        assert!(canvas.draw_crossfade_at(&old, 0.5, (3, -2)));
+        let pixels = rasterize(&mut canvas);
+        assert!((127..=129).contains(&pixels.get_pixel(2, 1).a));
+        assert!((127..=129).contains(&pixels.get_pixel(4, 6).a));
+        assert!((99..=101).contains(&pixels.get_pixel(3, 5).r));
+        assert_eq!(pixels.get_pixel(3, 5).a, 255);
+    }
+
+    #[test]
     fn scene_crossfade_draws_the_previous_scene_into_the_open_recording() {
         let mut canvas = scene_canvas();
-        assert!(canvas.crossfade_snapshot().is_none(), "nothing completed yet");
+        assert!(
+            canvas.crossfade_snapshot().is_none(),
+            "nothing completed yet"
+        );
         begin(&mut canvas);
         fill(&mut canvas, rgba(200, 0, 0, 255));
         rasterize(&mut canvas);

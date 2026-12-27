@@ -62,37 +62,81 @@ fn parse_duration(raw: &str) -> Option<Duration> {
     }
 }
 
+fn captured(target: &mut SurfaceTarget) -> Option<AppearanceFade> {
+    if (target.last_surface_config.is_none() && target.popup_config.is_none())
+        || !target.pending_present_damage.is_empty()
+    {
+        return None;
+    }
+    Some(AppearanceFade {
+        snapshot: target.paint_buffer.as_mut()?.crossfade_snapshot()?,
+        clock: None,
+    })
+}
+
+fn snapshot_offset(
+    surface: Option<&StubSurface>,
+    popup: Option<&PopupConfig>,
+    old: (u32, u32),
+    new: (u32, u32),
+) -> (i32, i32) {
+    if old == new {
+        return (0, 0);
+    }
+    if let Some(popup) = popup {
+        // Only the delta matters. Holding the trigger fixed lets the
+        // positioner apply its growth direction in physical pixels.
+        let (x, y) = popup
+            .placement
+            .unconstrained_position((old.0 as i32, old.1 as i32));
+        let (nx, ny) = popup
+            .placement
+            .unconstrained_position((new.0 as i32, new.1 as i32));
+        return (x - nx, y - ny);
+    }
+    let (left, top, right, bottom) = surface.map(surface_anchors).unwrap_or_default();
+    let shift = |before: u32, after: u32, near, far| match (near, far) {
+        (true, false) => 0,
+        (false, true) => after as i32 - before as i32,
+        _ => (after / 2) as i32 - (before / 2) as i32,
+    };
+    (
+        shift(old.0, new.0, left, right),
+        shift(old.1, new.1, top, bottom),
+    )
+}
+
 impl Shell {
-    /// Keep every visible, presented parent surface's current frame so the
-    /// frames after an appearance change fade from it. Surfaces an outgoing
-    /// profile pins to its own theme keep the instant swap. A fade already
-    /// running is replaced by the frame it shows now.
+    /// Keep a visible target's last frame before changing appearance.
+    /// An outgoing profile pinned to its own theme keeps the instant swap.
     pub(in crate::shell) fn capture_appearance_fades(&mut self) {
         for index in 0..self.components.len() {
             let runtime = &self.components[index];
             if runtime.quarantined
                 || runtime.pinned_theme.is_some()
-                || runtime.parent.last_surface_config.is_none()
                 || !self.surface_is_effectively_visible(&runtime.parent.surface_id)
             {
                 continue;
             }
             let parent = &mut self.components[index].parent;
-            parent.appearance_fade = parent
-                .paint_buffer
-                .as_mut()
-                .and_then(|canvas| canvas.crossfade_snapshot())
-                .map(|snapshot| AppearanceFade {
-                    snapshot,
-                    clock: None,
-                });
+            parent.appearance_fade = captured(parent);
+            for child_index in 0..self.components[index].children.len() {
+                let child = &self.components[index].children[child_index];
+                if child.closing_until.is_some()
+                    || child.present_deferred
+                    || !self.surface_is_effectively_visible(&child.target.surface_id)
+                {
+                    continue;
+                }
+                let child = &mut self.components[index].children[child_index];
+                child.target.appearance_fade = captured(&mut child.target);
+                child.paint_deferred |= child.target.appearance_fade.is_some();
+            }
         }
     }
 
-    /// Mix the parent target's retained pre-change frame into the frame just
-    /// painted and widen `damage` to the whole surface. While the fade runs,
-    /// every frame repaints in full, because the mix overwrote retained
-    /// pixels; the frame after it ends is the clean new frame.
+    /// The mix replaces retained pixels. Repaint in full until the first
+    /// clean frame so the last mixed pixels cannot leak into partial damage.
     pub(super) fn draw_appearance_fade(
         &mut self,
         index: usize,
@@ -101,10 +145,11 @@ impl Shell {
         height: u32,
         damage: &mut Vec<DamageRect>,
     ) {
-        if !matches!(target, TargetRef::Parent) {
-            return;
-        }
-        let Some(mut fade) = self.components[index].parent.appearance_fade.take() else {
+        let Some(mut fade) = self.components[index]
+            .target_mut(target)
+            .appearance_fade
+            .take()
+        else {
             return;
         };
         let now = Instant::now();
@@ -112,7 +157,7 @@ impl Shell {
             let (duration, easing) = fade_timing(self.theme.active());
             (now, duration, easing)
         });
-        let progress = if duration.is_zero() {
+        let progress = if duration.is_zero() || self.settings.motion.reduced {
             1.0
         } else {
             now.saturating_duration_since(started).as_secs_f32() / duration.as_secs_f32()
@@ -133,18 +178,35 @@ impl Shell {
         }
         let opacity = 1.0 - apply_easing(easing, progress);
         let runtime = &mut self.components[index];
-        let drawn = runtime
-            .parent
-            .paint_buffer
-            .as_mut()
-            .is_some_and(|canvas| canvas.draw_crossfade(&fade.snapshot, opacity));
-        if !drawn {
+        let slot = runtime.target_mut(target);
+        let Some(canvas) = slot.paint_buffer.as_mut() else {
+            return;
+        };
+        let offset = snapshot_offset(
+            self.surfaces.get(slot.surface_id.as_str()),
+            slot.popup_config.as_ref(),
+            fade.snapshot.size(),
+            (canvas.width(), canvas.height()),
+        );
+        if !canvas.draw_crossfade_at(&fade.snapshot, opacity, offset) {
             return;
         }
         *damage = vec![full];
-        runtime.component.buffer_overlaid();
-        runtime.component.request_paint();
-        runtime.parent.appearance_fade = Some(fade);
+        slot.appearance_fade = Some(fade);
+        match target {
+            TargetRef::Parent => {
+                runtime.component.buffer_overlaid();
+                runtime.component.request_paint();
+            }
+            TargetRef::Child(child_index) => {
+                let child = &mut runtime.children[child_index];
+                child.paint_deferred = true;
+                child.last_paint_generation = None;
+                runtime
+                    .component
+                    .request_resource_paint(Some(&child.node_key));
+            }
+        }
     }
 
     /// Bytes held by running appearance fades.
@@ -152,7 +214,8 @@ impl Shell {
     pub(in crate::shell) fn appearance_fade_bytes(&self) -> usize {
         self.components
             .iter()
-            .filter_map(|runtime| runtime.parent.appearance_fade.as_ref())
+            .flat_map(|runtime| runtime.targets())
+            .filter_map(|target| target.appearance_fade.as_ref())
             .map(AppearanceFade::retained_bytes)
             .sum()
     }
@@ -161,6 +224,51 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn size_changes_keep_the_pinned_edge_or_popup_trigger_stationary() {
+        use mesh_core_wayland::Edge;
+        let mut layer = StubSurface {
+            edge: Some(Edge::Bottom),
+            height: 38,
+            ..Default::default()
+        };
+        assert_eq!(
+            snapshot_offset(Some(&layer), None, (320, 40), (360, 38)),
+            (20, -2)
+        );
+        layer.edge = Some(Edge::Right);
+        assert_eq!(
+            snapshot_offset(Some(&layer), None, (72, 81), (60, 120)),
+            (-12, 0)
+        );
+        layer.center = true;
+        assert_eq!(
+            snapshot_offset(Some(&layer), None, (72, 81), (60, 120)),
+            (-12, 20)
+        );
+
+        let mut popup = PopupConfig {
+            parent_surface_id: "bar".into(),
+            placement: PopupPlacement {
+                gravity: PopupGravity::TopLeft,
+                ..Default::default()
+            },
+            padding: SurfacePadding::default(),
+            input_passthrough: false,
+            grab: false,
+            grab_identity: None,
+        };
+        assert_eq!(
+            snapshot_offset(None, Some(&popup), (100, 50), (82, 72)),
+            (-18, 22)
+        );
+        popup.placement.gravity = PopupGravity::Bottom;
+        assert_eq!(
+            snapshot_offset(None, Some(&popup), (100, 50), (82, 72)),
+            (-9, 0)
+        );
+    }
 
     #[test]
     fn durations_parse_numbers_and_units() {

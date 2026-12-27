@@ -72,7 +72,7 @@ pub(super) fn surface_geometry_with_overlay_reserve(
 
 /// Which edges of the output a surface is pinned to, as (left, top, right,
 /// bottom), mirroring the presentation layer's layer-shell anchor mapping.
-fn surface_anchors(surface: &StubSurface) -> (bool, bool, bool, bool) {
+pub(super) fn surface_anchors(surface: &StubSurface) -> (bool, bool, bool, bool) {
     use mesh_core_wayland::Edge;
     let spans_height = surface.height == 0;
     match surface.edge {

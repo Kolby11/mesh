@@ -388,10 +388,13 @@ else.
   frames as `w · old + (1 − w) · new`, with `w` falling from 1 to 0 over the new
   theme's `--animation-duration-appearance` (contract 1.3, default `180`) on
   `--animation-curves-bezier-standard`. The new tree takes input at once; the
-  old frame is pixels only. Reduced motion, a duration of `0`, a surface whose
-  size changes with the switch, open popovers and tooltips, and theme source
-  hot reload keep the instant swap. A profile switch does not crossfade its
-  surfaces; it hands off between the outgoing and incoming shells instead.
+  old frame is pixels only. Open, presented popovers and tooltips follow
+  the same transition. When a surface changes size, the old frame stays
+  at its natural resolution, aligned with its pinned edges or popup
+  trigger. Newly exposed space fades in from transparent. Hidden, closing
+  or unpresented popups do not start a fade. Reduced motion, a duration
+  of `0` and theme source hot reload keep the instant swap. A profile
+  switch hands off between outgoing and incoming shells separately.
 - The base shell defaults pack is the template and recovery point: creating a
   theme = copy base, edit `theme.css`, select in settings.
 

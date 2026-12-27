@@ -280,8 +280,9 @@ impl Shell {
                     .component
                     .child_surface_paint_generation(&request.node_key);
                 let child = &mut self.components[index].children[child_index];
-                child.paint_deferred =
-                    generation.is_none() || child.last_paint_generation != generation;
+                child.paint_deferred = child.target.appearance_fade.is_some()
+                    || generation.is_none()
+                    || child.last_paint_generation != generation;
                 continue;
             }
             self.components[index].children[child_index].paint_deferred = false;
@@ -766,6 +767,7 @@ impl Shell {
             || child_target.force_full_present
             || self.presentation_engine.surface_needs_full_redraw(&child_surface_id);
         if !has_pending_present
+            && child_target.appearance_fade.is_none()
             && child_surface_paint_cache_matches(
                 paint_generation,
                 self.components[index].children[child_index].last_paint_generation,

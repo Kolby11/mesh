@@ -1719,8 +1719,8 @@ impl Shell {
         }
         if visible {
             self.draw_appearance_fade(index, target, width, height, &mut present_damage);
-        } else if is_parent {
-            self.components[index].parent.appearance_fade = None;
+        } else {
+            self.components[index].target_mut(target).appearance_fade = None;
         }
         if visible
             && is_parent
