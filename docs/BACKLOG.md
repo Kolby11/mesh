@@ -19,9 +19,13 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 
 ---
 
+- [ ] Prevent the clock and timer from overlapping on narrow Glass bars using the `islands` layout. Make the calendar reachable at 380 px.
+- [ ] Resolve a script reveal for a newly inserted or unhidden row once its first layout is known. A same-handler scroll request is lost against the old tree.
+- [ ] Keep mixer output choices visible when the last application is at the bottom of Sound. Opening the row currently expands below the viewport.
+- [ ] Keep a clipped fit-width host measurable while its child enters with a horizontal transform. Zenith can collapse to one pixel.
+- [ ] Make ScrollTo reveal accessible nodes inside open promoted popups. Following the hidden parent wrapper currently discards the request.
 - [ ] Correct scrolled harness coordinates, AT-SPI bounds and pointer helpers. Settings Reset appears in the viewport but element bounds and taps still use content coordinates.
 - [ ] Keep pending language, clock and first-day changes independent when preference requests share a refresh.
-- [ ] Verify and renew native inhibitors after compositor mapping. A two-output Hyprland restart can report idle despite accepting the requests before entering the outputs.
 - [ ] Apply the chosen start of week consistently across calendars and use correct local dates across UTC offsets and daylight-saving transitions.
 - [ ] Give the Desk clock a keyboard-accessible calendar with shared month calculations and no event permission.
 - [ ] Check the desktop controls across profiles for consistent focus, placement, legibility, empty states and feedback. Cover the missing interaction cases with component tests.
