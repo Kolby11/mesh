@@ -19,7 +19,8 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 
 ---
 
-- [ ] Make session Caffeine visible on Island and verify the compositor's own idle deadlines while the selected desktop is running.
+- [ ] Include approval-only edits to enabled modules in graph reconciliation. The file watcher currently discards them as inactive.
+- [ ] Keep an explicit Caffeine request across desktop switches and restarts in the same Wayland session. Verify release on disable, loss of a grant or replacement of the compositor.
 - [ ] Check the desktop controls across profiles for consistent focus, placement, legibility, empty states and feedback. Cover the missing interaction cases with component tests.
 
 - [ ] Continue manual review outside the source sample in the [16-section audit](../.planning/codebase/audits/2026-12-26-whole-codebase/FINAL.md). Automated coverage alone cannot establish correctness.
@@ -86,7 +87,6 @@ Scope and source evidence: [capability assessment](../.planning/todos/pending/20
 - [ ] Design bounded widow avoidance/balanced UI wrapping; ordinary wrapping does not establish last-line quality or locale-safe balancing.
 - [ ] Define layout-shift prevention for delayed resources and font replacement, with intrinsic-size reservation and stable counter/placeholder examples; verify existing sizing mechanisms before adding APIs.
 - [ ] Define touch-target sizing/hit expansion and theme affordance checks; cover overlaps, transforms, clipping, semantic bounds and actual touch delivery rather than relying on scrollbar hit slop.
-- [ ] Three shell tests (`child_surface`: `a_change_made_while_a_popup_waits…`, `popup_animation_waits_for_its_target…`, `popup_frame_painted_before_its_configure…`) fail at random in a parallel run and pass serially, probably because other tests advance the process-wide `resource_revision()`.
 - [ ] Safe-area insets from compositor-side occlusion: components read MESH-owned per-output insets and the work area as `surface.safe_area` / `surface.work_area` (2026-12-20); still open are insets from foreign layer surfaces and windows, and a defined fallback on compositors that do not report them.
 - [ ] Combobox follow-ups ([10 §1.1](spec/10-keyboard.md#11-editable-combobox)): ship a themed combobox component in `@mesh/overlay-kit`; move the other launchers (`app-launcher`, `launchpad`, `pocket-workspace`, `dynamic-island` search) from hand-written Enter/arrow handling to `listbox`; inline completion and multiple selection are unbuilt.
 - [ ] Decide whether a component in an `{#if}` stops when the block goes false. Today it keeps its state, effects and service subscriptions until the surface unloads; only items leaving a keyed `{#for}` unmount. Stopping them saves work but loses state that shipped pages may rely on.
@@ -161,6 +161,8 @@ models shared across shells, host presets.
 migration plan, §8 open questions for the owner).
 
 - [ ] Domain models (step 4, ecosystem lane 3): all 11 Luau domain models (audio, brightness, power, clock, Bluetooth, network, media, workspaces, system, weather, notifications) and `settings/prefs-page.mesh` are ported; only `media-pill` (TypeScript) still reads `mesh.media` directly because the models are Luau.
+- [ ] Support bundle.json in the language server and editor with shared validation, diagnostics, hover and completion.
+- [ ] Check local-source updates for consistent behavior between bundles and single modules, including detaching local edits.
 - [ ] A write after rollback can collide with an immutable archived activation. Allocate the next free generation across history and active state.
 - [ ] Enable safe package writes in development checkouts with sibling modulesDir. Keep transaction targets inside their approved root.
 - [ ] Add shared domain UI and regions (steps 5–7). A separate gallery repository (14) needs the owner's publication decision.
@@ -601,4 +603,3 @@ From source review only; nothing here was reproduced.
 - [ ] Move the remaining hand-drawn confirmations and menus (Tapedeck session menu, the other shells' power menus, tray drill-down, Settings keep/revert) onto @mesh/overlay-kit and give Paper and Liquid Glass a first consumer.
 - [ ] A `fit`-height box with `overflow-y: auto` and `max-height` grows back to its content height (`resolve_fit_extents` in `layout/lowering.rs`); authors must write `height: auto`.
 - [ ] Bubblegum's calendar with three events should run about 45 px past the bottom of a 768 px output (calculated, not observed).
-- [ ] Script-opened grab="click" popovers get no xdg_popup grab on wlroots ("without a live triggering seat/serial"); record aux-press and key serials or document the limit.

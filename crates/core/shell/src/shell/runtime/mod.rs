@@ -575,18 +575,28 @@ impl Shell {
         })
     }
 
+    fn resource_repaint_ready(
+        &self,
+        runtime: &types::ComponentRuntime,
+        revision: u64,
+    ) -> bool {
+        // A popup can still own its old buffer after the parent has refreshed.
+        // Another surface's frame callback cannot make this target writable.
+        runtime.targets().any(|target| {
+            target
+                .last_paint_resource_revision
+                .is_some_and(|seen| seen != revision)
+                && self.surface_has_present_slot(target.surface_id.as_str())
+        })
+    }
+
     pub(in crate::shell) fn components_have_ready_render_work(&self) -> bool {
         let resource_revision = mesh_core_resources::resource_revision();
         self.components.iter().any(|runtime| {
             if !runtime.quarantined && self.deferred_child_paint_ready(runtime) {
                 return true;
             }
-            let resource_revision_changed = runtime.targets().any(|target| {
-                self.surface_is_effectively_visible(target.surface_id.as_str())
-                    && target
-                        .last_paint_resource_revision
-                        .is_some_and(|seen| seen != resource_revision)
-            });
+            let resource_revision_changed = self.resource_repaint_ready(runtime, resource_revision);
             let compositor_redraw = self.compositor_redraw_ready(runtime)
                 || (self.wallpaper_placement_changed(&runtime.parent)
                     && self.surface_has_present_slot(runtime.parent.surface_id.as_str()));

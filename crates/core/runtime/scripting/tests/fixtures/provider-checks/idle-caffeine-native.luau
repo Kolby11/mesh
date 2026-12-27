@@ -1,6 +1,7 @@
 local requested = {}
 local accept = true
 mesh.wayland_can_inhibit_idle = function() return true end
+mesh.wayland_resume_idle_inhibition = function() return false end
 mesh.wayland_inhibit_idle = function(enabled)
     table.insert(requested, enabled)
     return accept

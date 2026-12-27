@@ -14785,3 +14785,17 @@ ten grants. Cloned hash sets used 7,708–7,708 allocations and retained
 allocations and retained 70,744–70,744 bytes, including construction of
 the original proofs. Each activation gets its own grant snapshot. Nineteen
 ordinary tests passed with three ignored.
+
+## 2026-12-27 · Popup readiness and resource revisions
+
+Debug `mesh-core-shell --features harness --lib`, debug symbols off and
+incremental compilation off. Three serial processes per condition with a
+120×36 owner and one 72×32 popup. An intentionally stale resource revision
+on an unchanged popup caused one false-ready result per check in all three
+baseline runs while its callback or buffer blocked it. The revised checks
+reported zero in each run. After an intervening registry advance the first
+configure produced two submissions in each baseline run and one after the
+fix. With no change the initial frame was still reused. These are counts,
+not latency measurements. The targeted suite passed 47 checks with one
+ignored timing workload. Six related graph and popup cases passed eight
+times on six threads with assertions accounting for shared registry changes.

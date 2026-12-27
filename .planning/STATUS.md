@@ -5,10 +5,10 @@
 Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurements live in [`log/`](log/README.md).
 
 ## Now
-- Desktop integration is in an isolated worktree. All 47 profile graphs match the earlier provider selections under a shared host preset. A private Hyprland session with GPU rendering covers title bars, the calendar, same-app window selection and output hot-plug during session lock. Grouped package review, update and rollback cover local sources and Git.
-- **Runtime revisions 5 through 7** are under integration. Native idle inhibition, keyboard and accessibility controls, new network, Bluetooth and audio settings, shortcut editing, notification privacy, shared controls and placement-aware panels are being exercised before deployment. The live GPU shell runs revision 4.
+- Desktop integration continues in an isolated worktree. All 47 profile graphs match the earlier provider selections under a shared host preset. A private Hyprland session with GPU rendering covers title bars, the calendar, same-app window selection and output hot-plug during session lock. Grouped package review, update and rollback cover local sources and Git.
+- **Runtime revision 7** is running on the live Island desktop. Native idle inhibition is active. The new keyboard, accessibility, network, Bluetooth, audio routing, notification, shortcut, preview and shared panel controls are installed with the approved grants.
 - **Module library:** on `main`; the public site waits for the owner to enable Pages.
-- **Verification** in a private nested Hyprland session covered layout and style rollback, shortcuts, text and file drops, presentation feedback and a local package registry. The real desktop, profile and grants were left alone.
+- **Verification** in a private nested Hyprland session covered layout and style rollback, shortcuts, text and file drops, presentation feedback and a local package registry.
 - **Window previews** can use a renderer-owned GPU image with implicit or explicit synchronization. A private PipeWire server covered shared memory and hardware tests exercised GPU replay on an RX 6800.
 - **Profile activation** drops dependencies used only by a blocked root. Settings keeps the latest theme choice highlighted while a write is pending.
 - **Accessibility, automation, sounds, window looks, administrator dialog and component security:** landed 2026-12-26 ([log](log/2026-12.md)); checked headless only. Modules using those additions need at least revision 2, so an older shell must be restarted into a new build.

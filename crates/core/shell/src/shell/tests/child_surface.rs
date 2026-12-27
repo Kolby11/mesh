@@ -1520,6 +1520,15 @@ fn child_popup_input_region_excludes_the_shadow_overshoot_ring() {
 
 #[test]
 fn popup_frame_painted_before_its_configure_presents_without_repainting() {
+    check_preconfigured_popup(false);
+}
+
+#[test]
+fn a_resource_change_before_configure_replaces_the_popup_frame_before_submission() {
+    check_preconfigured_popup(true);
+}
+
+fn check_preconfigured_popup(resources_replaced: bool) {
     let mut shell = Shell::new();
     shell.presentation_engine =
         mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
@@ -1550,23 +1559,54 @@ fn popup_frame_painted_before_its_configure_presents_without_repainting() {
             .contains(&child_id)
     );
 
+    let child = &mut shell.components[0].children[0];
+    if resources_replaced {
+        child.target.last_paint_resource_revision = Some(0);
+    }
+    let cached = child.target.last_paint_resource_revision.unwrap();
     let paints = state.lock().unwrap().painted_nodes.len();
     shell
         .presentation_engine
         .testing_set_surface_configured(&child_id, true);
     shell.render_components().unwrap();
-    assert!(
-        shell
-            .presentation_engine
-            .testing_presented_surfaces()
-            .contains(&child_id),
-        "the frame painted while the configure was in flight is presented"
+    let submissions = shell
+        .presentation_engine
+        .testing_presented_surfaces()
+        .iter()
+        .filter(|id| **id == child_id)
+        .count();
+    assert_eq!(
+        submissions, 1,
+        "only a frame with current resources should reach the compositor"
     );
-    assert!(!shell.components[0].children[0].present_deferred);
+    let child = &shell.components[0].children[0];
+    assert!(!child.present_deferred);
+    let submitted = child.target.last_paint_resource_revision.unwrap();
+    assert_ne!(submitted, 0);
     assert_eq!(
         state.lock().unwrap().painted_nodes.len(),
-        paints,
-        "the popup is not painted again"
+        paints + usize::from(cached != submitted),
+        "reuse the popup unless the resource registry changed"
+    );
+}
+
+// Other shells can publish an icon registry while this test runs. A new
+// revision legitimately wakes any unblocked target still using the old one.
+fn assert_no_paint_due_except_registry_changes(shell: &Shell) {
+    let expected = |revision| {
+        shell.components[0].targets().any(|target| {
+            let id = target.surface_id.as_str();
+            target.last_paint_resource_revision.is_some_and(|painted| painted != revision)
+                && !shell.presentation_engine.surface_waiting_for_frame_callback(id)
+                && !shell.presentation_engine.surface_waiting_for_buffer_release(id)
+        })
+    };
+    let before = mesh_core_resources::resource_revision();
+    let ready = shell.components_have_ready_render_work();
+    let after = mesh_core_resources::resource_revision();
+    assert!(
+        ready == expected(before) || ready == expected(after),
+        "unexpected render readiness {ready} at resource revisions {before}..={after}"
     );
 }
 
@@ -1600,7 +1640,7 @@ fn a_change_made_while_a_popup_waits_for_its_frame_is_painted_afterwards() {
         let renders = state.lock().unwrap().render_calls;
         shell.render_components().unwrap();
         assert_eq!(paints(), before, "the popup still owns its last frame");
-        assert!(!shell.components_have_ready_render_work());
+        assert_no_paint_due_except_registry_changes(&shell);
 
         let engine = &mut shell.presentation_engine;
         engine.testing_set_surface_frame_pending(&child_id, false);
@@ -1609,7 +1649,7 @@ fn a_change_made_while_a_popup_waits_for_its_frame_is_painted_afterwards() {
         shell.render_components().unwrap();
         assert_eq!(paints(), before + 1, "no further input is needed");
         assert_eq!(state.lock().unwrap().render_calls, renders);
-        assert!(!shell.components_have_ready_render_work());
+        assert_no_paint_due_except_registry_changes(&shell);
     }
 }
 
@@ -1670,7 +1710,7 @@ fn popup_skipped_while_stale_repaints_once_the_compositor_releases_it() {
     assert_eq!(state.lock().unwrap().painted_nodes.len(), painted);
 
     state.lock().unwrap().clean = true;
-    assert!(!shell.components_have_ready_render_work());
+    assert_no_paint_due_except_registry_changes(&shell);
     let renders = state.lock().unwrap().render_calls;
     shell
         .presentation_engine
@@ -1683,7 +1723,49 @@ fn popup_skipped_while_stale_repaints_once_the_compositor_releases_it() {
         renders,
         "the parent is not rendered again"
     );
-    assert!(!shell.components_have_ready_render_work());
+    assert_no_paint_due_except_registry_changes(&shell);
+}
+
+#[test]
+fn a_resource_change_waits_for_the_popup_owning_the_stale_frame() {
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    let state = Arc::new(Mutex::new(PopoverHarnessState {
+        paint_generation: Some(1),
+        ..PopoverHarnessState::default()
+    }));
+    shell.register_component(Box::new(PopoverHarnessComponent::new(state.clone())));
+    render_components_until_child_popup(&mut shell);
+    let child_id = shell.components[0].children[0].target.surface_id.clone();
+    for buffer_blocked in [false, true] {
+        let engine = &mut shell.presentation_engine;
+        engine.testing_set_surface_frame_pending(&child_id, !buffer_blocked);
+        engine.testing_set_surface_buffer_backpressured(&child_id, buffer_blocked);
+        let paints = state.lock().unwrap().painted_nodes.len();
+        state.lock().unwrap().clean = true;
+        // A registry replacement invalidates the last frames of both targets.
+        // The parent can refresh immediately, while the child is still busy.
+        shell.components[0].parent.last_paint_resource_revision = Some(0);
+        shell.components[0].children[0].target.last_paint_resource_revision = Some(0);
+        assert!(shell.components_have_ready_render_work());
+        state.lock().unwrap().clean = false;
+        shell.render_components().unwrap();
+        state.lock().unwrap().animation_child_only = true;
+        assert_no_paint_due_except_registry_changes(&shell);
+        state.lock().unwrap().animation_child_only = false;
+        state.lock().unwrap().clean = true;
+        assert_eq!(state.lock().unwrap().painted_nodes.len(), paints);
+        assert_no_paint_due_except_registry_changes(&shell);
+
+        let engine = &mut shell.presentation_engine;
+        engine.testing_set_surface_frame_pending(&child_id, false);
+        engine.testing_set_surface_buffer_backpressured(&child_id, false);
+        assert!(shell.components_have_ready_render_work());
+        state.lock().unwrap().clean = false;
+        shell.render_components().unwrap();
+        assert_eq!(state.lock().unwrap().painted_nodes.len(), paints + 1);
+    }
 }
 
 #[test]
@@ -1705,7 +1787,7 @@ fn popup_animation_waits_for_its_target_even_when_parent_is_ready() {
         state.lock().unwrap().animation_child_only = true;
         let before = state.lock().unwrap().render_calls;
         for _ in 0..4 {
-            assert!(!shell.components_have_ready_render_work());
+            assert_no_paint_due_except_registry_changes(&shell);
             shell.render_components().unwrap();
         }
         assert_eq!(state.lock().unwrap().render_calls, before);

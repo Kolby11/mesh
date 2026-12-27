@@ -205,14 +205,16 @@ child-only render work reconciles and paints child targets without painting the
 parent. Inline tooltip animation still invalidates the parent surface.
 Shared-tree popover animation advances style and layout only when an affected
 popup has a presentation slot. A ready, unchanged parent does not bypass a
-popup's frame callback or buffer backpressure. Input, script and resource
-changes keep the conservative readiness path. When parent damage is empty,
+popup's frame callback or buffer backpressure. A change to the resource
+registry wakes each affected surface when it can present. Input and script
+changes can still prepare the shared tree immediately. When parent damage is empty,
 painting opens no canvas session and retains the parent's complete GPU scene.
 Only damaged targets record and draw pixels.
 A popover whose popup is still to be created renders its parent without waiting
 for the parent's frame callback. A new popup paints while its first configure is
-in flight; the shell presents that canvas as soon as the configure arrives,
-without painting the parent or the popup again.
+in flight. The shell presents that canvas as soon as the configure arrives.
+If the resource registry changed in the meantime, the popup repaints before
+submission so the first frame uses the current resources.
 A popup skipped with stale pixels because the compositor still holds its last
 frame is repainted alone when that frame is released, even if the parent's
 render has cleared the component's dirty state.

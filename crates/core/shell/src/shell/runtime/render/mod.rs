@@ -201,11 +201,8 @@ impl Shell {
             // so an idle surface has to observe it here or keep its old size.
             self.observe_spanning_layer_configure(index);
             let resource_revision = mesh_core_resources::resource_revision();
-            let resource_revision_changed = self.components[index].targets().any(|target| {
-                target
-                    .last_paint_resource_revision
-                    .is_some_and(|seen| seen != resource_revision)
-            });
+            let resource_revision_changed =
+                self.resource_repaint_ready(&self.components[index], resource_revision);
             // A scale event can arrive after reload's last paint, while the
             // component itself has no dirty state.
             if resource_revision_changed
@@ -1339,6 +1336,19 @@ impl Shell {
                     child_index += 1;
                     continue;
                 };
+                if child
+                    .target
+                    .last_paint_resource_revision
+                    .is_some_and(|seen| seen != mesh_core_resources::resource_revision())
+                {
+                    // Committing obsolete pixels here would occupy the first
+                    // frame slot and postpone the replacement until callback.
+                    let child = &mut self.components[index].children[child_index];
+                    child.present_deferred = false;
+                    child.paint_deferred = true;
+                    child_index += 1;
+                    continue;
+                }
                 let scale = match self.presentation_engine.surface_scale(surface_id) {
                     scale if scale > 0.0 => scale,
                     _ => self

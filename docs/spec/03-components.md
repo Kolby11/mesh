@@ -312,7 +312,10 @@ leaves its copy in place.
 
 A popup whose content changes while the compositor still holds its last frame
 is painted when that frame is released, even if its component has nothing else
-to render.
+to render. A resource change can refresh the parent immediately. Once the parent
+is current, a blocked popup waits for its own frame callback or buffer release.
+If resources change before a popup's first configure, it replaces its cached
+frame before presenting.
 
 Tooltips that do not fit inside their owning surface are promoted to a child
 popup. Their enter animation repaints that popup independently; it does not
