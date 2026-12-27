@@ -164,21 +164,38 @@ impl RootModuleGraphManifest {
     }
 
     /// Resolve a candidate destination without creating its parent.
-    /// A separate installDir may be absent until the first approved write.
+    /// A contained package tree may be absent until the first approved write.
     pub fn package_destination(
         &self,
         config_dir: &Path,
         module_id: &str,
     ) -> Result<PathBuf, ModuleManifestError> {
-        if let Some(directory) = &self.install_dir {
-            let id = super::ModuleId::parse(module_id)?;
+        let directory = self.writable_modules_dir(config_dir);
+        if self.install_dir.is_none() && directory.exists() {
+            return self.installed_module_path(&directory, module_id);
+        }
+        let id = super::ModuleId::parse(module_id)?;
+        if self.install_dir.is_some() {
             super::check_installable_module_id(module_id)
                 .map_err(ModuleManifestError::Validation)?;
-            let relative = format!("{directory}/{}", id.relative_path());
-            super::contained_path(config_dir, &relative, "installed module path")
-        } else {
-            self.installed_module_path(&self.writable_modules_dir(config_dir), module_id)
         }
+        let destination = directory.join(self.relative_module_path(&id));
+        let relative = destination.strip_prefix(config_dir).map_err(|_| {
+            ModuleManifestError::Validation(
+                "new package directory must be under the configuration root".into(),
+            )
+        })?;
+        super::contained_path(
+            config_dir,
+            &relative.to_string_lossy(),
+            "installed module path",
+        )
+    }
+
+    fn relative_module_path<'a>(&'a self, id: &'a super::ModuleId) -> &'a str {
+        self.modules
+            .get(id.as_str())
+            .map_or_else(|| id.relative_path(), |entry| entry.path.as_str())
     }
 
     /// Resolve the editable module tree using the inventory path when present.
@@ -189,11 +206,11 @@ impl RootModuleGraphManifest {
         module_id: &str,
     ) -> Result<PathBuf, ModuleManifestError> {
         let id = super::ModuleId::parse(module_id)?;
-        let relative = self
-            .modules
-            .get(id.as_str())
-            .map_or_else(|| id.relative_path(), |entry| entry.path.as_str());
-        super::contained_path(modules_dir, relative, "installed module path")
+        super::contained_path(
+            modules_dir,
+            self.relative_module_path(&id),
+            "installed module path",
+        )
     }
 
     /// Add an installed module to an explicit root inventory. Auto-discovered

@@ -128,7 +128,10 @@ fn load_installed_module_graph_with(
         .as_ref()
         .map(|_| super::super::distribution::PrimaryInventory::new(&modules_dir, &lock))
         .transpose()?;
-    let active_store = load_active_store(root_dir)?;
+    let active_store = load_active_store(root_dir, lock.generation)?;
+    if let Some((_, snapshot)) = &active_store {
+        snapshot.check_lock(&lock)?;
+    }
     let mut owned_ids = std::collections::BTreeSet::new();
     if !root.read_only_roots.is_empty() {
         owned_ids.extend(root.modules.keys().cloned());
@@ -301,31 +304,19 @@ fn load_installed_module_graph_with(
             modules.push(loaded);
         }
     } else {
-        let use_snapshot = active_store.as_ref().is_some_and(|(_, snapshot)| {
-            root.modules.keys().all(|module_id| {
-                ModuleId::parse(module_id).is_ok() && snapshot.modules.contains_key(module_id)
-            })
-        });
-        let module_dirs = if use_snapshot {
-            let (store, snapshot) = active_store.as_ref().expect("snapshot was checked");
-            root.modules
-                .keys()
-                .map(|module_id| {
-                    ModuleId::parse(module_id)?;
-                    let module = snapshot.modules.get(module_id).ok_or_else(|| {
-                        ModuleManifestError::Validation(format!(
-                            "active module snapshot is missing {module_id}"
-                        ))
-                    })?;
+        let module_dirs = root
+            .modules
+            .keys()
+            .map(|id| {
+                if let Some((store, snapshot)) = &active_store
+                    && let Some(module) = snapshot.modules.get(id)
+                {
                     store.object(&module.digest)
-                })
-                .collect::<Result<Vec<_>, _>>()?
-        } else {
-            root.modules
-                .keys()
-                .map(|id| root.installed_module_path(&modules_dir, id))
-                .collect::<Result<Vec<_>, _>>()?
-        };
+                } else {
+                    root.installed_module_path(&modules_dir, id)
+                }
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let module_ids = root.modules.keys().cloned().collect::<Vec<_>>();
         let loaded_manifests = load_manifests(&module_dirs);
         for ((module_id, module_dir), loaded) in module_ids
@@ -579,12 +570,20 @@ fn display_relative(path: &Path, modules_dir: &Path) -> String {
 
 fn load_active_store(
     root_dir: &Path,
+    generation: u64,
 ) -> Result<Option<(ModuleStore, super::super::ActivationSnapshot)>, ModuleManifestError> {
     let store_root = module_store_dir(root_dir);
     let active = store_root.join("active-generation");
     let metadata = match std::fs::symlink_metadata(&active) {
         Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            if generation > 0 && ModuleStore::has_published_generation(&store_root, generation)? {
+                return Err(ModuleManifestError::Validation(format!(
+                    "mesh.lock generation {generation} has a snapshot but no active pointer"
+                )));
+            }
+            return Ok(None);
+        }
         Err(source) => {
             return Err(ModuleManifestError::Io {
                 path: active,

@@ -1386,8 +1386,19 @@ impl PackageTransaction {
         let config_dir = root_path.parent().ok_or_else(|| {
             ModuleManifestError::Validation("root module graph has no parent directory".into())
         })?;
-        let mut packages = Vec::with_capacity(staged.len());
         let graph = load_authoring_snapshot(root_path)?;
+        let lock = MeshLock::load_or_default(&config_dir.join("mesh.lock"))?;
+        Self::review_against(&root, config_dir, &graph, &lock, staged)
+    }
+
+    fn review_against(
+        root: &RootModuleGraphManifest,
+        config_dir: &Path,
+        graph: &InstalledModuleGraph,
+        lock: &MeshLock,
+        staged: &[StagedModuleSource],
+    ) -> Result<Vec<(ModuleManifest, InstallReview)>, PackageInstallError> {
+        let mut packages = Vec::with_capacity(staged.len());
         let installed = graph
             .modules()
             .into_iter()
@@ -1412,8 +1423,7 @@ impl PackageTransaction {
             }
             packages.push((staged, manifest));
         }
-        let lock = MeshLock::load_or_default(&config_dir.join("mesh.lock"))?;
-        super::bundle::check_install_set(&packages, &lock, &installed, &root.trust_policy)?;
+        super::bundle::check_install_set(&packages, lock, &installed, &root.trust_policy)?;
         packages
             .into_iter()
             .map(|(source, manifest)| {
@@ -1443,37 +1453,25 @@ impl PackageTransaction {
             ModuleManifestError::Validation("root module graph has no parent directory".into())
         })?;
         let modules_dir = root.writable_modules_dir(config_dir);
-        self.protect_package_state(root_path, &modules_dir)?;
-        let reviewed = self.preview_install(root_path, &staged)?;
-        let mut packages = Vec::with_capacity(staged.len());
-        for (source, (manifest, review)) in staged.into_iter().zip(reviewed) {
-            review.require_approval(&manifest.name, approval)?;
-            let destination = root.package_destination(config_dir, &manifest.name)?;
-            packages.push((source, manifest, destination));
-        }
-        for (staged, manifest, destination) in &packages {
-            self.place_staged_module(staged, destination)?;
-            root = InstallPlan::prepare_inventory(root, manifest, destination, &modules_dir)?;
-        }
-        self.save_root(root_path, &root)?;
-        let graph = load_authoring_snapshot(root_path)?;
-        for (_, manifest, _) in &packages {
-            if !graph
-                .module(&manifest.name)
-                .is_some_and(|node| node.kind == manifest.mesh.kind)
-            {
-                return Err(ModuleManifestError::Validation(format!(
-                    "installed module {} was not discovered with the expected kind",
-                    manifest.name
-                ))
-                .into());
-            }
-        }
-        let manifests = graph
+        let current = load_authoring_snapshot(root_path)?;
+        let mut lock = MeshLock::load_or_default(&config_dir.join("mesh.lock"))?;
+        let reviewed = Self::review_against(&root, config_dir, &current, &lock, &staged)?;
+        // Until publication, discovery still belongs to the old generation.
+        // Plan against the reviewed manifests without mixing both inventories.
+        let mut manifests = current
             .modules()
             .into_iter()
             .map(|node| (*node.manifest).clone())
             .collect::<Vec<_>>();
+        drop(current);
+        let mut packages = Vec::with_capacity(staged.len());
+        for (source, (manifest, review)) in staged.into_iter().zip(reviewed) {
+            review.require_approval(&manifest.name, approval)?;
+            let destination = root.package_destination(config_dir, &manifest.name)?;
+            root = InstallPlan::prepare_inventory(root, &manifest, &destination, &modules_dir)?;
+            manifests.push(manifest.clone());
+            packages.push((source, manifest, destination));
+        }
         let paths = ProfilePaths::from_root_graph(root_path)?;
         let (source, requested, _) = packages
             .last()
@@ -1489,8 +1487,11 @@ impl PackageTransaction {
             profile_id,
             available_only,
         )?;
+        for (staged, _, destination) in &packages {
+            self.place_staged_module(staged, destination)?;
+        }
+        self.save_root(root_path, &plan.root)?;
         plan.persist_profile(self, &paths)?;
-        let mut lock = MeshLock::load_or_default(&config_dir.join("mesh.lock"))?;
         for (staged, manifest, destination) in &packages {
             if let Some(bundle) = staged.bundle() {
                 lock.bundles
@@ -1508,6 +1509,17 @@ impl PackageTransaction {
         }
         self.save_lock(&mut lock, &plan.root, &modules_dir)?;
         let graph = load_authoring_snapshot(root_path)?;
+        for (_, manifest, _) in &packages {
+            if !graph.module(&manifest.name).is_some_and(|node| {
+                node.kind == manifest.mesh.kind && node.manifest.version == manifest.version
+            }) {
+                return Err(ModuleManifestError::Validation(format!(
+                    "installed module {} was not discovered with the expected kind and version",
+                    manifest.name
+                ))
+                .into());
+            }
+        }
         let (_, manifest, destination) = packages.pop().expect("a requested module was reviewed");
         Ok(InstalledPackage {
             manifest,
@@ -1551,7 +1563,6 @@ impl PackageTransaction {
         let mut lock = MeshLock::load_or_default(&lock_path)?;
         let plan =
             UninstallPlan::prepare(root, &graph, &lock, &paths, &modules_dir, module_id, force)?;
-        self.protect_package_state(root_path, &modules_dir)?;
         plan.persist(self, root_path, &paths)?;
         let mut changed = lock.bundles.remove(module_id).is_some();
         for id in &plan.removed {
@@ -1576,6 +1587,11 @@ impl PackageTransaction {
             self.save_lock(&mut lock, &plan.root, &modules_dir)?;
         }
         let graph = load_authoring_snapshot(root_path)?;
+        if let Some(id) = plan.removed.iter().find(|id| graph.module(id).is_some()) {
+            return Err(ModuleManifestError::Validation(format!(
+                "uninstall would reactivate another copy of {id}. Rename or remove the duplicate source first"
+            )));
+        }
         Ok(UninstalledPackage {
             graph,
             active_profile_changed: plan.active_profile_changed,

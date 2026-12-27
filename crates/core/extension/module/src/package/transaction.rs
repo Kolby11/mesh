@@ -87,11 +87,16 @@ impl StagedModuleSource {
         self.bundle.as_deref()
     }
 
-    fn expand(self) -> Result<Vec<Self>, ModuleManifestError> {
-        let Some(bundle) = super::StagedBundle::read(&self.path)? else {
-            return Ok(vec![self]);
+    fn expand(mut self) -> Result<Vec<Self>, ModuleManifestError> {
+        let bundle = match self.bundle.take() {
+            Some(checked) => checked,
+            None => {
+                let Some(bundle) = super::StagedBundle::read(&self.path)? else {
+                    return Ok(vec![self]);
+                };
+                Arc::new(bundle)
+            }
         };
-        let bundle = Arc::new(bundle);
         let mut members = bundle.locked.members.iter().collect::<Vec<_>>();
         // The installer only activates the last entry in a dependency plan.
         members.sort_by_key(|(id, _)| Some(*id) == bundle.locked.shell.as_ref());
@@ -149,6 +154,10 @@ struct JournalTarget {
     /// Path relative to the transaction workspace, or absent when the target
     /// did not exist at protection time.
     backup: Option<String>,
+    /// Absent ancestors below the configuration root. Abort removes only
+    /// those still empty, so a sibling created meanwhile survives.
+    #[serde(default)]
+    missing_parents: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -176,6 +185,7 @@ pub struct PackageTransaction {
     lock_file: File,
     control_plane_lock: super::profile::ControlPlaneLock,
     fetch_cancellation: Option<Arc<AtomicBool>>,
+    revisions: super::content_store::RevisionEvidence,
     finished: bool,
 }
 
@@ -280,6 +290,7 @@ impl PackageTransaction {
             lock_file,
             control_plane_lock,
             fetch_cancellation: cancelled,
+            revisions: Default::default(),
             finished: false,
         };
         transaction.persist_journal()?;
@@ -418,12 +429,12 @@ impl PackageTransaction {
         let staged = self
             .staging_dir()
             .join(format!("source-{}", monotonic_nonce()));
-        let revision = self.stage_git_revision(&url, reference.as_deref(), &staged)?;
+        let (revision, bundle) = self.checkout_git_revision(&url, reference.as_deref(), &staged)?;
         Ok(StagedModuleSource {
             path: staged,
             source: ModuleSource::Git { url, reference },
             revision: Some(revision),
-            bundle: None,
+            bundle,
         })
     }
 
@@ -468,12 +479,17 @@ impl PackageTransaction {
                             .staging_dir()
                             .join(format!("repository-{}", monotonic_nonce()));
                         super::registry::validate_listed_repository(registry, repository)?;
-                        checkout_repository_cancellable(
+                        let resolved = checkout_repository_cancellable(
                             repository,
                             Some(&step.revision),
                             &checkout,
                             self.fetch_cancellation.as_deref(),
                         )?;
+                        if resolved != step.revision {
+                            return Err(ModuleManifestError::Validation(format!(
+                                "registry source revision for {} does not match the checked out commit", step.module_id
+                            )));
+                        }
                         checkouts.insert(key, checkout.clone());
                         checkout
                     }
@@ -482,8 +498,9 @@ impl PackageTransaction {
                     .staging_dir()
                     .join(format!("source-{}", monotonic_nonce()));
                 copy_module_from_checkout(&checkout, path, &staged)?;
-                let digest = if staged.join("bundle.json").is_file() {
-                    super::bundle_tree_digest(&staged)?
+                let bundle = super::StagedBundle::read(&staged)?.map(Arc::new);
+                let digest = if let Some(bundle) = &bundle {
+                    bundle.locked.digest.clone()
                 } else {
                     super::module_tree_digest(&staged)?
                 };
@@ -493,8 +510,8 @@ impl PackageTransaction {
                         step.module_id, step.version, step.digest
                     )));
                 }
-                let (name, version) = if let Some(bundle) = super::StagedBundle::read(&staged)? {
-                    (bundle.name, bundle.locked.version)
+                let (name, version) = if let Some(bundle) = &bundle {
+                    (bundle.name.clone(), bundle.locked.version.clone())
                 } else {
                     let manifest = ModuleManifest::from_path(&staged.join("module.json"))?;
                     (manifest.name, manifest.version)
@@ -505,11 +522,18 @@ impl PackageTransaction {
                         step.module_id, step.version, name, version
                     )));
                 }
+                self.revisions.observe(
+                    &step.source,
+                    &step.revision,
+                    &staged,
+                    bundle.as_deref(),
+                    Some(&digest),
+                )?;
                 Ok(StagedModuleSource {
                     path: staged,
                     source: step.source.clone(),
                     revision: Some(step.revision.clone()),
-                    bundle: None,
+                    bundle,
                 })
             })
             .collect::<Result<Vec<_>, ModuleManifestError>>()?;
@@ -618,9 +642,21 @@ impl PackageTransaction {
             let checkout = self
                 .staging_dir()
                 .join(format!("repository-{}", monotonic_nonce()));
-            checkout_repository(repository, Some(revision), &checkout)?;
+            let resolved = checkout_repository(repository, Some(revision), &checkout)?;
+            if resolved != revision {
+                return Err(ModuleManifestError::Validation(
+                    "locked source revision does not match the checked out commit".into(),
+                ));
+            }
             copy_module_from_checkout(&checkout, path, destination)?;
             verify_locked_digest(entry, destination)?;
+            self.revisions.observe(
+                &entry.source,
+                &resolved,
+                destination,
+                None,
+                Some(&entry.digest),
+            )?;
             return Ok(destination.to_path_buf());
         }
         if let Some(revision) = &entry.revision {
@@ -786,6 +822,7 @@ impl PackageTransaction {
             &lock_path,
             &self.config_dir.join(".mesh-store"),
             &self.control_plane_lock,
+            &self.revisions,
             |module_id| root.installed_module_path(modules_dir, module_id),
         )
     }
@@ -807,6 +844,7 @@ impl PackageTransaction {
             &lock_path,
             &self.config_dir.join(".mesh-store"),
             &self.control_plane_lock,
+            &self.revisions,
             |module_id| root.installed_module_path(modules_dir, module_id),
         )
     }
@@ -817,6 +855,16 @@ impl PackageTransaction {
         reference: Option<&str>,
         destination: &Path,
     ) -> Result<String, ModuleManifestError> {
+        self.checkout_git_revision(source, reference, destination)
+            .map(|(commit, _)| commit)
+    }
+
+    fn checkout_git_revision(
+        &self,
+        source: &str,
+        reference: Option<&str>,
+        destination: &Path,
+    ) -> Result<(String, Option<Arc<super::StagedBundle>>), ModuleManifestError> {
         validate_staged_path(&self.workspace, destination)?;
         if let Some(parent) = destination.parent() {
             fs::create_dir_all(parent).map_err(|source| ModuleManifestError::Io {
@@ -864,7 +912,28 @@ impl PackageTransaction {
             )));
         }
         validate_module_tree(destination)?;
-        Ok(String::from_utf8_lossy(&revision.stdout).trim().to_string())
+        let resolved = String::from_utf8_lossy(&revision.stdout).trim().to_string();
+        if reference.is_some_and(|expected| {
+            matches!(expected.len(), 40 | 64)
+                && expected.as_bytes().iter().all(u8::is_ascii_hexdigit)
+                && !expected.eq_ignore_ascii_case(&resolved)
+        }) {
+            return Err(ModuleManifestError::Validation(
+                "Git source revision does not match the checked out commit".into(),
+            ));
+        }
+        let bundle = super::StagedBundle::read(destination)?.map(Arc::new);
+        self.revisions.observe(
+            &ModuleSource::Git {
+                url: source.to_string(),
+                reference: None,
+            },
+            &resolved,
+            destination,
+            bundle.as_deref(),
+            None,
+        )?;
+        Ok((resolved, bundle))
     }
 
     /// Protect a file or directory before the caller mutates it.
@@ -893,6 +962,7 @@ impl PackageTransaction {
                 });
             }
         };
+        let mut missing_parents = 0;
         let backup = if let Some(metadata) = metadata {
             if metadata.file_type().is_symlink() {
                 return Err(ModuleManifestError::Validation(format!(
@@ -903,21 +973,36 @@ impl PackageTransaction {
             let backup_relative = format!("backup/{}", self.journal.targets.len());
             let backup_path = self.workspace.join(&backup_relative);
             copy_path(&target, &backup_path, &metadata)?;
+            sync_parent(&backup_path)?;
             Some(backup_relative)
         } else {
+            for ancestor in target.ancestors().skip(1) {
+                if ancestor == self.config_dir
+                    || ancestor
+                        .try_exists()
+                        .map_err(|source| ModuleManifestError::Io {
+                            path: ancestor.to_path_buf(),
+                            source,
+                        })?
+                {
+                    break;
+                }
+                missing_parents += 1;
+            }
             None
         };
 
         self.journal.targets.push(JournalTarget {
             target: relative,
             backup,
+            missing_parents,
         });
         self.journal.phase = JournalPhase::Applying;
         self.persist_journal()
     }
 
-    /// Protect the complete durable package state shared by install, update,
-    /// uninstall, and rollback.
+    /// Capture the entire package state for a caller making direct edits.
+    /// The transaction's mutation methods protect their own targets.
     pub fn protect_package_state(
         &mut self,
         root_graph: &Path,
@@ -959,13 +1044,7 @@ impl PackageTransaction {
             path: target.to_path_buf(),
             source,
         })?;
-        sync_directory(target.parent()).map_err(|source| ModuleManifestError::Io {
-            path: target
-                .parent()
-                .map(Path::to_path_buf)
-                .unwrap_or_else(|| target.to_path_buf()),
-            source,
-        })?;
+        sync_parent(target)?;
         maybe_inject_failure("replace.after_rename")
     }
 
@@ -1031,9 +1110,11 @@ impl PackageTransaction {
                 path.display()
             )));
         }
-        let relative = relative.to_string_lossy().replace('\\', "/");
-        contained_path(&self.config_dir, &relative, "transaction target").map_err(|error| error)?;
-        Ok(relative)
+        let relative = relative.to_str().ok_or_else(|| {
+            ModuleManifestError::Validation("transaction target must be valid UTF-8".into())
+        })?;
+        transaction_target(&self.config_dir, relative)?;
+        Ok(relative.to_string())
     }
 
     fn persist_journal(&self) -> Result<(), ModuleManifestError> {
@@ -1057,6 +1138,17 @@ impl PackageTransaction {
             let path = contained_path(&self.config_dir, &target.target, "transaction target")
                 .map_err(|error| error)?;
             sync_path(&path)?;
+            for parent in path.ancestors().skip(1).take(target.missing_parents) {
+                if parent
+                    .try_exists()
+                    .map_err(|source| ModuleManifestError::Io {
+                        path: parent.to_path_buf(),
+                        source,
+                    })?
+                {
+                    sync_parent(parent)?;
+                }
+            }
         }
         Ok(())
     }
@@ -1180,6 +1272,20 @@ fn canonical_config_dir(path: &Path) -> Result<PathBuf, ModuleManifestError> {
     })
 }
 
+fn transaction_target(config: &Path, relative: &str) -> Result<PathBuf, ModuleManifestError> {
+    let path = contained_path(config, relative, "transaction target")?;
+    let first = relative.split('/').next().unwrap_or_default();
+    if matches!(first, JOURNAL_FILE | LOCK_FILE | ".mesh-control-plane.lock")
+        || first.starts_with(WORKSPACE_PREFIX)
+        || (first == ".mesh-store" && relative != ".mesh-store/active-generation")
+    {
+        return Err(ModuleManifestError::Validation(format!(
+            "transaction target {relative} belongs to reserved package state"
+        )));
+    }
+    Ok(path)
+}
+
 fn recover_journal(config_dir: &Path, journal_path: &Path) -> Result<(), ModuleManifestError> {
     let metadata = match fs::symlink_metadata(journal_path) {
         Ok(metadata) => metadata,
@@ -1212,6 +1318,20 @@ fn recover_journal(config_dir: &Path, journal_path: &Path) -> Result<(), ModuleM
             journal.schema_version
         )));
     }
+    if !journal
+        .workspace
+        .strip_prefix(WORKSPACE_PREFIX)
+        .and_then(|name| name.split_once('-'))
+        .is_some_and(|(pid, nonce)| {
+            pid.parse::<u32>()
+                .is_ok_and(|v| v != 0 && pid == v.to_string())
+                && nonce.parse::<u128>().is_ok_and(|v| nonce == v.to_string())
+        })
+    {
+        return Err(ModuleManifestError::Validation(
+            "invalid package transaction workspace name".into(),
+        ));
+    }
     let workspace = contained_path(config_dir, &journal.workspace, "transaction workspace")
         .map_err(|error| error)?;
     match journal.phase {
@@ -1238,26 +1358,79 @@ fn recover_journal(config_dir: &Path, journal_path: &Path) -> Result<(), ModuleM
     }
 }
 
+fn sync_parent(path: &Path) -> Result<(), ModuleManifestError> {
+    sync_directory(path.parent()).map_err(|source| ModuleManifestError::Io {
+        path: path.parent().unwrap_or(path).to_path_buf(),
+        source,
+    })
+}
+
 fn restore_journal(
     config_dir: &Path,
     journal: &Journal,
     workspace: &Path,
 ) -> Result<(), ModuleManifestError> {
-    for target in journal.targets.iter().rev() {
-        let target_path = contained_path(config_dir, &target.target, "transaction target")
-            .map_err(|error| error)?;
-        remove_path(&target_path)?;
-        let Some(backup) = &target.backup else {
-            continue;
+    if !fs::symlink_metadata(workspace).is_ok_and(|m| m.is_dir()) {
+        return Err(ModuleManifestError::Validation(
+            "package recovery requires its original transaction workspace".into(),
+        ));
+    }
+    // A damaged journal must fail before removing even the first live tree.
+    let mut targets = Vec::with_capacity(journal.targets.len());
+    for (index, target) in journal.targets.iter().enumerate() {
+        let path = transaction_target(config_dir, &target.target)?;
+        if target.missing_parents >= Path::new(&target.target).components().count()
+            || (target.backup.is_some() && target.missing_parents != 0)
+        {
+            return Err(ModuleManifestError::Validation(
+                "transaction journal has an invalid parent count".into(),
+            ));
+        }
+        let backup = if let Some(backup) = &target.backup {
+            if backup != &format!("backup/{index}") {
+                return Err(ModuleManifestError::Validation(
+                    "transaction journal has an invalid backup path".into(),
+                ));
+            }
+            let from = contained_path(workspace, backup, "transaction backup")?;
+            let metadata =
+                fs::symlink_metadata(&from).map_err(|source| ModuleManifestError::Io {
+                    path: from.clone(),
+                    source,
+                })?;
+            if metadata.is_dir() {
+                validate_module_tree(&from)?;
+            } else if !metadata.is_file() {
+                return Err(ModuleManifestError::Validation(
+                    "transaction backup must be a regular file or directory".into(),
+                ));
+            }
+            Some((from, metadata))
+        } else {
+            None
         };
-        let backup_path =
-            contained_path(workspace, backup, "transaction backup").map_err(|error| error)?;
-        let metadata =
-            fs::symlink_metadata(&backup_path).map_err(|source| ModuleManifestError::Io {
-                path: backup_path.clone(),
-                source,
-            })?;
-        copy_path(&backup_path, &target_path, &metadata)?;
+        targets.push((path, backup, target.missing_parents));
+    }
+    for (path, backup, missing_parents) in targets.into_iter().rev() {
+        remove_path(&path)?;
+        if let Some((from, metadata)) = backup {
+            copy_path(&from, &path, &metadata)?;
+            sync_parent(&path)?;
+            continue;
+        }
+        for parent in path.ancestors().skip(1).take(missing_parents) {
+            match fs::remove_dir(parent) {
+                Ok(()) => sync_parent(parent)?,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) if error.kind() == std::io::ErrorKind::DirectoryNotEmpty => break,
+                Err(source) => {
+                    return Err(ModuleManifestError::Io {
+                        path: parent.to_path_buf(),
+                        source,
+                    });
+                }
+            }
+        }
     }
     Ok(())
 }
@@ -1297,6 +1470,8 @@ fn cleanup_workspace(journal_path: &Path, workspace: &Path) -> Result<(), Module
 /// entire module tree before recursive deletion; cleanup must also handle a
 /// rejected candidate safely.
 fn remove_workspace(path: &Path) -> Result<(), ModuleManifestError> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -1313,6 +1488,20 @@ fn remove_workspace(path: &Path) -> Result<(), ModuleManifestError> {
             source,
         })
     } else if metadata.is_dir() {
+        // Candidate review copies immutable active objects. Allow unlinking
+        // their children only inside this private workspace, never by
+        // changing permissions through a link or on individual files.
+        if metadata.permissions().mode() & 0o700 != 0o700 {
+            OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+                .open(path)
+                .and_then(|directory| directory.set_permissions(fs::Permissions::from_mode(0o700)))
+                .map_err(|source| ModuleManifestError::Io {
+                    path: path.to_path_buf(),
+                    source,
+                })?;
+        }
         for entry in fs::read_dir(path).map_err(|source| ModuleManifestError::Io {
             path: path.to_path_buf(),
             source,
@@ -1460,13 +1649,7 @@ fn remove_path(path: &Path) -> Result<(), ModuleManifestError> {
             });
         }
     };
-    sync_directory(path.parent()).map_err(|source| ModuleManifestError::Io {
-        path: path
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| path.to_path_buf()),
-        source,
-    })
+    sync_parent(path)
 }
 
 fn durable_replace(path: &Path, content: &[u8]) -> Result<(), ModuleManifestError> {
@@ -1793,6 +1976,7 @@ fn lock_exclusive(_file: &File, _nonblocking: bool) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    mod journal;
     use super::*;
 
     fn temp_dir(label: &str) -> PathBuf {
@@ -2367,6 +2551,7 @@ mod tests {
                         &root.join("mesh.lock"),
                         &root.join(".mesh-store"),
                         &transaction.control_plane_lock,
+                        &transaction.revisions,
                         |module_id| super::super::module_install_path(&modules, module_id),
                     )
                 }

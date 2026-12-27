@@ -351,7 +351,11 @@ step before the commit can refuse without touching the running shell:
 5. **Local-edit gate.** An installed tree or detached signature that
    differs from the lock stops the update. `--keep` skips the edited
    module or its entire bundle. `--replace` restores the staged source,
-   including when its version has stayed the same.
+   including when its version has stayed the same. The staged graph uses
+   the active objects and trust records of retained modules. An edit
+   outside the update cannot change their locked dependencies. Before
+   publishing the reviewed lock, MESH rechecks each replacement and
+   addition against its reviewed digest and detached signature.
 6. **Commit**, in order: source, then the lock generation, then the profile
    switch. A **lock write failure fails the transaction** — the lock is the
    rollback record, so a composition whose lock did not land cannot be rolled
@@ -372,11 +376,17 @@ step before the commit can refuse without touching the running shell:
    interruption. Gaps are valid. A change after rollback preserves newer
    generations and never overwrites an earlier snapshot.
 
-An `update`, `rollback`, `install` or `uninstall` that fails restores the
-previous state and closes its journal before it exits, so a later start never
-restores over edits made since. Update planning protects no live state, so one
-interrupted while fetching leaves nothing to restore. `rollback` rejects an
-argument that is not a generation number.
+Install and update reviews use a private staging directory. A refusal
+before the first write leaves no live files to restore. Each mutation
+journals its destination before changing it. Backups cover the affected
+module trees and control files, including lock history when an operation
+archives a lock. Other module trees and profile files remain untouched.
+
+On failure or interrupted execution, recovery restores those destinations
+in reverse order. It removes newly created parent directories only while
+they remain empty. A missing backup or invalid journal path stops recovery
+before it removes a live tree. `rollback` rejects an argument that is
+not a generation number.
 
 Update, lock verification, rollback and store publication use the current root
 inventory's explicit module paths. A module without an inventory entry uses
@@ -441,18 +451,36 @@ the active object paths when a snapshot exists, while the installed module tree
 remains the directly editable authoring source and is retained for update and
 local-edit checks.
 
-Snapshot publication and activation verify each object's content digest and
-require its manifest name and version to match the snapshot's module key and
-version. A mismatch rejects the candidate before advancing the active generation.
-Graph diffs compare the complete normalized manifest, so same-version edits to
-dependencies, capabilities, entrypoints and contributions request activation.
+Snapshot publication and activation verify each object's digest, manifest
+name and version. Discovery checks the generation, composition, module set
+and identities against `mesh.lock`. A stale pointer, or a missing pointer
+for an already published generation, stops loading that candidate. An
+installation predating the store can still load its editable trees.
 
-Managed snapshot entries use their immutable objects. Unlocked source modules
-remain available alongside those entries; publishing a package generation does
-not replace the untracked distribution or local authoring inventory. Package
-engines return a graph loaded after the matching lock/store generation is
-published, and failed offline operations explicitly abort before reporting an
-error.
+**Snapshot schema 2.** For Git and registry sources, a new revision requires
+the commit observed at checkout and the digest of the staged module at that
+repository location. A registry must name the full commit returned by Git.
+The snapshot records the commit, a fingerprint of the repository location
+and member path, and whether the checkout was verified. It stores no source
+URLs. Unchanged objects can reuse this evidence offline. A local directory
+has no Git revision.
+
+Schema 1 snapshots remain readable and can be selected by rollback.
+An unchanged repository entry inherited from a lock without checkout
+evidence remains explicitly unverified until staged again. A verified
+revision establishes the source of the selected bytes. Publisher identity
+and authorization still require the usual signature and trust checks.
+
+Explicit and discovered inventories can mix managed and unlocked sources.
+Each managed module uses its immutable object, even alongside editable
+modules. Install planning combines the existing inventory with reviewed
+manifests. Install and removal validate the graph after publishing the
+matching generation inside the transaction. Removal fails if discovery
+would reactivate another copy with the same ID.
+
+Graph diffs compare the complete normalized manifest, so same-version edits
+to dependencies, capabilities, entrypoints and contributions request
+activation.
 
 ## 2. Directories
 

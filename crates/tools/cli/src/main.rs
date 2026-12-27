@@ -2365,9 +2365,6 @@ fn cmd_rollback(args: &[String]) {
             let root = mesh_core_module::package::RootModuleGraphManifest::from_path(&root_path)
                 .map_err(|error| error.to_string())?;
             let modules_dir = root.writable_modules_dir(config_dir);
-            transaction
-                .protect_package_state(&root_path, &modules_dir)
-                .map_err(|error| error.to_string())?;
             update::rollback(
                 &root_path,
                 &modules_dir,
@@ -4176,6 +4173,7 @@ mod tests {
 
     #[test]
     fn installing_records_version_source_and_digest_in_the_lock() {
+        use crate::update::tests::git;
         use mesh_core_module::package::{
             MeshLock, ModuleManifest, ModuleSource, PackageOperation, PackageOwner,
             PackageTransaction,
@@ -4196,8 +4194,24 @@ mod tests {
         std::fs::write(installed.join("main.mesh"), "<template><box/></template>").unwrap();
 
         let manifest = ModuleManifest::from_path(&installed.join("module.json")).unwrap();
+        git(&installed, &["init", "--quiet", "--initial-branch=main"]);
+        git(&installed, &["add", "."]);
+        git(
+            &installed,
+            &[
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "--quiet",
+                "-m",
+                "widget",
+            ],
+        );
+        let url = installed.display().to_string();
         let source = ModuleSource::Git {
-            url: "https://example.invalid/widgets.git".to_string(),
+            url: url.clone(),
             reference: Some("main".to_string()),
         };
         let mut transaction =
@@ -4207,8 +4221,15 @@ mod tests {
             r#"{"mesh":{"schemaVersion":1,"modulesDir":"modules"}}"#,
         )
         .unwrap();
+        let revision = transaction
+            .stage_git_revision(
+                &url,
+                Some("main"),
+                &transaction.staging_dir().join("checkout"),
+            )
+            .unwrap();
         let mut lock = MeshLock::new();
-        lock.upsert_module(&manifest, &installed, &source, Some("abc123"), &[], false)
+        lock.upsert_module(&manifest, &installed, &source, Some(&revision), &[], false)
             .unwrap();
         transaction
             .save_lock(&mut lock, &root, &config_dir.join("modules"))
@@ -4218,17 +4239,26 @@ mod tests {
         let lock = MeshLock::from_path(&config_dir.join("mesh.lock")).unwrap();
         let entry = &lock.modules["@example/widget"];
         assert_eq!(entry.version, "1.2.3");
-        assert_eq!(entry.revision.as_deref(), Some("abc123"));
+        assert_eq!(entry.revision.as_ref(), Some(&revision));
+        let snapshot = mesh_core_module::package::ModuleStore::new(config_dir.join(".mesh-store"))
+            .unwrap()
+            .active_snapshot()
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            snapshot.verified_revision("@example/widget"),
+            Some(revision.as_str())
+        );
         assert!(entry.digest.starts_with("sha256:"));
         assert_eq!(
             entry.source,
             ModuleSource::Git {
-                url: "https://example.invalid/widgets.git".into(),
+                url,
                 reference: Some("main".into()),
             }
         );
         assert_eq!(lock.generation, 1);
 
-        std::fs::remove_dir_all(&config_dir).ok();
+        crate::update::tests::remove_test_workspace(&config_dir);
     }
 }

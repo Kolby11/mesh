@@ -132,6 +132,7 @@ impl CandidateModule {
 
 #[derive(Debug, Default)]
 pub struct UpdatePlan {
+    reviewed_lock: Option<MeshLock>,
     pub additions: BTreeMap<String, RegistryStep>,
     pub bundles: BTreeMap<String, LockedBundle>,
     /// Sources already materialized for content or bundle comparison. A
@@ -513,6 +514,7 @@ pub fn plan_update_from_staged_graph(
         root,
         modules_dir,
         &installed_graph,
+        lock,
         &mut plan,
         transaction,
     )?;
@@ -533,6 +535,11 @@ pub fn plan_update_from_staged_graph(
             })
             .map_err(|error| error.to_string())?;
     }
+    let candidate_lock = plan
+        .reviewed_lock
+        .as_mut()
+        .ok_or("missing staged update lock")?;
+    candidate_lock.refresh_metadata(candidate_graph.modules().into_iter().map(|m| &*m.manifest));
     plan.graph_diff = Some(installed_graph.diff(&candidate_graph));
 
     for id in plan.additions.keys() {
@@ -881,6 +888,7 @@ fn stage_candidate_graph(
     current_root: RootModuleGraphManifest,
     modules_dir: &Path,
     installed: &InstalledModuleGraph,
+    lock: &MeshLock,
     plan: &mut UpdatePlan,
     transaction: &PackageTransaction,
 ) -> Result<PathBuf, String> {
@@ -970,8 +978,14 @@ fn stage_candidate_graph(
             plan.staged_paths
                 .insert(module_id.clone(), destination.clone());
         } else {
+            // Kept edits remain in the authoring tree. Only the active
+            // object can participate in another module's update review.
+            let active = installed
+                .module(&module_id)
+                .and_then(|module| module.manifest_path.parent())
+                .unwrap_or(&live);
             transaction
-                .copy_to_staging(&live, &destination)
+                .copy_to_staging(active, &destination)
                 .map_err(|error| error.to_string())?;
             validate_module_tree(&destination).map_err(|error| error.to_string())?;
         }
@@ -1046,6 +1060,36 @@ fn stage_candidate_graph(
             .copy_to_staging(&source, &destination)
             .map_err(|error| error.to_string())?;
     }
+    // A scratch graph has no active store. Preserve the provenance of
+    // unchanged objects and assess staged replacements as they will commit.
+    let mut candidate_lock = lock.clone();
+    for (id, path) in &plan.staged_paths {
+        let manifest =
+            ModuleManifest::from_path(&path.join("module.json")).map_err(|e| e.to_string())?;
+        if manifest.name != *id {
+            return Err(format!("candidate for {id} declares a different module ID"));
+        }
+        let (source, revision) = if let Some(step) = plan.additions.get(id) {
+            (&step.source, Some(step.revision.as_str()))
+        } else {
+            let (source, revision, _, registry) = candidate_by_id
+                .get(id)
+                .ok_or_else(|| format!("no candidate for staged module {id}"))?;
+            (
+                registry.as_ref().map(|step| &step.source).unwrap_or(source),
+                revision.as_deref(),
+            )
+        };
+        let composition = lock.composition.as_ref().is_some_and(|c| c.module == *id);
+        candidate_lock
+            .upsert_module(&manifest, path, source, revision, &[], composition)
+            .map_err(|e| e.to_string())?;
+    }
+    candidate_lock.bundles.extend(plan.bundles.clone());
+    candidate_lock
+        .save_exact(&candidate_root_dir.join("mesh.lock"))
+        .map_err(|e| format!("candidate lock validation failed: {e}"))?;
+    plan.reviewed_lock = Some(candidate_lock);
     Ok(candidate_root_path)
 }
 
@@ -1264,6 +1308,13 @@ pub fn commit_update(
     if plan.is_refused() {
         return Err("cannot commit a refused update".into());
     }
+    let mut reviewed = plan
+        .reviewed_lock
+        .clone()
+        .ok_or("update has no reviewed lock")?;
+    if reviewed.generation != lock.generation {
+        return Err("the installed generation changed during review".into());
+    }
     // A fetch can take minutes. The package lock serializes package writers,
     // but an editor can still save during planning.
     for candidate in plan.changed() {
@@ -1277,11 +1328,6 @@ pub fn commit_update(
             ));
         }
     }
-    // A refusal before this point must leave no snapshot for recovery to
-    // restore over edits saved during planning.
-    transaction
-        .protect_package_state(root_path, modules_dir)
-        .map_err(|error| error.to_string())?;
     let mut updated = Vec::new();
     let mut root = root.clone();
     for (id, step) in &plan.additions {
@@ -1307,15 +1353,6 @@ pub fn commit_update(
             .map_err(|error| error.to_string())?;
         root = InstallPlan::prepare_inventory(root, &manifest, &installed_at, modules_dir)
             .map_err(|error| error.to_string())?;
-        lock.upsert_module(
-            &manifest,
-            &installed_at,
-            &step.source,
-            Some(&step.revision),
-            &[],
-            false,
-        )
-        .map_err(|error| error.to_string())?;
         updated.push(format!("added {id} {}", step.version));
     }
     if !plan.additions.is_empty() {
@@ -1336,65 +1373,32 @@ pub fn commit_update(
         transaction
             .replace_with(&installed_at, staged)
             .map_err(|error| error.to_string())?;
-        let digest = module_tree_digest(&installed_at).map_err(|error| error.to_string())?;
-        let signature = load_module_signature(&installed_at).map_err(|error| error.to_string())?;
-        if let Some(entry) = lock.modules.get_mut(&candidate.module_id) {
-            entry.version = candidate.candidate_version.clone();
-            if let Some(step) = &candidate.registry {
-                entry.source = step.source.clone();
-            }
-            entry.revision = candidate.candidate_revision.clone();
-            entry.digest = digest;
-            entry.trust = if signature.is_some() {
-                TrustTier::Verified
-            } else {
-                TrustTier::for_source(entry.source.is_remote())
-            };
-            entry.signature = signature;
-            entry.dependencies = candidate
-                .candidate_manifest
-                .mesh
-                .dependencies
-                .modules
-                .iter()
-                .map(|(module_id, spec)| {
-                    (
-                        module_id.clone(),
-                        mesh_core_module::package::dependency_spec_to_string(spec),
-                    )
-                })
-                .collect();
-        }
-        if lock
-            .composition
-            .as_ref()
-            .is_some_and(|composition| composition.module == candidate.module_id)
-        {
-            if let Some(composition) = lock.composition.as_mut() {
-                composition.version = candidate.candidate_version.clone();
-            }
-        }
         updated.push(format!(
             "{} {} → {}",
             candidate.module_id, candidate.locked.version, candidate.candidate_version
         ));
     }
 
-    let manifests = lock
-        .modules
+    for id in plan
+        .additions
         .keys()
-        .filter_map(|module_id| root.installed_module_path(modules_dir, module_id).ok())
-        .filter(|path| path.exists())
-        .map(|path| {
-            ModuleManifest::from_path(&path.join("module.json")).map_err(|error| error.to_string())
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    lock.bundles.extend(plan.bundles.clone());
-    lock.refresh_metadata(manifests.iter());
-
+        .chain(plan.changed().map(|c| &c.module_id))
+    {
+        let path = root
+            .installed_module_path(modules_dir, id)
+            .map_err(|e| e.to_string())?;
+        let entry = reviewed
+            .modules
+            .get(id)
+            .ok_or_else(|| format!("missing reviewed entry for {id}"))?;
+        if tree_changed(&path, entry)? {
+            return Err(format!("{id} differs from its reviewed content"));
+        }
+    }
     transaction
-        .save_lock(lock, &root, modules_dir)
+        .save_lock(&mut reviewed, &root, modules_dir)
         .map_err(|error| error.to_string())?;
+    *lock = reviewed;
     Ok(updated)
 }
 
@@ -1449,11 +1453,9 @@ pub fn rollback(
             .map_err(|e| e.to_string())?;
     }
     let mut restored = Vec::new();
-    fs::create_dir_all(modules_dir)
-        .map_err(|error| format!("failed to create modules directory: {error}"))?;
     for (id, locked) in &current.modules {
         let path = root
-            .installed_module_path(modules_dir, id)
+            .package_destination(config_dir, id)
             .map_err(|error| error.to_string())?;
         if path.try_exists().map_err(|error| error.to_string())?
             && (has_local_edits(&path, locked).map_err(|error| error.to_string())?
@@ -1465,7 +1467,7 @@ pub fn rollback(
     }
     for (index, (module_id, entry)) in target.modules.iter().enumerate() {
         let installed_at = root
-            .installed_module_path(modules_dir, module_id)
+            .package_destination(config_dir, module_id)
             .map_err(|error| error.to_string())?;
         if !current.modules.contains_key(module_id)
             && installed_at
@@ -1511,7 +1513,7 @@ pub fn rollback(
             continue;
         }
         let installed_at = root
-            .installed_module_path(modules_dir, module_id)
+            .package_destination(config_dir, module_id)
             .map_err(|error| error.to_string())?;
         if installed_at.exists() {
             transaction
@@ -2012,7 +2014,7 @@ pub(crate) mod tests {
         assert_eq!(plan.changed().count(), 0);
     }
 
-    fn git(repository: &Path, args: &[&str]) {
+    pub(crate) fn git(repository: &Path, args: &[&str]) {
         let output = std::process::Command::new("git")
             .arg("-C")
             .arg(repository)
@@ -2095,12 +2097,7 @@ pub(crate) mod tests {
         }
 
         fn transaction(&self, operation: PackageOperation) -> PackageTransaction {
-            let mut tx =
-                PackageTransaction::begin(&self.config, PackageOwner::Cli, operation).unwrap();
-            if operation != PackageOperation::Update {
-                tx.protect_package_state(&self.root, &self.modules).unwrap();
-            }
-            tx
+            PackageTransaction::begin(&self.config, PackageOwner::Cli, operation).unwrap()
         }
 
         fn lock(&self) -> MeshLock {
@@ -2452,6 +2449,113 @@ pub(crate) mod tests {
                 "later"
             );
         }
+    }
+
+    #[test]
+    fn rollback_can_restore_a_removed_package_directory_without_owning_siblings() {
+        let f = BundleFixture::installed(false);
+        let first = f.lock();
+        let mut tx = f.transaction(PackageOperation::Uninstall);
+        tx.uninstall_package(&f.root, "@me/studio", true).unwrap();
+        tx.commit().unwrap();
+        fs::remove_dir_all(&f.modules).unwrap();
+        let mut tx = f.transaction(PackageOperation::Rollback);
+        rollback(
+            &f.root,
+            &f.modules,
+            &f.config,
+            Some(first.generation),
+            &mut tx,
+        )
+        .unwrap();
+        let author = f.modules.join("unrelated");
+        fs::write(&author, "editor save").unwrap();
+        tx.abort().unwrap();
+        assert_eq!(fs::read_to_string(&author).unwrap(), "editor save");
+        assert!(!f.modules.join("me").exists());
+        assert!(f.lock().modules.is_empty());
+        fs::remove_file(author).unwrap();
+        fs::remove_dir(&f.modules).unwrap();
+        let mut tx = f.transaction(PackageOperation::Rollback);
+        rollback(
+            &f.root,
+            &f.modules,
+            &f.config,
+            Some(first.generation),
+            &mut tx,
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        assert_eq!(f.lock(), first);
+        assert!(f.member("@me/studio-tools").join("module.json").is_file());
+    }
+
+    #[test]
+    fn retained_git_members_keep_their_immutable_metadata_and_trust_during_local_updates() {
+        let f = BundleFixture::installed(true);
+        let source = install_local_panel(&f);
+        let id = "@me/studio-tools";
+        let live = f.member(id).join("module.json");
+        let before = f.lock();
+        let hidden_edit = serde_json::json!({
+            "name":id, "version":"9.0.0",
+            "mesh":{"apiVersion":"0.1","kind":"library","dependencies":{"modules":{"@me/panel":"*"}}}
+        }).to_string();
+        fs::write(&live, &hidden_edit).unwrap();
+        let panel = source.join("module.json");
+        fs::write(
+            &panel,
+            fs::read_to_string(&panel)
+                .unwrap()
+                .replace("1.0.0", "1.1.0"),
+        )
+        .unwrap();
+        let mut tx = f.transaction(PackageOperation::Update);
+        let plan = f.plan("@me/panel", EditPolicy::Keep, &mut tx).unwrap();
+        assert_eq!(
+            plan.graph_diff.as_ref().unwrap().updated_modules,
+            ["@me/panel"]
+        );
+        let root = RootModuleGraphManifest::from_path(&f.root).unwrap();
+        commit_update(&f.root, &root, &f.modules, &mut f.lock(), &plan, &mut tx).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(f.lock().modules[id], before.modules[id]);
+        assert!(!f.lock().modules["@me/panel"].requested_by.contains(id));
+        assert_eq!(fs::read_to_string(&live).unwrap(), hidden_edit);
+        assert_eq!(
+            load_authoring_snapshot(&f.root)
+                .unwrap()
+                .module(id)
+                .unwrap()
+                .manifest
+                .version,
+            "1.0.0"
+        );
+    }
+
+    #[test]
+    fn edited_staging_workspace_cannot_replace_the_reviewed_digest() {
+        let f = BundleFixture::installed(false);
+        let source = install_local_panel(&f);
+        fs::write(source.join("asset"), "candidate").unwrap();
+        let before = f.lock();
+        let mut tx = f.transaction(PackageOperation::Update);
+        let plan = f.plan("@me/panel", EditPolicy::Refuse, &mut tx).unwrap();
+        fs::write(
+            plan.staged_paths["@me/panel"].join("asset"),
+            "changed after review",
+        )
+        .unwrap();
+        let root = RootModuleGraphManifest::from_path(&f.root).unwrap();
+        let error =
+            commit_update(&f.root, &root, &f.modules, &mut f.lock(), &plan, &mut tx).unwrap_err();
+        assert!(error.contains("reviewed content"), "{error}");
+        tx.abort().unwrap();
+        assert_eq!(f.lock(), before);
+        assert_eq!(
+            fs::read_to_string(f.member("@me/panel").join("asset")).unwrap(),
+            "initial"
+        );
     }
 
     #[test]
@@ -3009,6 +3113,15 @@ pub(crate) mod tests {
         let mut initial =
             PackageTransaction::begin(config, PackageOwner::Cli, PackageOperation::Install)
                 .unwrap();
+        let observe = |tx: &PackageTransaction, lock: &MeshLock| {
+            tx.stage_git_revision(
+                installed.to_str().unwrap(),
+                lock.modules["@me/audio"].revision.as_deref(),
+                &tx.staging_dir().join("checkout"),
+            )
+            .unwrap();
+        };
+        observe(&initial, &lock);
         initial.save_lock(&mut lock, &root, &modules_dir).unwrap();
         initial.commit().unwrap();
         assert_eq!(
@@ -3035,6 +3148,7 @@ pub(crate) mod tests {
         // lock. A reset of local edits must not also test a v1 → v2 upgrade.
         let mut current =
             PackageTransaction::begin(config, PackageOwner::Cli, PackageOperation::Update).unwrap();
+        observe(&current, &lock);
         current.save_lock(&mut lock, &root, &modules_dir).unwrap();
         current.commit().unwrap();
         let installed_graph = load_authoring_snapshot(&root_path).unwrap();

@@ -432,7 +432,7 @@ impl MeshLock {
     ) -> Result<(), ModuleManifestError> {
         let parent = path.parent().unwrap_or_else(|| Path::new("."));
         let lock = super::profile::acquire_control_plane_lock(parent)?;
-        self.save_with_store_locked(path, store_root, &lock, |module_id| {
+        self.save_with_store_locked(path, store_root, &lock, &Default::default(), |module_id| {
             super::module_install_path(modules_dir, module_id)
         })
     }
@@ -442,13 +442,13 @@ impl MeshLock {
         path: &Path,
         store_root: &Path,
         _lock: &super::profile::ControlPlaneLock,
+        evidence: &super::content_store::RevisionEvidence,
         installed_path: impl Fn(&str) -> Result<PathBuf, ModuleManifestError>,
     ) -> Result<(), ModuleManifestError> {
         self.validate()?;
         let generation = self.next_generation(path, store_root)?;
         let store = super::ModuleStore::new(store_root.to_path_buf())?;
-        let snapshot = store.snapshot_from_installed_lock(generation, self, installed_path)?;
-        store.publish_snapshot(&snapshot)?;
+        store.publish_lock_snapshot(generation, self, evidence, path, installed_path)?;
         self.save_generation(path, generation)?;
         store.activate_generation(generation)
     }
@@ -489,9 +489,13 @@ impl MeshLock {
     ) -> Result<(), ModuleManifestError> {
         let parent = path.parent().unwrap_or_else(|| Path::new("."));
         let lock = super::profile::acquire_control_plane_lock(parent)?;
-        self.save_exact_with_store_locked(path, store_root, &lock, |module_id| {
-            super::module_install_path(modules_dir, module_id)
-        })
+        self.save_exact_with_store_locked(
+            path,
+            store_root,
+            &lock,
+            &Default::default(),
+            |module_id| super::module_install_path(modules_dir, module_id),
+        )
     }
 
     pub(super) fn save_exact_with_store_locked(
@@ -499,12 +503,12 @@ impl MeshLock {
         path: &Path,
         store_root: &Path,
         _lock: &super::profile::ControlPlaneLock,
+        evidence: &super::content_store::RevisionEvidence,
         installed_path: impl Fn(&str) -> Result<PathBuf, ModuleManifestError>,
     ) -> Result<(), ModuleManifestError> {
         self.validate()?;
         let store = super::ModuleStore::new(store_root.to_path_buf())?;
-        let snapshot = store.snapshot_from_installed_lock(self.generation, self, installed_path)?;
-        store.publish_snapshot(&snapshot)?;
+        store.publish_lock_snapshot(self.generation, self, evidence, path, installed_path)?;
         self.save_exact_unlocked(path)?;
         store.activate_generation(self.generation)
     }

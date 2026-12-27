@@ -214,15 +214,12 @@ evidence and test workloads are in the linked reports.
 
 ### Section 02 — Module system and installation
 
-- [ ] **S02-LOGIC-003 / S02-LOGIC-011:** Bind activation candidates to the
-      same store generation and independently verified source revision; source
-      revision provenance remains lock-only. [Audit](../.planning/codebase/audits/2026-09-01-whole-codebase/sections/02-module-system-and-installation.md)
 - [ ] **S02-LOGIC-013:** Add generation-aware package garbage collection that
       retains active, rollback, and in-flight journal objects while reclaiming
       only unreferenced immutable content. [Audit](../.planning/codebase/audits/2026-09-01-whole-codebase/sections/02-module-system-and-installation.md)
-- [ ] **S02-PERF-001 / S02-PERF-002 / S02-PERF-004:** Move blocking
-      package/Git preparation off the shell request path, avoid broad no-op
-      backups, and share parsed manifests/passes. [Audit](../.planning/codebase/audits/2026-09-01-whole-codebase/sections/02-module-system-and-installation.md)
+- [ ] **S02-PERF-001 / S02-PERF-004:** Move blocking package and Git
+      preparation off the shell request path and share parsed manifests
+      between validation passes. [Audit](../.planning/codebase/audits/2026-09-01-whole-codebase/sections/02-module-system-and-installation.md)
 - [ ] **S02-PERF-003:** Replace whole-catalog authoring refresh hashing with
       watcher/content-index revisions and retain full hashing as a recovery
       fallback. [Audit](../.planning/codebase/audits/2026-09-01-whole-codebase/sections/02-module-system-and-installation.md)

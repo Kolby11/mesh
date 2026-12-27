@@ -24,7 +24,7 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 - Verify translated subtree damage and release timings on a quiet machine. Broad display-list collection still touches descendants.
 - Confirm DMA-BUF and shared-memory negotiation separately after the private portal-selected stream test.
 - Continue manual review beyond the [16-section sample](codebase/audits/2026-12-26-whole-codebase/FINAL.md).
-- Continue checking activation revisions and rollback. Keep gallery shells in tree until publication is authorized.
+- Keep gallery shells in tree until publication is authorized. Generation-aware package garbage collection remains open.
 
 ## Blocked / known baselines
 - D1 compound-table write tracking remains deferred pending supported runtime observation.

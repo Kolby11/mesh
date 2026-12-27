@@ -5,6 +5,9 @@
 //! store, however, so a generation can refer to an exact immutable object
 //! instead of relying on a mutable checkout remaining unchanged.
 
+mod revisions;
+pub(super) use revisions::RevisionEvidence;
+
 use super::{
     MeshLock, ModuleId, ModuleManifest, ModuleManifestError, module_install_path,
     module_tree_digest,
@@ -19,7 +22,7 @@ const ACTIVATIONS_DIR: &str = "activations";
 const ACTIVE_GENERATION: &str = "active-generation";
 const STAGING_DIR: &str = "staging";
 const SNAPSHOT_FILE: &str = "snapshot.json";
-const SNAPSHOT_SCHEMA_VERSION: u32 = 1;
+const SNAPSHOT_SCHEMA_VERSION: u32 = 2;
 
 /// A SHA-256-addressed, immutable collection of validated module trees.
 #[derive(Debug, Clone)]
@@ -125,15 +128,21 @@ impl ModuleStore {
         lock: &MeshLock,
         modules_dir: &Path,
     ) -> Result<ActivationSnapshot, ModuleManifestError> {
-        self.snapshot_from_installed_lock(generation, lock, |module_id| {
-            module_install_path(modules_dir, module_id)
-        })
+        self.snapshot_from_installed_lock(
+            generation,
+            lock,
+            &RevisionEvidence::default(),
+            None,
+            |module_id| module_install_path(modules_dir, module_id),
+        )
     }
 
-    pub(super) fn snapshot_from_installed_lock(
+    fn snapshot_from_installed_lock(
         &self,
         generation: u64,
         lock: &MeshLock,
+        evidence: &RevisionEvidence,
+        previous_path: Option<&Path>,
         installed_path: impl Fn(&str) -> Result<PathBuf, ModuleManifestError>,
     ) -> Result<ActivationSnapshot, ModuleManifestError> {
         if generation == 0 {
@@ -141,6 +150,20 @@ impl ModuleStore {
                 "activation snapshot generation must be greater than zero".into(),
             ));
         }
+        let directory = self.activation_generation_path(generation)?;
+        if directory
+            .try_exists()
+            .map_err(|source| ModuleManifestError::Io {
+                path: directory,
+                source,
+            })?
+        {
+            // Rollback selects the original evidence, including v1 snapshots.
+            let snapshot = self.activation_snapshot(generation)?;
+            snapshot.check_lock(lock)?;
+            return Ok(snapshot);
+        }
+        let source_revisions = self.bind_revisions(lock, evidence, previous_path)?;
         let mut modules = std::collections::BTreeMap::new();
         for (module_id, locked) in &lock.modules {
             let id = ModuleId::parse(module_id)?;
@@ -180,12 +203,51 @@ impl ModuleStore {
                 },
             );
         }
-        ActivationSnapshot::new(generation, modules, lock.composition.clone())
+        let mut snapshot = ActivationSnapshot::new(generation, modules, lock.composition.clone())?;
+        snapshot.source_revisions = source_revisions;
+        Ok(snapshot)
     }
 
-    /// Publish a generation snapshot. Re-publishing a generation is allowed
-    /// only when the bytes are identical, making snapshots immutable history.
+    pub(super) fn publish_lock_snapshot(
+        &self,
+        generation: u64,
+        lock: &MeshLock,
+        evidence: &RevisionEvidence,
+        previous_path: &Path,
+        installed_path: impl Fn(&str) -> Result<PathBuf, ModuleManifestError>,
+    ) -> Result<(), ModuleManifestError> {
+        let snapshot = self.snapshot_from_installed_lock(
+            generation,
+            lock,
+            evidence,
+            Some(previous_path),
+            installed_path,
+        )?;
+        self.publish_checked_snapshot(&snapshot)?;
+        Ok(())
+    }
+
+    /// Publish a local snapshot or re-publish an identical generation.
+    /// New repository records require a package transaction with evidence
+    /// from a checkout. Deserializing a snapshot cannot create that evidence.
     pub fn publish_snapshot(
+        &self,
+        snapshot: &ActivationSnapshot,
+    ) -> Result<PathBuf, ModuleManifestError> {
+        if !snapshot.source_revisions.is_empty()
+            && !self
+                .activation_generation_path(snapshot.generation)?
+                .join(SNAPSHOT_FILE)
+                .exists()
+        {
+            return Err(ModuleManifestError::Validation(
+                "new source revisions require a checked package transaction".into(),
+            ));
+        }
+        self.publish_checked_snapshot(snapshot)
+    }
+
+    fn publish_checked_snapshot(
         &self,
         snapshot: &ActivationSnapshot,
     ) -> Result<PathBuf, ModuleManifestError> {
@@ -248,6 +310,12 @@ impl ModuleStore {
     }
 
     pub fn active_snapshot(&self) -> Result<Option<ActivationSnapshot>, ModuleManifestError> {
+        self.active_generation()?
+            .map(|generation| self.activation_snapshot(generation))
+            .transpose()
+    }
+
+    fn active_generation(&self) -> Result<Option<u64>, ModuleManifestError> {
         let path = self.active_generation_path();
         let metadata = match fs::symlink_metadata(&path) {
             Ok(metadata) => metadata,
@@ -270,7 +338,7 @@ impl ModuleStore {
                 self.active_generation_path().display()
             ))
         })?;
-        self.activation_snapshot(generation).map(Some)
+        Ok(Some(generation))
     }
 
     /// Resolve the immutable object directories named by the active
@@ -292,6 +360,17 @@ impl ModuleStore {
         &self,
         generation: u64,
     ) -> Result<ActivationSnapshot, ModuleManifestError> {
+        let snapshot = self.snapshot_metadata(generation)?;
+        for (module_id, module) in &snapshot.modules {
+            self.verified_activation_module(module_id, &module.version, &module.digest)?;
+        }
+        Ok(snapshot)
+    }
+
+    fn snapshot_metadata(
+        &self,
+        generation: u64,
+    ) -> Result<ActivationSnapshot, ModuleManifestError> {
         let path = self
             .activation_generation_path(generation)?
             .join(SNAPSHOT_FILE);
@@ -306,9 +385,6 @@ impl ModuleStore {
                 source,
             })?;
         snapshot.validate()?;
-        for (module_id, module) in &snapshot.modules {
-            self.verified_activation_module(module_id, &module.version, &module.digest)?;
-        }
         if snapshot.generation != generation {
             return Err(ModuleManifestError::Validation(format!(
                 "activation generation {generation} contains snapshot generation {}",
@@ -403,6 +479,16 @@ impl ModuleStore {
             digest.hex(),
             "module object path",
         )
+    }
+
+    pub(super) fn has_published_generation(
+        root: &Path,
+        generation: u64,
+    ) -> Result<bool, ModuleManifestError> {
+        let path = root.join(ACTIVATIONS_DIR).join(generation.to_string());
+        super::validate_no_symlink_path(&path, "activation generation")?;
+        path.try_exists()
+            .map_err(|source| ModuleManifestError::Io { path, source })
     }
 
     /// Published snapshots reserve their numbers even if the transaction
@@ -810,6 +896,8 @@ pub struct ActivationSnapshot {
     pub generation: u64,
     pub modules: std::collections::BTreeMap<String, ActivationModule>,
     pub composition: Option<super::LockedComposition>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    source_revisions: std::collections::BTreeMap<String, revisions::SourceRevision>,
 }
 
 impl ActivationSnapshot {
@@ -823,18 +911,20 @@ impl ActivationSnapshot {
             generation,
             modules,
             composition,
+            source_revisions: Default::default(),
         };
         snapshot.validate()?;
         Ok(snapshot)
     }
 
     pub fn validate(&self) -> Result<(), ModuleManifestError> {
-        if self.schema_version != SNAPSHOT_SCHEMA_VERSION {
+        if !matches!(self.schema_version, 1 | SNAPSHOT_SCHEMA_VERSION) {
             return Err(ModuleManifestError::Validation(format!(
-                "unsupported activation snapshot schemaVersion {}; supported version is {SNAPSHOT_SCHEMA_VERSION}",
+                "unsupported activation snapshot schemaVersion {}; supported versions are 1 and {SNAPSHOT_SCHEMA_VERSION}",
                 self.schema_version
             )));
         }
+        self.validate_revisions()?;
         if self.generation == 0 {
             return Err(ModuleManifestError::Validation(
                 "activation snapshot generation must be greater than zero".into(),
@@ -859,6 +949,7 @@ impl ActivationSnapshot {
 
 #[cfg(test)]
 mod tests {
+    mod revisions;
     use super::*;
     use std::collections::BTreeMap;
 

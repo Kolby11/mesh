@@ -14822,3 +14822,26 @@ Inline catalogs still work. The navigation bar had hit its 50 ms task
 budget in three of four debug checks. After the change all 15 navigation
 bar, selector and widget tests passed, including hover and keyboard open.
 The measurement covers requests, with no inference about startup time.
+
+## 2026-12-27 · Package journal destinations
+
+Paired revision 8 release and revision 9 debug CLIs, two Rayon workers,
+isolated tmpfs configuration copied fresh for each operation. Each tree
+held 32 unlocked modules with 65,536-byte assets and one locked module
+with a 16,384-byte asset (66 files totalling 2,116,438 bytes), plus eight
+profiles totalling 264 bytes. Each workload used one warm-up, 11 ordinary
+runs and three strace runs per binary. The table gives the range over the
+three traces. Build profiles differ, so no elapsed-time comparison is made.
+
+| Operation | Backup bytes before | Backup bytes after | Sync calls before | Sync calls after |
+| --- | ---: | ---: | ---: | ---: |
+| Duplicate refused | 2,117,340–2,117,340 | 0–0 | 263–263 | 11–11 |
+| Dry run | 0–0 | 0–0 | 11–11 | 11–11 |
+| Unchanged update | 0–0 | 0–0 | 121–121 | 123–123 |
+| Install | 2,117,340–2,117,340 | 638–638 | 285–285 | 56–56 |
+| Update | 2,133,810–2,133,810 | 16,876–16,876 | 394–394 | 165–165 |
+
+The refused install also restored 2,117,340–2,117,340 bytes before and
+0–0 after. An unchanged update still issued two additional sync calls.
+All operations checked generation and lock agreement, unchanged trees
+on refusals and previews, and absence of an abandoned journal.
