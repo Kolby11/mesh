@@ -1,5 +1,10 @@
 use std::{
-    cell::RefCell, collections::HashMap, io::Write, os::unix::net::UnixStream, rc::Rc, sync::Arc,
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    io::Write,
+    os::unix::net::UnixStream,
+    rc::Rc,
+    sync::Arc,
 };
 
 use pipewire::{
@@ -17,7 +22,10 @@ use super::{
 type Objects = HashMap<u32, (Box<dyn ProxyT>, Box<dyn Listener>)>;
 const MAX_OBJECTS: usize = 512;
 
-pub(super) fn spawn(state: &Arc<StreamState>) -> std::io::Result<StreamHandle> {
+pub(super) fn spawn(
+    state: &Arc<StreamState>,
+    state_changes: bool,
+) -> std::io::Result<StreamHandle> {
     let (reader, writer) = UnixStream::pair()?;
     spawn_source(
         state,
@@ -28,8 +36,9 @@ pub(super) fn spawn(state: &Arc<StreamState>) -> std::io::Result<StreamHandle> {
             let mut writer = writer;
             let worker_state = state.clone();
             let worker_stream = stream.clone();
-            let mut worker =
-                tokio::task::spawn_blocking(move || run(worker_state, worker_stream, reader));
+            let mut worker = tokio::task::spawn_blocking(move || {
+                run(worker_state, worker_stream, reader, state_changes)
+            });
             let result = tokio::select! {
                 result = &mut worker => result,
                 _ = stop => {
@@ -54,7 +63,25 @@ fn emit(state: &StreamState, stream: &StreamHandle, event: &str, id: u32) {
     });
 }
 
-fn run(state: Arc<StreamState>, stream: StreamHandle, stop: UnixStream) -> Result<(), String> {
+fn activity_changed(
+    previous: &Cell<Option<bool>>,
+    mask: pw::node::NodeChangeMask,
+    running: bool,
+) -> bool {
+    // The initial info is covered by "added". A param or volume update can
+    // repeat the current state without changing the node's activity.
+    mask.contains(pw::node::NodeChangeMask::STATE)
+        && previous
+            .replace(Some(running))
+            .is_some_and(|was| was != running)
+}
+
+fn run(
+    state: Arc<StreamState>,
+    stream: StreamHandle,
+    stop: UnixStream,
+    state_changes: bool,
+) -> Result<(), String> {
     pw::init();
     let mainloop = pw::main_loop::MainLoopRc::new(None).map_err(|error| error.to_string())?;
     let weak = mainloop.downgrade();
@@ -124,8 +151,19 @@ fn run(state: Arc<StreamState>, stream: StreamHandle, stop: UnixStream) -> Resul
             let object: Result<(Box<dyn ProxyT>, Box<dyn Listener>), pw::Error> = match global.type_
             {
                 ObjectType::Node => registry.bind::<pw::node::Node, _>(global).map(|node| {
-                    let listener = node
-                        .add_listener_local()
+                    let mut builder = node.add_listener_local();
+                    if state_changes {
+                        let state = event_state.clone();
+                        let stream = event_stream.clone();
+                        let previous = Cell::new(None);
+                        builder = builder.info(move |info| {
+                            let running = matches!(info.state(), pw::node::NodeState::Running);
+                            if activity_changed(&previous, info.change_mask(), running) {
+                                emit(&state, &stream, "node-state", id);
+                            }
+                        });
+                    }
+                    let listener = builder
                         .param(move |_, _, _, _, _| {
                             emit(&event_state, &event_stream, "node-params", id)
                         })
@@ -180,4 +218,24 @@ fn run(state: Arc<StreamState>, stream: StreamHandle, stop: UnixStream) -> Resul
 }
 
 #[cfg(test)]
-mod tests {}
+mod tests {
+    use super::*;
+    use pw::node::NodeChangeMask;
+
+    #[test]
+    fn pipewire_state_invalidates_only_on_entry_to_or_exit_from_running() {
+        let previous = Cell::new(None);
+        assert!(!activity_changed(&previous, NodeChangeMask::STATE, false));
+        assert!(!activity_changed(&previous, NodeChangeMask::PARAMS, true));
+        assert!(activity_changed(&previous, NodeChangeMask::STATE, true));
+        for _ in 0..1000 {
+            assert!(!activity_changed(&previous, NodeChangeMask::PARAMS, false));
+            assert!(!activity_changed(&previous, NodeChangeMask::STATE, true));
+        }
+        assert!(activity_changed(&previous, NodeChangeMask::STATE, false));
+        assert!(!activity_changed(&previous, NodeChangeMask::STATE, false));
+    }
+}
+
+#[cfg(test)]
+mod isolated;

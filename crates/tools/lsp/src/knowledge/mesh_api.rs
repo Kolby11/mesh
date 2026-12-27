@@ -38,6 +38,12 @@ pub static SCRIPT_LIBRARY_ENTRIES: &[MeshApiEntry] = &[
         backend_only: false,
     },
     MeshApiEntry {
+        path: "task.now",
+        signature: "task.now(): number",
+        description: "Current Unix time in seconds, including the fractional second. Follows the held clock during a component test.",
+        backend_only: false,
+    },
+    MeshApiEntry {
         path: "task.delay",
         signature: "task.delay(ms: number, fn: () -> ()): Task",
         description: "Run once after the delay. A task handle exposes :pending(), :cancelled() and :cancel().",
@@ -219,8 +225,8 @@ pub static MESH_API_ENTRIES: &[MeshApiEntry] = &[
     MeshApiEntry {
         path: "service.has_capability",
         signature: "mesh.service.has_capability(name: string) -> boolean",
-        description: "Check whether the module was granted a specific capability at startup.",
-        backend_only: true,
+        description: "Check a specific grant for this module. Available to Luau components from runtime revision 6.",
+        backend_only: false,
     },
     // Health (backend)
     MeshApiEntry {

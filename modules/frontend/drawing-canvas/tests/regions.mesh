@@ -1,0 +1,35 @@
+<template>
+    <column>
+        <Canvas commands={commands} width="220px" height="100px" onactivate={selectRegion} onregionenter={enterRegion} onregionleave={leaveRegion} />
+        <text class="selection">{selected}</text>
+        <text class="hovered">{hovered}</text>
+    </column>
+</template>
+
+<script lang="luau">
+local Canvas = require("../src/main.mesh")
+
+commands = {
+    { id = "open", kind = "rect", x = 10, y = 10, width = 80, height = 80, label = "Open folder",
+      art = { { id = "caption", kind = "text", x = 15, y = 30, width = 56, height = 20, text = "Open" } } },
+    { id = "remove", kind = "path", x = 110, y = 10, width = 80, height = 80,
+      d = "M 50 0 L 100 100 L 0 100 Z", label = "Delete", disabled = true },
+    { id = "guide", kind = "rect", x = 200, y = 10, width = 2, height = 80 },
+}
+selected = "Nothing selected"
+hovered = "Outside"
+local count = 0
+
+function selectRegion(id)
+    count += 1
+    selected = id .. " " .. tostring(count)
+end
+
+function enterRegion(id)
+    hovered = id
+end
+
+function leaveRegion()
+    hovered = "Outside"
+end
+</script>

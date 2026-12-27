@@ -290,10 +290,26 @@ options. The `mesh.notifications` 1.5 state exposes them and `max_popups`.
 | `banner_content` | `show` | `show` displays normal banners. `app` keeps the app name and `hide` shows a generic alert. Both private modes remove sender images, action labels, default actions and message text from previews. |
 | `lock_screen_content` | `count` | `hide` removes the notification widget. `count` shows only the count. `show` adds the newest single-line title, capped at 96 characters. Lock widgets never render notification actions or bodies. |
 
-These are presentation preferences. The unlocked inbox and modules with
+These are presentation preferences. Ambient desktop previews follow
+`banner_content` even after a popup expires. The unlocked inbox and modules with
 `service.notifications.read` still have access to full messages. A settings
 commit refreshes existing previews without replaying `PopupShown`. A malformed
 privacy setting on the provider hides preview details.
+
+#### Input activity
+
+`mesh.audio-devices` 1.2 adds three optional booleans. `microphone_active`
+and `camera_active` describe observed active connections. An absent value
+means unknown. `privacy_indicators` controls visibility on supported bars.
+It defaults to `true` in the `@mesh/wpctl-audio-devices` settings namespace.
+Changing it does not change application access, recording preferences or
+the activity shown in Privacy & Security.
+
+The WirePlumber provider distinguishes active capture links from paused
+streams, playback and output monitors. It checks video source identity and
+V4L2 or libcamera metadata before reporting camera activity. Direct hardware
+access outside PipeWire is outside this signal. The indicator publishes no
+application names.
 
 ### 1.3 Outputs
 
@@ -383,6 +399,13 @@ duplicate copy of a network profile, Bluetooth alias or application route.
   sets the local alias for one paired device on the published adapter.
   The BlueZ provider verifies pairing, adapter identity and the resulting
   alias. The adapter's own name is independent.
+- `mesh.device` 1.1 exposes `can_rename`. `set_hostname(name, expected)`
+  requests a static computer name through systemd-hostnamed only when
+  the current hostname still matches `expected`. The provider accepts one
+  lowercase ASCII label of 1–63 letters, digits or internal hyphens and
+  excludes `localhost`. Success requires reading back the requested name.
+  Settings needs `service.device.rename` and the provider needs its
+  optional `SetStaticHostname` command. Both are off by default.
 - `mesh.audio-devices` 1.1 exposes `can_route`, and streams may publish
   `playback` and their current `output_id`. `set_output(stream_ids, sink_id)`
   moves playing streams from one application. Sink ID zero asks the session

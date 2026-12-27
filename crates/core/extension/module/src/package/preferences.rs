@@ -1,5 +1,5 @@
 use super::{
-    ModuleManifestError, ProfilePaths, ShellProfile, load_authoring_snapshot, resolve_composition,
+    ModuleManifestError, ProfilePaths, ShellProfile, load_authoring_snapshot,
 };
 use mesh_core_config::SettingsStore;
 use std::path::{Path, PathBuf};
@@ -187,11 +187,7 @@ impl ProfileSettings {
         };
         let resolve = |profile: &ShellProfile| -> Result<ShellProfile, ModuleManifestError> {
             match &graph {
-                Some(graph) => Ok(resolve_composition(
-                    profile,
-                    graph.modules().into_iter().map(|node| &*node.manifest),
-                )?
-                .to_profile()),
+                Some(graph) => Ok(graph.resolve_composition(profile)?.to_profile()),
                 None => Ok(profile.clone()),
             }
         };

@@ -325,11 +325,14 @@ impl Shell {
         {
             match candidate.load.join() {
                 Ok(Ok(prepared)) => {
-                    if let Err(error) = mesh_core_render::install_backdrop_image(prepared) {
-                        tracing::warn!(
-                            "backdrop image could not be loaded, refraction disabled: {error}"
-                        );
-                    }
+                    self.backdrop_ready = match mesh_core_render::install_backdrop_image(prepared) {
+                        Ok(()) => true,
+                        Err(error) => {
+                            tracing::warn!("backdrop image could not be installed: {error}");
+                            let _ = mesh_core_render::set_backdrop_image(None);
+                            false
+                        }
+                    };
                     return;
                 }
                 Ok(Err(error)) => {
@@ -337,19 +340,22 @@ impl Shell {
                         "backdrop image could not be loaded, refraction disabled: {error}"
                     );
                     let _ = mesh_core_render::set_backdrop_image(None);
+                    self.backdrop_ready = false;
                     return;
                 }
                 Err(_) => tracing::warn!("candidate backdrop decode panicked; decoding again"),
             }
         }
-        apply_backdrop_settings(&backdrop);
+        self.backdrop_ready = apply_backdrop_settings(&backdrop);
     }
 
     pub(in crate::shell) fn finish_backdrop_load(&mut self) {
-        if let Some(load) = self.backdrop_load.take()
-            && load.join().is_err()
-        {
-            tracing::warn!("backdrop image load panicked; refraction disabled");
+        if let Some(load) = self.backdrop_load.take() {
+            self.backdrop_ready = load.join().unwrap_or_else(|_| {
+                tracing::warn!("backdrop image load panicked; refraction disabled");
+                let _ = mesh_core_render::set_backdrop_image(None);
+                false
+            });
         }
     }
 }
@@ -362,7 +368,7 @@ pub(in crate::shell) struct CandidateBackdrop {
 /// Load the image `backdrop-filter: refract()` samples. A missing or
 /// unreadable file is reported and leaves refraction off rather than failing
 /// the settings change.
-fn apply_backdrop_settings(settings: &mesh_core_config::BackdropSettings) {
+fn apply_backdrop_settings(settings: &mesh_core_config::BackdropSettings) -> bool {
     let path = settings
         .image
         .as_deref()
@@ -371,7 +377,9 @@ fn apply_backdrop_settings(settings: &mesh_core_config::BackdropSettings) {
     if let Err(error) = mesh_core_render::set_backdrop_image(path) {
         tracing::warn!("backdrop image could not be loaded, refraction disabled: {error}");
         let _ = mesh_core_render::set_backdrop_image(None);
+        return false;
     }
+    path.is_some()
 }
 
 #[cfg(test)]
@@ -877,9 +885,11 @@ pub struct Shell {
     /// The graph loaded while resolving the startup profile, kept for the
     /// first discovery.
     startup_graph: Option<InstalledModuleGraph>,
-    /// The startup wallpaper decode, joined before anything paints or
-    /// replaces the backdrop.
-    backdrop_load: Option<std::thread::JoinHandle<()>>,
+    /// The startup wallpaper decode, joined before the first theme
+    /// publication, paint or replacement of the backdrop.
+    backdrop_load: Option<std::thread::JoinHandle<bool>>,
+    /// The requested path can remain configured after a failed decode.
+    backdrop_ready: bool,
     /// Diagnostic checks skipped at mount, waiting for the first frames.
     pending_mount_checks: Vec<Box<dyn FnOnce() + Send>>,
     switch_timeline: Option<timeline::PhaseTimeline>,
@@ -1121,6 +1131,7 @@ struct BackendRuntimeSlot {
 /// handles keep the shell responsible for joining both tasks afterwards.
 #[derive(Debug, Clone)]
 struct BackendRuntimeTasks {
+    storage: Option<mesh_core_backend::BackendStorage>,
     service: Arc<Mutex<Option<JoinHandle<()>>>>,
     bridge: Arc<Mutex<Option<JoinHandle<()>>>>,
 }
@@ -1128,6 +1139,7 @@ struct BackendRuntimeTasks {
 impl BackendRuntimeTasks {
     fn new(service: JoinHandle<()>, bridge: JoinHandle<()>) -> Self {
         Self {
+            storage: None,
             service: Arc::new(Mutex::new(Some(service))),
             bridge: Arc::new(Mutex::new(Some(bridge))),
         }

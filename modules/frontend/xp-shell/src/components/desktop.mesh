@@ -43,7 +43,7 @@ local MAX_SHORTCUTS = 6
 
 has_wallpaper = computed(function()
     local path = theme.backdrop_image
-    return type(path) == "string" and path ~= ""
+    return type(path) == "string" and path ~= "" and theme.backdrop_ready ~= false
 end)
 
 files = computed(function()

@@ -1,25 +1,25 @@
 <template>
   <column class="modules-view">
-    <text class="section-title" role="heading" aria-level="3">Modules</text>
+    <text class="section-title" role="heading" aria-level="3">{t("modules")}</text>
     <text class="section-copy">{state_copy}</text>
     <input
       class="module-filter"
       value={filter_value}
-      placeholder="Filter modules"
-      label="Filter installed modules"
-      onchange={onFilterChange}
+      placeholder={t('modules.filter')}
+      label={t('modules.filter_label')}
+      oninput={onFilterChange}
     />
 
     {#if #rows == 0}
       <empty-state class="empty-card">
         <column class="empty-copy">
-          <text class="empty-title">No module graph loaded</text>
-          <text class="empty-text">Installed module contracts appear here after the shell publishes the debug snapshot.</text>
+          <text class="empty-title">{has_graph and t("modules.no_result") or t("modules.empty")}</text>
+          <text class="empty-text">{has_graph and t("modules.try") or t("modules.wait")}</text>
         </column>
       </empty-state>
     {:else}
 
-      <list class="module-list" label="Installed module graph">
+      <list class="module-list" label={t('modules.graph')}>
         {#for row in rows}
           <list-item class="module-card">
             <column class="module-copy">
@@ -28,13 +28,13 @@
                 <text class="module-kind">{row.kind_label}</text>
               </row>
               <text class="module-meta">{row.status_label}</text>
-              <text class="section-subtitle">Uses</text>
+              <text class="section-subtitle">{t("modules.uses")}</text>
               <text class="module-metric">{row.uses_interfaces}</text>
               <text class="module-metric">{row.uses_resources}</text>
-              <text class="section-subtitle">Provides</text>
+              <text class="section-subtitle">{t("modules.provides")}</text>
               <text class="module-metric">{row.provides_interfaces}</text>
               <text class="module-metric">{row.provides_resources}</text>
-              <text class="section-subtitle">Health</text>
+              <text class="section-subtitle">{t("modules.health")}</text>
               <text class="module-metric">{row.health_label}</text>
             </column>
           </list-item>
@@ -48,10 +48,16 @@
 rows = {}
 state_copy = ""
 filter_value = ""
+has_graph = false
 onFilterChange = nil
 </script>
 
 <style>
+  .modules-view {
+    width: 100%;
+    flex-shrink: 0;
+  }
+
   .modules-view,
   .module-list {
     gap: var(--spacing-md);
@@ -91,8 +97,11 @@ onFilterChange = nil
 
   .empty-copy,
   .module-copy {
+    width: 100%;
     gap: var(--spacing-xs);
   }
+
+  .module-title { min-width: 0; }
 
   .module-head {
     width: 100%;
@@ -102,6 +111,7 @@ onFilterChange = nil
   }
 
   .module-kind {
+    flex-shrink: 0;
     padding-inline: var(--spacing-sm);
     padding-block: var(--spacing-xs);
     border-radius: var(--radius-full);

@@ -9,7 +9,7 @@ registration; `failed` followed by `exited` reports a connection or source error
 | API | Capability | Records |
 | --- | --- | --- |
 | `mesh.dbus_subscribe(bus, filter)` | `dbus.subscribe:<bus>:<sender>` matching `filter.sender` | JSON signal records |
-| `mesh.pipewire_subscribe()` | `pipewire.observe` | JSON Node/Metadata invalidations |
+| `mesh.pipewire_subscribe(options?)` | `pipewire.observe` | JSON Node/Metadata invalidations |
 | `mesh.netlink_subscribe(groups)` | `net.netlink` | `changed` per route datagram |
 | `mesh.wayland_subscribe("foreign-toplevel")` | `wayland.observe` | JSON wlr foreign-toplevel records |
 | `mesh.wayland_subscribe("workspace")` | `wayland.observe` | JSON ext-workspace records |
@@ -24,6 +24,21 @@ still fails at once.
 
 These APIs observe protocols. Providers keep domain interpretation, state reads,
 commands, and fallback policy in Luau. They do not grant domain control access.
+
+## PipeWire activity
+
+The default subscription emits `added`, `removed`, `node-params` and
+`metadata` invalidations. Runtime revision 6 accepts
+`mesh.pipewire_subscribe({ state_changes = true })` to also receive a
+`node-state` record when an existing node enters or leaves the running
+state. The initial state is covered by `added`. Repeated state notifications
+and volume changes alone do not emit `node-state`.
+
+Each record contains only `event` and the numeric graph `id`. Graph IDs can
+be reused. Refresh the graph before interpreting a change. The bundled
+WirePlumber provider coalesces a burst into one scheduled read and checks
+active links before reporting input activity. The subscription grants no
+access to audio samples or video frames.
 
 ## Idle inhibition
 
@@ -151,6 +166,15 @@ a monitor or poll fallback, including when asynchronous registration fails.
 retain the 50 ms minimum. A provider may retain a slow safety poll while using
 native events for prompt changes. `stop(self)` can also yield; teardown cancels
 previous tasks and gives the stop hook a two-second deadline before cleanup.
+
+A replacement of the same provider can start while its predecessor is
+still running. Read `self.storage` in `start(self)` for the latest in-memory
+values. Publish initial state promptly. Before the next poll after commit,
+MESH adopts the outgoing generation's final document and merges your startup
+edits by key. Keep independent values under separate top-level keys. A
+conflicting edit from the active provider takes precedence and produces a
+diagnostic. Cancelling the replacement discards its pending storage edits.
+See [profile switching](../spec/01-module-system.md#53-shell-profiles-and-live-switching).
 
 A provider that declares `demand: "consumers"` on its `implements` entry
 polls only while its interface has consumers

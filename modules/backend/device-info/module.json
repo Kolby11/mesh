@@ -7,7 +7,7 @@
     "kind": "backend",
     "uses": {
       "modules": {
-        "@mesh/device-interface": ">=1.0.0, <2.0.0"
+        "@mesh/device-interface": "^1.1.0"
       },
       "capabilities": [
         "exec.argv:cat:[\"/etc/os-release\"]",
@@ -20,11 +20,18 @@
         "exec.argv:uname:[\"-s\"]"
       ],
       "optionalCapabilities": [
+        "exec.argv:busctl:[\"--system\",\"--\",\"call\",\"org.freedesktop.hostname1\",\"/org/freedesktop/hostname1\",\"org.freedesktop.hostname1\",\"SetStaticHostname\",\"sb\",\"*\",\"true\"]",
         "exec.argv:lspci:[]",
         "exec.argv:printenv:[\"DESKTOP_SESSION\"]",
         "exec.argv:printenv:[\"XDG_CURRENT_DESKTOP\"]"
       ],
       "binaries": [
+        {
+          "name": "busctl",
+          "optional": true,
+          "reason": "Request a static hostname change through systemd-hostnamed.",
+          "packages": { "debian": "systemd", "arch": "systemd", "fedora": "systemd", "nixos": "systemd" }
+        },
         {
           "name": "lspci",
           "optional": true,
@@ -46,7 +53,7 @@
     "implements": [
       {
         "interface": "mesh.device",
-        "version": "1.0",
+        "version": "1.1",
         "baseModule": "@mesh/device-interface",
         "provider": "linux",
         "label": "Linux device information",

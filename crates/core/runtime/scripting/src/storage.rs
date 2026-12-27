@@ -377,6 +377,51 @@ impl ScopedStorage {
         Value::Object(self.state().document.clone())
     }
 
+    /// Replay candidate edits over the previous runtime's final revision.
+    /// A later edit to the same key in the active runtime takes priority
+    /// over speculative startup code. A foreign disk writer must still fail
+    /// the ordinary revision check in StorageWrite::run.
+    pub(crate) fn adopt_predecessor(&mut self, latest: &Self, baseline: Value) -> Vec<String> {
+        let candidate = std::mem::replace(self, latest.clone());
+        let Some(baseline) = baseline.as_object().filter(|_| candidate.dirty) else {
+            return Vec::new();
+        };
+        let edits = &candidate.state().document;
+        let mut merged = self.state().document.clone();
+        let mut problems = Vec::new();
+        for key in baseline.keys().chain(edits.keys().filter(|key| !baseline.contains_key(*key))) {
+            let before = baseline.get(key);
+            let staged = edits.get(key);
+            if staged == before || staged == merged.get(key) {
+                continue;
+            }
+            if merged.get(key) != before {
+                problems.push(format!(
+                    "storage handoff conflict for key {key:?}. Kept the active provider's later edit"
+                ));
+                continue;
+            }
+            match staged {
+                Some(value) => { merged.insert(key.clone(), value.clone()); }
+                None => { merged.remove(key); }
+            }
+        }
+        if merged != self.state().document {
+            match serialized_document(&merged, self.revision().saturating_add(1)) {
+                Ok(bytes) if bytes.len() as u64 <= self.max_document_bytes => {
+                    self.state_mut().document = merged;
+                    self.dirty = true;
+                }
+                Ok(bytes) => problems.push(format!("storage handoff failed: {}", StorageError::QuotaExceeded {
+                    limit: self.max_document_bytes,
+                    attempted: bytes.len() as u64,
+                })),
+                Err(error) => problems.push(format!("storage handoff failed: {error}")),
+            }
+        }
+        problems
+    }
+
     pub fn persist(&mut self) -> Result<(), StorageError> {
         let mut diagnostics = Vec::new();
         let result = self.begin_write().run(&mut diagnostics);

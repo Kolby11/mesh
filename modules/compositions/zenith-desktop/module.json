@@ -6,8 +6,12 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
-    "minRuntime": 2,
+    "minRuntime": 6,
     "uses": {
+      "optionalInterfaces": {
+        "mesh.weather": ">=1.0",
+        "mesh.wm-keybinds": ">=1.0"
+      },
       "modules": {
         "@mesh/sounds-calm": ">=0.1.0",
         "@mesh/zenith": ">=0.1.0",
@@ -30,6 +34,7 @@
       }
     },
     "compose": {
+      "defaultHost": "@mesh/host-hyprland",
       "roots": {
         "@mesh/glass-wallpaper#default": {
           "module": "@mesh/glass-wallpaper",
@@ -154,40 +159,13 @@
           "keybinds": false
         }
       },
-      "providers": {
-        "mesh.sounds": "@mesh/pipewire-sounds",
-        "mesh.device": "@mesh/device-info",
-        "mesh.audio": "@mesh/pipewire-audio",
-        "mesh.brightness": "@mesh/backlight-brightness",
-        "mesh.media": "@mesh/mpris-media",
-        "mesh.weather": "@mesh/open-meteo-weather",
-        "mesh.system": "@mesh/proc-system",
-        "mesh.wallpapers": "@mesh/wallpaper-directory",
-        "mesh.wm-keybinds": "@mesh/hyprland-keybinds",
-        "mesh.session": "@mesh/systemd-session"
-      },
       "resources": {
         "sounds": ["@mesh/sounds-calm"],
         "theme": "@mesh/zenith",
         "icons": [
           "@mesh/icons-material-symbols"
         ]
-      },
-      "backgroundServices": [
-        "@mesh/hyprland-display",
-        "@mesh/hyprland-input",
-        "@mesh/atspi-accessibility",
-        "@mesh/power-profiles-daemon",
-        "@mesh/timedatectl-time",
-        "@mesh/xdg-default-apps",
-        "@mesh/xdg-autostart",
-        "@mesh/bluetoothctl-bluetooth",
-        "@mesh/hypridle-idle",
-        "@mesh/nmcli-network-details",
-        "@mesh/sysfs-hardware",
-        "@mesh/wpctl-audio-devices",
-        "@mesh/hyprland-config"
-      ]
+      }
     }
   }
 }

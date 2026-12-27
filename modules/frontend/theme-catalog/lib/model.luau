@@ -3,9 +3,9 @@
 -- details (04, "Bounded service snapshots and details").
 local catalog = {}
 
--- The themes last read from details, and the state they were read for.
-local themes = nil
-local themes_key = nil
+-- Compare requests by identity. A switch back to the same theme can put
+-- the original key in use again while its older pages are still pending.
+local current = nil
 
 local PAGE = 4096
 -- Each answer takes a turn of the shell loop, so pages are asked for together.
@@ -17,7 +17,9 @@ local function read_text(theme, revision)
     while true do
         local reads = {}
         for index = 0, BATCH - 1 do
-            reads[index + 1] = theme.read_details(revision, offset + index * PAGE, PAGE)
+            local read = theme.read_details(revision, offset + index * PAGE, PAGE)
+            if not read then return nil end
+            reads[index + 1] = read
         end
         local expected = offset
         for _, read in reads do
@@ -26,11 +28,15 @@ local function read_text(theme, revision)
             -- A page may end early, between two characters; the pages asked for
             -- past it then start at the wrong byte and are read again.
             if offset == expected then
-                if page.ok ~= true then return nil end
+                if page.ok ~= true or type(page.data) ~= "string" then return nil end
+                if page.revision ~= nil and page.revision ~= revision then return nil end
                 parts[#parts + 1] = page.data
+                local finish = offset + #page.data
                 if page.next_offset == nil or page.next_offset == mesh.json.null then
+                    if page.total_bytes ~= nil and finish ~= page.total_bytes then return nil end
                     return table.concat(parts)
                 end
+                if finish <= offset or page.next_offset ~= finish then return nil end
                 offset = page.next_offset
                 expected += PAGE
             end
@@ -47,9 +53,9 @@ function catalog.read_state(theme, revision)
             local decoded, full = pcall(mesh.json.decode, text)
             return decoded and type(full) == "table" and full or nil
         end
-        local current = theme.details
-        if current == nil or current.revision == revision then return nil end
-        revision = current.revision
+        local descriptor = theme.details
+        if descriptor == nil or descriptor.revision == revision then return nil end
+        revision = descriptor.revision
     end
     return nil
 end
@@ -59,26 +65,34 @@ end
 -- installed themes or the active one changes, not with every token edit.
 function catalog.themes(theme, onready)
     local inline = theme.themes
-    if inline ~= nil then return inline end
+    if inline ~= nil then
+        current = nil
+        return inline
+    end
     local revision = theme.details and theme.details.revision
-    if revision == nil then return nil end
+    if revision == nil then
+        current = nil
+        return nil
+    end
     local available = theme.available
     local installed = type(available) == "table" and table.concat(available, "\n") or revision
     local key = tostring(theme.theme_id) .. "\n" .. tostring(theme.mode) .. "\n" .. installed
-    if key ~= themes_key then
-        themes_key = key
+    if current == nil or key ~= current.key then
+        local request = { key = key }
+        current = request
         task.spawn(function()
+            if current ~= request then return end
             local full = catalog.read_state(theme, revision)
-            if themes_key ~= key then return end
-            if full == nil then
-                themes_key = nil
+            if current ~= request then return end
+            if full == nil or type(full.themes) ~= "table" then
+                current = nil
                 return
             end
-            themes = full.themes
+            request.themes = full.themes
             onready()
         end)
     end
-    return themes
+    return current and current.themes
 end
 
 return catalog

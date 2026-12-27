@@ -365,6 +365,7 @@ pub enum InteractionTarget {
 /// structural wrappers remain available to accessibility consumers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NodeEligibility {
+    before_root: bool,
     visual_visible: bool,
     semantic_visible: bool,
     has_geometry: bool,
@@ -377,6 +378,7 @@ pub struct NodeEligibility {
 impl NodeEligibility {
     /// Eligibility before visiting a root node.
     pub const ROOT: Self = Self {
+        before_root: true,
         visual_visible: true,
         semantic_visible: true,
         has_geometry: true,
@@ -395,6 +397,7 @@ impl NodeEligibility {
             && !node.is_closed_container();
         let has_geometry = node_has_geometry(node);
         Self {
+            before_root: false,
             visual_visible,
             // A control's parts draw its value; the host carries the semantics.
             semantic_visible: visual_visible
@@ -417,6 +420,7 @@ impl NodeEligibility {
     pub fn for_node(node: &WidgetNode, parent: Self) -> Self {
         let local = Self::local(node);
         Self {
+            before_root: false,
             visual_visible: parent.visual_visible && local.visual_visible,
             semantic_visible: parent.semantic_visible
                 && local.semantic_visible,
@@ -496,8 +500,10 @@ impl NodeEligibility {
     /// A popup owns its own clipping geometry. Visibility, disability and
     /// inertness still come from the entire ownership chain.
     pub fn target_child(mut self, node: &WidgetNode) -> Self {
-        if node.is_popover() && node.attributes.get(crate::Prop::Open).is_some() {
-            if !node.is_popover_open() {
+        if node.is_popover() {
+            // A standalone surface controls its own visibility. The same
+            // template embedded in a host is governed by its disclosure.
+            if !self.before_root && !node.is_surface_root() && !node.is_popover_open() {
                 self.visual_visible = false;
                 self.semantic_visible = false;
             }
@@ -522,6 +528,7 @@ impl NodeEligibility {
             && !node.is_render_target()
             && matches!(node.computed_style.visibility, Visibility::Visible);
         Self {
+            before_root: false,
             visual_visible,
             semantic_visible: parent.semantic_visible
                 && visual_visible
@@ -1254,6 +1261,34 @@ mod tests {
                 assert!(!node_can_receive_target(&root, id, interaction));
                 attr(&mut root, flag, "false");
             }
+        }
+    }
+
+    #[test]
+    fn a_standalone_popup_takes_visibility_from_its_surface() {
+        let mut popup = WidgetNode::new("popover");
+        attr(&mut popup, "open", "false");
+        popup.layout.width = 120.0;
+        popup.layout.height = 120.0;
+        let mut button = WidgetNode::new("button");
+        button.layout.width = 40.0;
+        button.layout.height = 20.0;
+        let id = button.id;
+        popup.children.push(button);
+        let mut surface = WidgetNode::new("surface");
+        surface.layout.width = 120.0;
+        surface.layout.height = 120.0;
+        surface.children.push(popup);
+        for target in [
+            InteractionTarget::Focus,
+            InteractionTarget::Pointer,
+            InteractionTarget::Semantics,
+        ] {
+            assert!(node_can_receive_target(&surface.children[0], id, target));
+            surface.children[0].mark_surface_root();
+            assert!(node_can_receive_target(&surface, id, target));
+            surface.children[0].clear_surface_root();
+            assert!(!node_can_receive_target(&surface, id, target));
         }
     }
 

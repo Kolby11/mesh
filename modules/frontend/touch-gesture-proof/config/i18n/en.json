@@ -1,0 +1,23 @@
+{
+  "heading": "Touch and gestures",
+  "pad": "Test input",
+  "hint": "Swipe, pinch or hold here. On a touchscreen, try tapping twice.",
+  "waiting": "Waiting for input",
+  "activate": "Button activated",
+  "swipe": "Swipe · {phase} · {count} fingers",
+  "pinch": "Pinch · {phase} · scale {scale}",
+  "hold": "Hold · {phase} · {count} fingers",
+  "contacts": "{kind} · active contacts {count}",
+  "tap": "Tap · {duration} s",
+  "double": "Double tap · {count} taps",
+  "long": "Long press · {duration} s",
+  "phase.start": "start",
+  "phase.move": "move",
+  "phase.end": "end",
+  "direction.up": "up",
+  "direction.down": "down",
+  "direction.left": "left",
+  "direction.right": "right",
+  "direction.stationary": "stationary",
+  "cancelled": "Cancelled"
+}

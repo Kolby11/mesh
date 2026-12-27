@@ -9,7 +9,8 @@
     "uses": {
       "iconRequirements": {
         "required": [
-          "applications-all"
+          "applications-all",
+          "settings"
         ]
       },
       "modules": {

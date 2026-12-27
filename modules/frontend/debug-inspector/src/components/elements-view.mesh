@@ -2,8 +2,8 @@
   <column class="elements-view">
     <row class="elements-toolbar">
       <column class="elements-heading">
-        <text class="section-title" role="heading" aria-level="3">Element inspector</text>
-        <text class="section-copy">Pick any visible element, then inspect its source and computed box model.</text>
+        <text class="section-title" role="heading" aria-level="3">{t("elements.title")}</text>
+        <text class="section-copy">{t("elements.copy")}</text>
       </column>
       <button class="picker-button" class:picker-button-active={picking} onclick={onTogglePicker} aria-label={picker_button_label}>
         <text class="picker-button-text">{picker_button_text}</text>
@@ -12,8 +12,8 @@
     {#if type(selected_element) ~= "table"}
       <empty-state class="empty-card">
         <column class="empty-copy">
-          <text class="empty-title">No element selected</text>
-          <text class="empty-text">Start picking, hover over another surface, and click to keep its details here.</text>
+          <text class="empty-title">{t("elements.none")}</text>
+          <text class="empty-text">{t("elements.none_copy")}</text>
         </column>
       </empty-state>
     {:else}
@@ -23,12 +23,12 @@
           <text class="element-meta">{element_selector}</text>
           <text class="source-path">{source_file}</text>
           <text class="element-meta">{module_label}</text>
-          <button class="open-source-button" onclick={onOpenSource} aria-label="Open selected element source in VS Code">
+          <button class="open-source-button" hidden={not has_source} onclick={onOpenSource} aria-label={t('elements.open_label')}>
             <text class="open-source-button-text">{open_source_button_text}</text>
           </button>
         </column></box>
         <box class="element-card"><column class="element-copy">
-          <text class="card-title">Box model</text>
+          <text class="card-title">{t("elements.box")}</text>
           <text class="box-size">{size_label}</text>
           <text class="box-row box-margin">margin  {margin_label}</text>
           <text class="box-row box-border">border  {border_label}</text>
@@ -36,7 +36,7 @@
           <text class="box-row box-content">content {content_size_label}</text>
         </column></box>
         <box class="element-card"><column class="element-copy">
-          <text class="card-title">Computed</text>
+          <text class="card-title">{t("elements.computed")}</text>
           {#for row in computed_rows}
             <row class="computed-row"><text class="computed-name">{row.name}</text><text class="computed-value">{row.value}</text></row>
           {/for}
@@ -54,6 +54,7 @@ picker_button_text = "Select element"
 element_title = "element"
 element_selector = ""
 source_file = "Source unavailable"
+has_source = false
 module_label = ""
 size_label = "0 × 0"
 margin_label = "0"
@@ -67,12 +68,17 @@ onOpenSource = nil
 </script>
 
 <style>
-  .elements-view, .element-details, .element-copy, .empty-copy { gap: var(--spacing-md); }
+  .elements-view {
+    width: 100%;
+    flex-shrink: 0;
+  }
+
+  .elements-view, .element-details, .element-copy, .empty-copy { width: 100%; gap: var(--spacing-md); }
   .elements-toolbar { width: 100%; align-items: center; justify-content: space-between; gap: var(--spacing-md); }
-  .elements-heading { flex-grow: 1; gap: var(--spacing-xs); }
+  .elements-heading { flex-grow: 1; min-width: 0; gap: var(--spacing-xs); }
   .section-title, .element-title, .card-title, .empty-title { font-size: var(--typography-size-sm); font-weight: 700; color: var(--glass-settings-text); }
   .section-copy, .element-meta, .empty-text, .computed-name, .computed-value { font-size: var(--typography-size-xs); color: var(--glass-settings-text-muted); }
-  .picker-button { padding: var(--spacing-sm) var(--spacing-md); gap: var(--spacing-xs); border-radius: var(--radius-md); background: var(--color-primary-container); color: var(--color-on-primary-container); }
+  .picker-button { flex-shrink: 0; padding: var(--spacing-sm) var(--spacing-md); gap: var(--spacing-xs); border-radius: var(--radius-md); background: var(--color-primary-container); color: var(--color-on-primary-container); }
   .picker-button-active { background: var(--color-primary); color: var(--color-on-primary); }
   .picker-button-text { font-size: var(--typography-size-xs); font-weight: 700; }
   .empty-card, .element-card { width: 100%; padding: var(--spacing-md); border-radius: var(--radius-md); background: var(--glass-settings-inset); border-width: 1px; border-style: solid; border-color: var(--glass-settings-rim); }
@@ -83,5 +89,9 @@ onOpenSource = nil
   .box-row { padding: var(--spacing-xs); font-size: var(--typography-size-xs); color: var(--inspector-box-ink); }
   .box-margin { background: var(--inspector-box-margin); } .box-border { background: var(--inspector-box-border); } .box-padding { background: var(--inspector-box-padding); } .box-content { background: var(--inspector-box-content); }
   .computed-row { width: 100%; justify-content: space-between; gap: var(--spacing-md); }
-  .computed-name { flex-grow: 1; } .computed-value { color: var(--glass-settings-text); }
+  .computed-name { max-width: 45%; } .computed-value { min-width: 0; max-width: 52%; text-align: right; color: var(--glass-settings-text); }
+  @container (max-width: 460px) {
+    .elements-toolbar { flex-direction: column; align-items: flex-start; }
+    .elements-heading { width: 100%; }
+  }
 </style>

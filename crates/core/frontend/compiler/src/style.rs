@@ -382,12 +382,8 @@ fn ui_font_family(theme: &Theme) -> String {
         .unwrap_or_else(|| "Inter".into())
 }
 
-pub(crate) fn surface_style(
-    theme: &Theme,
-    _surface_id: &str,
-    width: u32,
-    height: u32,
-) -> ComputedStyle {
+/// The synthetic surface root's inherited defaults and logical bounds.
+pub fn surface_style(theme: &Theme, width: u32, height: u32) -> ComputedStyle {
     let mut style = ComputedStyle::default();
     style.font_family = ui_font_family(theme).into();
     style.direction = FlexDirection::Column;

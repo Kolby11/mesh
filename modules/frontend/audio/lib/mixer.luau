@@ -118,24 +118,26 @@ function mixer.toggle_mute(key)
     return true
 end
 
+local function known_output(id)
+    if not mixer.available() then return false end
+    for _, output in list(devices.sinks) do
+        if output.id == id then return true end
+    end
+    return false
+end
+
 -- Returns a ticket so the caller can report a partial or failed group move.
 -- Zero restores the system default without changing the default itself.
 function mixer.route(key, id)
     if not mixer.can_route() then return nil end
     local entry = find(key)
     if not entry or #entry.playback_ids == 0 then return nil end
-    if id ~= 0 then
-        local known = false
-        for _, output in mixer.outputs() do
-            if output.id == id then known = true; break end
-        end
-        if not known then return nil end
-    end
+    if id ~= 0 and not known_output(id) then return nil end
     return devices.set_output(entry.playback_ids, id)
 end
 
 function mixer.select_output(id)
-    if not mixer.available() then
+    if not known_output(id) then
         return false
     end
     devices.set_default(id)

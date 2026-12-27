@@ -116,8 +116,9 @@ Opening the Windows XP or Frost tray bell shows the notification centre.
 Choose **Clear all** inside the centre to dismiss the entire list.
 
 Turn on **Group by app** to keep messages together. **Banner previews** can show
-the full message, just the app or a generic alert. These choices leave the
-unlocked inbox intact. **On lock screen** starts at **Count only**. Selecting
+the full message, just the app or a generic alert. These choices also apply
+to desktop previews. Opening the unlocked inbox still shows full messages.
+**On lock screen** starts at **Count only**. Selecting
 **Latest title** makes that text visible to anyone near a supported lock screen.
 **Hide** removes the widget entirely.
 
@@ -133,6 +134,35 @@ banners and hide notifications while locked.
   }
 }
 ```
+
+### Camera and microphone activity
+
+Settings → Privacy & Security shows the connections PipeWire reports.
+**Camera and microphone indicators** shows a small badge on supported
+bars by default. It follows active capture links, independently of any
+recording presets. A muted microphone can still have an active connection.
+Turning the badge off leaves applications' permissions and device access
+unchanged.
+
+The camera check needs the provider's optional `wpctl inspect` grant and
+an identifiable V4L2 or libcamera source. An unknown video source could
+be a screen share. Direct device access may bypass PipeWire, so an empty
+badge cannot guarantee that no application is recording.
+
+### Computer name
+
+In Settings → About, **Rename this computer** requests a static hostname.
+It changes neither a Bluetooth alias nor a user account. Choose a single
+lowercase label with letters, digits and internal hyphens, at most
+63 characters, excluding `localhost`.
+
+The button is read-only by default. A deployment that allows hostname
+changes must grant `service.device.rename` to `@mesh/settings` and the
+specific `exec.argv:busctl` entry for `SetStaticHostname` from
+[`@mesh/device-info`](../../modules/backend/device-info/module.json) to
+that provider. The system can still require administrator authentication
+or refuse the change. On a declaratively managed NixOS machine, set
+`networking.hostName` in the system configuration for a persistent change.
 
 ### Editor support
 

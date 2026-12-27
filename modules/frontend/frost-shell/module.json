@@ -23,6 +23,7 @@
         ]
       },
       "modules": {
+        "@mesh/privacy-indicator": ">=0.1.0",
         "@mesh/presets": ">=0.1.0",
         "@mesh/workspaces": ">=0.1.0",
         "@mesh/network": ">=0.1.0",

@@ -64,10 +64,14 @@ fn main() {
         ),
         Some("sign") => {
             let [directory, flag, id, key_flag, key] = &args[2..] else {
-                exit_error("usage: mesh-shell sign <module-dir> --key-id <id> --key <private.der>");
+                exit_error(
+                    "usage: mesh-shell sign <module-or-bundle-dir> --key-id <id> --key <private.der>",
+                );
             };
             if flag != "--key-id" || key_flag != "--key" {
-                exit_error("usage: mesh-shell sign <module-dir> --key-id <id> --key <private.der>");
+                exit_error(
+                    "usage: mesh-shell sign <module-or-bundle-dir> --key-id <id> --key <private.der>",
+                );
             }
             let public_key = mesh_core_module::package::sign_module(
                 std::path::Path::new(directory),
@@ -1586,14 +1590,9 @@ fn cmd_profile(args: &[String]) {
             let mut profile = paths
                 .load(profile_id)
                 .unwrap_or_else(|error| exit_error(error));
-            let manifests = graph
-                .modules()
-                .into_iter()
-                .map(|module| (*module.manifest).clone())
-                .collect::<Vec<_>>();
-            let resolved =
-                mesh_core_module::package::resolve_composition(&profile, manifests.iter())
-                    .unwrap_or_else(|error| exit_error(error));
+            let resolved = graph
+                .resolve_composition(&profile)
+                .unwrap_or_else(|error| exit_error(error));
             if resolved.orphaned_overrides.is_empty() {
                 println!("profile {profile_id} has no orphaned overrides");
                 return;
@@ -1639,7 +1638,7 @@ fn cmd_install(args: &[String]) {
     let source_arg = required_arg(
         args,
         0,
-        "mesh-shell install <@scope/name[@range]|path|git-url[#ref]> [--available-only] [--profile <profile>] [--allow-elevated] [--allow-high]",
+        "mesh-shell install <@scope/name[@range]|path|git-url[#ref]> [--dry-run] [--available-only] [--profile <profile>] [--allow-elevated] [--allow-high]",
     );
     let selected = args.iter().position(|arg| arg == "--profile").map(|index| {
         args.get(index + 1)
@@ -1676,14 +1675,40 @@ fn cmd_install(args: &[String]) {
         allow_elevated: args.iter().any(|arg| arg == "--allow-elevated"),
         allow_high: args.iter().any(|arg| arg == "--allow-high"),
     };
-    let installed = match &registry_plan {
-        Some(plan) => {
-            transaction.install_registry_plan(&root_path, plan, selected, available_only, approval)
-        }
-        None => {
-            transaction.install_package(&root_path, source_arg, selected, available_only, approval)
+    let dry_run = args.iter().any(|arg| arg == "--dry-run");
+    let staged = match &registry_plan {
+        Some(plan) => transaction.stage_registry_modules(&plan.steps),
+        None => transaction.stage_package_source(source_arg),
+    };
+    let staged = match staged {
+        Ok(staged) => staged,
+        Err(error) => {
+            if let Err(abort) = transaction.abort() {
+                exit_error(format!("{error}; rollback failed: {abort}"));
+            }
+            exit_error(error);
         }
     };
+    if dry_run || staged.iter().any(|source| source.bundle().is_some()) {
+        let reviewed = transaction.preview_install(&root_path, &staged);
+        match reviewed {
+            Ok(steps) => print!("{}", registry::describe_review(&staged, &steps)),
+            Err(error) => {
+                if let Err(abort) = transaction.abort() {
+                    exit_error(format!("{error}; rollback failed: {abort}"));
+                }
+                exit_error(error);
+            }
+        }
+        if dry_run {
+            transaction
+                .abort()
+                .unwrap_or_else(|error| exit_error(error));
+            return;
+        }
+    }
+    let installed =
+        transaction.install_staged(&root_path, staged, selected, available_only, approval);
     let installed = match installed {
         Ok(installed) => installed,
         Err(error) => {
@@ -1717,6 +1742,9 @@ fn cmd_install(args: &[String]) {
     transaction
         .commit()
         .unwrap_or_else(|error| exit_error(format!("failed to commit installation: {error}")));
+    if let Some(bundle) = &installed.bundle {
+        println!("installed bundle {} {}", bundle.name, bundle.locked.version);
+    }
     for dependency in &installed.dependencies {
         println!("installed {} {}", dependency.name, dependency.version);
     }
@@ -1890,10 +1918,10 @@ fn cmd_module_fork(args: &[String]) {
         .into_iter()
         .map(|node| &*node.manifest)
         .collect::<Vec<_>>();
-    let effective =
-        mesh_core_module::package::resolve_composition(&profile, manifests.iter().copied())
-            .unwrap_or_else(|error| exit_error(error))
-            .to_profile();
+    let effective = graph
+        .resolve_composition(&profile)
+        .unwrap_or_else(|error| exit_error(error))
+        .to_profile();
     let slot_defaults = effective
         .roots
         .iter()
@@ -3533,9 +3561,8 @@ fn cmd_help() {
     println!("  lock      Lock the session (the running shell shows its lock screen)");
     println!("            verify   recompute module digests and report local edits");
     println!(
-        "  install <@scope/name[@range]|path|git-url[#ref]>  Install a module; frontends are added to the active profile"
+        "            flags: --dry-run, --available-only, --profile <id>, --allow-elevated, --allow-high"
     );
-    println!("            flags: --available-only, --profile <id>, --allow-elevated, --allow-high");
     println!("  status    Show shell status");
     println!("  doctor --grain [--json]  Report how modules are cut: single-consumer modules,");
     println!("            UI modules by rooting compositions, capability counts, and");

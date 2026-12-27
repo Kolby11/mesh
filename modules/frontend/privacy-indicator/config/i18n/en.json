@@ -1,0 +1,6 @@
+{
+  "capture.both": "Microphone and camera in use",
+  "capture.camera": "Camera in use",
+  "capture.microphone": "Microphone in use",
+  "capture.radius": "Indicator corner radius"
+}

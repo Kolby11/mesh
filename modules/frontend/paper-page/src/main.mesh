@@ -201,7 +201,7 @@ end)
 
 effect(function()
     local list = {}
-    for _, note in notifications.list({ limit = 4 }) do
+    for _, note in notifications.previews(4, t("preview.hidden"), true) do
         local ok, stamp = pcall(mesh.locale.format_time, math.floor(note.time))
         list[#list + 1] = {
             id = note.id,

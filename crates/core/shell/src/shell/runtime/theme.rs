@@ -26,6 +26,7 @@ pub(in crate::shell) struct ThemePayloadInputs {
     icon_pack: Option<String>,
     font_family: Option<String>,
     backdrop: Option<String>,
+    backdrop_ready: bool,
     sound_theme: Option<String>,
 }
 
@@ -809,7 +810,9 @@ impl Shell {
 
         self.reconcile_icon_shell_default();
         self.finish_backdrop_load();
+        let was_ready = self.backdrop_ready;
         self.apply_backdrop();
+        let theme_effect = theme_effect || wallpaper_changed || self.backdrop_ready != was_ready;
         self.mark_switch("backdrop ready");
         if wallpaper_changed {
             self.schedule_heap_reclaim();
@@ -1531,6 +1534,7 @@ impl Shell {
             icon_pack: self.settings.icons.default_pack.clone(),
             font_family: self.settings.fonts.ui_family.clone(),
             backdrop: self.settings.render.backdrop.image.clone(),
+            backdrop_ready: self.backdrop_ready,
             sound_theme: self.settings.sounds.theme.clone(),
         }
     }
@@ -1652,6 +1656,7 @@ impl Shell {
                 &self.preferred_sound_themes(),
             ),
             "backdrop_image": self.settings.render.backdrop.image,
+            "backdrop_ready": self.backdrop_ready,
             "compositor_glass": self
                 .installed_module_graph
                 .as_ref()
@@ -1677,6 +1682,9 @@ impl Shell {
                 profile_started = std::time::Instant::now();
             };
         }
+        // The first publication reaches wallpaper components before paint.
+        // Do not publish a transient failure while startup is decoding.
+        self.finish_backdrop_load();
         let snapshot = Arc::clone(self.theme.active_snapshot());
         let previous_snapshot = self.last_published_theme_snapshot.clone();
         let full_payload = self.full_theme_service_payload();

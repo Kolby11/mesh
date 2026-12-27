@@ -109,7 +109,7 @@ pub fn inherited_roots<'a>(
     let mut base = profile.clone();
     base.roots.clear();
     base.node_slots.clear();
-    Ok(super::resolve_composition(&base, manifests)?.spec.roots)
+    Ok(super::composition::resolve_layout(&base, manifests)?.spec.roots)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -314,6 +314,7 @@ impl ShellProfile {
     /// This profile's own decisions, as a composition layer.
     pub fn as_composition_spec(&self) -> super::CompositionSpec {
         super::CompositionSpec {
+            default_host: None,
             roots: self.roots.clone(),
             background_services: self.background_services.clone(),
             providers: self.providers.clone(),
@@ -643,12 +644,23 @@ impl ShellProfile {
         enabled: bool,
         manifests: impl IntoIterator<Item = &'a ModuleManifest>,
     ) -> Result<(), ModuleManifestError> {
+        self.set_background_service_enabled_with_host(module_id, enabled, None, manifests)
+    }
+
+    /// Edit one background service in a profile layered over a machine host.
+    pub fn set_background_service_enabled_with_host<'a>(
+        &mut self,
+        module_id: &str,
+        enabled: bool,
+        machine_host: Option<&str>,
+        manifests: impl IntoIterator<Item = &'a ModuleManifest>,
+    ) -> Result<(), ModuleManifestError> {
         ModuleId::parse(module_id)?;
         if enabled {
             self.remove_background_services.remove(module_id);
             self.background_services.insert(module_id.to_string());
         } else {
-            let resolved = super::resolve_composition(self, manifests)?;
+            let resolved = super::resolve_composition_with_host(self, machine_host, manifests)?;
             self.background_services.remove(module_id);
             self.remove_background_services
                 .insert(module_id.to_string());
@@ -671,16 +683,27 @@ impl ShellProfile {
         &self,
         manifests: impl IntoIterator<Item = &'a ModuleManifest>,
     ) -> Result<HashSet<String>, ModuleManifestError> {
-        self.resolve_activation(manifests, None)
+        self.active_module_ids_with_host(None, manifests)
     }
 
-    fn resolve_activation<'a>(
+    /// Resolve activation with the same machine host as the target root graph.
+    pub fn active_module_ids_with_host<'a>(
         &self,
+        machine_host: Option<&str>,
         manifests: impl IntoIterator<Item = &'a ModuleManifest>,
+    ) -> Result<HashSet<String>, ModuleManifestError> {
+        let list = manifests.into_iter().collect::<Vec<_>>();
+        let resolved = super::resolve_composition_with_host(self, machine_host, list.iter().copied())?;
+        self.resolve_activation(&list, &resolved, None)
+    }
+
+    fn resolve_activation(
+        &self,
+        manifest_list: &[&ModuleManifest],
+        effective: &super::EffectiveComposition,
         mut activation: Option<&mut ProfileActivation>,
     ) -> Result<HashSet<String>, ModuleManifestError> {
         self.validate()?;
-        let manifest_list = manifests.into_iter().collect::<Vec<_>>();
         let mut manifests = HashMap::new();
         for manifest in manifest_list.iter().copied() {
             if manifests.insert(manifest.name.as_str(), manifest).is_some() {
@@ -722,25 +745,9 @@ impl ShellProfile {
         let mut active = HashSet::new();
         let mut queue = VecDeque::new();
 
-        // A composition module contributes a dependency node as well as the
-        // roots and resources that its profile declares. Resolve the same
-        // effective spec used by graph loading so the activation set contains
-        // the complete composition closure, including `extends` ancestors.
-        let profile_spec = self.as_composition_spec();
-        let effective = if self.from.is_some() {
-            Some(super::resolve_composition(
-                self,
-                manifest_list.iter().copied(),
-            )?)
-        } else {
-            None
-        };
-        let activation_spec = effective
-            .as_ref()
-            .map(|resolved| &resolved.spec)
-            .unwrap_or(&profile_spec);
+        let activation_spec = &effective.spec;
         let mut declared_interface_versions = HashMap::<String, Vec<String>>::new();
-        for manifest in &manifest_list {
+        for manifest in manifest_list {
             if let Some(declaration) = &manifest.mesh.interface
                 && let Some(version) = &declaration.version
             {
@@ -782,10 +789,7 @@ impl ShellProfile {
                 )));
             }
         }
-        let orphaned = effective
-            .as_ref()
-            .map(|resolved| resolved.orphaned_overrides.as_slice())
-            .unwrap_or(&[]);
+        let orphaned = &effective.orphaned_overrides;
         let is_active_host = |instance_id: &str| {
             activation_spec
                 .roots
@@ -802,6 +806,7 @@ impl ShellProfile {
             }
             queue.push_back(instance.module.clone());
         }
+        queue.extend(effective.host.iter().cloned());
         queue.extend(activation_spec.background_services.iter().cloned());
         queue.extend(activation_spec.providers.values().cloned());
         if let Some(theme) = &activation_spec.resources.theme {
@@ -895,33 +900,31 @@ impl ShellProfile {
             queue.extend(manifest.mesh.uses.resources.i18n.iter().cloned());
             queue.extend(manifest.mesh.uses.resources.themes.iter().cloned());
 
-            let interface_requirements = manifest
+            let mut interface_requirements = manifest
                 .mesh
                 .dependencies
                 .backend
                 .iter()
                 .chain(manifest.mesh.uses.interfaces.iter())
                 .map(|(interface, requirement)| {
-                    (canonical_interface_name(interface), requirement.clone())
+                    (canonical_interface_name(interface), (requirement.as_str(), false))
                 })
                 .collect::<BTreeMap<_, _>>();
-            for (interface, requirement) in interface_requirements {
-                for candidate in manifests.values().filter(|candidate| {
-                    candidate.mesh.kind == ModuleKind::Interface
-                        && candidate
-                            .mesh
-                            .interface
-                            .as_ref()
-                            .is_some_and(|declaration| {
-                                canonical_interface_name(&declaration.name) == interface
-                                    && declaration.version.as_deref().is_some_and(|version| {
-                                        version_satisfies_requirement(&requirement, version)
-                                    })
-                            })
-                }) {
-                    queue.push_back(candidate.name.clone());
+            // Only a shell declaring its own host fallback requests optional
+            // startup. Older compositions and every UI reader remain passive.
+            if manifest.mesh.kind == ModuleKind::Composition
+                && manifest.mesh.compose.as_ref().is_some_and(|spec| spec.default_host.is_some())
+            {
+                for (interface, requirement) in &manifest.mesh.uses.optional_interfaces {
+                    let interface = canonical_interface_name(interface);
+                    if !requested_providers.contains_key(&interface)
+                        && !activation_spec.remove_providers.contains(&interface)
+                    {
+                        interface_requirements.entry(interface).or_insert((requirement.as_str(), true));
+                    }
                 }
-
+            }
+            for (interface, (requirement, optional)) in interface_requirements {
                 let compatible_provider = |candidate: &ModuleManifest| {
                     candidate.mesh.kind == ModuleKind::Backend
                         && candidate.mesh.implementations().any(|implementation| {
@@ -931,7 +934,7 @@ impl ShellProfile {
                                         versions.iter().any(|version| {
                                             super::resolution::provider_eligible(
                                                 implementation.version.as_deref(),
-                                                &requirement,
+                                                requirement,
                                                 version,
                                             )
                                         })
@@ -939,6 +942,37 @@ impl ShellProfile {
                                 )
                         })
                 };
+                if optional {
+                    let mut eligible = manifests.values().filter(|item| compatible_provider(item));
+                    let Some(provider) = eligible.next() else {
+                        continue;
+                    };
+                    if eligible.next().is_some()
+                        || activation_spec.remove_background_services.contains(&provider.name)
+                    {
+                        continue;
+                    }
+                    queue.push_back(provider.name.clone());
+                }
+                for candidate in manifests.values().filter(|candidate| {
+                    candidate.mesh.kind == ModuleKind::Interface
+                        && candidate
+                            .mesh
+                            .interface
+                            .as_ref()
+                            .is_some_and(|declaration| {
+                                canonical_interface_name(&declaration.name) == interface
+                                    && declaration.version.as_deref().is_some_and(|version| {
+                                        version_satisfies_requirement(requirement, version)
+                                    })
+                            })
+                }) {
+                    queue.push_back(candidate.name.clone());
+                }
+
+                if optional {
+                    continue;
+                }
                 if let Some(provider) = requested_providers.get(&interface) {
                     let candidate = manifests.get(provider.as_str()).ok_or_else(|| {
                         ModuleManifestError::Validation(format!(
@@ -1085,7 +1119,24 @@ impl ShellProfile {
         manifests: &[&ModuleManifest],
         activation: Option<&mut ProfileActivation>,
     ) -> Result<(), ModuleManifestError> {
-        let active = self.resolve_activation(manifests.iter().copied(), activation)?;
+        let resolved = super::resolve_composition_with_host(
+            self,
+            root.host.as_deref(),
+            manifests.iter().copied(),
+        )?;
+        resolved
+            .to_profile()
+            .apply_resolved_activation(root, manifests, &resolved, activation)
+    }
+
+    pub(super) fn apply_resolved_activation(
+        &self,
+        root: &mut RootModuleGraphManifest,
+        manifests: &[&ModuleManifest],
+        resolved: &super::EffectiveComposition,
+        activation: Option<&mut ProfileActivation>,
+    ) -> Result<(), ModuleManifestError> {
+        let active = self.resolve_activation(manifests, resolved, activation)?;
         for (module_id, entry) in &mut root.modules {
             entry.enabled = active.contains(module_id);
         }
@@ -1478,8 +1529,15 @@ pub(super) fn atomic_write_unlocked(
     path: &Path,
     content: &[u8],
 ) -> Result<(), ModuleManifestError> {
+    write_atomically(path, content, true)
+}
+
+fn write_atomically(path: &Path, content: &[u8], replace: bool) -> Result<(), ModuleManifestError> {
     super::validate_no_symlink_path(path, "package write target")?;
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let parent = path
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(parent).map_err(|source| ModuleManifestError::Io {
         path: parent.to_path_buf(),
         source,
@@ -1515,7 +1573,14 @@ pub(super) fn atomic_write_unlocked(
             file.write_all(content)?;
             file.sync_all()?;
             drop(file);
-            fs::rename(&temporary, path)?;
+            if replace {
+                fs::rename(&temporary, path)?;
+            } else {
+                // Link only a fully synced file into place. A concurrent
+                // creator, even outside the control-plane lock, wins.
+                fs::hard_link(&temporary, path)?;
+                fs::remove_file(&temporary)?;
+            }
             let directory = OpenOptions::new().read(true).open(parent)?;
             directory.sync_all()
         })();
@@ -1676,6 +1741,7 @@ mod tests {
         profile.add_root(&component).unwrap();
         let mut root = RootModuleGraphManifest {
             schema_version: 1,
+            host: None,
             modules_dir: "modules".into(),
             capability_approvals: Default::default(),
             trust_policy: Default::default(),
@@ -1726,6 +1792,7 @@ mod tests {
 
         let mut root = RootModuleGraphManifest {
             schema_version: 1,
+            host: None,
             modules_dir: "../modules".into(),
             capability_approvals: Default::default(),
             trust_policy: Default::default(),

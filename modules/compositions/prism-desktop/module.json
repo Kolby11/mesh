@@ -6,8 +6,11 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
-    "minRuntime": 2,
+    "minRuntime": 6,
     "uses": {
+      "optionalInterfaces": {
+        "mesh.wm": ">=1.0"
+      },
       "modules": {
         "@mesh/sounds-glass": ">=0.1.0",
         "@mesh/prism-shelf": ">=0.1.0",
@@ -30,6 +33,7 @@
       }
     },
     "compose": {
+      "defaultHost": "@mesh/host-hyprland",
       "roots": {
         "@mesh/prism-shelf#default": {
           "module": "@mesh/prism-shelf",
@@ -72,19 +76,6 @@
           "active": true
         }
       },
-      "providers": {
-        "mesh.device": "@mesh/device-info",
-        "mesh.media": "@mesh/mpris-media",
-        "mesh.wm": "@mesh/hyprland-wm",
-        "mesh.network": "@mesh/networkmanager-network",
-        "mesh.power": "@mesh/upower-power",
-        "mesh.audio": "@mesh/pipewire-audio",
-        "mesh.sounds": "@mesh/pipewire-sounds",
-        "mesh.brightness": "@mesh/backlight-brightness",
-        "mesh.system": "@mesh/proc-system",
-        "mesh.notifications": "@mesh/freedesktop-notifications",
-        "mesh.session": "@mesh/systemd-session"
-      },
       "resources": {
         "sounds": ["@mesh/sounds-glass"],
         "icons": [
@@ -93,22 +84,6 @@
         ],
         "theme": "@mesh/prism"
       },
-      "backgroundServices": [
-        "@mesh/wallpaper-directory",
-        "@mesh/hyprland-display",
-        "@mesh/hyprland-input",
-        "@mesh/atspi-accessibility",
-        "@mesh/power-profiles-daemon",
-        "@mesh/timedatectl-time",
-        "@mesh/xdg-default-apps",
-        "@mesh/xdg-autostart",
-        "@mesh/bluetoothctl-bluetooth",
-        "@mesh/hypridle-idle",
-        "@mesh/nmcli-network-details",
-        "@mesh/sysfs-hardware",
-        "@mesh/wpctl-audio-devices",
-        "@mesh/hyprland-config"
-      ],
       "settings": {
         "shell": {
           "fonts": {

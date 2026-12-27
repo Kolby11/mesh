@@ -1,4 +1,5 @@
 {
+  "preview.hidden": "Details hidden",
   "clock.aria": "The time is {time}",
   "almanac": "Week {week}  ·  day {day}  ·  {left} days left in the year",
   "hint": "Everything else waits in the margin.",

@@ -1,7 +1,7 @@
 <template>
   <box class="proof-shell">
     <column class="proof-card">
-      <text class="proof-eyebrow">Gesture + touch proof</text>
+      <text class="proof-eyebrow" role="heading" aria-level="1">{t("heading")}</text>
       <button
         class="gesture-pad"
         onclick={onClick}
@@ -15,58 +15,64 @@
         ontap={onTap}
         ondoubletap={onDoubleTap}
         onlongpress={onLongPress}>
-        <text>{status}</text>
+        <text>{t("pad")}</text>
       </button>
-      <text class="proof-note">Swipe or pinch here; tap, double-tap, or hold on a touchscreen.</text>
+      <text class="proof-status" role="status" aria-live="polite">{status}</text>
+      <text class="proof-note">{t("hint")}</text>
     </column>
   </box>
 </template>
 
 <script lang="luau">
-status = "Waiting for input"
+status = t("waiting")
+
+local function phase(event)
+  return t("phase." .. event.phase)
+end
 
 function onSwipe(event)
-  status = "swipe " .. event.phase .. " · " .. event.fingers .. " fingers"
+  if event.cancelled then status = t("cancelled"); return end
+  status = t("swipe", { phase = phase(event), count = tostring(event.fingers) })
   if event.phase == "end" then
-    status = status .. " · " .. (event.direction or "stationary")
+    status = status .. " · " .. t("direction." .. (event.direction or "stationary"))
   end
 end
 
 function onPinch(event)
-  status = "pinch " .. event.phase .. " · scale " .. tostring(event.scale)
+  status = event.cancelled and t("cancelled") or t("pinch", { phase = phase(event), scale = string.format("%.2f", event.scale) })
 end
 
 function onHold(event)
-  status = "trackpad hold " .. event.phase .. " · " .. event.fingers .. " fingers"
+  status = event.cancelled and t("cancelled") or t("hold", { phase = phase(event), count = tostring(event.fingers) })
 end
 
 function onTouch(event)
-  status = event.type .. " · " .. tostring(#event.touches) .. " active"
+  status = event.cancelled and t("cancelled") or t("contacts", { kind = event.type, count = tostring(#event.touches) })
 end
 
 function onTap(event)
-  status = "tap · " .. tostring(event.duration) .. "s"
+  status = t("tap", { duration = string.format("%.2f", event.duration) })
 end
 
 function onDoubleTap(event)
-  status = "double tap · count " .. event.tap_count
+  status = t("double", { count = tostring(event.tap_count) })
 end
 
 function onLongPress(event)
-  status = "long press · " .. tostring(event.duration) .. "s"
+  status = t("long", { duration = string.format("%.2f", event.duration) })
 end
 
 function onClick(event)
-  if event.synthesized_from == "touch" then
-    status = "touch synthesized onclick"
-  end
+  -- A tap also synthesizes a click. Keep the more specific gesture result.
+  if not event or event.synthesized_from ~= "touch" then status = t("activate") end
 end
 </script>
 
 <style>
 .proof-shell {
     width: 380px;
-    height: 220px;
+    max-width: 100%;
+    height: auto;
     exclusive-zone: none;
     padding: var(--spacing-md);
     background: transparent;
@@ -74,7 +80,7 @@ end
 
 .proof-card {
     width: 100%;
-    height: 100%;
+    height: auto;
     gap: var(--spacing-sm);
     padding: var(--spacing-md);
     border-radius: var(--radius-lg);
@@ -84,6 +90,8 @@ end
     border-style: solid;
     border-color: var(--color-outline-variant);
 }
+
+.proof-eyebrow, .proof-status, .proof-note { height: auto; }
 
 .proof-eyebrow {
     font-size: var(--typography-size-xs);
@@ -95,7 +103,14 @@ end
     width: 100%;
     height: 112px;
     border-radius: var(--radius-md);
+    align-items: center;
+    justify-content: center;
+    background: var(--color-primary-container);
+    color: var(--color-on-primary-container);
 }
+
+.gesture-pad:hover { background: var(--color-secondary-container); color: var(--color-on-secondary-container); }
+.gesture-pad:active { background: var(--color-primary); color: var(--color-on-primary); }
 
 .proof-note {
     font-size: var(--typography-size-sm);

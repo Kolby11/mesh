@@ -1,0 +1,5 @@
+{
+  "heading": "Text selection",
+  "sample": "Drag across this paragraph to select text. You can extend a selection across lines within the paragraph.",
+  "note": "Press Ctrl+C to copy. The heading and this hint stay outside the selection."
+}

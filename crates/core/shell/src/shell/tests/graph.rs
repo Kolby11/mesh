@@ -9,6 +9,22 @@ fn installed_module_graph_exposes_shell_package_choices() {
     )
     .unwrap();
 
+    let invalid_permissions = graph
+        .diagnostics()
+        .iter()
+        .filter(|issue| issue.status == "invalid_service_permission")
+        .collect::<Vec<_>>();
+    assert!(invalid_permissions.is_empty(), "{invalid_permissions:#?}");
+    let catalog = graph.capability_catalog();
+    assert_eq!(
+        catalog.validate("service.device.read"),
+        Ok(mesh_core_capability::PrivilegeLevel::Standard)
+    );
+    assert_eq!(
+        catalog.validate("service.device.rename"),
+        Ok(mesh_core_capability::PrivilegeLevel::High)
+    );
+
     assert_eq!(
         graph.declared_interface("mesh.audio").unwrap().module_id,
         "@mesh/audio-interface"

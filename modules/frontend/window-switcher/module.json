@@ -4,6 +4,7 @@
   "description": "Keyboard-driven overlay that lists open windows, most recently used first, and switches to the chosen one.",
   "mesh": {
     "apiVersion": "0.1",
+    "minRuntime": 6,
     "kind": "ui",
     "uses": {
       "interfaces": {

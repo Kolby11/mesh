@@ -370,6 +370,11 @@ else.
   module (un)install, and settings change, then `ThemeChanged` fires and
   surfaces re-resolve `var(--…)` on the next frame. No module code runs
   during a swap.
+- A visible surface can keep its authored tree across a palette change.
+  The first paint resolves the new root font, context, module styles and
+  component props together, without starting local transitions from the
+  previous palette. A change to module token names requires recomposition
+  because it can change which module owns a reference passed through a prop.
 - Uninstalling a module simply drops its layer; remaining references to its
   tokens become unresolved-token warnings, one per token and theme revision.
 - A profile switch restyles only the incoming profile's surfaces. The
@@ -1518,7 +1523,12 @@ requests only feed that definition and do nothing while the part is off
 absolute image file, writing where the other appearance settings go, and
 repaints every surface. Reapplying the setting after replacing the file at the
 same path refreshes the wallpaper and its prepared lens images. The
-`mesh.theme` state publishes the path as `backdrop_image`.
+`mesh.theme` state publishes the configured path as `backdrop_image`.
+Since 1.1, `backdrop_ready` indicates that the renderer installed that
+image. A missing or undecodable file leaves the path intact and publishes
+`false`. Wallpaper surfaces show their theme background until a successful
+load, even when the file is replaced at the same path. On a 1.0 provider
+the readiness field is absent and modules fall back to checking the path.
 
 ```css
 .card {

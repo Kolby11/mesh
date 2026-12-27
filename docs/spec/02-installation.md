@@ -11,7 +11,7 @@ installer checks" and "what the runtime verifies".
 
 **Status: shipped.** Local-path and Git installation, composition
 installation, capability gates, kind-aware activation, profile commands,
-validation, `mesh.lock` v3 (version, direct dependency requirements, source,
+validation, `mesh.lock` v4 (bundle membership, version, direct dependency requirements, source,
 resolved revision, content digest, requesters, and active composition),
 `update`/`rollback`/`uninstall`/`lock verify`, the interface
 compatibility gate, and capability re-approval are available through
@@ -50,7 +50,7 @@ mesh update [<module-id>|--all]  # fetch candidates, gate, then commit (§1.3)
      [--dry-run] [--keep|--replace]
 mesh rollback [<generation>]     # restore a previous lock generation
 mesh lock verify                 # recompute digests and report local edits
-mesh sign <module-dir> --key-id <id> --key <private.der>
+mesh sign <module-or-bundle-dir> --key-id <id> --key <private.der>
 mesh uninstall <module-id>       # refuses while something still requires it
 mesh profile create <profile> [composition]  # an empty profile, or one started
                                  # from an installed composition
@@ -100,6 +100,59 @@ Semantics:
 - **Capability review.** Install prints the module's requested capabilities
   grouped by privilege level; `elevated` requires confirmation, `high`
   requires explicit opt-in ([01 §7](01-module-system.md)).
+
+### 1.0 Distributing a set of modules
+
+**Shipped in runtime revision 6.** A source root may contain one `bundle.json`
+or one `module.json`. A bundle declares which directories to distribute
+together. Each member still has its own `module.json`, identity, settings,
+privileges and runtime. A bundle has no runtime entry point or grants.
+
+```json
+{
+  "schemaVersion": 1,
+  "name": "@alice/studio",
+  "version": "2.1.0",
+  "modules": ["shell", "widgets/clock"],
+  "shell": "@alice/studio",
+  "meshApi": ">=0.1",
+  "requires": { "@alice/tools": "^1.0.0" },
+  "sources": { "@alice/tools": { "index": "mesh" } },
+  "preview": ["desktop.webp"]
+}
+```
+
+- Required fields are `schemaVersion`, `name`, `version` and `modules`.
+  The list has one to 256 distinct, non-overlapping relative directories.
+  Each must contain a valid module. Every member id equals the bundle name
+  or starts with its name followed by a hyphen, such as `@alice/studio-clock`.
+  The installer rejects traversal, symbolic links, duplicate ids, incomplete
+  sets, and a module already installed or owned by another bundle.
+- Optional `shell` names a member composition. Only that composition can
+  be selected by a default install. With no `shell` or with `--available-only`,
+  every member becomes available without changing the profile.
+- Optional `meshApi` restricts the host API range. `requires` maps external
+  module ids to version ranges. The only supported `sources` hint is the
+  configured `mesh` index for a declared requirement. A path or Git install
+  needs those requirements installed first. A registry plan resolves them.
+- Optional `description`, `repository`, `license` and `preview` describe the
+  release. Preview paths must name files inside the source. Extra directories
+  are never implicitly installed. Unknown descriptor fields are rejected.
+
+Review expands the exact staged set in deterministic order and checks
+permissions separately for every member against the combined catalog. The
+optional composition comes last. One journal, one lock generation and at
+most one profile activation cover the whole install. A change to the source
+or the reviewed permissions invalidates the Settings confirmation.
+
+Updating a bundle or any member resolves the whole source. A local edit
+in one member stops the group, `--keep` skips the group and `--replace`
+allows replacement. A change of bundle name, membership or designated
+shell requires a fresh install review. Removal names the bundle and checks
+all references from outside the group first. A failed operation restores all
+members. Rollback checks the locked member paths, revisions, digests and
+signatures. A changed local source cannot reproduce an old release unless
+the exact locked content is still available.
 
 ### 1.1 Activation after installation
 
@@ -210,7 +263,7 @@ source, lock, or profile state. It is the primary review surface.
 
 ```json
 {
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "generation": 7,
   "composition": { "module": "@alice/desk", "version": "2.1.0" },
   "modules": {
@@ -233,9 +286,17 @@ ordinary shell run cannot make a module read as edited. `requestedBy` is what
 lets `uninstall` refuse safely. A module from the library has
 `"source": { "kind": "registry", "registry": "<index>", "repository": "https://…",
 "path": "modules/bar" }`; its `revision` and `digest` are the ones the index
-published, so rollback refetches exactly that tree. A v2 lock is upgraded in memory to v3 on load;
-the next successful package transaction persists the migrated schema and direct
-dependency metadata.
+published, so rollback refetches exactly that tree. Versions 2 and 3 load into
+version 4 in memory. The next successful package transaction persists the
+migrated schema and direct dependency metadata.
+
+The optional top-level `bundles` map records each bundle by name with
+`version`, `digest` and `members` (module id to relative directory). It
+preserves the optional `shell`, `requires` and detached `signature`. All
+members must appear in `modules` with the same source and revision. Every
+locked module has at most one owner. A bundle digest covers the source
+tree, including the descriptor and member signatures, excluding the root
+`bundle.sig` sidecar.
 
 ### 1.5 Immutable activation objects
 
@@ -573,9 +634,12 @@ check` enforces this.
 
 ### 6.2 The index
 
-`mesh-registry build` reads each repository, finds every `module.json`, and
+`mesh-registry build` reads each repository, finds module and bundle roots, and
 writes `index.json` (`schemaVersion` 1) and the site. It hashes and copies
-files and never runs module code.
+files and never runs module code. Discovery stops at a bundle root. Its
+release lists only explicitly declared members and combines their external
+requirements, capabilities and minimum runtime. Member directories do not
+generate independent registry entries.
 
 - A version names one commit, the module's directory and the content digest
   (§1.4) of that tree. **A published version never changes.** A build starts
@@ -631,7 +695,10 @@ Registry responses include `stale` when a saved copy was used. A preview
 stages and verifies the sources in a private transaction and discards it
 without placing a module or granting permissions. Settings always supplies
 the review ID and installs into the available inventory. Applying a module
-to a profile is a separate action.
+to a profile is a separate action. Settings → Modules → Install from source
+accepts local directories and Git references. Since runtime revision 6, a
+bundle member's step has a `bundle` object with `name`, `version`, `digest`,
+`directory` and optional `shell`. The review ID covers these fields.
 
 The `operations` array exposes active work with `operation`, `phase`,
 `completed` and `total`. Counts refer to fetched, verified module trees.
@@ -649,10 +716,13 @@ Being listed is not a review. The index protects against content changing after
 publication and against one author taking another's scope; it does not vouch
 for an author. Library modules carry the `community` trust tier.
 
-- `mesh-shell sign <module-dir> --key-id <id> --key <private.der>` accepts
+- `mesh-shell sign <module-or-bundle-dir> --key-id <id> --key <private.der>` accepts
   an Ed25519 PKCS#8 DER private key outside the module. Use a regular file
   with owner-only permissions and no additional hard links. The command
-  writes `module.sig` atomically and prints the public key entry as JSON.
+  writes `module.sig` or `bundle.sig` atomically and prints the public key
+  entry as JSON. Sign member modules first. Bundle and module signatures
+  are assessed independently against the configured minimum tier. Removing
+  the distribution's trust anchor blocks its members at graph load.
   Only the owner configures trusted keys. Signing never changes trust policy.
 - Signing attaches at the module-directory boundary in `module.sig`, a
   detached Ed25519 signature over the canonical module id/version/digest

@@ -59,10 +59,20 @@ local targets = {}
 -- jump to an older reading.
 held = {}
 local HOLD_MS = 1200
+local releases = {}
+
+local function same_ids(first, second)
+    if #first ~= #second then return false end
+    for i, id in ipairs(first) do
+        if id ~= second[i] then return false end
+    end
+    return true
+end
 
 local function row(key, name, ids, level, muted, active, input)
     targets[key] = { ids = ids, muted = muted }
-    local shown = held[key] or level
+    local pending = held[key]
+    local shown = pending and same_ids(pending.ids, ids) and pending.level or level
     return {
         key = key, name = name, level = shown, muted = muted, active = active,
         text = mesh.locale.format_percent(shown),
@@ -87,29 +97,46 @@ effect(function()
         end
         local nodes = {}
         for _, app in mixer.applications() do
-            table.insert(nodes, row("app:" .. app.key, app.name, app.ids, math.min(100, app.level), app.muted, false, false))
+            local name = app.name ~= "" and app.name or t("unnamed")
+            table.insert(nodes, row("app:" .. app.key, name, app.ids, math.min(100, app.level), app.muted, false, false))
         end
         section("applications", "audio-x-generic", false, nodes)
     end
     sections = result
+    local rest
+    for key, pending in held do
+        local target = targets[key]
+        if not target or not same_ids(pending.ids, target.ids) then
+            rest = rest or table.clone(held)
+            rest[key] = nil
+            if releases[key] then task.cancel(releases[key]) end
+            releases[key] = nil
+        end
+    end
+    if rest then held = rest end
 end)
 
 function onOpenChange(event)
     if onopen then onopen(event.open) end
 end
-function choose(key) devices.set_default(targets[key].ids[1]) end
+function choose(key)
+    local target = targets[key]
+    if target then devices.set_default(target.ids[1]) end
+end
 function toggle(key)
     local target = targets[key]
+    if not target then return end
     for _, id in target.ids do devices.set_muted(id, not target.muted) end
 end
-local releases = {}
 function setLevel(key, value)
+    local target = targets[key]
+    if not target then return end
     local level = rules.whole(value)
-    if held[key] == level then return end
+    if held[key] and held[key].level == level then return end
     local next_held = table.clone(held)
-    next_held[key] = level
+    next_held[key] = { ids = target.ids, level = level }
     held = next_held
-    for _, id in targets[key].ids do devices.set_volume(id, level) end
+    for _, id in target.ids do devices.set_volume(id, level) end
     if releases[key] then task.cancel(releases[key]) end
     releases[key] = task.delay(HOLD_MS, function()
         releases[key] = nil

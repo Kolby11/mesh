@@ -9,6 +9,7 @@
                 <text>{recording and elapsed or time}</text>
                 <icon name="settings" size="15" />
             </button>
+            <PrivacyIndicator />
         {:else}
             <row class="side">
                 {#if props.variant == "forest"}
@@ -42,6 +43,7 @@
             {/if}
             <row class="side right">
                 <row class="island" ref="status" class:joined={mixer_open}>
+                    <PrivacyIndicator />
                     {#if props.variant == "forest"}
                         <column class="spectrum" aria-hidden="true">
                             <shape type="bars" class="wave" values={visual.bars} min="0.12" />
@@ -94,6 +96,7 @@
 </template>
 <script lang="luau">
 local ProfileMenu = require("@mesh/profile-menu")
+local PrivacyIndicator = require("@mesh/privacy-indicator")
 local t = import("mesh.i18n","t")
 local Power = require("@mesh/power-flyout")
 local AudioFlyout = require("@mesh/audio-flyout")

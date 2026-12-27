@@ -777,8 +777,8 @@ fn navigation_shipped_keybind_metadata_resolves_from_i18n_catalogs() {
         .find(|entry| entry.action_id == "mute")
         .expect("navigation mute debug keybind");
 
-    assert_eq!(mute.label.as_deref(), Some("Stlmit zvuk"));
-    assert_eq!(mute.description.as_deref(), Some("Prepnut stlmenie zvuku"));
+    assert_eq!(mute.label.as_deref(), Some("Stlmiť zvuk"));
+    assert_eq!(mute.description.as_deref(), Some("Prepnúť stlmenie zvuku"));
     assert_eq!(mute.category.as_deref(), Some("Zvuk"));
     assert_eq!(mute.label_key.as_deref(), Some("keybind.mute.label"));
     assert_eq!(

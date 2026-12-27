@@ -249,7 +249,6 @@ end
 
     .pm-inner {
         width: 300px;
-        min-height: 640px;
         flex-shrink: 0;
         padding: 170px 30px 28px 34px;
         gap: 4px;
@@ -445,5 +444,9 @@ end
         .pm-strip {
             border-width: 0 0 0 1px;
         }
+    }
+
+    @container (max-height: 640px) {
+        .pm-inner { padding-top: 24px; padding-bottom: 16px; }
     }
 </style>

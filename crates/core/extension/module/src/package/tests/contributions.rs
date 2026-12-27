@@ -568,6 +568,7 @@ fn disabled_modules_remain_catalog_nodes_but_not_runtime_contributions() {
     );
     let root = RootModuleGraphManifest {
         schema_version: 1,
+        host: None,
         modules_dir: "modules".into(),
         capability_approvals: Default::default(),
         trust_policy: Default::default(),

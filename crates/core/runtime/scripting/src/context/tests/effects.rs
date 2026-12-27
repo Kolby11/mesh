@@ -257,7 +257,13 @@ fn bundled_media_views_follow_position_and_reconcile_unacknowledged_seeks() {
         ctx.set_interface_catalog(catalog);
         let mut libraries = crate::LuauLibraries::default();
         libraries.insert("@mesh/media", &root.join("modules/frontend/media/lib"));
+        libraries.insert(
+            "@mesh/overlay-kit",
+            &root.join("modules/frontend/overlay-kit/lib"),
+        );
         ctx.set_luau_libraries(libraries);
+        ctx.seed_context_global("surface", json!({"edge": "top"}))
+            .unwrap();
         let mut media = json!({"available":true,"playback_state":"playing","player":"test",
             "title":"Track","artist":"Artist","album":"Album","position":42,
             "length":200,"updated_at":0});

@@ -7,9 +7,9 @@ use crate::source::Source;
 use mesh_core_capability::{CapabilityCatalog, describe_capability};
 use mesh_core_module::package::{
     BinaryRequirement, ModuleManifest, REGISTRY_SCHEMA_VERSION, RegistryCapability, RegistryIndex,
-    RegistryPackage, RegistryTheme, RegistryVersion, candidate_catalog, checkout_repository,
-    dependency_spec_to_string, load_module_manifest, module_tree_digest, required_modules,
-    review_capabilities, validate_module_tree,
+    RegistryPackage, RegistryTheme, RegistryVersion, StagedBundle, candidate_catalog,
+    checkout_repository, dependency_spec_to_string, load_module_manifest, module_tree_digest,
+    required_modules, review_capabilities, validate_module_tree,
 };
 use mesh_core_service::{canonical_interface_name, parse_contract_version};
 use std::collections::BTreeMap;
@@ -36,12 +36,26 @@ pub struct Library {
 
 struct Module {
     manifest: ModuleManifest,
+    distribution: Option<StagedBundle>,
+    other_members: Vec<ModuleManifest>,
     directory: PathBuf,
     path: String,
     digest: String,
     repository: String,
     revision: String,
     bundled: bool,
+}
+
+impl Module {
+    fn id(&self) -> &str {
+        self.distribution
+            .as_ref()
+            .map_or(&self.manifest.name, |bundle| &bundle.name)
+    }
+
+    fn members(&self) -> impl Iterator<Item = &ModuleManifest> {
+        std::iter::once(&self.manifest).chain(&self.other_members)
+    }
 }
 
 /// Read every source and build the library. `local` maps a repository URL to
@@ -90,12 +104,13 @@ pub fn build(
 
     let catalog = modules
         .iter()
-        .fold(CapabilityCatalog::builtin(), |catalog, module| {
-            candidate_catalog(&catalog, &module.manifest)
+        .flat_map(Module::members)
+        .fold(CapabilityCatalog::builtin(), |catalog, manifest| {
+            candidate_catalog(&catalog, manifest)
         });
     let themes = theme_styles(&modules);
     for module in &modules {
-        let id = &module.manifest.name;
+        let id = &module.id().to_owned();
         match describe(module, &catalog, &themes, previous.packages.get(id), now) {
             Ok((mut package, note)) => {
                 library.notes.extend(note);
@@ -174,6 +189,20 @@ fn read_source(
         let mut skip = |reason: String| {
             notes.push(format!("{} {shown}: {reason}", source.repository));
         };
+        if directory.join("bundle.json").is_file() {
+            match read_distribution(&directory, source, &path, &revision) {
+                Ok(package) => {
+                    let id = package.id().to_owned();
+                    if let Some(other) = modules.get(&id) {
+                        skip(format!("{id} is also at {}, using that one", other.path));
+                    } else {
+                        modules.insert(id, package);
+                    }
+                }
+                Err(error) => skip(error),
+            }
+            continue;
+        }
         let manifest = match load_module_manifest(&directory) {
             Ok(loaded) => std::sync::Arc::unwrap_or_clone(loaded.manifest),
             // A root graph is a module.json that is not a module.
@@ -216,6 +245,8 @@ fn read_source(
             id,
             Module {
                 manifest,
+                distribution: None,
+                other_members: Vec::new(),
                 directory,
                 path,
                 digest,
@@ -226,6 +257,54 @@ fn read_source(
         );
     }
     Ok(modules.into_values().collect())
+}
+
+fn read_distribution(
+    directory: &Path,
+    source: &Source,
+    path: &str,
+    revision: &str,
+) -> Result<Module, String> {
+    if tree_size(directory)? > MAX_MODULE_BYTES {
+        return Err(format!("bundle larger than {} MiB", MAX_MODULE_BYTES >> 20));
+    }
+    let bundle = StagedBundle::from_directory(directory)
+        .map_err(|error| error.to_string())?
+        .ok_or("missing bundle.json")?;
+    let scope = bundle.name.split('/').next().unwrap_or("");
+    if !source.scopes.iter().any(|owned| owned == scope) {
+        return Err(format!(
+            "{} is outside this repository's scopes",
+            bundle.name
+        ));
+    }
+    let primary = bundle
+        .locked
+        .shell
+        .as_ref()
+        .or_else(|| bundle.locked.members.keys().next())
+        .ok_or("empty bundle")?;
+    let mut manifests = BTreeMap::new();
+    for (name, member) in &bundle.locked.members {
+        let loaded =
+            load_module_manifest(&directory.join(member)).map_err(|error| error.to_string())?;
+        manifests.insert(
+            name.clone(),
+            std::sync::Arc::unwrap_or_clone(loaded.manifest),
+        );
+    }
+    let manifest = manifests.remove(primary).ok_or("bundle entry is missing")?;
+    Ok(Module {
+        manifest,
+        other_members: manifests.into_values().collect(),
+        directory: directory.to_path_buf(),
+        path: path.into(),
+        digest: bundle.locked.digest.clone(),
+        distribution: Some(bundle),
+        repository: source.repository.clone(),
+        revision: revision.into(),
+        bundled: source.bundled,
+    })
 }
 
 fn head_revision(root: &Path) -> Result<String, String> {
@@ -246,6 +325,10 @@ fn head_revision(root: &Path) -> Result<String, String> {
 /// hold further modules; links are not followed.
 fn find_modules(directory: &Path, depth: usize, found: &mut Vec<PathBuf>) {
     if depth > MAX_DEPTH || found.len() >= MAX_MODULES {
+        return;
+    }
+    if directory.join("bundle.json").is_file() {
+        found.push(directory.to_path_buf());
         return;
     }
     if directory.join("module.json").is_file() {
@@ -286,6 +369,9 @@ fn tree_size(directory: &Path) -> Result<u64, String> {
         {
             let metadata = entry.metadata().map_err(|error| error.to_string())?;
             if metadata.is_dir() {
+                if entry.file_name() == ".git" {
+                    continue;
+                }
                 queue.push(entry.path());
             } else {
                 total += metadata.len();
@@ -305,48 +391,79 @@ fn describe(
 ) -> Result<(RegistryPackage, Option<String>), String> {
     let manifest = &module.manifest;
     let mesh = &manifest.mesh;
-    let capabilities = review_capabilities(catalog, manifest)
-        .map_err(|error| error.to_string())?
-        .into_iter()
-        .map(|capability| RegistryCapability {
-            description: describe_capability(&capability.id),
-            level: capability.level.to_string(),
-            required: capability.required,
-            id: capability.id,
-        })
-        .collect();
-    let current = RegistryVersion {
+    let bundle = module.distribution.as_ref();
+    let version = bundle.map_or(&manifest.version, |b| &b.locked.version);
+    let mut current = RegistryVersion {
         revision: module.revision.clone(),
         path: module.path.clone(),
         digest: module.digest.clone(),
         published: previous
-            .and_then(|package| package.versions.get(&manifest.version))
+            .and_then(|package| package.versions.get(version))
             .filter(|version| version.digest == module.digest)
             .map_or(now, |version| version.published),
-        min_runtime: mesh.min_runtime,
-        dependencies: required_modules(manifest),
-        optional_dependencies: mesh
-            .dependencies
-            .modules
-            .iter()
-            .filter(|(_, spec)| spec.is_optional())
-            .map(|(id, spec)| (id.clone(), dependency_spec_to_string(spec)))
-            .collect(),
-        interfaces: mesh
-            .dependencies
-            .backend
-            .iter()
-            .map(|(name, range)| (canonical_interface_name(name), range.clone()))
-            .collect(),
-        capabilities,
-        binaries: mesh
-            .dependencies
-            .binaries
-            .iter()
-            .map(BinaryRequirement::from)
-            .collect(),
-        compositors: mesh.compositors.clone(),
+        shell: bundle.and_then(|b| b.locked.shell.clone()),
+        dependencies: bundle
+            .map(|b| b.locked.requires.clone())
+            .unwrap_or_default(),
+        ..RegistryVersion::default()
     };
+    let mut capabilities = BTreeMap::<String, RegistryCapability>::new();
+    for member in module.members() {
+        if bundle.is_some() {
+            current
+                .members
+                .insert(member.name.clone(), member.mesh.kind);
+        }
+        current.min_runtime = current.min_runtime.max(member.mesh.min_runtime);
+        for (id, range) in required_modules(member) {
+            if bundle.is_some_and(|b| b.locked.members.contains_key(&id)) {
+                continue;
+            }
+            let required = current
+                .dependencies
+                .entry(id)
+                .or_insert_with(|| range.clone());
+            if *required == "*" {
+                required.clone_from(&range);
+            } else if *required != range && range != "*" {
+                *required = format!("{required}, {range}");
+            }
+        }
+        for (id, spec) in &member.mesh.dependencies.modules {
+            if spec.is_optional() && !bundle.is_some_and(|b| b.locked.members.contains_key(id)) {
+                current
+                    .optional_dependencies
+                    .insert(id.clone(), dependency_spec_to_string(spec));
+            }
+        }
+        for (name, range) in &member.mesh.dependencies.backend {
+            current
+                .interfaces
+                .insert(canonical_interface_name(name), range.clone());
+        }
+        for cap in review_capabilities(catalog, member).map_err(|error| error.to_string())? {
+            capabilities
+                .entry(cap.id.clone())
+                .and_modify(|item| item.required |= cap.required)
+                .or_insert_with(|| RegistryCapability {
+                    description: describe_capability(&cap.id),
+                    level: cap.level.to_string(),
+                    required: cap.required,
+                    id: cap.id,
+                });
+        }
+        for binary in &member.mesh.dependencies.binaries {
+            let item = BinaryRequirement::from(binary);
+            if !current.binaries.contains(&item) {
+                current.binaries.push(item);
+            }
+        }
+        current.compositors.extend(member.mesh.compositors.clone());
+    }
+    current
+        .optional_dependencies
+        .retain(|id, _| !current.dependencies.contains_key(id));
+    current.capabilities = capabilities.into_values().collect();
 
     // A published version never changes: what was reviewed and installed
     // under a number stays what that number means.
@@ -355,16 +472,17 @@ fn describe(
         .map(|package| package.versions.clone())
         .unwrap_or_default();
     let mut note = None;
-    match versions.get(&manifest.version) {
+    match versions.get(version) {
         Some(published) if published.digest != current.digest => {
             note = Some(format!(
                 "{} changed without a new version; {} stays as first published. Raise `version` to publish the change",
-                manifest.name, manifest.version
+                module.id(),
+                version
             ));
         }
         Some(_) => {}
         None => {
-            versions.insert(manifest.version.clone(), current);
+            versions.insert(version.clone(), current);
         }
     }
     let latest = versions
@@ -381,18 +499,21 @@ fn describe(
 
     let package = RegistryPackage {
         kind: mesh.kind,
-        description: manifest.description.clone(),
-        license: manifest.license.clone(),
+        description: bundle
+            .and_then(|b| b.description.clone())
+            .or_else(|| manifest.description.clone()),
+        license: bundle
+            .and_then(|b| b.license.clone())
+            .or_else(|| manifest.license.clone()),
         homepage: manifest.homepage.clone(),
         keywords: manifest.keywords.clone(),
         repository: module.repository.clone(),
         bundled: module.bundled,
         latest,
         versions,
-        themes: mesh
-            .contributes
-            .themes
-            .iter()
+        themes: module
+            .members()
+            .flat_map(|m| &m.mesh.contributes.themes)
             .map(|theme| RegistryTheme {
                 id: theme.id.clone(),
                 label: theme.label.as_ref().map_or_else(
@@ -406,8 +527,9 @@ fn describe(
                 colors: theme_colors(&format!("{}:{}", manifest.name, theme.id), themes),
             })
             .collect(),
-        implements: mesh
-            .implementations()
+        implements: module
+            .members()
+            .flat_map(|m| m.mesh.implementations())
             .map(|declaration| {
                 (
                     canonical_interface_name(&declaration.interface),
@@ -477,15 +599,13 @@ fn theme_colors(id: &str, themes: &BTreeMap<String, ThemeStyle>) -> BTreeMap<Str
 }
 
 fn screenshots(module: &Module, library: &mut Library) -> Vec<String> {
-    let id = &module.manifest.name;
+    let id = module.id();
     let mut published = Vec::new();
-    for (number, file) in module
-        .manifest
-        .screenshots
-        .iter()
-        .take(MAX_SCREENSHOTS)
-        .enumerate()
-    {
+    let files = module
+        .distribution
+        .as_ref()
+        .map_or(&module.manifest.screenshots, |b| &b.preview);
+    for (number, file) in files.iter().take(MAX_SCREENSHOTS).enumerate() {
         let image =
             mesh_core_module::package::contained_path(&module.directory, file, "screenshot")
                 .map_err(|error| error.to_string())
@@ -614,7 +734,11 @@ mod tests {
     impl Drop for Workspace {
         fn drop(&mut self) {
             // Installed and stored modules are read-only.
-            let _ = Command::new("chmod").arg("-R").arg("u+w").arg(&self.0).status();
+            let _ = Command::new("chmod")
+                .arg("-R")
+                .arg("u+w")
+                .arg(&self.0)
+                .status();
             let _ = fs::remove_dir_all(&self.0);
         }
     }
@@ -732,6 +856,104 @@ mod tests {
 
     /// The whole path a user takes: an author's repository, the built index,
     /// the plan, and the installed files.
+    #[test]
+    fn bundle_index_publishes_only_the_explicit_set_and_installs_one_generation() {
+        use mesh_core_module::package::{
+            InstallApproval, MeshLock, PackageOperation, PackageOwner, PackageTransaction,
+        };
+        let workspace = Workspace::new("distribution");
+        workspace.write(
+            "base/module.json",
+            serde_json::json!({
+                "name":"@me/base","version":"1.1.0","mesh":{"apiVersion":"0.1","kind":"library"}
+            })
+            .to_string(),
+        );
+        workspace.write(
+            "studio/bundle.json",
+            serde_json::json!({
+                "schemaVersion":1, "name":"@me/studio", "version":"2.2.0", "shell":"@me/studio",
+                "modules":["shell","kits/clock"], "description":"A complete desk",
+                "requires":{"@me/base":"^1"}, "sources":{"@me/base":{"index":"mesh"}}
+            })
+            .to_string(),
+        );
+        workspace.write(
+            "studio/shell/module.json",
+            serde_json::json!({
+                "name":"@me/studio","version":"1.0.0","mesh":{
+                    "apiVersion":"0.1","kind":"composition","compose":{},
+                    "uses":{"modules":{"@me/studio-clock":"^1"}}
+                }
+            })
+            .to_string(),
+        );
+        workspace.write(
+            "studio/kits/clock/module.json",
+            serde_json::json!({
+                "name":"@me/studio-clock", "private":true,"version":"1.1.0","mesh":{
+                    "apiVersion":"0.1","kind":"ui","entry":"src/main.mesh","minRuntime":2,
+                    "uses":{"capabilities":["locale.read"]}
+                }
+            })
+            .to_string(),
+        );
+        workspace.write("studio/kits/clock/src/main.mesh", "<text>Clock</text>");
+        workspace.write("studio/unlisted/module.json", "not a member");
+        workspace.commit();
+        let library = workspace.build(&RegistryIndex::default(), 1);
+        assert!(library.notes.is_empty(), "{:?}", library.notes);
+        assert_eq!(library.index.packages.len(), 2);
+        let package = &library.index.packages["@me/studio"];
+        assert_eq!(package.latest, "2.2.0");
+        assert_eq!(package.description.as_deref(), Some("A complete desk"));
+        let version = &package.versions["2.2.0"];
+        assert_eq!(version.path, "studio");
+        assert_eq!(version.members.len(), 2);
+        assert_eq!(version.shell.as_deref(), Some("@me/studio"));
+        assert_eq!(version.min_runtime, Some(2));
+        assert_eq!(version.capabilities[0].id, "locale.read");
+        assert_eq!(version.dependencies.len(), 1);
+        assert_eq!(version.dependencies["@me/base"], "^1");
+        let plan = library
+            .index
+            .plan_install("index.json", "@me/studio", &[])
+            .unwrap();
+        assert_eq!(plan.steps.len(), 2);
+        let config = workspace.0.join("config");
+        fs::create_dir_all(config.join("modules")).unwrap();
+        let root = config.join("module.json");
+        fs::write(
+            &root,
+            r#"{"mesh":{"schemaVersion":1,"modulesDir":"modules"}}"#,
+        )
+        .unwrap();
+        let mut tx =
+            PackageTransaction::begin(&config, PackageOwner::Cli, PackageOperation::Install)
+                .unwrap();
+        let result = tx
+            .install_registry_plan(&root, &plan, None, true, InstallApproval::default())
+            .unwrap();
+        assert_eq!(result.dependencies.len(), 2);
+        tx.commit().unwrap();
+        let lock = MeshLock::from_path(&config.join("mesh.lock")).unwrap();
+        assert_eq!(lock.generation, 1);
+        assert_eq!(lock.modules.len(), 3);
+        assert_eq!(
+            lock.bundles["@me/studio"].members["@me/studio-clock"],
+            "kits/clock"
+        );
+        let mut tx =
+            PackageTransaction::begin(&config, PackageOwner::Shell, PackageOperation::Uninstall)
+                .unwrap();
+        assert!(tx.uninstall_package(&root, "@me/base", false).is_err());
+        tx.uninstall_package(&root, "@me/studio", false).unwrap();
+        tx.commit().unwrap();
+        let lock = MeshLock::from_path(&config.join("mesh.lock")).unwrap();
+        assert_eq!(lock.generation, 2);
+        assert_eq!(lock.modules.keys().collect::<Vec<_>>(), ["@me/base"]);
+    }
+
     #[test]
     fn a_public_module_installs_with_what_it_needs() {
         use mesh_core_module::package::{

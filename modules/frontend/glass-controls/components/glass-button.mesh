@@ -1,34 +1,36 @@
+<props>
+{
+    label = { type = "string", default = "" },
+    icon = { type = "string", default = "" },
+    icon_size = { type = "number", min = 8, max = 96, default = 16 },
+    variant = { type = "enum", options = { "primary", "secondary", "danger", "ghost" }, default = "secondary" },
+    active = { type = "bool", default = false },
+    disabled = { type = "bool", default = false },
+    hidden = { type = "bool", default = false },
+    aria_label = { type = "string", default = "" },
+}
+</props>
+
 <template>
     <button
         class="glass-button"
-        class:glass-button-primary={variant == "primary"}
-        class:glass-button-danger={variant == "danger"}
-        class:glass-button-ghost={variant == "ghost"}
-        class:glass-button-icon={label == ""}
-        class:glass-button-active={active}
+        class:glass-button-primary={props.variant == "primary"}
+        class:glass-button-danger={props.variant == "danger"}
+        class:glass-button-ghost={props.variant == "ghost"}
+        class:glass-button-icon={props.label == ""}
+        class:glass-button-active={props.active}
         onclick={onclick}
-        disabled={disabled}
-        hidden={hidden}
-        aria-label={aria_label ~= "" and aria_label or label}
-        aria-pressed={active}
+        disabled={props.disabled}
+        hidden={props.hidden}
+        aria-label={props.aria_label ~= "" and props.aria_label or props.label}
+        aria-pressed={props.active}
     >
-        <icon class="glass-button-glyph" name={icon} size={icon_size} hidden={icon == ""} />
-        <text class="glass-button-label" hidden={label == ""}>{label}</text>
+        <icon class="glass-button-glyph" name={props.icon} size={props.icon_size} hidden={props.icon == ""} />
+        <text class="glass-button-label" hidden={props.label == ""}>{props.label}</text>
     </button>
 </template>
 
 <script lang="luau">
--- Caller-facing surface. `variant` is "secondary" (default), "primary",
--- "danger" or "ghost"; an empty `label` makes a round icon-only button, which
--- then needs `aria_label`.
-label = ""
-icon = ""
-icon_size = "16"
-variant = "secondary"
-active = false
-disabled = false
-hidden = false
-aria_label = ""
 onclick = nil
 </script>
 

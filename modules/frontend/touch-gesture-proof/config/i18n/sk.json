@@ -1,0 +1,23 @@
+{
+  "heading": "Dotyk a gestá",
+  "pad": "Vyskúšať vstup",
+  "hint": "Potiahnite, priblížte alebo podržte prsty. Na dotykovej obrazovke skúste dvojité ťuknutie.",
+  "waiting": "Čaká sa na vstup",
+  "activate": "Tlačidlo aktivované",
+  "swipe": "Potiahnutie · {phase} · počet prstov {count}",
+  "pinch": "Priblíženie · {phase} · mierka {scale}",
+  "hold": "Podržanie · {phase} · počet prstov {count}",
+  "contacts": "{kind} · aktívne dotyky {count}",
+  "tap": "Ťuknutie · {duration} s",
+  "double": "Dvojité ťuknutie · počet {count}",
+  "long": "Dlhé stlačenie · {duration} s",
+  "phase.start": "začiatok",
+  "phase.move": "pohyb",
+  "phase.end": "koniec",
+  "direction.up": "hore",
+  "direction.down": "dole",
+  "direction.left": "doľava",
+  "direction.right": "doprava",
+  "direction.stationary": "bez pohybu",
+  "cancelled": "Zrušené"
+}

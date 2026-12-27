@@ -38,6 +38,7 @@
         <ClockPanel side={panel_side} />
 
         <column class="status">
+            <PrivacyIndicator />
             <icon class="status-glyph" name={link.icon} size="18" title={network_label} aria-label={network_label} />
             <icon class="status-glyph" class:status-off={not adapter.powered} name="bluetooth" size="18" hidden={not adapter.available} title={bluetooth_label} aria-label={bluetooth_label} />
             <icon class="status-glyph" class:status-low={battery.low} name={battery.icon} size="18" hidden={not battery.present} title={battery_label} aria-label={battery_label} />
@@ -66,6 +67,7 @@
 <script lang="luau">
 local Launcher = require("@mesh/app-launcher")
 local ProfileSwitcher = require("@mesh/profile-switcher")
+local PrivacyIndicator = require("@mesh/privacy-indicator")
 local VolumeControl = require("@mesh/volume-widget")
 local BrightnessControl = require("@mesh/brightness-widget")
 local Notifications = require("@mesh/dnd-widget")

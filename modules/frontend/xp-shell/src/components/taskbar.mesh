@@ -51,6 +51,7 @@
         </row>
 
         <row class="xp-tray" aria-label={t("bar.tray")}>
+            <PrivacyIndicator radius="2px" />
             <button class="xp-tray-item" ref="xpNotices" hidden={notice_count == 0 and not balloon_open and not notices_open} aria-haspopup="true" aria-expanded={notices_open} title={notice_label} aria-label={notice_label}>
                 <icon class="xp-tray-glyph" name="notifications" size="16" />
                 <text aria-hidden="true" class="xp-tray-text" hidden={notice_count == 0}>{tostring(notice_count)}</text>
@@ -107,6 +108,7 @@ local StartMenu = require("./start-menu.mesh")
 local Calendar = require("./calendar.mesh")
 local Balloon = require("./balloon.mesh")
 local Inbox = require("@mesh/dnd-widget/inbox")
+local PrivacyIndicator = require("@mesh/privacy-indicator")
 local placement = require("@mesh/overlay-kit/placement")
 local ContextMenu = require("@mesh/overlay-kit/menu")
 

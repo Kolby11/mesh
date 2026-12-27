@@ -27,15 +27,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Current on-disk lock format. Version 3 adds direct dependency requirements
-/// to each module entry and is the format described by the installation spec.
-pub const LOCK_SCHEMA_VERSION: u32 = 3;
+/// Version 4 groups modules that share one distribution source.
+pub const LOCK_SCHEMA_VERSION: u32 = 4;
 const LEGACY_LOCK_SCHEMA_VERSION: u32 = 2;
 
 /// Directories never part of a module's content identity.
 const DIGEST_EXCLUDED_DIRS: [&str; 3] = [".git", "node_modules", "target"];
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MeshLock {
     #[serde(default = "default_lock_schema_version")]
@@ -48,6 +47,8 @@ pub struct MeshLock {
     pub composition: Option<LockedComposition>,
     #[serde(default)]
     pub modules: BTreeMap<String, LockedModule>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bundles: BTreeMap<String, super::LockedBundle>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -152,6 +153,7 @@ impl Default for MeshLock {
             generation: 0,
             composition: None,
             modules: BTreeMap::new(),
+            bundles: BTreeMap::new(),
         }
     }
 }
@@ -283,6 +285,7 @@ impl MeshLock {
                 self.schema_version
             )));
         }
+        self.validate_bundles()?;
         if let Some(composition) = &self.composition {
             ModuleId::parse(&composition.module)?;
             validate_locked_version("composition", &composition.module, &composition.version)?;
@@ -575,10 +578,15 @@ fn migrate_lock_document(
             ))
         })? as u32,
     };
-    if schema_version != LEGACY_LOCK_SCHEMA_VERSION {
+    if !matches!(schema_version, LEGACY_LOCK_SCHEMA_VERSION | 3) {
         return Ok(());
     }
 
+    if object.contains_key("bundles") {
+        return Err(ModuleManifestError::Validation(
+            "bundle entries require mesh.lock schemaVersion 4".into(),
+        ));
+    }
     object.insert(
         "schemaVersion".into(),
         serde_json::Value::from(LOCK_SCHEMA_VERSION),
@@ -607,6 +615,11 @@ fn migrate_lock_document(
 /// edited.
 pub fn module_tree_digest(root: &Path) -> Result<String, ModuleManifestError> {
     module_tree_digest_excluding(root, None)
+}
+
+/// The identity of a distribution, including member manifests and signatures.
+pub fn bundle_tree_digest(root: &Path) -> Result<String, ModuleManifestError> {
+    module_tree_digest_excluding(root, Some(super::BUNDLE_SIGNATURE_FILE))
 }
 
 pub(crate) fn module_source_digest(root: &Path) -> Result<String, ModuleManifestError> {
@@ -695,9 +708,7 @@ fn hash_file_contents(
 /// [`validate_module_tree`](super::validate_module_tree) and
 /// [`module_source_digest`] in one walk. Fails only for an invalid tree; a file
 /// that could not be read leaves the digest out.
-pub(crate) fn validated_source_digest(
-    root: &Path,
-) -> Result<Option<String>, ModuleManifestError> {
+pub(crate) fn validated_source_digest(root: &Path) -> Result<Option<String>, ModuleManifestError> {
     let excluded = Some("module.json");
     let files = digested_files(root, excluded)?;
     Ok(digest_files(root, excluded, files).ok())
@@ -711,10 +722,7 @@ fn module_tree_digest_excluding(
 }
 
 /// The files a digest covers, by relative path, after checking the whole tree.
-fn digested_files(
-    root: &Path,
-    excluded: Option<&str>,
-) -> Result<Vec<String>, ModuleManifestError> {
+fn digested_files(root: &Path, excluded: Option<&str>) -> Result<Vec<String>, ModuleManifestError> {
     let mut files = Vec::new();
     super::paths::visit_module_files(root, |path| {
         let relative = path.strip_prefix(root).map_err(|_| {

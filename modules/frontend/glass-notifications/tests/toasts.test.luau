@@ -117,18 +117,21 @@ test("stricter privacy clears current and departing cards before the next animat
     h.expect(ui:diagnostics()).count(0)
 end)
 
-test("bottom edge banners rise from the edge and keep the newest nearest it", function(h)
-    local ui = h.mount({
-        settings = { ["@mesh/glass-notifications#test"] = { surface = { anchor = "bottom" } } },
-        services = { ["mesh.notifications"] = { notifications = { note(2), note(1) } } },
-    })
-    h.advance(600)
-    local items = ui:all({ class = "toast-summary" })
-    h.expect(items[1].text).equals("Message 1")
-    h.expect(items[2].text).equals("Message 2")
-    h.expect(items[1].rect.y).below(items[2].rect.y)
-    h.expect(ui:diagnostics()).count(0)
-end)
+for _, anchor in { "bottom", "bottom-left", "bottom-right", "top-left", "top-right" } do
+    test(anchor .. " banners keep the newest message nearest the edge", function(h)
+        local ui = h.mount({
+            settings = { ["@mesh/glass-notifications#test"] = { surface = { anchor = anchor } } },
+            services = { ["mesh.notifications"] = { notifications = { note(2), note(1) } } },
+        })
+        h.advance(600)
+        local items = ui:all({ class = "toast-summary" })
+        local bottom = string.sub(anchor, 1, 6) == "bottom"
+        h.expect(items[1].text).equals(bottom and "Message 1" or "Message 2")
+        h.expect(items[2].text).equals(bottom and "Message 2" or "Message 1")
+        h.expect(items[1].rect.y).below(items[2].rect.y)
+        h.expect(ui:diagnostics()).count(0)
+    end)
+end
 
 test("odd senders and long text still render a usable card", function(h)
     local long = string.rep("A very long notification body that keeps going. ", 40)

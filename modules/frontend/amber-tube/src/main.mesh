@@ -237,7 +237,7 @@ end)
 
 messages = computed(function()
     local list = {}
-    for _, note in notifications.list({ limit = 5 }) do
+    for _, note in notifications.previews(5, t("preview.hidden")) do
         local stamp = note.time > 0 and mesh.locale.format_time(math.floor(note.time)) or "--:--"
         local source = mesh.locale.upper(note.app_name)
         local summary = note.summary

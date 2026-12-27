@@ -977,14 +977,23 @@ fn normalized_info(
         info.level.filter(|value| (1..=6).contains(value))
     }
     .filter(|_| !hidden);
-    info.keyboard_shortcut = attributes
-        .aria_keyshortcuts
-        .or(attributes.key)
-        .or(attributes.keybind)
-        .or(attributes.shortcut)
-        .filter(|value| !value.trim().is_empty())
-        .cloned()
-        .or_else(|| info.keyboard_shortcut.clone());
+    // The runtime resolves an action id to a chord before projection.
+    // The baseline can predate a remap or row reorder, and an unassigned
+    // action must not announce its internal id as a shortcut.
+    info.keyboard_shortcut = if let Some(action) = attributes.keybind {
+        node.accessibility.keyboard_shortcut.as_ref()
+            .filter(|label| *label != action)
+            .or(attributes.aria_keyshortcuts)
+            .cloned()
+    } else {
+        attributes
+            .aria_keyshortcuts
+            .or(attributes.key)
+            .or(attributes.shortcut)
+            .filter(|value| !value.trim().is_empty())
+            .cloned()
+            .or_else(|| info.keyboard_shortcut.clone())
+    };
 
     info.state.disabled = node.state.contains(NodeState::DISABLED)
         || any_true(&[attributes.disabled, attributes.aria_disabled]);

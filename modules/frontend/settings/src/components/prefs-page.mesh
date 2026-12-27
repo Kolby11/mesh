@@ -45,6 +45,8 @@
                     <AudioPage />
                 {:else if section.kind == "device_alias"}
                     <DeviceAlias device_id={section.device_id} name={section.name} can_edit={section.can_edit} />
+                {:else if section.kind == "hostname"}
+                    <DeviceHostname />
                 {:else if section.kind == "ipv4"}
                     <NetworkProfile uuid={section.uuid} can_edit={section.can_edit} />
                 {:else if section.kind == "mixer"}
@@ -191,6 +193,7 @@
 <script lang="luau">
 local AudioPage = require("./audio-page.mesh")
 local DeviceAlias = require("./device-alias.mesh")
+local DeviceHostname = require("./device-hostname.mesh")
 local DisplayArrangement = require("./display-arrangement.mesh")
 local DisplayProfiles = require("./display-profiles.mesh")
 local NetworkProfile = require("./network-profile.mesh")
@@ -993,7 +996,24 @@ local function auth_agent()
     return settings and type(settings.auth_agent) == "table" and settings.auth_agent or {}
 end
 
+local function capture_state(key)
+    if not usable(audio_devices) or type(audio_devices[key]) ~= "boolean" then return t("pref.capture.unknown") end
+    return t(audio_devices[key] and "pref.capture.active" or "pref.capture.idle")
+end
+
 PAGES.privacy = {
+    { id = "capture", title = "pref.section.capture", copy = "pref.section.capture.copy", rows = {
+        sw("privacy_indicators", {
+            get = function()
+                return provider_setting("@mesh/wpctl-audio-devices", "privacy_indicators",
+                    usable(audio_devices) and audio_devices.privacy_indicators == true)
+            end,
+            set = function(value) return write_provider_setting("@mesh/wpctl-audio-devices", "privacy_indicators", value) end,
+            disabled = function() return not usable(audio_devices) or type(audio_devices.privacy_indicators) ~= "boolean" end,
+        }),
+        info("capture.microphone", function() return capture_state("microphone_active") end),
+        info("capture.camera", function() return capture_state("camera_active") end),
+    } },
     { id = "lock", title = "pref.section.lock", copy = "pref.section.lock.copy", rows = {
         sw("lock_on_suspend", {
             get = function() return usable(idle) and idle.lock_on_suspend end,
@@ -1747,8 +1767,9 @@ LISTS.device = function()
     local model = hw_ok and (empty(hw.product_version) and hw.model or (hw.product_version .. " (" .. hw.model .. ")")) or ""
     sections[#sections + 1] = { id = "identity", title = "pref.section.identity", copy = "", rows = {
         kv("device_model", or_dash(model)), kv("device_vendor", or_dash(hw_ok and hw.vendor or "")),
-        kv("hostname", or_dash(usable(device) and device.hostname or "")), kv("firmware", or_dash(hw_ok and hw.bios_version or "")),
+        kv("firmware", or_dash(hw_ok and hw.bios_version or "")),
     } }
+    sections[#sections + 1] = { id = "hostname", kind = "hostname", rows = {} }
     local uptime = usable(device) and device.uptime_seconds or 0
     sections[#sections + 1] = { id = "software", title = "pref.section.software", copy = "", rows = {
         kv("os", usable(device) and (device.os_name .. " " .. device.os_version) or t("pref.unavailable")),
@@ -2325,7 +2346,7 @@ local function build_view(page)
         local folded = 0
         for _, row in ipairs(rows) do if row.advanced then folded += 1 end end
         local open = folded > 0 and open_sections[section.id] == true
-        if section.kind == "ipv4" or section.kind == "device_alias" then
+        if section.kind == "ipv4" or section.kind == "device_alias" or section.kind == "hostname" then
             sections[#sections + 1] = section
         elseif #rows > 0 or section.kind == "hero" or section.kind == "mixer" then
             sections[#sections + 1] = {

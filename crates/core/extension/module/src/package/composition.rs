@@ -8,12 +8,14 @@
 //! Layering, most general to most specific:
 //!
 //! ```text
-//! extends chain (base → derived)  ⊕  composition.compose  ⊕  profile deltas
+//! host preset  ⊕  extends chain (base → derived)  ⊕  profile deltas
 //! ```
 //!
 //! A composition **binds**; it never **owns**. It selects a provider, it does
 //! not contain one — backends are effectively machine singletons while
 //! compositions are swappable, and durable service data stays shared.
+
+mod host;
 
 use super::{
     ModuleKind, ModuleManifest, ModuleManifestError, ProfileResources, ProfileRootInstance,
@@ -32,6 +34,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CompositionSpec {
+    /// Fallback for roots without a machine host. It is never a mandatory
+    /// package dependency when the root has selected a different host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_host: Option<String>,
     #[serde(default)]
     pub roots: BTreeMap<String, ProfileRootInstance>,
     #[serde(default)]
@@ -118,6 +124,8 @@ pub struct EffectiveComposition {
     /// `from` is a hand-built composition — the pre-composition behavior, still
     /// fully supported.
     pub source_module: Option<String>,
+    /// Effective host preset, separate from the profile's shell provenance.
+    pub host: Option<String>,
     /// The selected source version is part of profile provenance. A module id
     /// alone is not enough to reproduce which installed composition supplied
     /// the effective roots and bindings.
@@ -185,6 +193,32 @@ impl EffectiveComposition {
     }
 }
 
+impl ModuleManifest {
+    /// A host preset supplies only service defaults across its entire
+    /// inheritance chain. A shell can inherit its layout from a base.
+    pub(super) fn is_host_preset(&self, manifests: &[ModuleManifest]) -> bool {
+        let Some(spec) = self.mesh.compose.as_ref() else {
+            return false;
+        };
+        if self.mesh.kind != ModuleKind::Composition || !host::is_wiring_only(self, spec) {
+            return false;
+        }
+        let has_defaults = |spec: &CompositionSpec| {
+            !spec.providers.is_empty() || !spec.background_services.is_empty()
+        };
+        let Some(parent) = self.mesh.extends.as_deref() else {
+            return has_defaults(spec);
+        };
+        let compositions = manifests
+            .iter()
+            .filter(|m| m.mesh.kind == ModuleKind::Composition)
+            .map(|m| (m.name.as_str(), m))
+            .collect();
+        host::defaults(parent, &compositions)
+            .is_ok_and(|base| has_defaults(spec) || has_defaults(&base))
+    }
+}
+
 /// Identifies the composition module a profile instantiates.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -194,12 +228,37 @@ pub struct CompositionRef {
     pub version: Option<String>,
 }
 
-/// Resolve `composition (+ its extends chain) ⊕ profile deltas`.
-///
-/// `manifests` is the installed set; only composition modules are consulted.
+/// Resolve a shell with its fallback host when no machine root is available.
 pub fn resolve_composition<'a>(
     profile: &ShellProfile,
     manifests: impl IntoIterator<Item = &'a ModuleManifest>,
+) -> Result<EffectiveComposition, ModuleManifestError> {
+    resolve_composition_with_host(profile, None, manifests)
+}
+
+/// Resolve the machine host, shell inheritance and profile overrides in order.
+/// An explicit host replaces the shell's fallback without loading that fallback.
+pub fn resolve_composition_with_host<'a>(
+    profile: &ShellProfile,
+    machine_host: Option<&str>,
+    manifests: impl IntoIterator<Item = &'a ModuleManifest>,
+) -> Result<EffectiveComposition, ModuleManifestError> {
+    resolve_layers(profile, manifests, |fallback| machine_host.or(fallback).map(str::to_owned))
+}
+
+/// Roots and theme pins are independent of machine wiring. Package inspection
+/// can read them before a host is selected or even installed.
+pub(super) fn resolve_layout<'a>(
+    profile: &ShellProfile,
+    manifests: impl IntoIterator<Item = &'a ModuleManifest>,
+) -> Result<EffectiveComposition, ModuleManifestError> {
+    resolve_layers(profile, manifests, |_| None)
+}
+
+fn resolve_layers<'a>(
+    profile: &ShellProfile,
+    manifests: impl IntoIterator<Item = &'a ModuleManifest>,
+    choose_host: impl FnOnce(Option<&str>) -> Option<String>,
 ) -> Result<EffectiveComposition, ModuleManifestError> {
     let manifests = manifests.into_iter().collect::<Vec<_>>();
     let compositions: HashMap<&str, &ModuleManifest> = manifests
@@ -213,12 +272,20 @@ pub fn resolve_composition<'a>(
             .any(|manifest| manifest.name == module_id && manifest.mesh.kind.is_mountable_root())
     };
 
+    let chain = profile
+        .from
+        .as_ref()
+        .map(|from| composition_chain(&from.module, &compositions))
+        .transpose()?
+        .unwrap_or_default();
+    let host = choose_host(chain.iter().find_map(|id| {
+        compositions[id.as_str()].mesh.compose.as_ref()?.default_host.as_deref()
+    }));
     let mut spec = CompositionSpec::default();
     let source_module = profile.from.as_ref().map(|from| from.module.clone());
     let source_version = profile.from.as_ref().and_then(|from| from.version.clone());
 
     if let Some(from) = &profile.from {
-        let chain = composition_chain(&from.module, &compositions)?;
         let selected = compositions
             .get(from.module.as_str())
             .expect("composition chain already validated the selected module");
@@ -264,11 +331,15 @@ pub fn resolve_composition<'a>(
     }
     let composed = profile.from.is_some().then(|| spec.clone());
     merge_spec(&mut spec, &profile_spec);
+    if let Some(id) = host.as_deref() {
+        host::supply_defaults(id, &mut spec, &compositions, &manifests)?;
+    }
     let layout = composed
         .map(|composed| design_layout(&composed, &spec, profile, &manifests))
         .unwrap_or_default();
 
     Ok(EffectiveComposition {
+        host,
         layout,
         spec,
         dependency_forks: profile.dependency_forks.clone(),

@@ -140,6 +140,7 @@
             "timer": "ms/timer",
             "stopwatch": "ms/av_timer",
             "audio-input-microphone": "ms/mic",
+            "camera-video": "ms/videocam",
             "microphone-disabled": "ms/mic_off",
             "power-profile": "ms/speed",
             "night-light": "ms/dark_mode",

@@ -1863,13 +1863,7 @@ impl Shell {
         };
         let generation = profile_generation(&profile_delta)?;
         let graph = self.load_installed_module_graph_cached()?.clone();
-        let manifests = graph
-            .modules()
-            .into_iter()
-            .map(|module| &*module.manifest)
-            .collect::<Vec<_>>();
-        let profile =
-            mesh_core_module::package::resolve_composition(&profile_delta, manifests)?.to_profile();
+        let profile = graph.resolve_composition(&profile_delta)?.to_profile();
         let catalog = self.frontend_catalog.snapshot().catalog;
         let mut roots = Vec::new();
         let mut slots = Vec::new();

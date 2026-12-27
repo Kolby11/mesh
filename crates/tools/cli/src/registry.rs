@@ -10,6 +10,67 @@ use std::fmt::Write as _;
 
 const MAX_SEARCH_RESULTS: usize = 40;
 
+/// Describe the exact staged members and union of requested permissions.
+pub fn describe_review(
+    staged: &[mesh_core_module::package::StagedModuleSource],
+    steps: &[(ModuleManifest, mesh_core_module::package::InstallReview)],
+) -> String {
+    let mut output = String::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut permissions = BTreeMap::<(String, &str), Vec<String>>::new();
+    for (source, (manifest, review)) in staged.iter().zip(steps) {
+        if let Some(bundle) = source.bundle()
+            && seen.insert(&bundle.name)
+        {
+            let signature = bundle
+                .locked
+                .signature
+                .as_ref()
+                .map(|s| s.key_id.as_str())
+                .unwrap_or("unsigned");
+            let _ = writeln!(
+                output,
+                "Bundle {} {} · {} modules · {}",
+                bundle.name,
+                bundle.locked.version,
+                bundle.locked.members.len(),
+                plain(signature)
+            );
+            let _ = writeln!(output, "  {}", bundle.locked.digest);
+            if let Some(shell) = &bundle.locked.shell {
+                let _ = writeln!(output, "  Desktop {shell}");
+            }
+            for (id, range) in &bundle.locked.requires {
+                let _ = writeln!(output, "  Requires {id} {}", plain(range));
+            }
+        }
+        let kind = if manifest.mesh.kind == ModuleKind::Backend {
+            "BACKEND".into()
+        } else {
+            kind_name(manifest.mesh.kind)
+        };
+        let _ = writeln!(
+            output,
+            "  {kind}  {} {} · {:?} · {}",
+            manifest.name, manifest.version, review.trust, review.digest
+        );
+        for cap in &review.capabilities {
+            let suffix = if cap.required { "" } else { " (optional)" };
+            permissions
+                .entry((cap.level.to_string(), &cap.id))
+                .or_default()
+                .push(format!("{}{suffix}", manifest.name));
+        }
+    }
+    if !permissions.is_empty() {
+        let _ = writeln!(output, "Permissions requested");
+        for ((tier, id), members) in permissions {
+            let _ = writeln!(output, "  {tier}  {} · {}", plain(id), members.join(", "));
+        }
+    }
+    output
+}
+
 pub fn load() -> Result<Registry, String> {
     load_from(&Registry::default_location())
 }

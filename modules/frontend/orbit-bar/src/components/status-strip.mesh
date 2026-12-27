@@ -1,5 +1,6 @@
 <template>
   <row class="strip">
+    <PrivacyIndicator />
     <button class="action" ref="glassLauncher" aria-haspopup="true" title="Applications" aria-label="Applications">
       <icon name="applications-all" size="18" />
       <Launcher gap={128} surface="linear-gradient(var(--color-surface-container), var(--color-surface-container))" />
@@ -17,6 +18,7 @@
 </template>
 <script lang="luau">
 local ProfileSwitcher = require("@mesh/profile-switcher")
+local PrivacyIndicator = require("@mesh/privacy-indicator")
 local Launcher = require("@mesh/app-launcher")
 local VolumeControl = require("@mesh/volume-widget")
 local BrightnessControl = require("@mesh/brightness-widget")

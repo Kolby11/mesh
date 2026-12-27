@@ -38,6 +38,7 @@ pub use render::{
     props_settings_schema, refresh_keyed_template_items, refresh_keyed_template_list,
     refresh_instance_css_props, resolve_css_props,
 };
+pub use style::surface_style;
 pub use tags::UiTag;
 
 /// Shadows one variable with the current `{#for}` item, delegating the rest.
@@ -1123,9 +1124,7 @@ impl CompiledFrontendModule {
         root.attributes
             .insert(Prop::Id, self.manifest.package.id.clone());
         root.computed_style = match mode {
-            FrontendRenderMode::Surface => {
-                style::surface_style(theme, &self.manifest.package.id, width, height)
-            }
+            FrontendRenderMode::Surface => surface_style(theme, width, height),
             FrontendRenderMode::Embedded => style::embedded_root_style(theme),
         };
         root.computed_style.context = mesh_core_elements::style::ambient_context();

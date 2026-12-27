@@ -4,7 +4,7 @@
   "description": "Backend-aware desktop settings for connectivity, audio, display, power, notifications, input, accessibility, apps, default apps, startup apps, privacy, appearance, device details, modules, and diagnostics.",
   "mesh": {
     "apiVersion": "0.1",
-    "minRuntime": 5,
+    "minRuntime": 6,
     "kind": "ui",
     "uses": {
       "interfaces": {
@@ -105,6 +105,7 @@
         "service.automation.control"
       ],
       "optionalCapabilities": [
+        "service.device.rename",
         "service.accessibility.read",
         "service.accessibility.control",
         "service.input.configure",
@@ -123,6 +124,7 @@
         "@mesh/display-interface": ">=1.3.0",
         "@mesh/input-interface": ">=1.2.0",
         "@mesh/accessibility-interface": "^1.0.0",
+        "@mesh/device-interface": "^1.1.0",
         "@mesh/power-profile-interface": ">=1.0.0",
         "@mesh/time-interface": ">=1.0.0",
         "@mesh/idle-interface": ">=1.2.0",

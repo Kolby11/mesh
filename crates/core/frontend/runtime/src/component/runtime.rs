@@ -2472,6 +2472,8 @@ impl FrontendSurfaceComponent {
         let (edge, orientation) = self.placement_context();
         let mut descriptor = serde_json::json!({
             "id": self.surface_id,
+            "visible": self.presentation_visible,
+            "presentation_id": self.presentation_id,
             "edge": edge,
             "orientation": orientation,
             "safe_area": {

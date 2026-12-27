@@ -8,6 +8,7 @@ use mesh_core_scripting::{
 };
 pub use mesh_core_scripting::ServiceObservation;
 use mesh_core_scripting::backend::IdleInhibition;
+pub use mesh_core_scripting::backend::{BackendStorage, BackendStorageSession};
 pub use observe::ServiceInbox;
 use serde_json::Value as JsonValue;
 use std::collections::HashMap;
@@ -425,6 +426,7 @@ pub async fn spawn_backend_service(
         None,
         None,
         None,
+        None,
     )
     .await;
 }
@@ -488,6 +490,7 @@ pub async fn spawn_backend_service_bounded_with_events(
         std::sync::Arc::new(std::sync::RwLock::new(
             mesh_core_runtime::BackendIdentity::default(),
         )),
+        None,
         None,
         None,
         None,
@@ -576,6 +579,7 @@ pub async fn spawn_backend_service_bounded_with_events_and_queue_with_identity(
         None,
         None,
         None,
+        None,
     )
     .await;
 }
@@ -604,6 +608,7 @@ pub async fn spawn_backend_service_with_demand(
     demand: Option<tokio::sync::watch::Receiver<bool>>,
     observed: Option<ServiceInbox>,
     idle_inhibition: Option<Arc<IdleInhibition>>,
+    storage_session: Option<BackendStorageSession>,
 ) {
     spawn_backend_service_inner(
         module_id,
@@ -622,6 +627,7 @@ pub async fn spawn_backend_service_with_demand(
         demand,
         observed,
         idle_inhibition,
+        storage_session,
     )
     .await;
 }
@@ -664,6 +670,7 @@ async fn spawn_backend_service_inner(
     demand: Option<tokio::sync::watch::Receiver<bool>>,
     observed: Option<ServiceInbox>,
     idle_inhibition: Option<Arc<IdleInhibition>>,
+    storage_session: Option<BackendStorageSession>,
 ) {
     let module_id: Arc<str> = Arc::from(module_id);
     let service_name: Arc<str> = Arc::from(service_name);
@@ -680,10 +687,11 @@ async fn spawn_backend_service_inner(
         BackendSettings::Fixed(value) => tokio::sync::watch::channel(value).1,
         BackendSettings::Live(receiver) => receiver,
     };
-    let mut ctx = BackendScriptContext::new_with_live_settings_and_capabilities(
+    let mut ctx = BackendScriptContext::new_with_storage_session(
         module_id.as_ref(),
         settings.clone(),
         capabilities,
+        storage_session,
     );
     if let Some(name) = script_name {
         ctx.set_script_name(name);
@@ -755,6 +763,9 @@ impl BackendLifecycleGuard {
                     identity: backend_identity(&self.identity_handle),
                 })
                 .await;
+        }
+        for problem in ctx.drain_storage_diagnostics() {
+            tracing::warn!("{} storage: {problem}", self.source_module);
         }
         ctx.shutdown_exec();
         ctx.shutdown_streams().await;
@@ -923,13 +934,34 @@ async fn run_backend_service(
         return;
     }
 
+    let mut storage_activation = ctx.storage_activation();
     loop {
+        if let Some(activation) = storage_activation.as_mut() {
+            // A stateful provider can need a poll for its initial snapshot.
+            // Once it has published one, defer further work until the shell
+            // chooses this runtime or discards the candidate.
+            if last_state_fingerprint.is_some()
+                && activation.wait_for(|ready| *ready).await.is_err()
+            {
+                return;
+            }
+            if *activation.borrow() {
+                ctx.finish_storage_handoff().await;
+                storage_activation = None;
+            }
+        }
         let task_deadline = ctx.next_task_deadline();
         let storage_deadline = ctx.flush_storage_when_due(std::time::Instant::now());
         for problem in ctx.drain_storage_diagnostics() {
             tracing::warn!("{} storage: {problem}", module_id.as_ref());
         }
         tokio::select! {
+            result = async { storage_activation.as_mut().unwrap().changed().await },
+                if storage_activation.is_some() => {
+                if result.is_err() {
+                    return;
+                }
+            }
             _ = tokio::time::sleep_until(
                 storage_deadline.unwrap_or_else(std::time::Instant::now).into()
             ), if storage_deadline.is_some() => {}
@@ -2339,6 +2371,7 @@ mod tests {
             0,
             identity,
             Arc::new(std::sync::RwLock::new(identity)),
+            None,
             None,
             None,
             None,
@@ -4148,6 +4181,14 @@ mod demand_tests {
         source: String,
         demand: Option<tokio::sync::watch::Receiver<bool>>,
     ) -> Provider {
+        spawn_with_storage(source, demand, None)
+    }
+
+    fn spawn_with_storage(
+        source: String,
+        demand: Option<tokio::sync::watch::Receiver<bool>>,
+        storage: Option<BackendStorageSession>,
+    ) -> Provider {
         let (events_tx, events) = mpsc::unbounded_channel();
         let (commands, command_rx) = mpsc::unbounded_channel();
         let identity = BackendIdentity::default();
@@ -4168,12 +4209,70 @@ mod demand_tests {
             demand,
             None,
             None,
+            storage,
         ));
         Provider {
             events,
             commands,
             task,
         }
+    }
+
+    #[tokio::test]
+    async fn replacement_polls_only_after_the_previous_storage_owner_stops() {
+        let root = std::env::temp_dir().join(format!(
+            "mesh-backend-handoff-{}-{}",
+            std::process::id(),
+            next_runtime_generation()
+        ));
+        let spawn = |source: &str, previous: Option<&BackendStorage>| {
+            let (handle, session) = BackendStorage::prepare_in("@test/demand", previous, root.clone());
+            (handle, spawn_with_storage(source.into(), None, Some(session)))
+        };
+        let (active, mut old) = spawn(r#"
+            function start(self) self.storage.saved = 1 end
+            function on_command_edit(self)
+                self.storage.saved = 2
+                return { ok = true }
+            end
+            function stop(self)
+                task.sleep(5)
+                self.storage.final = self.storage.saved
+            end
+        "#, None);
+        active.commit();
+        assert_eq!(old.call("edit").await["ok"], true);
+
+        let source = r#"
+            function start(self)
+                state = { initial = self.storage.saved }
+                self.storage.generation = 2
+            end
+            function on_poll(self)
+                state = { final = self.storage.final or -1 }
+            end
+        "#;
+        let (discarded, mut candidate) = spawn(source, Some(&active));
+        assert_eq!(candidate.next_update("discarded candidate").await["initial"], 2);
+        drop(discarded);
+        candidate.stop().await;
+
+        let (incoming, mut new) = spawn(source, Some(&active));
+        assert_eq!(new.next_update("incoming candidate").await["initial"], 2);
+        incoming.commit();
+        old.stop().await;
+        assert_eq!(new.next_update("first committed poll").await["final"], 2);
+        new.stop().await;
+        let (_, mut reader) = spawn(
+            "function start(self) state = self.storage:snapshot() end",
+            None,
+        );
+        assert_eq!(
+            reader.next_update("reopened document").await,
+            serde_json::json!({"saved": 2, "generation": 2, "final": 2})
+        );
+        reader.stop().await;
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[tokio::test]

@@ -1,0 +1,45 @@
+<props>
+{
+    radius = { type = "size", default = "var(--radius-full)", label = t("capture.radius", "Indicator corner radius") },
+}
+</props>
+
+<template>
+    <row class="capture-status" hidden={not activity.visible} role="status" aria-live="polite" aria-label={activity.label} title={activity.label}>
+        {#if activity.microphone}<icon class="capture-icon" name="audio-input-microphone" size="14" aria-hidden="true" />{/if}
+        {#if activity.camera}<icon class="capture-icon" name="camera-video" size="14" aria-hidden="true" />{/if}
+    </row>
+</template>
+
+<script lang="luau">
+local found, devices = pcall(require, "mesh.audio-devices@>=1.0")
+activity = computed(function()
+    local enabled = found and devices and devices.available == true and devices.privacy_indicators ~= false
+    local microphone = enabled and devices.microphone_active == true
+    local camera = enabled and devices.camera_active == true
+    local label = ""
+    if microphone and camera then label = t("capture.both")
+    elseif microphone then label = t("capture.microphone")
+    elseif camera then label = t("capture.camera") end
+    return { visible = microphone or camera, microphone = microphone, camera = camera, label = label }
+end)
+</script>
+
+<style>
+    .capture-status {
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        align-self: center;
+        padding: 3px 5px;
+        gap: 2px;
+        background: var(--color-primary);
+        border-radius: prop(radius);
+    }
+
+    .capture-icon { color: var(--color-on-primary); }
+
+    @context (orientation: vertical) {
+        .capture-status { flex-direction: column; padding: 5px 3px; }
+    }
+</style>

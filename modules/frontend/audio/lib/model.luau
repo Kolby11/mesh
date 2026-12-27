@@ -11,8 +11,15 @@ if not found then
     audio = nil
 end
 
+-- Steps can arrive faster than confirmation. A pending level belongs to
+-- the current provider connection, even if the next one starts at the
+-- same percentage.
+local written, written_over
+
 local function ready()
-    return audio ~= nil and audio.available == true
+    if audio ~= nil and audio.available == true then return true end
+    written, written_over = nil, nil
+    return false
 end
 
 -- A whole level in 0..100; anything that is not a finite number reads as 0.
@@ -24,11 +31,6 @@ end
 function model.icon(percent, muted)
     return rules.icon(rules.whole(percent), muted)
 end
-
--- The level this consumer last wrote, and the service level it wrote over.
--- Steps arrive faster than a service that has not confirmed the last one, so
--- they build on the written level until the service level moves.
-local written, written_over
 
 -- The level a step starts from; forgets the written level once the service
 -- has moved.

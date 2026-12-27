@@ -4,6 +4,7 @@
   "description": "MPRIS now-playing provider over playerctl, with remote cover art cached locally.",
   "mesh": {
     "apiVersion": "0.1",
+    "minRuntime": 6,
     "kind": "backend",
     "uses": {
       "capabilities": [

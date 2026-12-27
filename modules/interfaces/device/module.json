@@ -1,13 +1,13 @@
 {
   "name": "@mesh/device-interface",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Base device-information interface for settings and system surfaces.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.device",
-      "version": "1.0",
+      "version": "1.1",
       "domain": "device",
       "relationship": "base",
       "contract": {
@@ -17,6 +17,11 @@
             "description": "Whether a device-information provider can report system details"
           },
           "hostname": { "type": "string", "default": "", "description": "Local system hostname" },
+          "can_rename": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether the provider can request a static hostname change. The system can still refuse."
+          },
           "os_name": {
             "type": "string",
             "default": "",
@@ -66,9 +71,15 @@
             "description": "Backend module ID that emitted this state (runtime-additive)"
           }
         },
+        "methods": {
+          "set_hostname": "(name: string, expected: string) -> Result"
+        },
         "capabilities": {
           "required": ["service.device.read"],
-          "read": ["service.device.read"]
+          "read": ["service.device.read"],
+          "optional": ["service.device.rename"],
+          "methods": { "set_hostname": ["service.device.rename"] },
+          "permissions": { "service.device.rename": "high" }
         }
       }
     }

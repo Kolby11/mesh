@@ -1,4 +1,6 @@
 {
+  "keybind.launcher.label": "Open the radial launcher",
+  "keybind.launcher.description": "Show or hide the radial launcher of apps",
   "orb.label": "Halo",
   "orb.apps": "Applications",
   "orb.settings": "Settings",

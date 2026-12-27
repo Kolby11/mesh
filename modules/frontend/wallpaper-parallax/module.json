@@ -1,7 +1,7 @@
 {
   "name": "@mesh/wallpaper-parallax",
   "version": "0.1.0",
-  "description": "Wallpaper selector widget centred under the bar: an endless strip of five slanted cards that slide while their upright pictures pan behind them in parallax; arrows or scrolling browse, Enter, Space or a click applies.",
+  "description": "A wallpaper picker with slanted cards and panning previews. The strip fits the output and adds navigation buttons when only one card fits.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",

@@ -355,6 +355,7 @@ pub struct InstalledModuleGraph {
 
 #[derive(Debug)]
 struct InstalledInventory {
+    machine_host: Option<String>,
     capability_approvals: BTreeMap<String, Vec<String>>,
     dependency_forks: std::collections::BTreeMap<String, String>,
     modules: HashMap<String, InstalledModuleNode>,
@@ -490,6 +491,23 @@ fn select_resource_chain(
 }
 
 impl InstalledModuleGraph {
+    /// Host selected by the machine, before any shell-specific fallback.
+    pub fn machine_host(&self) -> Option<&str> {
+        self.inventory.machine_host.as_deref()
+    }
+
+    /// Compose a draft or installed profile using this graph's host and inventory.
+    pub fn resolve_composition(
+        &self,
+        profile: &super::super::ShellProfile,
+    ) -> Result<super::super::EffectiveComposition, ModuleManifestError> {
+        super::super::resolve_composition_with_host(
+            profile,
+            self.machine_host(),
+            self.inventory.modules.values().map(|node| node.manifest.as_ref()),
+        )
+    }
+
     pub fn from_parts(
         root: RootModuleGraphManifest,
         modules: Vec<LoadedModuleManifest>,
@@ -519,7 +537,7 @@ impl InstalledModuleGraph {
     }
 
     pub(in crate::package) fn from_parts_with_provenance(
-        root: RootModuleGraphManifest,
+        mut root: RootModuleGraphManifest,
         modules: Vec<LoadedModuleManifest>,
         composition: CompositionContext,
         provenance_by_module: BTreeMap<String, TrustAssessment>,
@@ -538,6 +556,21 @@ impl InstalledModuleGraph {
                     "duplicate loaded module package".into(),
                 ));
             }
+        }
+
+        if activation.is_none() && root.host.is_some() {
+            // Legacy roots select from their enabled inventory directly. An
+            // explicit root binding still wins over the machine defaults.
+            let profile = super::super::ShellProfile {
+                providers: root.providers.clone().into_iter().collect(),
+                ..Default::default()
+            };
+            let resolved = super::super::resolve_composition_with_host(
+                &profile,
+                root.host.as_deref(),
+                loaded_by_id.values().map(|loaded| loaded.manifest.as_ref()),
+            )?;
+            root.providers = resolved.spec.providers.into_iter().collect();
         }
 
         let mut graph_modules = HashMap::new();
@@ -1319,6 +1352,7 @@ impl InstalledModuleGraph {
             diagnostics: Arc::new(diagnostics),
             runtime_incompatibilities: Arc::default(),
             inventory: Arc::new(InstalledInventory {
+                machine_host: root.host,
                 capability_approvals: root.capability_approvals,
                 dependency_forks: composition.dependency_forks,
                 modules: graph_modules,

@@ -51,11 +51,11 @@ function on_exec(program, args)
         class, id + 1000, name, tostring(pinned and id == 71)) }
 end
 start({})
-eq(#state.streams, 4)
+eq(#state.streams, 3)
 eq(state.streams[1].playback, true)
 eq(state.streams[2].output_id, 41)
-eq(state.streams[3].playback, nil)
-eq(#execs, 5, "reading routes adds no commands during polling")
+eq(state.streams[3].id, 74)
+eq(#execs, 4, "reading routes adds no commands during polling")
 payload_value = { stream_ids = { 71, 72 }, sink_id = 41 }
 eq(on_command_set_output({}).ok, true)
 eq(state.streams[1].output_id, 41)

@@ -107,6 +107,7 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
             ("binding", "string?"),
             ("system_resources", "object?"),
             ("backdrop_image", "string?"),
+            ("backdrop_ready", "boolean?"),
             ("compositor_glass", "boolean?"),
         ],
         &[
@@ -141,6 +142,8 @@ pub fn builtin_interface_catalog() -> mesh_core_service::InterfaceCatalog {
         .capabilities
         .methods
         .insert("read_details".into(), vec!["theme.read".into()]);
+    theme_contract.version = mesh_core_service::parse_contract_version("1.1")
+        .expect("built-in interface version must be valid");
     theme_contract.events = vec![
         mesh_core_service::InterfaceEvent {
             name: "ThemeChanged".into(),

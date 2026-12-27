@@ -644,7 +644,9 @@ fn mesh_uses() -> Node {
             field(
                 "optionalInterfaces",
                 false,
-                dependency_map("Interface name → version requirement (optional)."),
+                dependency_map(
+                    "Optional interface versions. Only a composition declaring `compose.defaultHost` requests automatic startup of an unambiguous provider.",
+                ),
             ),
             field(
                 "resources",
@@ -779,6 +781,14 @@ fn compose_node() -> Node {
         "Composition modules only: what this composition selects. A composition \
          binds providers and composes roots; it never owns them.",
         vec![
+            field(
+                "defaultHost",
+                false,
+                scalar(
+                    "Fallback host preset for roots without `mesh.host`. This shell's optional interfaces request a sole compatible provider when available.",
+                    "string",
+                ),
+            ),
             field(
                 "removeBackgroundServices",
                 false,
@@ -2087,6 +2097,14 @@ fn root_config_root() -> Node {
                             string_array(
                                 "Module ids to keep disabled during auto-discovery.",
                                 "Module id.",
+                            ),
+                        ),
+                        field(
+                            "host",
+                            false,
+                            scalar(
+                                "Machine host preset. This composition supplies provider and background defaults before the shell and profile are applied.",
+                                "string",
                             ),
                         ),
                         field(

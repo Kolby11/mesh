@@ -4,7 +4,7 @@
 <script>
 local apps = require("mesh.apps")
 tasks = {}
-effect(function() tasks = apps.apps end)
+effect(function() tasks = apps.available and apps.apps or {} end)
 function activate(id) if apps.available then apps.activate(id) end end
 </script>
 <style>

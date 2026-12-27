@@ -1158,6 +1158,11 @@ APIs such as `mesh.exec`, and backend providers remain Luau-only.
 
 ### Receiving service data
 
+From runtime revision 6 a Luau component can use
+`mesh.service.has_capability("service.capture.control")` to decide whether
+to offer an optional action. It checks this module's exact grant. Also check
+the provider's availability and handle the result of the call.
+
 Service data is produced by backend modules, routed by the core, and exposed
 to frontend scripts as raw payload. Frontends should derive display state
 locally in their own script code. Every required state field has a contract
@@ -1397,6 +1402,7 @@ milliseconds.
 
 | Call | Effect |
 | --- | --- |
+| `task.now()` | Read Unix wall time in seconds including the fractional second, also in a backend. The test clock drives it. Clock corrections can move it backwards. Use `task.delay` for deadlines. Requires runtime revision 6. |
 | `task.delay(ms, fn)` | Run `fn` once, `ms` from now. Returns a handle. |
 | `task.every(ms, fn, { align = "second" \| "minute" }?)` | Run `fn` every `ms`, first `ms` from now. With `align`, the first run is at the next wall-clock second or minute and later runs land on boundaries at least `ms` apart. Returns a handle. |
 | `task.spawn(fn, ...)` | Run `fn(...)` as a task now, until it finishes, sleeps or awaits. Returns a handle while it is suspended, otherwise `nil`. |

@@ -726,6 +726,9 @@ impl MeshModuleSection {
                         .into(),
                 ));
             }
+            if let Some(host) = self.compose.as_ref().and_then(|spec| spec.default_host.as_deref()) {
+                validate_module_dependency_id("mesh.compose.defaultHost", host)?;
+            }
             if let Some(parent) = &self.extends {
                 validate_module_dependency_id("mesh.extends", parent)?;
             }

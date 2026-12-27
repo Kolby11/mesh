@@ -79,6 +79,7 @@
         "service.idle.control"
       ],
       "modules": {
+        "@mesh/privacy-indicator": ">=0.1.0",
         "@mesh/overlay-kit": ">=0.1.0",
         "@mesh/tray-interface": "^2.1.0",
         "@mesh/volume-mixer": ">=0.1.0",

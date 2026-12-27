@@ -250,7 +250,7 @@ fn toggle_mode_flips_hints_on_each_press() {
 
 #[test]
 fn hints_label_each_bound_control_with_its_key() {
-    let mut component = two_auto_actions();
+    let component = two_auto_actions();
     let mut tree = component.last_tree.clone().unwrap();
     annotate_runtime_tree(
         &mut tree,

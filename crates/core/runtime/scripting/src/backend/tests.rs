@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod desktop_controls;
+mod storage_handoff;
 
 fn temp_storage_root(name: &str) -> std::path::PathBuf {
     let nanos = SystemTime::now()
@@ -8049,6 +8050,8 @@ fn bundled_providers_pass_their_mocked_host_checks() {
         ("sysfs-hardware", "first-poll-after-start"),
         ("wpctl-audio-devices", "first-poll-after-start"),
         ("wpctl-audio-devices", "audio-routes"),
+        ("wpctl-audio-devices", "privacy-activity"),
+        ("device-info", "device-hostname"),
         ("proc-system", "system-first-sample"),
         ("coinbase-quotes", "quotes-states"),
         ("modern-insights", "insights-lines"),

@@ -1,5 +1,5 @@
 <template>
-    <dialog class="inspector-shell" aria-label="Debug Inspector">
+    <dialog class="inspector-shell" aria-label={t('title')}>
         <column class="inspector-root" keybind="next-view" onkeybind={showNextView}>
             <row class="inspector-header">
                 <button
@@ -9,20 +9,20 @@
                     aria-label={picker_button_label}
                     tooltip={picker_button_label}
                 >
-                    <text class="inspect-crosshair">⌖</text>
+                    <icon name="input-mouse" size="16" aria-hidden="true" />
                     <text class="inspect-trigger-text">{picker_header_button_text}</text>
                 </button>
-                <button class="icon-button" onclick={onCloseInspector} aria-label="Close debug inspector">
+                <button class="icon-button" onclick={onCloseInspector} aria-label={t('close')}>
                     <icon name="window-close" size="16" />
                 </button>
             </row>
 
             <column class="profiling-zone">
                 <row class="profiling-head">
-                    <text class="profiling-title">Profiling</text>
+                    <text class="profiling-title">{t("profiling")}</text>
                     <text class="profiling-badge">{profiling_badge}</text>
                 </row>
-                <text class="profiling-copy">{profiling_copy}</text>
+                <text class="profiling-copy" hidden={profiling_copy == ""}>{profiling_copy}</text>
             </column>
 
             <ViewTabs
@@ -35,7 +35,7 @@
                 active_view={active_view}
             />
 
-            <column class="inspector-body">
+            <scroll-area class="inspector-body" ref="inspector_body" aria-label={t('details')}>
                 {#if active_view == "elements"}
                     <ElementsView
                         onTogglePicker={onToggleElementPicker}
@@ -44,6 +44,7 @@
                         picker_button_label={picker_button_label}
                         picker_button_text={picker_button_text}
                         selected_element={debug_service and debug_service.inspected_element}
+                        has_source={element_has_source}
                         element_title={element_title}
                         element_selector={element_selector}
                         source_file={element_source_file}
@@ -61,7 +62,6 @@
                     <OverviewView
                         state_title={overview_state_title}
                         state_copy={overview_state_copy}
-                        state_kind={overview_state_kind}
                         session_value={session_value}
                         overlay_value={overlay_value}
                         module_count={module_count}
@@ -83,19 +83,18 @@
                     <ModulesView
                         state_copy={modules_state_copy}
                         filter_value={module_filter_value}
+                        has_graph={has_graph}
                         onFilterChange={onModuleFilterChange}
                         rows={module_rows}
                     />
 
                 {:else if active_view == "surfaces"}
                     <SurfacesView
-                        state_copy={surfaces_state_copy}
                         rows={surface_rows}
                     />
 
                 {:else if active_view == "backend_services"}
                     <BackendServicesView
-                        state_copy={backend_state_copy}
                         rows={backend_rows}
                     />
 
@@ -105,7 +104,12 @@
                         onRunScenario={runBenchmarkScenarioById}
                     />
                 {/if}
-            </column>
+            </scroll-area>
+            <row class="pager" hidden={page_count <= 1}>
+                <button class="page-button" disabled={page <= 1} onclick={onPreviousPage}>{t("previous")}</button>
+                <text class="page-number" aria-live="polite">{page} / {page_count}</text>
+                <button class="page-button" disabled={page >= page_count} onclick={onNextPage}>{t("next")}</button>
+            </row>
         </column>
     </dialog>
 </template>
@@ -120,56 +124,54 @@ local SurfacesView = require("./components/surfaces-view.mesh")
 local ViewTabs = require("./components/view-tabs.mesh")
 
 local debug_service = require("mesh.debug")
+local t = import("mesh.i18n", "t")
 
 active_view = "overview"
 local VIEW_ORDER = { "overview", "elements", "modules", "surfaces", "backend_services", "benchmark" }
-session_status = "Debug overlay connected"
-profiling_badge = "Idle"
-profiling_copy = "Profiling stays off until you explicitly start it."
-profiling_button_text = "Start profiling"
-profiling_button_label = "Start debug profiling"
-layout_bounds_button_text = "Show layout bounds"
-layout_bounds_button_label = "Show debug layout bounds"
-layout_bounds_value = "Hidden"
+profiling_badge = ""
+profiling_copy = ""
+profiling_button_text = ""
+profiling_button_label = ""
+layout_bounds_button_text = ""
+layout_bounds_button_label = ""
+layout_bounds_value = ""
 
-overview_state_kind = "off"
-overview_state_title = "Profiling is off"
-overview_state_copy = "Enable profiling to collect rolling shell, surface, and backend timings."
-session_value = "Session 0"
-overlay_value = "Hidden"
+overview_state_title = ""
+overview_state_copy = ""
+session_value = ""
+overlay_value = ""
 module_count = "0"
 active_surface_count = "0"
 backend_count = "0"
-allocation_value = "Unavailable in this build"
-shell_stage_label = "No recent samples yet"
-shell_render_label = "Total surface render: --"
+allocation_value = ""
+shell_stage_label = ""
+shell_render_label = ""
 
-modules_state_copy =
-    "Installed module contracts show declared dependencies, contributions, resources, and graph diagnostics."
+modules_state_copy = ""
 module_filter_value = ""
 module_rows = {}
-
-surfaces_state_copy = "Surface timing rows stay visible even when no recent work has been recorded."
+has_graph = false
+page = 1
+page_count = 1
 surface_rows = {}
-
-backend_state_copy = "Runtime health and stage timing stay separated even when providers are idle."
 backend_rows = {}
 benchmark_rows = {}
 picking = false
-picker_button_label = "Inspect element (Ctrl+Shift+C)"
-picker_button_text = "Select element"
-picker_header_button_text = "Inspect element"
-element_title = "element"
+picker_button_label = ""
+picker_button_text = ""
+picker_header_button_text = ""
+element_title = ""
 element_selector = ""
-element_source_file = "Source unavailable"
+element_source_file = ""
+element_has_source = false
 element_module_label = ""
-element_size_label = "0 × 0"
-element_margin_label = "0"
-element_border_label = "0"
-element_padding_label = "0"
-element_content_size_label = "0 × 0"
+element_size_label = ""
+element_margin_label = ""
+element_border_label = ""
+element_padding_label = ""
+element_content_size_label = ""
 element_computed_rows = {}
-element_open_source_button_text = "Open in VS Code"
+element_open_source_button_text = ""
 
 local function count_list(value)
     if type(value) == "table" then
@@ -203,16 +205,16 @@ end
 
 local function stage_total_label(summary)
     if type(summary) ~= "table" then
-        return "No recent samples yet"
+        return t("common.samples")
     end
     local total = tonumber(summary.total_micros) or 0
     local count = tonumber(summary.sample_count) or 0
-    return string.format("%s across %d samples", micros_label(total), count)
+    return t("common.sample_time", { time = micros_label(total), count = count })
 end
 
 local function first_stage_label(stages)
     if type(stages) ~= "table" or #stages == 0 then
-        return "No recent samples yet"
+        return t("common.samples")
     end
     local summary = stages[1]
     local stage_name = tostring(summary.stage or "stage")
@@ -252,89 +254,77 @@ end
 local function paint_policy_label(snapshot)
     local paint = paint_snapshot(snapshot)
     if paint == nil or paint.repaint_policy == nil then
-        return "Paint policy unavailable"
+        return t("surfaces.no_policy")
     end
     local fallback_count = numeric_counter(paint.filtered_fallback_count)
     if fallback_count == nil then
-        return "Paint policy unavailable"
+        return t("surfaces.no_policy")
     end
     local policy = tostring(paint.repaint_policy or "unknown")
-    return string.format("Paint policy %s; fallbacks %d", policy, fallback_count)
+    return t("surfaces.policy", { policy = policy, count = fallback_count })
 end
 
 local function paint_filter_label(snapshot)
     local paint = paint_snapshot(snapshot)
     if paint == nil then
-        return "Filtered paint counters unavailable"
+        return t("surfaces.no_counters")
     end
     local filtered = numeric_counter(paint.filtered_command_count)
     local skipped = numeric_counter(paint.filtered_commands_skipped)
     local spans = numeric_counter(paint.filtered_span_count)
     if filtered == nil or skipped == nil or spans == nil then
-        return "Filtered paint counters unavailable"
+        return t("surfaces.no_counters")
     end
-    return string.format("Filtered %d commands from %d spans; skipped %d", filtered, spans, skipped)
+    return t("surfaces.filtered", { count = filtered, spans = spans, skipped = skipped })
 end
 
 local benchmark_definitions = {
     {
         id = "idle",
-        title = "Idle scheduler",
         target = "shell scheduler",
     },
     {
         id = "hover",
-        title = "Hover",
         target = "@mesh/navigation-bar",
     },
     {
         id = "surface_open_close",
-        title = "Audio popover open/close",
         target = "@mesh/navigation-bar audio controls",
     },
     {
         id = "pointer_update",
-        title = "Pointer move",
         target = "@mesh/navigation-bar audio controls",
     },
     {
         id = "text_update",
-        title = "Text update",
         target = "@mesh/settings text controls",
     },
     {
         id = "scroll",
-        title = "Scroll",
         target = "@mesh/settings",
     },
     {
         id = "icon_grid",
-        title = "Icon grid",
         target = "@mesh/debug-inspector",
     },
     {
         id = "animation",
-        title = "Animation tick",
         target = "@mesh/navigation-bar",
     },
     {
         id = "theme_reload",
-        title = "Theme reload",
         target = "active theme + @mesh/navigation-bar",
     },
     {
         id = "resize",
-        title = "Resize",
         target = "@mesh/navigation-bar",
     },
     {
         id = "keyboard_traversal",
-        title = "Keyboard traversal",
         target = "@mesh/navigation-bar focus chain",
     },
     {
         id = "backend_update",
-        title = "Backend-driven update",
         target = "mesh.audio -> @mesh/pipewire-audio",
     },
 }
@@ -348,7 +338,7 @@ end
 
 local function join_limited(values, limit)
     if type(values) ~= "table" or #values == 0 then
-        return "none"
+        return t("common.none")
     end
     local parts = {}
     local max_count = math.min(#values, limit)
@@ -368,7 +358,7 @@ end
 
 local function combined_resources(entry)
     if type(entry) ~= "table" then
-        return "Resources: none"
+        return list_label(t("modules.resources"), nil)
     end
     local uses = entry.uses
     if type(uses) ~= "table" then
@@ -376,50 +366,53 @@ local function combined_resources(entry)
     end
     local parts = {}
     if type(uses.icon_packs) == "table" and #uses.icon_packs > 0 then
-        parts[#parts + 1] = "icons " .. join_limited(uses.icon_packs, 2)
+        parts[#parts + 1] = t("modules.icons") .. " " .. join_limited(uses.icon_packs, 2)
+    end
+    if type(uses.modules) == "table" and #uses.modules > 0 then
+        parts[#parts + 1] = t("modules") .. " " .. join_limited(uses.modules, 2)
     end
     if type(uses.i18n_packs) == "table" and #uses.i18n_packs > 0 then
         parts[#parts + 1] = "i18n " .. join_limited(uses.i18n_packs, 2)
     end
     if type(uses.theme_packs) == "table" and #uses.theme_packs > 0 then
-        parts[#parts + 1] = "themes " .. join_limited(uses.theme_packs, 2)
+        parts[#parts + 1] = t("modules.themes") .. " " .. join_limited(uses.theme_packs, 2)
     end
     if type(uses.font_packs) == "table" and #uses.font_packs > 0 then
-        parts[#parts + 1] = "fonts " .. join_limited(uses.font_packs, 2)
+        parts[#parts + 1] = t("modules.fonts") .. " " .. join_limited(uses.font_packs, 2)
     end
     if type(uses.required_binaries) == "table" and #uses.required_binaries > 0 then
-        parts[#parts + 1] = "binaries " .. join_limited(uses.required_binaries, 2)
+        parts[#parts + 1] = t("modules.binaries") .. " " .. join_limited(uses.required_binaries, 2)
     end
     if type(uses.optional_binaries) == "table" and #uses.optional_binaries > 0 then
-        parts[#parts + 1] = "optional binaries " .. join_limited(uses.optional_binaries, 2)
+        parts[#parts + 1] = t("modules.optional_binaries") .. " " .. join_limited(uses.optional_binaries, 2)
     end
     if type(uses.keybinds) == "table" and #uses.keybinds > 0 then
-        parts[#parts + 1] = "keybinds " .. join_limited(uses.keybinds, 2)
+        parts[#parts + 1] = t("modules.keybinds") .. " " .. join_limited(uses.keybinds, 2)
     end
     if type(uses.active_providers) == "table" and #uses.active_providers > 0 then
-        parts[#parts + 1] = "providers " .. join_limited(uses.active_providers, 2)
+        parts[#parts + 1] = t("modules.providers") .. " " .. join_limited(uses.active_providers, 2)
     end
     if type(uses.native_binaries) == "table" and #uses.native_binaries > 0 then
         local binary_health = {}
         for _, binary in ipairs(uses.native_binaries) do
             if type(binary) == "table" then
-                local state = "missing"
+                local state = t("modules.missing")
                 if binary.available then
-                    state = "available"
+                    state = t("modules.available")
                 elseif binary.optional then
-                    state = "optional missing"
+                    state = t("modules.optional_missing")
                 end
                 binary_health[#binary_health + 1] = string.format("%s %s", tostring(binary.name or "unknown"), state)
             end
         end
         if #binary_health > 0 then
-            parts[#parts + 1] = "binary health " .. join_limited(binary_health, 2)
+            parts[#parts + 1] = t("modules.binary_health") .. " " .. join_limited(binary_health, 2)
         end
     end
     if #parts == 0 then
-        return "Resources: none"
+        return list_label(t("modules.resources"), nil)
     end
-    return "Resources: " .. table.concat(parts, "; ")
+    return t("modules.resources") .. ": " .. table.concat(parts, "; ")
 end
 
 local function provided_interfaces_label(entry)
@@ -440,12 +433,12 @@ local function provided_interfaces_label(entry)
             end
         end
     end
-    return list_label("Interfaces", interfaces)
+    return list_label(t("modules.interfaces"), interfaces)
 end
 
 local function provided_resources_label(entry)
     if type(entry) ~= "table" then
-        return "Resources: none"
+        return list_label(t("modules.resources"), nil)
     end
     local provides = entry.provides
     if type(provides) ~= "table" then
@@ -453,36 +446,36 @@ local function provided_resources_label(entry)
     end
     local parts = {}
     if type(provides.settings) == "table" and #provides.settings > 0 then
-        parts[#parts + 1] = "settings " .. join_limited(provides.settings, 2)
+        parts[#parts + 1] = t("modules.settings") .. " " .. join_limited(provides.settings, 2)
     end
     if type(provides.i18n) == "table" and #provides.i18n > 0 then
         parts[#parts + 1] = "i18n " .. join_limited(provides.i18n, 2)
     end
     if type(provides.required_icons) == "table" and #provides.required_icons > 0 then
-        parts[#parts + 1] = "icons " .. join_limited(provides.required_icons, 2)
+        parts[#parts + 1] = t("modules.icons") .. " " .. join_limited(provides.required_icons, 2)
     end
     if #parts == 0 then
-        return "Resources: none"
+        return list_label(t("modules.resources"), nil)
     end
-    return "Resources: " .. table.concat(parts, "; ")
+    return t("modules.resources") .. ": " .. table.concat(parts, "; ")
 end
 
 local function module_health_label(entry)
     if type(entry) ~= "table" then
-        return "Health: unavailable"
+        return t("modules.no_health")
     end
     if type(entry.diagnostics) == "table" and #entry.diagnostics > 0 then
-        return "Diagnostics: " .. join_limited(entry.diagnostics, 2)
+        return t("modules.diagnostics") .. ": " .. join_limited(entry.diagnostics, 2)
     end
     if entry.enabled then
-        return "Diagnostics: clear"
+        return t("modules.clear")
     end
-    return "Diagnostics: disabled"
+    return t("modules.disabled")
 end
 
 local function module_interface_uses_label(entry)
     if type(entry) ~= "table" then
-        return "Interfaces: none"
+        return list_label(t("modules.interfaces"), nil)
     end
     local uses = entry.uses
     if type(uses) ~= "table" then
@@ -491,19 +484,18 @@ local function module_interface_uses_label(entry)
     local required = list_size(uses.interfaces)
     local optional = list_size(uses.optional_interfaces)
     if required == 0 and optional == 0 then
-        return "Interfaces: none"
+        return list_label(t("modules.interfaces"), nil)
     end
     if optional == 0 then
-        return list_label("Interfaces", uses.interfaces)
+        return list_label(t("modules.interfaces"), uses.interfaces)
     end
     if required == 0 then
-        return list_label("Optional interfaces", uses.optional_interfaces)
+        return list_label(t("modules.optional"), uses.optional_interfaces)
     end
-    return string.format(
-        "Interfaces: %s; optional %s",
-        join_limited(uses.interfaces, 2),
-        join_limited(uses.optional_interfaces, 2)
-    )
+    return t("modules.interfaces_optional", {
+        required = join_limited(uses.interfaces, 2),
+        optional = join_limited(uses.optional_interfaces, 2),
+    })
 end
 
 local function module_row(entry)
@@ -512,9 +504,9 @@ local function module_row(entry)
     end
     local module_id = tostring(entry.module_id or "unknown-module")
     local kind_label = tostring(entry.kind or "module")
-    local status_label = "Enabled"
+    local status_label = t("common.enabled")
     if not entry.enabled then
-        status_label = "Disabled"
+        status_label = t("common.disabled")
     end
     return {
         module_id = module_id,
@@ -528,63 +520,90 @@ local function module_row(entry)
     }
 end
 
-local function graph_value_matches(value, query)
-    local value_type = type(value)
-    if value_type == "table" then
-        for key, child in pairs(value) do
-            if graph_value_matches(key, query) or graph_value_matches(child, query) then
-                return true
-            end
+local function has_text(value, query)
+    return type(value) == "string" and string.find(string.lower(value), query, 1, true) ~= nil
+end
+
+local function matches_list(values, query)
+    if type(values) ~= "table" then return false end
+    for _, value in values do
+        if has_text(value, query) then return true end
+        if type(value) == "table" and (has_text(value.interface, query) or has_text(value.name, query)) then
+            return true
         end
-        return false
-    end
-    if value_type == "string" or value_type == "number" or value_type == "boolean" then
-        return string.find(string.lower(tostring(value)), query, 1, true) ~= nil
     end
     return false
 end
 
-local function sync_module_rows()
-    local graph = nil
-    if debug_service and type(debug_service.module_graph) == "table" then
-        graph = debug_service.module_graph
+-- Search contract fields only. Private settings values and the large
+-- per-instance schemas are not part of this view.
+local function module_matches(entry, query)
+    if has_text(entry.module_id, query) or has_text(entry.kind, query) then return true end
+    local uses = entry.uses or entry
+    local provides = entry.provides or entry
+    return matches_list(uses.interfaces, query) or matches_list(uses.optional_interfaces, query)
+        or matches_list(uses.modules, query) or matches_list(uses.icon_packs, query)
+        or matches_list(uses.i18n_packs, query) or matches_list(uses.theme_packs, query)
+        or matches_list(uses.font_packs, query) or matches_list(uses.required_binaries, query)
+        or matches_list(uses.optional_binaries, query) or matches_list(uses.keybinds, query)
+        or matches_list(uses.active_providers, query) or matches_list(uses.native_binaries, query)
+        or matches_list(provides.interfaces, query) or matches_list(provides.settings, query)
+        or matches_list(provides.i18n, query) or matches_list(provides.required_icons, query)
+        or matches_list(entry.diagnostics, query)
+end
+
+local function page_rows(entries, size, render, context)
+    local count = list_size(entries)
+    page_count = math.max(1, math.ceil(count / size))
+    if page > page_count then page = page_count end
+    local rows = {}
+    for index = (page - 1) * size + 1, math.min(count, page * size) do
+        rows[#rows + 1] = render(entries[index], context)
     end
-    local filtered = {}
-    local query = string.lower(module_filter_value or "")
-    if type(graph) == "table" then
+    return rows
+end
+
+local function sync_module_rows()
+    local graph = debug_service and debug_service.module_graph
+    local count = list_size(graph)
+    has_graph = count > 0
+    local filtered = graph
+    local query = string.lower(module_filter_value)
+    if has_graph and query ~= "" then
+        filtered = {}
         for _, entry in ipairs(graph) do
-            if query == "" or graph_value_matches(entry, query) then
+            if module_matches(entry, query) then
                 filtered[#filtered + 1] = entry
             end
         end
     end
-    modules_state_copy =
-        string.format("%s of %s installed graph entries match.", tostring(#filtered), tostring(list_size(graph)))
-    module_rows = {}
-    for index = 1, math.min(#filtered, 4) do
-        module_rows[#module_rows + 1] = module_row(filtered[index])
-    end
+    modules_state_copy = t("modules.matches", { matched = list_size(filtered), total = count })
+    module_rows = page_rows(filtered, 4, module_row)
 end
 
 function onModuleFilterChange(event)
     local value = event
     if type(event) == "table" then value = event.value end
     module_filter_value = tostring(value or "")
-    sync_module_rows()
+    page = 1
 end
 
-local function fallback_benchmark_status()
-    if debug_service and debug_service.profiling_enabled then
-        return "Waiting for samples"
-    end
-    return "Profiling off"
-end
+local benchmark_strings = {
+    ["Profiling off"] = "benchmarks.off",
+    ["Waiting for samples"] = "benchmarks.waiting",
+    ["Complete"] = "benchmarks.complete",
+    ["Ready"] = "benchmarks.ready",
+    ["Requested"] = "benchmarks.requested",
+    ["No benchmark results yet"] = "benchmarks.empty",
+    ["Start profiling first"] = "benchmarks.enable",
+    ["Benchmark requested; waiting for profiling samples"] = "benchmarks.pending",
+    ["Run this scenario while profiling is live"] = "benchmarks.run_hint",
+}
 
-local function fallback_benchmark_action()
-    if debug_service and debug_service.profiling_enabled then
-        return "Run scenario"
-    end
-    return "Start profiling first"
+local function benchmark_value(value, fallback)
+    local key = benchmark_strings[value]
+    if key then return t(key) end
+    return safe_string(value, t(fallback))
 end
 
 local function find_benchmark_scenario(scenarios, scenario_id)
@@ -600,75 +619,51 @@ local function find_benchmark_scenario(scenarios, scenario_id)
 end
 
 local function benchmark_row(definition, scenario)
-    local title = definition.title
-    local scenario_id = definition.id
-    local target = definition.target
-    local status = fallback_benchmark_status()
-    local action_label = fallback_benchmark_action()
-    local primary_metric = "No benchmark results yet"
-    local secondary_metric = "No benchmark results yet"
-    local hint = "Run a scenario while profiling is live to populate latest-session metrics."
-
-    if type(scenario) == "table" then
-        title = safe_string(scenario.label, title)
-        target = safe_string(scenario.target, target)
-        status = safe_string(scenario.status, status)
-        primary_metric = safe_string(scenario.primary_metric, primary_metric)
-        secondary_metric = safe_string(scenario.secondary_metric, secondary_metric)
-        hint = safe_string(scenario.hint, hint)
-    end
-
-    if status == "Profiling off" then
-        action_label = "Start profiling first"
-    else
-        action_label = "Run scenario"
-    end
-
-    local action_aria_label = string.format("%s for %s", action_label, title)
+    scenario = scenario or {}
+    local title = t("benchmarks." .. definition.id)
+    local live = debug_service.profiling_enabled == true
+    local action = live and "benchmarks.run" or "benchmarks.enable"
     return {
         title = title,
-        scenario_id = scenario_id,
-        target = target,
-        status = status,
-        action_label = action_label,
-        action_aria_label = action_aria_label,
-        primary_metric = primary_metric,
-        secondary_metric = secondary_metric,
-        hint = hint,
+        scenario_id = definition.id,
+        target = safe_string(scenario.target, definition.target),
+        status = benchmark_value(scenario.status, live and "benchmarks.waiting" or "benchmarks.off"),
+        action_label = t(action),
+        action_aria_label = t(action .. "_label", { title = title }),
+        primary_metric = benchmark_value(scenario.primary_metric, "benchmarks.empty"),
+        secondary_metric = benchmark_value(scenario.secondary_metric, "benchmarks.empty"),
+        hint = benchmark_value(scenario.hint, "benchmarks.hint"),
     }
 end
 
 local function sync_benchmark_rows()
-    local scenarios = nil
-    if debug_service and type(debug_service.benchmarks) == "table" then
-        scenarios = debug_service.benchmarks.scenarios
-    end
-
-    benchmark_rows = {}
+    local benchmarks = debug_service.benchmarks
+    local scenarios = benchmarks and benchmarks.scenarios
+    local rows = {}
     for index, definition in ipairs(benchmark_definitions) do
-        benchmark_rows[index] = benchmark_row(definition, find_benchmark_scenario(scenarios, definition.id))
+        rows[index] = benchmark_row(definition, find_benchmark_scenario(scenarios, definition.id))
     end
+    benchmark_rows = rows
 end
 
 local function surface_row(snapshot)
     if snapshot == nil then
         return nil
     end
-    local allocation_label = "Allocations unavailable in this build"
+    local allocation_label = t("surfaces.no_allocations")
     if type(snapshot.allocations) == "table" then
-        allocation_label = string.format(
-            "Allocations %s in %s ops across %s passes",
-            bytes_label(snapshot.allocations.allocated_bytes),
-            tostring(snapshot.allocations.allocation_count or 0),
-            tostring(snapshot.allocations.sample_count or 0)
-        )
+        allocation_label = t("surfaces.allocations", {
+            amount = bytes_label(snapshot.allocations.allocated_bytes),
+            count = snapshot.allocations.allocation_count or 0,
+            passes = snapshot.allocations.sample_count or 0,
+        })
     end
     return {
         surface_id = tostring(snapshot.surface_id or "unknown-surface"),
-        module_id = string.format("Module %s", tostring(snapshot.module_id or "unknown")),
+        module_id = t("surfaces.module", { module = snapshot.module_id or "unknown" }),
         stage_label = first_stage_label(snapshot.stages),
-        render_label = string.format("Total render %s", micros_label(snapshot.total_surface_render_time_micros)),
-        redraw_label = string.format("Redraws %s", tostring(snapshot.redraw_count or 0)),
+        render_label = t("surfaces.render", { time = micros_label(snapshot.total_surface_render_time_micros) }),
+        redraw_label = t("surfaces.redraw", { count = snapshot.redraw_count or 0 }),
         allocation_label = allocation_label,
         paint_policy_label = paint_policy_label(snapshot),
         paint_filter_label = paint_filter_label(snapshot),
@@ -677,7 +672,7 @@ end
 
 local function runtime_label(interface_name, provider_id, runtimes)
     if type(runtimes) ~= "table" then
-        return "No runtime health entry"
+        return t("backends.no_health")
     end
     for _, runtime in ipairs(runtimes) do
         if
@@ -685,11 +680,11 @@ local function runtime_label(interface_name, provider_id, runtimes)
             and tostring(runtime.provider_id or "") == provider_id
         then
             local status = tostring(runtime.status or "unknown")
-            local message = tostring(runtime.message or "No runtime detail")
+            local message = tostring(runtime.message or t("backends.no_detail"))
             return string.format("%s: %s", status, message)
         end
     end
-    return "No runtime health entry"
+    return t("backends.no_health")
 end
 
 local function backend_row(snapshot, runtimes)
@@ -708,28 +703,28 @@ local function backend_row(snapshot, runtimes)
     }
 end
 
-function showOverview()
-    active_view = "overview"
+local function show_view(view)
+    if active_view == view then return end
+    active_view = view
+    page, page_count = 1, 1
+    refs.inspector_body:scroll_to(0)
 end
 
-function showElements()
-    active_view = "elements"
+function showOverview() show_view("overview") end
+function showElements() show_view("elements") end
+function showModules() show_view("modules") end
+function showSurfaces() show_view("surfaces") end
+function showBackendServices() show_view("backend_services") end
+function showBenchmark() show_view("benchmark") end
+
+function onPreviousPage()
+    page = math.max(1, page - 1)
+    refs.inspector_body:scroll_to(0)
 end
 
-function showModules()
-    active_view = "modules"
-end
-
-function showSurfaces()
-    active_view = "surfaces"
-end
-
-function showBackendServices()
-    active_view = "backend_services"
-end
-
-function showBenchmark()
-    active_view = "benchmark"
+function onNextPage()
+    page = math.min(page_count, page + 1)
+    refs.inspector_body:scroll_to(0)
 end
 
 function showNextView()
@@ -740,7 +735,7 @@ function showNextView()
             break
         end
     end
-    active_view = VIEW_ORDER[next_index]
+    show_view(VIEW_ORDER[next_index])
 end
 
 function onCloseInspector()
@@ -757,14 +752,14 @@ end
 
 function onToggleElementPicker()
     if not (debug_service and debug_service.element_picker_enabled) then
-        active_view = "elements"
+        showElements()
     end
     debug_service.toggle_element_picker()
 end
 
 function onOpenSelectedSource()
     local selected = debug_service and debug_service.inspected_element
-    if type(selected) ~= "table" then
+    if type(selected) ~= "table" or not safe_string(selected.source_file, nil) then
         return
     end
     debug_service.open_source(
@@ -792,20 +787,21 @@ local function edge_label(edge)
 end
 
 local function sync_element_inspector()
-    local selected = debug_service and debug_service.inspected_element
-    local picking = debug_service and debug_service.element_picker_enabled
+    picking = debug_service ~= nil and debug_service.element_picker_enabled == true
     if picking then
-        picking = true
-        picker_button_text = "Picking…"
-        picker_button_label = "Stop selecting an element"
-        picker_header_button_text = "Click an element…"
+        picker_button_text = t("elements.picking")
+        picker_button_label = t("elements.cancel")
+        picker_header_button_text = t("elements.click")
     else
-        picking = false
-        picker_button_text = "Select element"
-        picker_button_label = "Inspect element (Ctrl+Shift+C)"
-        picker_header_button_text = "Inspect element"
+        picker_button_text = t("elements.action")
+        picker_button_label = t("elements.pick_label")
+        picker_header_button_text = t("elements.pick")
     end
+    if active_view ~= "elements" then return end
+    local selected = debug_service and debug_service.inspected_element
     if type(selected) ~= "table" then
+        element_has_source = false
+        element_computed_rows = {}
         return
     end
     local tag = tostring(selected.tag or "element")
@@ -817,15 +813,13 @@ local function sync_element_inspector()
     if classes ~= "" then
         element_selector = element_selector .. "." .. string.gsub(classes, "%s+", ".")
     end
-    element_source_file = tostring(selected.source_file or "Source unavailable")
-    element_open_source_button_text = string.format(
-        "Open in VS Code · line %s",
-        tostring(selected.source_line or 1)
-    )
+    element_has_source = safe_string(selected.source_file, nil) ~= nil
+    element_source_file = safe_string(selected.source_file, t("elements.source_unavailable"))
+    element_open_source_button_text = t("elements.open", { line = selected.source_line or 1 })
     element_module_label = string.format(
         "%s · %s",
-        tostring(selected.module_id or "unknown module"),
-        tostring(selected.surface_id or "unknown surface")
+        tostring(selected.module_id or t("elements.unknown_module")),
+        tostring(selected.surface_id or t("elements.unknown_surface"))
     )
     local bounds = selected.bounds or {}
     local width = tonumber(bounds.width) or 0
@@ -837,7 +831,7 @@ local function sync_element_inspector()
     element_padding_label = edge_label(box.padding)
     local horizontal = 0
     local vertical = 0
-    for _, edge in ipairs({ box.border, box.padding }) do
+    for _, edge in { box.border, box.padding } do
         if type(edge) == "table" then
             horizontal = horizontal + (tonumber(edge.left) or 0) + (tonumber(edge.right) or 0)
             vertical = vertical + (tonumber(edge.top) or 0) + (tonumber(edge.bottom) or 0)
@@ -860,23 +854,27 @@ local function sync_element_inspector()
         { name = "z-index", value = tostring(style.z_index or "") },
     }
     local function detail(name, value)
-        table.insert(rows, { name = name, value = tostring(value) })
+        if value ~= nil then
+            table.insert(rows, { name = name, value = tostring(value) })
+        end
     end
     if type(selected.ancestors) == "table" then
-        detail("Path", table.concat(selected.ancestors, " › "))
-        detail("Children", selected.child_count or 0)
+        detail(t("elements.path"), table.concat(selected.ancestors, " › "))
+        detail(t("elements.children"), selected.child_count or 0)
     end
     local script = selected.script
     if type(script) == "table" then
-        detail("Component", script.component)
-        detail("State revision", script.state_generation)
+        detail(t("elements.component"), script.component)
+        detail(t("elements.revision"), script.state_generation)
         if type(script.cpu_us) == "number" then
-            detail("Callback CPU", string.format("%.2f ms", script.cpu_us / 1000))
+            detail(t("elements.cpu"), string.format("%.2f ms", script.cpu_us / 1000))
         end
-        detail("Luau heap estimate", string.format("%.1f / %.1f KiB", script.heap_bytes / 1024, script.heap_limit / 1024))
-        detail("Queued items", script.queued_items)
-        for _, name in ipairs(script.template_services or {}) do detail("Template reads", name) end
-        for _, name in ipairs(script.background_services or {}) do detail("Background reads", name) end
+        if type(script.heap_bytes) == "number" and type(script.heap_limit) == "number" then
+            detail(t("elements.heap"), string.format("%.1f / %.1f KiB", script.heap_bytes / 1024, script.heap_limit / 1024))
+        end
+        detail(t("elements.queue"), script.queued_items)
+        for _, name in ipairs(script.template_services or {}) do detail(t("elements.template"), name) end
+        for _, name in ipairs(script.background_services or {}) do detail(t("elements.background"), name) end
     end
     element_computed_rows = rows
 end
@@ -889,146 +887,95 @@ function runBenchmarkScenarioById(scenario_id)
     debug_service.run_benchmark(scenario_id)
 end
 
-effect(function()
-    if not debug_service then
-        sync_element_inspector()
-        session_status = "Debug service unavailable"
-        profiling_badge = "Unavailable"
-        profiling_copy = "The shell debug service has not been published yet."
-        overview_state_kind = "off"
-        overview_state_title = "Profiling is off"
-        overview_state_copy = "Enable profiling to collect rolling shell, surface, and backend timings."
-        overlay_value = "Unavailable"
-        layout_bounds_value = "Unavailable"
-        layout_bounds_button_text = "Show layout bounds"
-        layout_bounds_button_label = "Show debug layout bounds"
-        session_value = "Session --"
-        module_count = "0"
-        active_surface_count = "0"
-        backend_count = "0"
-        if debug_service.allocation_profiling_available then
-            allocation_value = "Available when profiling starts"
-        else
-            allocation_value = "Unavailable in this build"
-        end
-        shell_stage_label = "No recent samples yet"
-        shell_render_label = "Total surface render: --"
-        surface_rows = {}
-        backend_rows = {}
-        sync_module_rows()
-        sync_benchmark_rows()
-        return
-    end
-
-    sync_element_inspector()
-
-    local profiling = debug_service.profiling
-    local surface_samples = nil
-    local backend_samples = nil
-    if debug_service.element_picker_enabled then
-        active_view = "elements"
-    end
-
-    if debug_service.overlay_enabled then
-        overlay_value = "Visible"
-    else
-        overlay_value = "Hidden"
-    end
-
+local function sync_overview()
+    overlay_value = debug_service.overlay_enabled and t("common.visible") or t("common.hidden")
     if debug_service.layout_bounds_enabled then
-        layout_bounds_value = "Visible"
-        layout_bounds_button_text = "Hide layout bounds"
-        layout_bounds_button_label = "Hide debug layout bounds"
+        layout_bounds_value = t("common.visible")
+        layout_bounds_button_text = t("bounds.hide")
+        layout_bounds_button_label = t("bounds.hide_label")
     else
-        layout_bounds_value = "Hidden"
-        layout_bounds_button_text = "Show layout bounds"
-        layout_bounds_button_label = "Show debug layout bounds"
+        layout_bounds_value = t("common.hidden")
+        layout_bounds_button_text = t("bounds.show")
+        layout_bounds_button_label = t("bounds.show_label")
     end
-
-    session_value = string.format("Session %s", tostring(debug_service.profiling_session_id or 0))
+    session_value = t("profiling.session", { id = debug_service.profiling_session_id or 0 })
     module_count = count_list(debug_service.modules)
     active_surface_count = count_list(debug_service.active_surfaces)
     backend_count = count_list(debug_service.backend_runtimes)
 
-    if debug_service.profiling_enabled then
-        profiling_badge = "Live"
-        profiling_copy = "Profiling is collecting rolling samples through the existing debug path."
-        profiling_button_text = "Stop profiling"
-        profiling_button_label = "Stop debug profiling"
+    allocation_value = debug_service.allocation_profiling_available and t("profiling.available") or t("profiling.unsupported")
+    if not debug_service.profiling_enabled then
+        profiling_button_text = t("profiling.start")
+        profiling_button_label = t("profiling.start_label")
+        overview_state_title = t("profiling.off")
+        overview_state_copy = t("profiling.off_copy")
+        shell_stage_label = t("common.samples")
+        shell_render_label = t("profiling.total_render", { time = "--" })
+        return
+    end
 
-        if type(profiling) == "table" then
-            session_status = "Profiling is live"
-            overview_state_kind = "live"
-            overview_state_title = "Recent samples available"
-            overview_state_copy = "Live shell, surface, and backend summaries are updating in this panel."
-            shell_stage_label = first_stage_label(profiling.shell and profiling.shell.stages)
-            shell_render_label = string.format(
-                "Total surface render: %s",
-                micros_label(profiling.shell and profiling.shell.total_surface_render_time_micros)
-            )
-            surface_samples = profiling.surfaces
-            backend_samples = profiling.backends
-            if profiling.allocation_profiling_available then
-                local allocations = profiling.shell and profiling.shell.allocations
-                if type(allocations) == "table" then
-                    allocation_value = string.format(
-                        "%s / %s ops",
-                        bytes_label(allocations.allocated_bytes),
-                        tostring(allocations.allocation_count or 0)
-                    )
-                else
-                    allocation_value = "Enabled; awaiting render"
-                end
-            else
-                allocation_value = "Unavailable in this build"
-            end
+    profiling_button_text = t("profiling.stop")
+    profiling_button_label = t("profiling.stop_label")
+    local profiling = debug_service.profiling
+    if type(profiling) ~= "table" then
+        overview_state_title = t("profiling.warming")
+        overview_state_copy = t("profiling.warming_copy")
+        shell_stage_label = t("profiling.collecting")
+        shell_render_label = t("profiling.warming_render")
+        return
+    end
 
-            if list_size(profiling.shell and profiling.shell.stages) == 0 then
-                overview_state_kind = "idle"
-                overview_state_title = "No recent samples yet"
-                overview_state_copy = "Profiling is live but no recent timings have been captured yet."
-            end
+    local shell = profiling.shell or {}
+    if list_size(shell.stages) == 0 then
+        overview_state_title = t("common.samples")
+        overview_state_copy = t("profiling.warming_copy")
+    else
+        overview_state_title = t("profiling.recent")
+        overview_state_copy = t("profiling.recent_copy")
+    end
+    shell_stage_label = first_stage_label(shell.stages)
+    shell_render_label = t("profiling.total_render", { time = micros_label(shell.total_surface_render_time_micros) })
+    if profiling.allocation_profiling_available then
+        local allocations = shell.allocations
+        if type(allocations) == "table" then
+            allocation_value = t("profiling.allocation", {
+                amount = bytes_label(allocations.allocated_bytes),
+                count = allocations.allocation_count or 0,
+            })
         else
-            session_status = "Profiling is live but still collecting samples"
-            overview_state_kind = "warming"
-            overview_state_title = "Profiling is live but still collecting samples"
-            overview_state_copy = "Interact with the shell to move from warm-up into rolling summaries."
-            shell_stage_label = "collecting samples"
-            shell_render_label = "Total surface render: warming up"
+            allocation_value = t("profiling.wait")
         end
     else
-        profiling_badge = "Idle"
-        profiling_copy = "Profiling stays off until you explicitly start it."
-        profiling_button_text = "Start profiling"
-        profiling_button_label = "Start debug profiling"
-        session_status = "Inspector open without profiling"
-        overview_state_kind = "off"
-        overview_state_title = "Profiling is off"
-        overview_state_copy = "Enable profiling to collect rolling shell, surface, and backend timings."
-        shell_stage_label = "No recent samples yet"
-        shell_render_label = "Total surface render: --"
-        allocation_value = "Unavailable in this build"
+        allocation_value = t("profiling.unsupported")
     end
-    surfaces_state_copy =
-        "Compare per-surface timing, redraw activity, and retained paint filtering without leaving the right-side panel."
-    backend_state_copy =
-        "Runtime health and stage timing stay separated so lifecycle issues do not read like performance cost."
-    sync_module_rows()
+end
 
-    surface_rows = {}
-    if type(surface_samples) == "table" then
-        for index = 1, math.min(#surface_samples, 3) do
-            surface_rows[#surface_rows + 1] = surface_row(surface_samples[index])
-        end
+effect(function()
+    if not debug_service then
+        profiling_badge = t("common.unavailable")
+        profiling_copy = t("common.wait")
+        return
     end
 
-    backend_rows = {}
-    if type(backend_samples) == "table" then
-        for index = 1, math.min(#backend_samples, 3) do
-            backend_rows[#backend_rows + 1] = backend_row(backend_samples[index], debug_service.backend_runtimes)
-        end
+    profiling_badge = debug_service.profiling_enabled and t("common.live") or t("common.off")
+    if debug_service.element_picker_enabled and not picking then
+        showElements()
     end
-    sync_benchmark_rows()
+    sync_element_inspector()
+
+    if active_view == "overview" then
+        sync_overview()
+    elseif active_view == "modules" then
+        sync_module_rows()
+    elseif active_view == "surfaces" then
+        local profiling = debug_service.profiling_enabled and debug_service.profiling
+        surface_rows = page_rows(profiling and profiling.surfaces, 3, surface_row)
+    elseif active_view == "backend_services" then
+        local profiling = debug_service.profiling_enabled and debug_service.profiling
+        backend_rows = page_rows(profiling and profiling.backends, 3, backend_row, debug_service.backend_runtimes)
+    elseif active_view == "benchmark" then
+        sync_benchmark_rows()
+    end
 end)
 </script>
 
@@ -1051,7 +998,9 @@ end)
     .inspector-shell {
         exclusive-zone: none;
         width: 520px;
-        min-height: 640px;
+        height: 680px;
+        max-height: 100%;
+        max-width: 100%;
         background: transparent;
         background-image: var(--glass-settings-surface);
         backdrop-filter: var(--glass-settings-backdrop);
@@ -1085,13 +1034,15 @@ end)
 
     .inspector-root {
         width: 100%;
+        height: 100%;
+        min-height: 0;
         gap: var(--spacing-md);
         padding: var(--spacing-lg);
     }
 
     .inspector-header {
         width: 100%;
-        justify-content: flex-end;
+        justify-content: space-between;
         align-items: center;
         gap: var(--spacing-sm);
     }
@@ -1114,11 +1065,6 @@ end)
         color: var(--color-on-primary);
     }
 
-    .inspect-crosshair {
-        font-size: var(--typography-size-md);
-        font-weight: 700;
-    }
-
     .inspect-trigger-text {
         font-size: var(--typography-size-xs);
         font-weight: 700;
@@ -1136,6 +1082,7 @@ end)
     }
 
     .profiling-zone {
+        width: 100%;
         gap: var(--spacing-xs);
         padding: var(--spacing-md);
         border-radius: var(--radius-md);
@@ -1175,50 +1122,37 @@ end)
 
     .inspector-body {
         width: 100%;
+        min-height: 0;
         flex-grow: 1;
-        gap: var(--spacing-md);
+        overflow-y: auto;
+        overflow-x: hidden;
+        scroll-fade: 12px;
+        padding-bottom: var(--spacing-md);
+        padding-inline: var(--spacing-xs);
     }
 
-    .benchmark-view {
-        gap: var(--spacing-md);
-    }
-
-    .section-title {
-        font-size: var(--typography-size-sm);
-        font-weight: 700;
-        color: var(--glass-settings-text);
-    }
-
-    .section-copy {
-        font-size: var(--typography-size-xs);
-        color: var(--glass-settings-text-muted);
-    }
-
-    .benchmark-stack {
-        gap: var(--spacing-sm);
-    }
-
-    .benchmark-card {
+    .pager {
         width: 100%;
-        padding: var(--spacing-md);
+        flex-shrink: 0;
+        gap: var(--spacing-sm);
+        align-items: center;
+        justify-content: space-between;
+    }
+
+    .page-button {
+        min-height: 32px;
+        padding-inline: var(--spacing-md);
         border-radius: var(--radius-md);
-        background: var(--glass-settings-inset);
-        border-width: 1px;
-        border-style: solid;
-        border-color: var(--glass-settings-rim);
+        background: var(--color-secondary-container);
+        color: var(--color-on-secondary-container);
+        font-size: var(--typography-size-xs);
     }
 
-    .benchmark-card-copy {
-        gap: var(--spacing-xs);
+    .page-button:disabled {
+        opacity: 0.5;
     }
 
-    .benchmark-card-title {
-        font-size: var(--typography-size-sm);
-        font-weight: 700;
-        color: var(--glass-settings-text);
-    }
-
-    .benchmark-card-text {
+    .page-number {
         font-size: var(--typography-size-xs);
         color: var(--glass-settings-text-muted);
     }

@@ -275,6 +275,18 @@ function model.list(opts)
     return items
 end
 
+-- Persistent desktop widgets share banner privacy. A single-line widget
+-- can put the permitted sender in the title instead of a separate app row.
+function model.previews(limit, hidden_label, single_line)
+    local entries = model.list({ preview = true, limit = limit })
+    for _, entry in entries do
+        if entry.redacted then
+            entry.summary = single_line and entry.app_name ~= "" and entry.app_name or hidden_label
+        end
+    end
+    return entries
+end
+
 -- Subscribe to `PopupShown` events; returns the unsubscribe handle or nil
 -- when the service exposes no event channel or `cb` is not a function.
 function model.on_popup_shown(cb)

@@ -47,6 +47,7 @@ window_control = true
 local selected_id = nil
 local moved = false
 local head_id = nil
+local pending = nil
 
 -- Longer than the closing animation.
 local RESET_DELAY_MS = 300
@@ -206,8 +207,18 @@ function onClose()
     end)
 end
 function onActivate(index)
-    local chosen = rows[index]
-    if not chosen then return end
+    if pending or not rows[index] then return end
+    pending = { row = rows[index], presentation = surface.presentation_id }
+    onClose()
+end
+
+-- Some compositors restore the old active window when the exclusive layer
+-- goes away. Keep the chosen identity through that focus change.
+effect(function()
+    if pending and pending.presentation ~= surface.presentation_id then pending = nil end
+    if surface.visible or not pending then return end
+    local chosen = pending.row
+    pending = nil
     if chosen.is_window then
         if not wm.focus_window(chosen.id).ok then
             window_control = false
@@ -217,8 +228,7 @@ function onActivate(index)
     else
         apps.activate(chosen.app_id)
     end
-    onClose()
-end
+end)
 </script>
 
 <style>

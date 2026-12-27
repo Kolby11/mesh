@@ -9,5 +9,6 @@
   "unmute.of": "Unmute {name}",
   "volume.of": "Volume of {name}",
   "use": "Use {name}",
+  "unnamed": "Unknown application",
   "none": "no audio devices"
 }

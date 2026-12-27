@@ -4,7 +4,44 @@ use crate::NegotiatedCapabilities;
 use crate::{TextInputState, validate_text_input_state};
 use std::sync::Arc;
 
+struct UnmapReceipt {
+    surface_id: String,
+    ticket: u64,
+}
+
+impl Dispatch<wl_callback::WlCallback, UnmapReceipt> for State {
+    fn event(
+        state: &mut Self,
+        _: &wl_callback::WlCallback,
+        _: wl_callback::Event,
+        receipt: &UnmapReceipt,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        state
+            .lifecycle_events
+            .push(SurfaceLifecycleEvent::Unmapped {
+                surface_id: receipt.surface_id.clone(),
+                ticket: receipt.ticket,
+            });
+    }
+}
+
 impl WaylandSurfaceBackend {
+    pub(crate) fn confirm_unmap(&self, surface_id: &str) -> u64 {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT_TICKET: AtomicU64 = AtomicU64::new(1);
+        let ticket = NEXT_TICKET.fetch_add(1, Ordering::Relaxed);
+        self._conn.display().sync(
+            &self.state.qh,
+            UnmapReceipt {
+                surface_id: surface_id.to_owned(),
+                ticket,
+            },
+        );
+        ticket
+    }
+
     pub fn new() -> Result<Self, PresentationError> {
         // An inherited socket may belong to a nested compositor different
         // from WAYLAND_DISPLAY and can be consumed only once.

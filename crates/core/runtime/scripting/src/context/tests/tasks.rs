@@ -13,6 +13,27 @@ fn later(ms: u64) -> Instant {
     Instant::now() + Duration::from_millis(ms)
 }
 
+#[cfg(feature = "manual-clock")]
+#[test]
+fn task_now_tracks_fractional_wall_seconds_across_a_second_boundary() {
+    let clock =
+        crate::clock::ManualClock::hold_at(std::time::UNIX_EPOCH + Duration::from_millis(10_875));
+    let mut ctx = context(
+        r#"
+sample = task.now()
+function read_clock()
+    delta = task.now() - sample
+    whole = os.time()
+end
+"#,
+    );
+    clock.advance(Duration::from_millis(250));
+    ctx.call_handler("read_clock", &[]).unwrap();
+    assert_eq!(ctx.state.get("sample"), Some(serde_json::json!(10.875)));
+    assert_eq!(ctx.state.get("delta"), Some(serde_json::json!(0.25)));
+    assert_eq!(ctx.state.get("whole").unwrap().as_f64(), Some(11.0));
+}
+
 #[test]
 fn delay_runs_its_callback_once_the_deadline_passes() {
     let mut ctx = context(

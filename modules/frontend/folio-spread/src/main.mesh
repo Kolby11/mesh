@@ -111,7 +111,7 @@
                         <button class="folio-letter" onclick={onDismiss(letter.id)} title={t("letters.dismiss")} aria-label={t("letters.dismiss_aria", { summary = letter.summary })}>
                             <text class="folio-letter-summary">{letter.summary}</text>
                             <text class="folio-letter-body">{letter.body}</text>
-                            <text class="folio-letter-sign">{letter.sign}</text>
+                            <text class="folio-letter-sign" hidden={letter.sign == ""}>{letter.sign}</text>
                         </button>
                     {/for}
                 {:else}
@@ -271,12 +271,12 @@ end)
 
 effect(function()
     local list = {}
-    for _, note in notifications.list({ limit = 3 }) do
+    for _, note in notifications.previews(3, t("preview.hidden")) do
         list[#list + 1] = {
             id = note.id,
             summary = note.summary ~= "" and note.summary or note.app_name,
             body = clip(note.body, 140),
-            sign = t("letters.sign", { app = note.app_name }),
+            sign = note.app_name ~= "" and t("letters.sign", { app = note.app_name }) or "",
         }
     end
     letters = list

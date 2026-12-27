@@ -35,6 +35,7 @@
         </row>
 
         <row class="fr-tray" aria-label={t("bar.tray")}>
+            <PrivacyIndicator radius="4px" />
             <box class="fr-tray-switcher" title={t("bar.shell")}>
                 <Switcher trigger_color="var(--frost-ink)" trigger_hover="var(--frost-hover)" menu_surface="var(--frost-menu-pane)" menu_outline="var(--frost-menu-pane-edge)" menu_radius="8px" menu_ink="var(--frost-menu-pane-ink)" menu_muted_ink="var(--frost-menu-pane-muted)" menu_row_hover="var(--frost-menu-rule)" menu_row_radius="4px" menu_accent="var(--color-primary)" menu_on_accent="var(--color-on-primary)" />
             </box>
@@ -232,6 +233,7 @@
 local Switcher = require("@mesh/profile-switcher")
 local Calendar = require("./calendar.mesh")
 local Inbox = require("@mesh/dnd-widget/inbox")
+local PrivacyIndicator = require("@mesh/privacy-indicator")
 local placement = require("@mesh/overlay-kit/placement")
 
 local apps = require("mesh.apps")

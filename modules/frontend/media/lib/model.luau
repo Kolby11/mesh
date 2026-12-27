@@ -28,7 +28,7 @@ function model.duration(seconds)
     return string.format("%d:%02d", minutes, total % 60)
 end
 
--- The playback position in seconds at `now` (an `os.time()` value; the
+-- The playback position in seconds at `now` (Unix seconds; the
 -- current time when omitted): the published position, advanced by the time
 -- since it was sampled while the track plays, and never past a known length.
 -- 0 while the service is unavailable.
@@ -39,7 +39,7 @@ function model.position(now)
     local position = media.position
     local sampled_at = media.updated_at
     if media.playback_state == "playing" and sampled_at > 0 then
-        position += math.max(0, (now or os.time()) - sampled_at)
+        position += math.max(0, (now or task.now()) - sampled_at)
     end
     local length = media.length
     return length > 0 and math.min(position, length) or position
@@ -202,6 +202,8 @@ end
 --                        advances while playing). For five seconds it filters
 --                        late samples from before this or a superseded seek.
 --                        Track changes and unrelated jumps still take effect.
+--   seek.next_sample_ms(position, now)  milliseconds until the displayed
+--                        second or pending seek expires, or nil while idle.
 function model.seeker()
     local seeker = {}
     local drag_track = nil
@@ -228,7 +230,7 @@ function model.seeker()
         if target == nil or (dragged_track ~= nil and dragged_track ~= track_key()) then
             return false
         end
-        now = now or os.time()
+        now = now or task.now()
         local key = track_key()
         local playing = media.playback_state == "playing"
         local history = {}
@@ -252,7 +254,7 @@ function model.seeker()
     end
 
     function seeker.position(now)
-        now = now or os.time()
+        now = now or task.now()
         local reported = model.position(now)
         if not ready() then
             drag_track, drag_position, pending = nil, nil, nil
@@ -293,6 +295,18 @@ function model.seeker()
         pending.shown = length > 0 and math.min(expected, length) or expected
         pending.shown_at, pending.playing = now, playing
         return pending.shown
+    end
+
+    function seeker.next_sample_ms(position, now)
+        if drag_track ~= nil or not ready() then return nil end
+        local delay = pending and math.max(0, pending.at + SEEK_TIMEOUT - now) or nil
+        if media.playback_state == "playing" and (media.length <= 0 or position < media.length) then
+            local tick = 1 - position % 1
+            delay = delay and math.min(tick, delay) or tick
+        end
+        -- A frame can run between milliseconds. Round toward the next
+        -- boundary so an exactly on-time frame does not miss a whole tick.
+        return delay and math.max(1, math.floor(delay * 1000)) or nil
     end
 
     return seeker

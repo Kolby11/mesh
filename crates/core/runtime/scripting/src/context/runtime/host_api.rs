@@ -97,6 +97,17 @@ impl ScriptContext {
         self.install_collection_api(&mesh).map_err(lua_err)?;
         self.install_shell_api(&mesh)?;
 
+        let grants = self.capabilities.clone();
+        mesh_core_service
+            .set(
+                "has_capability",
+                self.lua()
+                    .create_function(move |_, name: String| {
+                        Ok(grants.is_granted(&mesh_core_capability::Capability::new(name)))
+                    })
+                    .map_err(lua_err)?,
+            )
+            .map_err(lua_err)?;
         mesh.set("service", mesh_core_service).map_err(lua_err)?;
         mesh.set("events", mesh_core_events).map_err(lua_err)?;
         mesh.set("ui", mesh_ui_api).map_err(lua_err)?;

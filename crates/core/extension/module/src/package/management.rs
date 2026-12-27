@@ -19,6 +19,12 @@ impl ShellProfile {
         composition: &ModuleManifest,
         manifests: &[ModuleManifest],
     ) -> Result<(), ModuleManifestError> {
+        if composition.is_host_preset(manifests) {
+            return Err(ModuleManifestError::Validation(format!(
+                "{} is a machine host preset. Select it with mesh.host in the root module graph",
+                composition.name
+            )));
+        }
         let started =
             self.from.as_ref().map(|from| from.module.as_str()) != Some(composition.name.as_str());
         let theme_pin = |shell: &serde_json::Value| shell["theme"].clone();
@@ -67,7 +73,9 @@ fn paired_theme_settings(
         module: from.module.clone(),
         version: None,
     });
-    let resources = resolve_composition(&plain, manifests)?.spec.resources;
+    let resources = composition::resolve_layout(&plain, manifests)?
+        .spec
+        .resources;
     let (Some(ThemeBinding::Paired), Some(module)) = (resources.theme_binding, resources.theme)
     else {
         return Ok(None);
@@ -139,7 +147,7 @@ impl InstallPlan {
             .map(str::to_string)
             .or(paths.active_profile_id()?);
         let selected = match manifest.mesh.kind {
-            ModuleKind::Composition => {
+            ModuleKind::Composition if !manifest.is_host_preset(manifests) => {
                 plan.activate_composition = true;
                 Some(selected.unwrap_or_else(|| DEFAULT_PROFILE_ID.to_string()))
             }
@@ -153,7 +161,7 @@ impl InstallPlan {
             } else {
                 profile.add_root(manifest)?;
             }
-            profile.active_module_ids(manifests)?;
+            profile.active_module_ids_with_host(plan.root.host.as_deref(), manifests)?;
             plan.profile = Some((id, profile));
         }
         Ok(plan)
@@ -192,7 +200,8 @@ impl InstallPlan {
 /// No files are changed until every dependent profile has been inspected.
 pub struct UninstallPlan {
     pub root: RootModuleGraphManifest,
-    pub installed_at: PathBuf,
+    pub installed_at: Vec<PathBuf>,
+    pub removed: std::collections::BTreeSet<String>,
     pub profiles: Vec<(String, ShellProfile)>,
     pub active_profile_changed: bool,
 }
@@ -209,88 +218,134 @@ impl UninstallPlan {
     ) -> Result<Self, ModuleManifestError> {
         ModuleId::parse(module_id)?;
         let fail = |message: String| ModuleManifestError::Validation(message);
-        let node = graph
-            .module(module_id)
-            .ok_or_else(|| fail(format!("module {module_id} is not installed")))?;
-        let installed_at = contained_path(modules_dir, &node.path, "installed module path")?;
+        let removed = match lock.bundle_for(module_id) {
+            Some((name, _)) if name != module_id => {
+                return Err(fail(format!(
+                    "{module_id} is a member of {name}. Uninstall the bundle {name} as a unit"
+                )));
+            }
+            Some((_, bundle)) => bundle
+                .members
+                .keys()
+                .cloned()
+                .collect::<std::collections::BTreeSet<_>>(),
+            None => std::collections::BTreeSet::from([module_id.to_owned()]),
+        };
+        if !force && root.host.as_ref().is_some_and(|id| removed.contains(id)) {
+            return Err(fail(format!(
+                "{module_id} is the machine host preset; choose another host or repeat with --force"
+            )));
+        }
+        let mut installed_at = Vec::with_capacity(removed.len());
         let manifests = graph
             .modules()
             .into_iter()
             .map(|node| &*node.manifest)
             .collect::<Vec<_>>();
-        let mut dependents = lock
-            .modules
-            .get(module_id)
-            .map(|entry| entry.requested_by.clone())
-            .unwrap_or_default();
-        for manifest in &manifests {
-            if manifest.name != module_id
-                && (manifest.mesh.extends.as_deref() == Some(module_id)
-                    || manifest
-                        .mesh
-                        .dependencies
-                        .modules
-                        .get(module_id)
-                        .is_some_and(|dependency| !dependency.is_optional())
-                    || manifest
-                        .mesh
-                        .uses
-                        .modules
-                        .get(module_id)
-                        .is_some_and(|dependency| !dependency.is_optional()))
+        for module_id in removed.iter().map(String::as_str) {
+            let node = graph
+                .module(module_id)
+                .ok_or_else(|| fail(format!("module {module_id} is not installed")))?;
+            installed_at.push(contained_path(
+                modules_dir,
+                &node.path,
+                "installed module path",
+            )?);
+            if let Some((consumer, _)) = lock
+                .bundles
+                .iter()
+                .find(|(_, bundle)| bundle.requires.contains_key(module_id))
             {
-                dependents.insert(manifest.name.clone());
+                return Err(fail(format!(
+                    "{module_id} is required by bundle {consumer}, remove it first"
+                )));
             }
-        }
-        if !force && !dependents.is_empty() {
-            return Err(fail(format!(
-                "{module_id} is still required by {}; remove those first or repeat with --force",
-                dependents.into_iter().collect::<Vec<_>>().join(", ")
-            )));
-        }
-        if !force
-            && graph
-                .layout_entrypoint()
-                .is_some_and(|layout| layout.module_id == module_id)
-        {
-            return Err(fail(format!(
-                "{module_id} is the active layout module; select another layout or repeat with --force"
-            )));
-        }
-        if !force
-            && graph
-                .backend_provider_contributions()
-                .into_iter()
-                .any(|provider| {
-                    provider.module_id == module_id
-                        && graph
-                            .active_provider(&provider.interface)
-                            .is_some_and(|active| active.module_id == module_id)
-                })
-        {
-            return Err(fail(format!(
-                "{module_id} provides an active backend; select another provider or repeat with --force"
-            )));
+            let mut dependents = lock
+                .modules
+                .get(module_id)
+                .map(|entry| entry.requested_by.clone())
+                .unwrap_or_default();
+            for manifest in &manifests {
+                if manifest.name != module_id
+                    && (manifest.mesh.extends.as_deref() == Some(module_id)
+                        || manifest
+                            .mesh
+                            .dependencies
+                            .modules
+                            .get(module_id)
+                            .is_some_and(|dependency| !dependency.is_optional())
+                        || manifest
+                            .mesh
+                            .uses
+                            .modules
+                            .get(module_id)
+                            .is_some_and(|dependency| !dependency.is_optional()))
+                {
+                    dependents.insert(manifest.name.clone());
+                }
+            }
+            dependents.retain(|id| !removed.contains(id));
+            if !force && !dependents.is_empty() {
+                return Err(fail(format!(
+                    "{module_id} is still required by {}; remove those first or repeat with --force",
+                    dependents.into_iter().collect::<Vec<_>>().join(", ")
+                )));
+            }
+            if !force
+                && graph
+                    .layout_entrypoint()
+                    .is_some_and(|layout| layout.module_id == module_id)
+            {
+                return Err(fail(format!(
+                    "{module_id} is the active layout module; select another layout or repeat with --force"
+                )));
+            }
+            if !force
+                && graph
+                    .backend_provider_contributions()
+                    .into_iter()
+                    .any(|provider| {
+                        provider.module_id == module_id
+                            && graph
+                                .active_provider(&provider.interface)
+                                .is_some_and(|active| active.module_id == module_id)
+                    })
+            {
+                return Err(fail(format!(
+                    "{module_id} provides an active backend; select another provider or repeat with --force"
+                )));
+            }
         }
         let compositions = manifests
             .iter()
             .filter(|manifest| manifest.mesh.kind == ModuleKind::Composition)
             .map(|manifest| (manifest.name.as_str(), *manifest))
             .collect();
+        let chain_removed = |id: &str| -> Result<bool, ModuleManifestError> {
+            Ok(composition::composition_chain(id, &compositions)?
+                .iter()
+                .any(|member| removed.contains(member)))
+        };
         let mut profiles = Vec::new();
         for id in paths.list()? {
             let mut profile = paths.load(&id)?;
-            let resolved = resolve_composition(&profile, manifests.iter().copied())?;
+            let resolved = resolve_composition_with_host(
+                &profile,
+                root.host.as_deref(),
+                manifests.iter().copied(),
+            )?;
             let effective = resolved.to_profile();
             let inherits_removed = match &profile.from {
-                Some(from) => composition::composition_chain(&from.module, &compositions)?
-                    .iter()
-                    .any(|id| id == module_id),
+                Some(from) => chain_removed(&from.module)?,
+                None => false,
+            } || match resolved.host.as_deref() {
+                Some(host) => chain_removed(host)?,
                 None => false,
             };
             if !inherits_removed
-                && !effective.references_module(module_id)
-                && !profile.references_module(module_id)
+                && !removed
+                    .iter()
+                    .any(|id| effective.references_module(id) || profile.references_module(id))
             {
                 continue;
             }
@@ -300,7 +355,13 @@ impl UninstallPlan {
                 )));
             }
             let revision = profile.revision;
-            if inherits_removed || effective.resources.theme.as_deref() == Some(module_id) {
+            if inherits_removed
+                || effective
+                    .resources
+                    .theme
+                    .as_ref()
+                    .is_some_and(|id| removed.contains(id))
+            {
                 // Flatten the resolved layer before removing provenance; otherwise
                 // inherited roots, resources and slot overrides would disappear.
                 profile = effective.clone();
@@ -316,43 +377,34 @@ impl UninstallPlan {
                 profile.from = None;
                 profile.revision = revision;
             }
-            profile.remove_module_references(module_id);
             if profile.from.is_some() {
-                for (id, instance) in &effective.roots {
-                    if instance.module == module_id {
-                        let mut inactive = instance.clone();
-                        inactive.active = Some(false);
-                        profile.roots.insert(id.clone(), inactive);
-                    }
-                }
-                if effective.background_services.contains(module_id) {
-                    profile
-                        .remove_background_services
-                        .insert(module_id.to_string());
-                }
-                profile.remove_providers.extend(
-                    effective
-                        .providers
-                        .iter()
-                        .filter(|(_, provider)| provider.as_str() == module_id)
-                        .map(|(interface, _)| interface.clone()),
-                );
-                let mut resources = effective.resources.clone();
-                for chain in [
-                    &mut resources.icons,
-                    &mut resources.fonts,
-                    &mut resources.languages,
-                    &mut resources.sounds,
-                ]
-                .into_iter()
-                .flatten()
-                {
-                    chain.retain(|id| id != module_id);
-                }
-                profile.resources = resources;
+                profile.resources = effective.resources.clone();
                 profile.node_slots = resolved.spec.node_slots.clone();
                 profile.slots = effective.slots.clone();
+            }
+            for module_id in removed.iter().map(String::as_str) {
                 profile.remove_module_references(module_id);
+                if profile.from.is_some() || resolved.host.is_some() {
+                    for (id, instance) in &effective.roots {
+                        if instance.module == module_id {
+                            let mut inactive = instance.clone();
+                            inactive.active = Some(false);
+                            profile.roots.insert(id.clone(), inactive);
+                        }
+                    }
+                    if effective.background_services.contains(module_id) {
+                        profile
+                            .remove_background_services
+                            .insert(module_id.to_owned());
+                    }
+                    profile.remove_providers.extend(
+                        effective
+                            .providers
+                            .iter()
+                            .filter(|(_, provider)| provider.as_str() == module_id)
+                            .map(|(interface, _)| interface.clone()),
+                    );
+                }
             }
             profile.validate()?;
             profiles.push((id, profile));
@@ -360,14 +412,23 @@ impl UninstallPlan {
         let active = paths.active_profile_id()?;
         let active_profile_changed =
             active.is_some_and(|active| profiles.iter().any(|(id, _)| *id == active));
-        if force {
-            root.remove_module_references(module_id);
-        } else {
-            root.forget_uninstalled_module(module_id);
+        if force
+            && let Some(host) = root.host.as_deref()
+            && chain_removed(host)?
+        {
+            root.host = None;
+        }
+        for id in &removed {
+            if force {
+                root.remove_module_references(id);
+            } else {
+                root.forget_uninstalled_module(id);
+            }
         }
         Ok(Self {
             root,
             installed_at,
+            removed,
             profiles,
             active_profile_changed,
         })
@@ -383,7 +444,10 @@ impl UninstallPlan {
             transaction.save_profile_if_revision(paths, id, profile, profile.revision)?;
         }
         transaction.save_root(root_path, &self.root)?;
-        transaction.remove(&self.installed_at)
+        for path in &self.installed_at {
+            transaction.remove(path)?;
+        }
+        Ok(())
     }
 }
 
@@ -602,6 +666,56 @@ mod tests {
     }
 
     #[test]
+    fn forced_host_removal_preserves_each_profiles_effective_services() {
+        let fixture = Fixture::new();
+        fs::write(
+            fixture.0.join("module.json"),
+            r#"{"mesh":{"modulesDir":"modules","host":"@me/linux"}}"#,
+        )
+        .unwrap();
+        fixture.module(
+            "audio",
+            serde_json::json!({"kind":"backend","entry":"main.luau",
+            "interfaces":[{"name":"me.audio","version":"1","contract":{}}],
+            "implements":[{"interface":"me.audio","version":"1"}]}),
+        );
+        fixture.module(
+            "base",
+            serde_json::json!({"kind":"composition","compose":{"providers":{"me.audio":"@me/audio"}}}),
+        );
+        fixture.module(
+            "linux",
+            serde_json::json!({"kind":"composition","extends":"@me/base","compose":{}}),
+        );
+        fixture.module(
+            "desk",
+            serde_json::json!({"kind":"composition","compose":{"defaultHost":"@me/not-installed"}}),
+        );
+        let profile =
+            ShellProfile::from_json_str(r#"{"schemaVersion":3,"from":{"module":"@me/desk"}}"#)
+                .unwrap();
+        fixture
+            .paths()
+            .save_if_revision("work", &profile, 0)
+            .unwrap();
+        fixture.paths().set_active("work").unwrap();
+        fixture
+            .paths()
+            .save_if_revision("empty", &ShellProfile::new(), 0)
+            .unwrap();
+        for removed in ["@me/base", "@me/linux"] {
+            assert!(fixture.plan(removed, false).is_err());
+            let plan = fixture.plan(removed, true).unwrap();
+            assert!(plan.active_profile_changed && plan.root.host.is_none());
+            assert_eq!(plan.profiles.len(), 2);
+            for (_, profile) in &plan.profiles {
+                assert!(profile.from.is_none());
+                assert_eq!(profile.providers["me.audio"], "@me/audio");
+            }
+        }
+    }
+
+    #[test]
     fn forced_service_removal_subtracts_inherited_bindings_without_detaching_the_profile() {
         let fixture = Fixture::new();
         fixture.module(
@@ -727,6 +841,246 @@ mod tests {
         assert!(removed.graph.module("@me/helpers").is_none());
         transaction.commit().unwrap();
         assert!(!fixture.0.join("modules/me/helpers").exists());
+    }
+
+    fn bundle_source(fixture: &Fixture, shell: bool) -> PathBuf {
+        let source = fixture.0.join("distribution");
+        for (dir, name, mesh) in [
+            (
+                "composition",
+                "@me/studio",
+                serde_json::json!({"apiVersion":"0.1","kind":"composition","compose":{}, "uses":{"modules":{"@me/studio-tools":"*"}}}),
+            ),
+            (
+                "lib/tools",
+                "@me/studio-tools",
+                serde_json::json!({"apiVersion":"0.1","kind":"library"}),
+            ),
+        ] {
+            fs::create_dir_all(source.join(dir)).unwrap();
+            fs::write(
+                source.join(dir).join("module.json"),
+                serde_json::json!({
+                    "name":name, "version":"1.0.0", "mesh": mesh
+                })
+                .to_string(),
+            )
+            .unwrap();
+        }
+        let mut bundle = serde_json::json!({
+            "schemaVersion":1, "name":"@me/studio", "version":"2.1.0", "modules":["composition", "lib/tools"],
+            "meshApi": ">=0.1"
+        });
+        if shell {
+            bundle["shell"] = "@me/studio".into();
+        }
+        fs::write(source.join("bundle.json"), bundle.to_string()).unwrap();
+        source
+    }
+
+    #[test]
+    fn bundle_install_review_and_removal_are_single_profile_and_lock_changes() {
+        let fixture = Fixture::new();
+        let paths = fixture.paths();
+        paths.save("work", &ShellProfile::new()).unwrap();
+        paths.set_active("work").unwrap();
+        let source = bundle_source(&fixture, true);
+        let root = fixture.0.join("module.json");
+        let lock_path = fixture.0.join("mesh.lock");
+        let mut tx =
+            PackageTransaction::begin(&fixture.0, PackageOwner::Shell, PackageOperation::Install)
+                .unwrap();
+        let staged = tx.stage_package_source(source.to_str().unwrap()).unwrap();
+        assert_eq!(staged.len(), 2);
+        assert!(tx.preview_install(&root, &staged[..1]).is_err());
+        let installed = tx
+            .install_staged(&root, staged, None, false, InstallApproval::default())
+            .unwrap();
+        assert_eq!(installed.manifest.name, "@me/studio");
+        assert_eq!(installed.dependencies[0].name, "@me/studio-tools");
+        assert!(installed.plan.activate_composition);
+        tx.commit().unwrap();
+        let lock = MeshLock::from_path(&lock_path).unwrap();
+        assert_eq!(lock.generation, 1);
+        assert_eq!(lock.bundles["@me/studio"].version, "2.1.0");
+        assert_eq!(
+            lock.bundles["@me/studio"].members["@me/studio-tools"],
+            "lib/tools"
+        );
+        assert_eq!(lock.composition.as_ref().unwrap().module, "@me/studio");
+        let before = fs::read(&lock_path).unwrap();
+        let profile = paths.load("work").unwrap();
+        assert_eq!(profile.from.as_ref().unwrap().module, "@me/studio");
+        let mut tx =
+            PackageTransaction::begin(&fixture.0, PackageOwner::Cli, PackageOperation::Uninstall)
+                .unwrap();
+        assert!(
+            tx.uninstall_package(&root, "@me/studio-tools", true)
+                .is_err()
+        );
+        assert!(tx.uninstall_package(&root, "@me/studio", false).is_err());
+        assert_eq!(before, fs::read(&lock_path).unwrap());
+        let removed = tx.uninstall_package(&root, "@me/studio", true).unwrap();
+        assert!(removed.active_profile_changed);
+        assert!(removed.graph.module("@me/studio-tools").is_none());
+        tx.abort().unwrap();
+        assert_eq!(before, fs::read(&lock_path).unwrap());
+        assert_eq!(paths.load("work").unwrap().revision, profile.revision);
+        assert!(fixture.graph().module("@me/studio-tools").is_some());
+        let mut tx =
+            PackageTransaction::begin(&fixture.0, PackageOwner::Shell, PackageOperation::Uninstall)
+                .unwrap();
+        tx.uninstall_package(&root, "@me/studio", true).unwrap();
+        tx.commit().unwrap();
+        let lock = MeshLock::from_path(&lock_path).unwrap();
+        assert_eq!(lock.generation, 2);
+        assert!(lock.bundles.is_empty() && lock.modules.is_empty() && lock.composition.is_none());
+        assert!(paths.load("work").unwrap().from.is_none());
+        assert_eq!(paths.load("work").unwrap().revision, profile.revision + 1);
+    }
+
+    #[test]
+    fn bundle_without_a_shell_never_selects_the_last_member() {
+        let fixture = Fixture::new();
+        let root = fixture.0.join("module.json");
+        let source = bundle_source(&fixture, false);
+        let mut tx =
+            PackageTransaction::begin(&fixture.0, PackageOwner::Cli, PackageOperation::Install)
+                .unwrap();
+        let installed = tx
+            .install_package(
+                &root,
+                source.to_str().unwrap(),
+                None,
+                false,
+                InstallApproval::default(),
+            )
+            .unwrap();
+        assert!(!installed.plan.activate_composition);
+        assert!(installed.plan.profile.is_none());
+        tx.commit().unwrap();
+        let mut tx =
+            PackageTransaction::begin(&fixture.0, PackageOwner::Shell, PackageOperation::Uninstall)
+                .unwrap();
+        tx.uninstall_package(&root, "@me/studio", false).unwrap();
+        tx.commit().unwrap();
+    }
+
+    #[test]
+    fn bundle_signature_covers_the_descriptor_and_each_member() {
+        use std::os::unix::fs::PermissionsExt;
+        let fixture = Fixture::new();
+        let source = bundle_source(&fixture, true);
+        let key = fixture.0.join("key.der");
+        let private =
+            ring::signature::Ed25519KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new())
+                .unwrap();
+        fs::write(&key, private.as_ref()).unwrap();
+        fs::set_permissions(&key, fs::Permissions::from_mode(0o600)).unwrap();
+        let public = sign_module(&source, "publisher", &key).unwrap();
+        assert!(source.join(BUNDLE_SIGNATURE_FILE).is_file());
+        assert!(!source.join(MODULE_SIGNATURE_FILE).exists());
+        let root_path = fixture.0.join("module.json");
+        let mut root = RootModuleGraphManifest::from_path(&root_path).unwrap();
+        let tx =
+            PackageTransaction::begin(&fixture.0, PackageOwner::Cli, PackageOperation::Install)
+                .unwrap();
+        let staged = tx.stage_package_source(source.to_str().unwrap()).unwrap();
+        assert!(tx.preview_install(&root_path, &staged).is_err());
+        tx.abort().unwrap();
+        root.trust_policy.keys.insert(
+            "publisher".to_owned(),
+            TrustedKey {
+                algorithm: "ed25519".into(),
+                public_key: public,
+            },
+        );
+        root.save(&root_path).unwrap();
+        let tx =
+            PackageTransaction::begin(&fixture.0, PackageOwner::Cli, PackageOperation::Install)
+                .unwrap();
+        let staged = tx.stage_package_source(source.to_str().unwrap()).unwrap();
+        tx.preview_install(&root_path, &staged).unwrap();
+        fs::write(staged[0].path().join("edited"), "changed").unwrap();
+        assert!(tx.preview_install(&root_path, &staged).is_err());
+        fs::write(source.join("lib/tools/additional"), "changed").unwrap();
+        let staged = tx.stage_package_source(source.to_str().unwrap()).unwrap();
+        assert!(tx.preview_install(&root_path, &staged).is_err());
+        assert!(!fixture.0.join("mesh.lock").exists());
+        tx.abort().unwrap();
+        fs::remove_file(source.join("lib/tools/additional")).unwrap();
+        let mut tx =
+            PackageTransaction::begin(&fixture.0, PackageOwner::Cli, PackageOperation::Install)
+                .unwrap();
+        tx.install_package(
+            &root_path,
+            source.to_str().unwrap(),
+            None,
+            true,
+            InstallApproval::default(),
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        assert!(!fixture.graph().diagnostics().iter().any(|d| matches!(
+            d.status.as_str(),
+            "trust_policy_blocked" | "signature_invalid"
+        )));
+        let mut root = RootModuleGraphManifest::from_path(&root_path).unwrap();
+        root.trust_policy.keys.clear();
+        root.save(&root_path).unwrap();
+        let graph = fixture.graph();
+        for id in ["@me/studio", "@me/studio-tools"] {
+            assert!(
+                graph.diagnostics().iter().any(|d| d.module_id == id
+                    && d.status == "signature_invalid"
+                    && d.message.contains("bundle @me/studio")),
+                "{:?}",
+                graph.diagnostics()
+            );
+        }
+    }
+
+    #[test]
+    fn bundle_rejects_escaping_overlapping_ambiguous_or_incomplete_sources() {
+        let fixture = Fixture::new();
+        let source = bundle_source(&fixture, true);
+        let path = source.join("bundle.json");
+        let base: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let tx =
+            PackageTransaction::begin(&fixture.0, PackageOwner::Shell, PackageOperation::Install)
+                .unwrap();
+        for (field, invalid) in [
+            ("modules", serde_json::json!([])),
+            ("modules", serde_json::json!(["../"])),
+            ("modules", serde_json::json!(["lib", "lib/tools"])),
+            ("modules", serde_json::json!(["lib/tools", "lib/tools"])),
+            ("modules", serde_json::json!(["/lib/tools"])),
+            ("modules", serde_json::json!(["lib/./tools"])),
+            ("modules", serde_json::json!(["composition", ".git"])),
+            ("name", serde_json::json!("@mesh/studio")),
+            ("name", serde_json::json!("@me/stud")),
+            ("shell", serde_json::json!("@me/studio-tools")),
+            ("shell", serde_json::json!("@me/missing")),
+            ("requires", serde_json::json!({"@me/missing":"*"})),
+            ("postinstall", serde_json::json!("echo hi")),
+            ("meshApi", serde_json::json!(">=9000")),
+        ] {
+            let mut bad = base.clone();
+            bad[field] = invalid;
+            fs::write(&path, bad.to_string()).unwrap();
+            let result = tx
+                .stage_package_source(source.to_str().unwrap())
+                .map_err(|e| e.to_string())
+                .and_then(|sources| {
+                    tx.preview_install(&fixture.0.join("module.json"), &sources)
+                        .map_err(|e| e.to_string())
+                });
+            assert!(result.is_err(), "accepted {bad}");
+        }
+        fs::write(&path, base.to_string()).unwrap();
+        std::os::unix::fs::symlink(&fixture.0, source.join("escape")).unwrap();
+        assert!(tx.stage_package_source(source.to_str().unwrap()).is_err());
+        assert!(!fixture.0.join("mesh.lock").exists());
     }
 
     #[test]
@@ -908,6 +1262,7 @@ pub enum PackageInstallError {
 
 pub struct InstalledPackage {
     pub manifest: ModuleManifest,
+    pub bundle: Option<StagedBundle>,
     /// Modules installed because `manifest` needs them.
     pub dependencies: Vec<ModuleManifest>,
     pub destination: PathBuf,
@@ -928,14 +1283,8 @@ impl PackageTransaction {
         available_only: bool,
         approval: InstallApproval,
     ) -> Result<InstalledPackage, PackageInstallError> {
-        let staged = self.stage_module_source(source)?;
-        self.install_staged(
-            root_path,
-            vec![staged],
-            profile_id,
-            available_only,
-            approval,
-        )
+        let staged = self.stage_package_source(source)?;
+        self.install_staged(root_path, staged, profile_id, available_only, approval)
     }
 
     /// Install `request` (`@scope/name[@range]`) and every module it needs
@@ -966,9 +1315,13 @@ impl PackageTransaction {
         })?;
         let modules_dir = config_dir.join(&root.modules_dir);
         let mut packages = Vec::with_capacity(staged.len());
-        let mut catalog = load_authoring_snapshot(root_path)
-            .map(|graph| graph.capability_catalog().clone())
-            .unwrap_or_default();
+        let graph = load_authoring_snapshot(root_path)?;
+        let installed = graph
+            .modules()
+            .into_iter()
+            .map(|node| (node.id.clone(), node.manifest.version.clone()))
+            .collect();
+        let mut catalog = graph.capability_catalog().clone();
         for staged in staged {
             let manifest = ModuleManifest::from_path(&staged.path().join("module.json"))?;
             catalog = candidate_catalog(&catalog, &manifest);
@@ -983,6 +1336,8 @@ impl PackageTransaction {
             }
             packages.push((staged, manifest));
         }
+        let lock = MeshLock::load_or_default(&config_dir.join("mesh.lock"))?;
+        super::bundle::check_install_set(&packages, &lock, &installed, &root.trust_policy)?;
         packages
             .into_iter()
             .map(|(source, manifest)| {
@@ -1044,9 +1399,12 @@ impl PackageTransaction {
             .map(|node| (*node.manifest).clone())
             .collect::<Vec<_>>();
         let paths = ProfilePaths::from_root_graph(root_path)?;
-        let (_, requested, _) = packages
+        let (source, requested, _) = packages
             .last()
             .ok_or_else(|| ModuleManifestError::Validation("there is nothing to install".into()))?;
+        let bundle = source.bundle().cloned();
+        let available_only =
+            available_only || bundle.as_ref().is_some_and(|b| b.locked.shell.is_none());
         let plan = InstallPlan::prepare(
             root,
             &paths,
@@ -1058,6 +1416,11 @@ impl PackageTransaction {
         plan.persist_profile(self, &paths)?;
         let mut lock = MeshLock::load_or_default(&config_dir.join("mesh.lock"))?;
         for (staged, manifest, destination) in &packages {
+            if let Some(bundle) = staged.bundle() {
+                lock.bundles
+                    .entry(bundle.name.clone())
+                    .or_insert_with(|| bundle.locked.clone());
+            }
             lock.upsert_module(
                 manifest,
                 destination,
@@ -1072,6 +1435,7 @@ impl PackageTransaction {
         let (_, manifest, destination) = packages.pop().expect("a requested module was reviewed");
         Ok(InstalledPackage {
             manifest,
+            bundle,
             dependencies: packages
                 .into_iter()
                 .map(|(_, manifest, _)| manifest)
@@ -1113,23 +1477,23 @@ impl PackageTransaction {
             UninstallPlan::prepare(root, &graph, &lock, &paths, &modules_dir, module_id, force)?;
         self.protect_package_state(root_path, &modules_dir)?;
         plan.persist(self, root_path, &paths)?;
-        let changed = lock.modules.remove(module_id).is_some()
-            || lock
-                .composition
-                .as_ref()
-                .is_some_and(|composition| composition.module == module_id);
+        let mut changed = lock.bundles.remove(module_id).is_some();
+        for id in &plan.removed {
+            changed |= lock.modules.remove(id).is_some();
+        }
         if lock
             .composition
             .as_ref()
-            .is_some_and(|composition| composition.module == module_id)
+            .is_some_and(|composition| plan.removed.contains(&composition.module))
         {
             lock.composition = None;
+            changed = true;
         }
         lock.refresh_metadata(
             graph
                 .modules()
                 .into_iter()
-                .filter(|node| node.id != module_id)
+                .filter(|node| !plan.removed.contains(&node.id))
                 .map(|node| &*node.manifest),
         );
         if changed || lock_path.exists() {

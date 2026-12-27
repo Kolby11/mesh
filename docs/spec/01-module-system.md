@@ -317,6 +317,15 @@ A horizontal bar reads `top` or `bottom`, a vertical rail reads `left` or
 `right`. Corners publish `top` or `bottom` and `horizontal` so their content
 can open toward the screen centre. Windows and lock surfaces report `none` and `horizontal`. Moving a
 layer or promoting it to a window updates nested components too.
+
+Since runtime revision 6, `surface.visible` stays true while a root is leaving. It becomes false once
+the compositor acknowledges unmapping, or at unmap on a synchronous backend.
+This lets an effect transfer focus after an exclusive layer has released the
+keyboard. The opaque `surface.presentation_id` changes on show, including an
+interrupted exit, or when a lock or credential dialog interrupts the unmap.
+An action deferred until hide must discard its target on a changed id. A
+late acknowledgement from a previous showing cannot hide a reopened root.
+
 Each entry in `mesh.settings` `outputs.connected`
 carries the same per-output `safe_area` and `work_area`; during a profile
 switch it keeps the previous insets until the outgoing surfaces have retired. `@mesh/monitor-identify`
@@ -632,6 +641,12 @@ An interface is a named, versioned declaration of:
   also serves callers without a proxy, such as core-triggered calls.
 - **Shared props** — user preferences that survive provider swaps
   ([08 §4](08-settings.md)).
+
+Luau components from revision 6 and backend providers can query
+`mesh.service.has_capability(id)` for a single exact capability in their
+own activation. Unknown or absent grants return false. This lets UI explain
+an unavailable action before a gesture. A query neither grants access nor
+changes the proxy and dispatch checks.
 
 Interface modules are data-only packages. The shipped representation carries
 the contract inline:
@@ -1169,15 +1184,23 @@ and kind); the root file holds only what is genuinely the user's choice:
 
 ```json
 {
-  "schemaVersion": 1,
-  "modulesDir": "../modules",
-  "disabled": ["@mesh/text-selection-proof"],
-  "providers": { "mesh.audio": "@mesh/pipewire-audio" },
-  "layout": { "entrypoint": "@mesh/navigation-bar:main" }
+  "mesh": {
+    "schemaVersion": 1,
+    "modulesDir": "../modules",
+    "host": "@mesh/host-hyprland",
+    "disabled": ["@mesh/text-selection-proof"],
+    "providers": { "mesh.audio": "@mesh/pipewire-audio" },
+    "layout": { "entrypoint": "@mesh/navigation-bar:main" }
+  }
 }
 ```
 
-- A discovered module is enabled unless listed in `disabled`.
+- Since runtime revision 6, optional `mesh.host` names a composition that
+  supplies machine service defaults (§5.2). With no active profile, explicit
+  root `mesh.providers` entries override those defaults. With a profile,
+  the profile and its shell own provider overrides (§5.3).
+- In a root without an active profile, a discovered module is enabled unless
+  listed in `disabled`.
   Shipped UI modules, including the debug inspector, follow the same activation
   and capability rules: disabled modules are not compiled or mounted and receive
   no runtime capability grants.
@@ -1209,9 +1232,9 @@ and kind); the root file holds only what is genuinely the user's choice:
   completion and hover help for `mesh.service.has_consumers()` and
   `on_demand(self, active)` in standalone Luau provider files.
   **Target:** starting and stopping a provider's runtime on demand.
-- When exactly one enabled backend implements an interface, it is
-  **auto-selected**; `providers` entries are needed only where several
-  implement one interface (a genuine user choice).
+- A sole enabled backend implementing an interface is **auto-selected**.
+  An explicit `providers` entry can also request startup or select among
+  several implementations.
 - An explicit `modules` map is honored for full manual control (skips
   auto-discovery); the decisions-only form is preferred.
 - The graph keeps all installed providers visible, validates the selection,
@@ -1305,7 +1328,8 @@ Rules:
   each root. The separate `mesh.surface.role` selects the protocol role.
   A `dock` is the bar or rail that responds to the user's dock preference.
   A `panel` is another edge bar. A `wallpaper` root paints the chosen
-  `mesh.theme.backdrop_image` on the desktop. Pickers and lock screens do
+  `mesh.theme.backdrop_image` on the desktop. When `mesh.theme.backdrop_ready`
+  is false the root paints its own fallback. Pickers and lock screens do
   not declare this role. A module with several views can declare it on just
   the desktop instance. The role grants no capabilities and does not change
   the protocol layer. No role is inferred from geometry or a module ID.
@@ -1349,6 +1373,36 @@ Rules:
 - `mesh.uses.sources` says where to fetch a dependency that is not installed. A
   registry later fills the same map from an index.
 
+#### Machine host presets
+
+**Shipped since runtime revision 6.** The root graph can select one installed
+composition as a machine host. A host may extend another host. Every member
+of that chain can supply only `mesh.compose.providers` (canonical interface
+name to backend module ID) and `mesh.compose.backgroundServices` (backend
+IDs). The provider map inherits by interface and background services form a
+union. Roots, settings, resources, dependencies, capabilities, slots,
+subtraction lists and further host selection are forbidden. Missing hosts,
+cycles, a non-composition host, or a surviving default that names a missing
+backend or the wrong interface fail resolution with the offending ID.
+
+A shell may set `mesh.compose.defaultHost` as a fallback for older roots.
+The closest declaration in the shell's `extends` chain wins. An explicit
+root `mesh.host` replaces this fallback entirely. The unused fallback need
+not be installed. Without either selection there is no machine layer.
+Installing a service-only preset makes it available and leaves the current
+shell selected. A derived preset must also inherit only service defaults.
+`profile create` points users of such a preset to the root `mesh.host`
+field. A host grants no capabilities to a backend.
+
+A shell composition **declaring** `defaultHost` can request optional startup
+through its own `mesh.uses.optionalInterfaces`. Exactly one compatible
+installed provider can start if neither a binding nor a subtraction already
+decides the request. Missing, incompatible or ambiguous candidates leave
+that optional service unselected. The provider's usual permission checks
+still apply. An optional read by a UI module, or an optional declaration
+on a composition without its own `defaultHost`, remains passive. Selecting
+a root host alone does not turn these reads into startup requests.
+
 ### 5.3 Shell profiles and live switching
 
 **Status: shipped** for profile documents, scoped preferences, multiple root
@@ -1367,10 +1421,10 @@ A profile is an **instance of a composition plus the user's deltas**:
 }
 ```
 
-`from` is optional: a profile without it is a hand-built composition — every
-field is the whole decision rather than a delta. Layering runs base composition
-→ derived composition → profile, most specific winning per field, with two
-deliberate exceptions:
+A profile without `from` supplies its own shell decisions over any host
+selected by the root. Otherwise layering runs machine host → base composition
+→ derived composition → profile. The most specific value wins per field,
+with two deliberate exceptions.
 
 - **Ordered resource chains replace rather than merge.** An icon or font chain
   is an ordered fallback list; interleaving two orderings has no meaning. An
@@ -1384,7 +1438,10 @@ Both composition layers and profiles accept `removeBackgroundServices`
 subtracts those inherited entries before applying its own additions. A more
 specific explicit service or provider choice may restore an entry. Removing a
 provider binding clears that selection; ordinary dependency and sole-provider
-inference still apply. These removals never disable a required dependency.
+inference still apply. A service ID removed by a shell or profile also
+suppresses a machine default that would start that backend as a provider.
+An explicit shell or profile binding can still select it. These removals
+never disable a required dependency.
 
 Profiles also persist `slots` overrides, so detaching a composition preserves
 extension-point replacement, suppression, and ordering. Forced uninstall of a
@@ -1508,6 +1565,17 @@ started. Changes to
 the authored graph or active profile observed during preparation are reconciled
 after the candidate commits or aborts. Cooperating profile pointer writers use
 a control-plane lock to reject a pointer changed during preparation.
+
+When a provider replaces another generation of the same module, its
+`start(self)` sees the active provider’s in-memory `self.storage`, including
+writes waiting for the normal flush interval. Startup edits stay private to
+the candidate. Once it publishes an initial snapshot it waits for commit.
+A discarded replacement cannot persist its edits. After commit the incoming
+provider waits for its predecessor’s stop hook and final flush before taking
+over the document. Disjoint edits and deletions survive. If both wrote the
+same top-level key differently, the active provider’s later edit wins and
+the runtime reports the conflict. The usual size limit and on-disk revision
+check still apply.
 
 The previous desktop stays mapped until each visible incoming surface
 and its output copies have submitted a frame. A hidden prewarm or a buffer
@@ -1944,7 +2012,7 @@ The shipped dialog is `@mesh/auth-prompt`, part of every shipped composition.
   depth limit of 64 and a traversal budget of 65,536 values per type check;
   runtime JSON boundaries may impose stricter limits.
 - **Shipped — backend tasks.** Backends have the frontend `task` library
-  (`task.spawn`, `task.delay`, `task.job`, `task.sleep`, `task.cancel`) once `start(self)`
+  (`task.spawn`, `task.delay`, `task.job`, `task.sleep`, `task.cancel`, `task.now`) once `start(self)`
   runs. The frontend's repeating `task.every` is not installed; a backend
   repeats work through `on_poll`. `start`, `on_poll`, `on_demand`, `on_command_<method>`, stream hooks and `stop` run as coroutines, as do
   tasks: inside them `mesh.exec`, `mesh.socket_request` and `mesh.read_file`

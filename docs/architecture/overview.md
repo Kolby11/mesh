@@ -248,6 +248,10 @@ previous ones on a bounded worker thread.
 Showing a hidden surface restyles its retained tree rather than rebuilding it,
 and a frame requested with nothing dirty reuses the retained tree, drawing
 only when there is pixel damage.
+A palette change can retain a visible surface's authored tree while dropping
+its derived style and layout snapshots. The next paint refreshes the synthetic
+root's font and context before resolving its children. Pending structural
+changes or a different set of module token names require a full build.
 A re-shown layer surface whose content is already measured sends its configure
 at once and paints a single frame after the compositor answers; top-level
 surfaces open straight into their resting styles, while promoted popups play

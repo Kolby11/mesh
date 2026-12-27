@@ -44,6 +44,8 @@ pub struct MountOptions {
     pub services: BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
     /// The entrypoint to mount; the module's `main` when absent.
     pub entrypoint: Option<String>,
+    /// An alternative UI root relative to the installed module's `tests/` directory.
+    pub fixture: Option<String>,
     /// Shell settings for the private profile (`shell.theme`, `shell.i18n`, …).
     #[serde(default)]
     pub settings: serde_json::Map<String, serde_json::Value>,
@@ -272,6 +274,29 @@ impl ComponentHarness {
             shell.install_prepared_theme(prepared);
         }
         shell.resolve_modules()?;
+        if let Some(fixture) = options.fixture.as_deref() {
+            if options.entrypoint.is_some() {
+                return Err(HarnessError::Setup(
+                    "choose either fixture or entrypoint".into(),
+                ));
+            }
+            let module = shell
+                .modules
+                .get_mut(module_id)
+                .ok_or_else(|| HarnessError::Setup(format!("missing fixture owner {module_id}")))?;
+            let manifest = std::sync::Arc::make_mut(&mut module.manifest);
+            if !manifest
+                .entrypoints
+                .main
+                .as_deref()
+                .is_some_and(|entry| entry.ends_with(".mesh"))
+            {
+                return Err(HarnessError::Setup("fixtures require a UI module".into()));
+            }
+            // Only the private shell's compile target changes. Graph identity,
+            // dependencies, exports and grants still belong to the tested module.
+            manifest.entrypoints.main = Some(fixture_entry(&module.path, fixture)?);
+        }
         shell.load_frontend_components()?;
         let surface_id = format!("{module_id}#test");
         if !shell
@@ -564,6 +589,7 @@ impl ComponentHarness {
 
     fn frame(&mut self) -> Result<(), HarnessError> {
         let mut ticked = self.shell.tick_components()?;
+        ticked.extend(self.shell.complete_due_surface_transitions()?);
         self.shell.drain_requests(&mut ticked)?;
         self.shell.render_components()?;
         if self.grant_output_height() {
@@ -1128,6 +1154,27 @@ fn replace_in(
     }
 }
 
+fn fixture_entry(module_dir: &Path, fixture: &str) -> Result<String, HarnessError> {
+    let file = mesh_core_module::package::resolve_contained_module_file(
+        &module_dir.join("tests"),
+        fixture,
+        "component test fixture",
+    )
+    .map_err(|error| HarnessError::Setup(error.to_string()))?;
+    let root = module_dir
+        .canonicalize()
+        .map_err(|error| HarnessError::Setup(format!("fixture module: {error}")))?;
+    let entry = file
+        .strip_prefix(root)
+        .ok()
+        .filter(|path| {
+            path.starts_with("tests") && path.extension().is_some_and(|ext| ext == "mesh")
+        })
+        .and_then(Path::to_str)
+        .ok_or_else(|| HarnessError::Setup("fixture must be a .mesh file under tests/".into()))?;
+    Ok(entry.to_owned())
+}
+
 fn module_failures(shell: &Shell, module_id: &str) -> String {
     let catalog = shell.frontend_catalog.snapshot().catalog;
     let failures = catalog
@@ -1362,6 +1409,43 @@ impl Drop for EnvOverride {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn component_fixture_uses_only_module_local_mesh_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("tests/examples")).unwrap();
+        for file in ["tests/examples/row.mesh", "tests/check.luau", "main.mesh"] {
+            std::fs::write(root.join(file), "").unwrap();
+        }
+        assert_eq!(
+            fixture_entry(root, "examples/row.mesh").unwrap(),
+            "tests/examples/row.mesh"
+        );
+        for name in ["", "check.luau", "../main.mesh", "missing.mesh", "examples"] {
+            assert!(fixture_entry(root, name).is_err(), "{name}");
+        }
+        let absolute = root.join("tests/examples/row.mesh");
+        assert!(fixture_entry(root, absolute.to_str().unwrap()).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn component_fixture_rejects_symlinked_files_directories_and_tests_root() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir(root.join("tests")).unwrap();
+        std::fs::create_dir(root.join("other")).unwrap();
+        std::fs::write(root.join("other/view.mesh"), "").unwrap();
+        symlink("../other/view.mesh", root.join("tests/view.mesh")).unwrap();
+        symlink("../other", root.join("tests/nested")).unwrap();
+        assert!(fixture_entry(root, "view.mesh").is_err());
+        assert!(fixture_entry(root, "nested/view.mesh").is_err());
+        std::fs::rename(root.join("tests"), root.join("old")).unwrap();
+        symlink("other", root.join("tests")).unwrap();
+        assert!(fixture_entry(root, "view.mesh").is_err());
+    }
 
     #[test]
     fn relative_path_climbs_to_the_shared_ancestor() {

@@ -3712,8 +3712,8 @@ impl Shell {
                     .unwrap_or(true)
             });
         if hide_transition > 0 && is_visible && !already_closing {
-            let until =
-                std::time::Instant::now() + std::time::Duration::from_millis(hide_transition);
+            let until = mesh_core_scripting::clock::now()
+                + std::time::Duration::from_millis(hide_transition);
             self.core
                 .surfaces
                 .entry(surface_id.clone())
@@ -3831,7 +3831,7 @@ impl Shell {
             {
                 self.pending_popover_hides.insert(
                     surface_id,
-                    std::time::Instant::now() + POPOVER_HOVER_BRIDGE_DELAY,
+                    mesh_core_scripting::clock::now() + POPOVER_HOVER_BRIDGE_DELAY,
                 );
             }
             return Ok(VecDeque::new());
@@ -3839,7 +3839,7 @@ impl Shell {
         if defer_for_hover_bridge {
             self.pending_popover_hides.insert(
                 surface_id.clone(),
-                std::time::Instant::now() + POPOVER_HOVER_BRIDGE_DELAY,
+                mesh_core_scripting::clock::now() + POPOVER_HOVER_BRIDGE_DELAY,
             );
             self.interrupt_surface_exit(&surface_id);
             return Ok(VecDeque::new());
@@ -3883,7 +3883,7 @@ impl Shell {
         let Some(index) = self.component_index_for_surface(parent_surface_id) else {
             return;
         };
-        let hide_at = std::time::Instant::now() + POPOVER_HOVER_BRIDGE_DELAY;
+        let hide_at = mesh_core_scripting::clock::now() + POPOVER_HOVER_BRIDGE_DELAY;
         let child_surface_ids: Vec<_> = self.components[index]
             .children
             .iter()
@@ -4101,10 +4101,22 @@ impl Shell {
             self.keyboard_focus_surface = None;
         }
         self.update_service_demand();
-        self.broadcast_core_event(CoreEvent::SurfaceVisibilityChanged {
+        let index = self.component_index_for_surface(&surface_id);
+        let requests = self.broadcast_core_event(CoreEvent::SurfaceVisibilityChanged {
             surface_id,
             visible,
-        })
+        })?;
+        if let Some(index) = index {
+            let parent = &mut self.components[index].parent;
+            if visible {
+                parent.unmap_ticket = None;
+            } else if parent.last_surface_config.is_none() && parent.known_surface_size.is_none() {
+                // A window or promoted popup can be destroyed here, before
+                // the normal hidden-frame present that retires a layer.
+                self.confirm_root_unmap(index);
+            }
+        }
+        Ok(requests)
     }
 
     /// The closing surface's exit has played out before its declared duration:
@@ -4120,7 +4132,7 @@ impl Shell {
     pub(in crate::shell) fn complete_due_surface_transitions(
         &mut self,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
-        let now = std::time::Instant::now();
+        let now = mesh_core_scripting::clock::now();
         let due_popovers: Vec<_> = self
             .pending_popover_hides
             .iter()

@@ -7,6 +7,7 @@
     "kind": "ui",
     "uses": {
       "modules": {
+        "@mesh/privacy-indicator": ">=0.1.0",
         "@mesh/media": ">=0.1.0",
         "@mesh/workspaces": ">=0.1.0",
         "@mesh/insights-interface": "^2.0.0"

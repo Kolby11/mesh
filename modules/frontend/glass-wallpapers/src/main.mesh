@@ -40,6 +40,8 @@
                             class:card-right={card.side > 0}
                             class:card-far={card.far}
                             class:card-empty={card.empty}
+                            disabled={card.empty}
+                            aria-hidden={card.empty}
                             onclick={onCard(card.index)}
                             aria-label={card.label}
                             aria-pressed={card.current}
@@ -94,7 +96,7 @@ focused_current = true
 apply_label = ""
 
 local function list()
-    return wallpapers.wallpapers
+    return wallpapers.available and wallpapers.wallpapers or {}
 end
 
 local function clamp_focus(count)
@@ -104,20 +106,32 @@ local function clamp_focus(count)
     return math.clamp(focus, 1, count)
 end
 
--- Follow the wallpaper in use when it changes; previews arriving later
--- must not pull focus back while browsing.
+-- Folder rescans may reorder the list while the user is still browsing.
 local followed = nil
+local selected_path = nil
+local function select_card(items, index)
+    if items[index] then
+        selected_path = items[index].path
+        focus = index
+    end
+end
+
 effect(function()
     local current = theme.backdrop_image
-    for index, wallpaper in list() do
-        if wallpaper.path == current then
-            if followed ~= current then
-                followed = current
-                focus = index
-            end
-            return
+    local items = list()
+    if #items == 0 then return end
+    local target = clamp_focus(#items)
+    if not current or current == "" then followed = current end
+    if current == followed and items[target].path == selected_path then return end
+    for index, wallpaper in items do
+        if current ~= followed and wallpaper.path == current then
+            followed = current
+            target = index
+            break
         end
+        if wallpaper.path == selected_path then target = index end
     end
+    select_card(items, target)
 end)
 
 effect(function()
@@ -142,7 +156,7 @@ effect(function()
                 label = "",
                 focused = false,
                 side = offset,
-                far = false,
+                far = math.abs(offset) >= 2,
                 current = false,
                 empty = true,
             }
@@ -186,15 +200,16 @@ effect(function()
 end)
 
 local function move(delta)
-    local count = #list()
+    local items = list()
+    local count = #items
     if count > 0 then
-        focus = ((clamp_focus(count) - 1 + delta) % count) + 1
+        select_card(items, ((clamp_focus(count) - 1 + delta) % count) + 1)
     end
 end
 
 local function apply(index)
     local wallpaper = list()[index]
-    if wallpaper then
+    if wallpaper and (wallpaper.path ~= theme.backdrop_image or theme.backdrop_ready == false) then
         theme.set_backdrop_image(wallpaper.path)
     end
 end
@@ -210,12 +225,12 @@ function onCard(index)
     if index == focus then
         apply(index)
     else
-        focus = index
+        select_card(list(), index)
     end
 end
 
 function onPick(index)
-    focus = index
+    select_card(list(), index)
     apply(index)
 end
 
@@ -279,6 +294,8 @@ end
     }
 
     .head-copy {
+        flex-shrink: 1;
+        min-width: 0;
         gap: 3px;
     }
 
@@ -301,6 +318,7 @@ end
     }
 
     .round {
+        flex-shrink: 0;
         width: 36px;
         height: 36px;
         padding: 0;
@@ -319,6 +337,7 @@ end
 
     .swatches {
         width: 100%;
+        flex-wrap: wrap;
         justify-content: center;
         gap: 8px;
     }
@@ -505,9 +524,39 @@ end
         transform: scale(var(--animation-scale-press));
     }
 
-    @container (max-width: 1300px) {
+    @container (max-width: 1500px) {
         .card { width: 176px; height: 110px; }
         .card-focused { width: 288px; height: 180px; }
         .cards { width: 1032px; height: 220px; gap: 10px; }
+    }
+
+    @container (max-width: 1220px) {
+        .card-far { display: none; }
+        .cards { width: 660px; }
+    }
+
+    @container (max-width: 860px) {
+        .picker { padding: 18px 16px; gap: 14px; }
+        .carousel { gap: 8px; }
+        .cards { width: 516px; height: 178px; }
+        .card { width: 136px; height: 85px; }
+        .card-focused { width: 224px; height: 140px; }
+        .hint { display: none; }
+    }
+
+    @container (max-width: 670px) {
+        .card-left, .card-right { display: none; }
+        .cards { width: 224px; height: 148px; }
+        .empty { width: 308px; }
+        .empty-text { max-width: 100%; text-overflow: ellipsis; }
+        .foot { gap: 6px; }
+        .apply { padding: 0 10px; }
+    }
+
+    @container (max-width: 380px) {
+        .picker { padding: 16px 10px; }
+        .cards, .card-focused { width: 176px; height: 110px; }
+        .empty { width: 258px; }
+        .apply-glyph { display: none; }
     }
 </style>

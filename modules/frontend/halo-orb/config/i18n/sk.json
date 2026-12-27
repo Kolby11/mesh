@@ -1,4 +1,6 @@
 {
+  "keybind.launcher.label": "Otvoriť kruhový spúšťač",
+  "keybind.launcher.description": "Zobraziť alebo skryť kruhový spúšťač aplikácií",
   "orb.label": "Halo",
   "orb.apps": "Aplikácie",
   "orb.settings": "Nastavenia",

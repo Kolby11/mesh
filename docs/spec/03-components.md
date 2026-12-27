@@ -288,7 +288,10 @@ popup keeps its final content size and anchoring, and the room the animated
 box needs joins those transparent reserves until it settles. The edge
 selected by gravity stays pinned even when another resize interrupts the
 animation. An upward-opening popup keeps its bottom edge at the trigger.
-Closed popovers contribute no scroll extent to their ancestors.
+Closed embedded popovers contribute no scroll extent or addressable input
+targets to their ancestors. A standalone popover root takes visibility
+from its surface. An open child popup escapes its owner's clipping rectangle
+while retaining the owner's hidden, disabled and inert states.
 
 On an `xdg_popup` grab, the core uses the matching seat and serial from the
 pointer button or physical key that opened the popup. Each credential works

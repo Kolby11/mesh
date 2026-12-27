@@ -717,7 +717,7 @@ fn shipped_side_docks_follow_the_dock_side_preference() {
             r#"{{"schemaVersion":3,"from":{{"module":"{composition}"}}}}"#
         ))
         .unwrap();
-        let resolved = resolve_composition(&profile, manifests.iter().map(|manifest| &**manifest))
+        let resolved = composition::resolve_layout(&profile, manifests.iter().map(|manifest| &**manifest))
             .unwrap()
             .to_profile();
         let store = effective_profile_settings(
@@ -847,13 +847,20 @@ fn shipped_sound_themes_are_complete_and_every_composition_can_play_them() {
     }
     assert!(packs.len() >= 6 && total < 3 * 1024 * 1024, "{total} bytes");
 
-    for (root, manifest) in manifests("compositions") {
+    let compositions = manifests("compositions");
+    let host = RootModuleGraphManifest::from_path(shipped_graph_path()).unwrap().host.unwrap();
+    let preset = compositions.iter().find(|(_, manifest)| manifest["name"] == host).unwrap();
+    assert_eq!(preset.1["mesh"]["compose"]["providers"]["mesh.sounds"], "@mesh/pipewire-sounds");
+    for (root, manifest) in compositions {
+        if manifest["name"] == host {
+            continue;
+        }
         let mesh = &manifest["mesh"];
         let sounds = mesh["compose"]["resources"]["sounds"].as_array().unwrap();
         assert!(sounds.iter().all(|pack| packs.contains(pack)), "{root:?}");
         assert!(
             mesh["extends"].is_string()
-                || mesh["compose"]["providers"]["mesh.sounds"] == "@mesh/pipewire-sounds",
+                || mesh["compose"]["defaultHost"] == host,
             "{root:?}"
         );
     }
@@ -866,6 +873,9 @@ fn shipped_compositions_load_without_module_health_findings() {
     let installed = load_installed_module_graph(shipped_graph_path()).unwrap();
     let mut findings = Vec::new();
     for composition in installed.modules_by_kind(ModuleKind::Composition) {
+        if installed.machine_host() == Some(composition.id.as_str()) {
+            continue;
+        }
         let id = &composition.id;
         let profile = ShellProfile::from_json_str(&format!(
             r#"{{"schemaVersion":3,"from":{{"module":"{id}"}}}}"#

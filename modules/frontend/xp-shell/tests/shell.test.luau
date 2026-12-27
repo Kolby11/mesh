@@ -69,6 +69,22 @@ test("each open window has a button that keeps its place when focus moves", func
     h.expect(ui:diagnostics()).count(0)
 end)
 
+test("the tray updates its privacy indicator without moving focus or covering tasks", function(h)
+    local mocks = services()
+    mocks["mesh.audio-devices"] = { available = true, privacy_indicators = true, microphone_active = true }
+    local ui = mount(h, "taskbar", { services = mocks })
+    local indicator = { class = "capture-status" }
+    h.expect(ui:find(indicator).name).equals("Microphone in use")
+    ui:find({ ref = "xpStart" }):focus()
+    h.service("mesh.audio-devices", { camera_active = true })
+    h.expect(ui:find(indicator).name).equals("Microphone and camera in use")
+    h.expect(ui:find({ ref = "xpStart" }).focused).truthy()
+    h.expect(task_names(ui)).equals({ "Switch to Build", "Notes, current window" })
+    h.service("mesh.audio-devices", { privacy_indicators = false })
+    h.expect(ui:all(indicator)).count(0)
+    h.expect(ui:diagnostics()).count(0)
+end)
+
 test("a window button focuses, and minimizes the window that has focus", function(h)
     local ui = mount(h, "taskbar")
     local buttons = ui:all({ class = "xp-task" })

@@ -22,6 +22,7 @@
             {#for view in panel_views key={view.key}}
                 <column class={view.class} style:left={view.left .. "px"} style:width={(view.w - 2) .. "px"} style:height={(view.h - 2) .. "px"}>
                     <row class="is-nav">
+                        {#if expanded and view.panel == panel}<PrivacyIndicator />{/if}
                         {#if view.panel ~= "home"}
                             <button class="is-nav-key" onclick={goBack} title={t("controls.back")} aria-label={t("controls.back")}><icon class="is-nav-glyph" name="go-previous" size="18" /></button>
                             <button class="is-nav-key" onclick={goHome} title={t("panel.home")} aria-label={t("panel.home")}><icon class="is-nav-glyph" name="view-grid" size="18" /></button>
@@ -77,6 +78,7 @@
                 </column>
             {/for}
         </box>
+        {#if not expanded}<row class="is-privacy"><PrivacyIndicator /></row>{/if}
     </column>
 </template>
 
@@ -91,6 +93,7 @@ local ok_recorder, recorder = pcall(require, "mesh.recorder")
 local ok_theme, theme = pcall(require, "mesh.theme")
 
 local StatusFace = require("./faces/status.mesh")
+local PrivacyIndicator = require("@mesh/privacy-indicator")
 local EventFace = require("./faces/event.mesh")
 local MediaFace = require("./faces/media.mesh")
 local NotificationsFace = require("./faces/notifications.mesh")
@@ -859,6 +862,8 @@ refresh()
         height: 6px;
         pointer-events: auto;
     }
+
+    .is-privacy { margin-top: 4px; pointer-events: auto; }
 
     /* The one morphing surface. Its size changes are laid out once and
        painted along the way by the layout animation, timed by the box

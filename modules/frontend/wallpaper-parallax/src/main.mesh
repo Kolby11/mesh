@@ -29,6 +29,7 @@
                                             onclick={onCard(card.rank)}
                                             aria-label={card.label}
                                             aria-pressed={card.current}
+                                            aria-hidden={card.buffer}
                                             tabindex="-1"
                                         >
                                             <image class="panorama" src={card.panorama} alt="" style:transform={card.pan} />
@@ -42,10 +43,16 @@
             </box>
             </box>
         </box>
-        <box class="caption" hidden={not has_wallpapers}>
+        <row class="caption" hidden={not has_wallpapers}>
+            <button class="step" hidden={not show_steps} onclick={onPrevious} aria-label={t("keybind.previous")}>
+                <text class="step-glyph" aria-hidden="true">‹</text>
+            </button>
             <text class="caption-text">{focused_name}</text>
-            <text class="caption-hint">{t("picker.hint")}</text>
-        </box>
+            <text class="caption-hint" hidden={show_steps}>{t("picker.hint")}</text>
+            <button class="step" hidden={not show_steps} onclick={onNext} aria-label={t("keybind.next")}>
+                <text class="step-glyph" aria-hidden="true">›</text>
+            </button>
+        </row>
         <box class="caption" hidden={has_wallpapers}>
             <text class="caption-text">{empty_label}</text>
         </box>
@@ -94,6 +101,7 @@ high = 1
 relaid = true
 cards = {}
 has_wallpapers = false
+show_steps = false
 stage_width = "0px"
 stage_margin = "0px"
 stage_slant = "none"
@@ -105,23 +113,33 @@ empty_label = ""
 local two_finger_travel = 0
 
 local function list()
-    return wallpapers.wallpapers
+    return wallpapers.available and wallpapers.wallpapers or {}
 end
 
 local function wrap(position, count)
     return (position - 1) % count + 1
 end
 
+local function available_width()
+    local area = surface and surface.work_area
+    local width = area and area.width or 1920
+    return width - (width <= 480 and 16 or 48)
+end
+
+local function slant()
+    local spare = math.max(0, available_width() - 2 * EDGE - CARD_WIDTH * SELECTED_SCALE - 2)
+    return math.min(props.skew, math.floor(math.deg(math.atan(spare / (CARD_HEIGHT * SELECTED_SCALE)))))
+end
+
 -- How far a slanted card's corners reach past its untransformed box.
 local function overhang()
-    return CARD_HEIGHT / 2 * math.tan(math.rad(props.skew))
+    return CARD_HEIGHT / 2 * math.tan(math.rad(slant()))
 end
 
 local function side_count(count)
-    if count < 2 then
-        return 0
-    end
-    return math.clamp(math.floor((count - 1) / 2), 1, props.side_cards)
+    local extent = 2 * math.ceil(overhang() * SELECTED_SCALE) + 2 * EDGE + math.ceil(CARD_WIDTH * SELECTED_SCALE)
+    local fitting = math.floor((available_width() - extent) / (2 * (CARD_WIDTH + GAP)))
+    return math.max(0, math.min(fitting, math.floor((count - 1) / 2), props.side_cards))
 end
 
 -- The stage, not each card, carries the slant, so its clip runs parallel to
@@ -146,34 +164,43 @@ local function pan_limit()
 end
 
 effect(function()
-    stage_width = (2 * stage_centre(side_count(#list())) + CARD_WIDTH) .. "px"
+    local count = #list()
+    local side = side_count(count)
+    show_steps = count > 1 and side == 0
+    stage_width = (2 * stage_centre(side) + CARD_WIDTH) .. "px"
     -- The slanted stage's corners reach past its box; the margin keeps them
     -- on the surface.
     stage_margin = string.format("0px %dpx", math.ceil(overhang() * SELECTED_SCALE))
-    stage_slant = string.format("skewX(%ddeg)", -props.skew)
+    stage_slant = string.format("skewX(%ddeg)", -slant())
 end)
 
--- Follow the wallpaper in use when it changes, by the shortest way round, so
--- previews arriving later do not pull the strip back while browsing.
+-- Keep a preview by path across directory rescans. Only an external change
+-- of the selected wallpaper should pull focus away from it.
 local followed = nil
+local selected_path = nil
 effect(function()
     local current = theme.backdrop_image
     local items = list()
     local count = #items
-    if current == followed or count == 0 then
-        return
-    end
-    for index, wallpaper in items do
-        if wallpaper.path == current then
+    if count == 0 then return end
+    local index = wrap(step, count)
+    if not current or current == "" then followed = current end
+    if current == followed and selected_path == items[index].path then return end
+    local target = index
+    for position, wallpaper in items do
+        if current ~= followed and wallpaper.path == current then
             followed = current
-            local delta = (index - wrap(step, count)) % count
-            if delta > count / 2 then
-                delta -= count
-            end
-            step += delta
-            base, low, high, relaid = step, step, step, true
-            return
+            target = position
+            break
         end
+        if wallpaper.path == selected_path then target = position end
+    end
+    selected_path = items[target].path
+    if target ~= index then
+        local delta = (target - index) % count
+        if delta > count / 2 then delta -= count end
+        step += delta
+        base, low, high, relaid = step, step, step, true
     end
 end)
 
@@ -182,7 +209,7 @@ effect(function()
     local count = #items
     local current = theme.backdrop_image or ""
     local parallax = props.parallax
-    local skew = props.skew
+    local skew = slant()
     has_wallpapers = count > 0
     empty_label = wallpapers.available
         and t("picker.empty", { directory = wallpapers.directory })
@@ -219,6 +246,7 @@ effect(function()
             transform = string.format("scale(%.2f)", rank == 0 and SELECTED_SCALE or 1),
             pan = string.format("translateX(%.1fpx) skewX(%ddeg)", math.clamp(-rank * parallax, -limit, limit), skew),
             selected = rank == 0,
+            buffer = math.abs(rank) > side,
             current = is_current,
             label = is_current and t("picker.current", { name = wallpaper.name })
                 or t("picker.use", { name = wallpaper.name }),
@@ -235,14 +263,16 @@ local function relay()
 end
 
 local function move(delta)
-    if #list() == 0 or delta == 0 then
+    local items = list()
+    if #items < 2 or delta == 0 then
         return
     end
+    selected_path = items[wrap(step + delta, #items)].path
     step += delta
     low = math.min(low, step)
     high = math.max(high, step)
     relaid = false
-    if math.abs(step - base) > REACH - side_count(#list()) - BUFFER then
+    if math.abs(step - base) > REACH - side_count(#items) - BUFFER then
         relay()
     end
     if settle_task then
@@ -272,10 +302,8 @@ local function scroll_step(event)
     local dx = tonumber(delta.x) or 0
     local dy = tonumber(delta.y) or 0
     local d = math.abs(dx) > math.abs(dy) and dx or dy
+    if d == 0 then return 0 end
     if event ~= nil and event.type == "twofingerscroll" then
-        if d == 0 then
-            return 0
-        end
         if (d > 0) ~= (two_finger_travel > 0) then
             two_finger_travel = 0
         end
@@ -437,7 +465,7 @@ end
     }
 
     .caption {
-        height: 28px;
+        height: 42px;
         max-width: 760px;
         gap: 12px;
         padding: 0 14px;
@@ -447,6 +475,7 @@ end
     }
 
     .caption-text {
+        min-width: 0;
         height: 18px;
         font-size: 13px;
         color: var(--color-on-surface);
@@ -466,5 +495,29 @@ end
 
     .card-selected:hover {
         border-color: var(--color-primary);
+    }
+
+    .step {
+        width: 36px;
+        height: 36px;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        border-radius: var(--radius-full);
+        background: var(--color-surface-container-highest);
+        color: var(--color-on-surface);
+    }
+    .step:hover, .step:focus-visible { background: var(--color-primary); color: var(--color-on-primary); }
+    .step-glyph { font-size: 22px; color: inherit; }
+
+    @container (max-width: 900px) {
+        .caption { max-width: 410px; height: 42px; padding: 0 4px; }
+        .caption-hint { display: none; }
+    }
+
+    @container (max-width: 480px) {
+        .widget { padding: 12px 8px; }
+        .caption { max-width: 280px; }
     }
 </style>

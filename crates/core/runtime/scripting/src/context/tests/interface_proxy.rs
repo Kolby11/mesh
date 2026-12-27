@@ -6,6 +6,26 @@ use mesh_core_frontend_abi::{FrontendEffect, SurfaceEffect, SurfaceRole};
 use serde_json::Value;
 
 #[test]
+fn frontend_grant_check_is_local_to_the_activated_module() {
+    for (caps, expected) in [
+        (CapabilitySet::from_ids(["service.capture.control"]), true),
+        (CapabilitySet::from_ids(["service.capture.read"]), false),
+        (CapabilitySet::default(), false),
+    ] {
+        let mut ctx = ScriptContext::new("@test/preview", caps).unwrap();
+        ctx.load_script(
+            r#"
+can_start = mesh.service.has_capability("service.capture.control")
+unavailable = mesh.service.has_capability("service.unknown") or mesh.service.has_capability("service.capture.*")
+"#,
+        )
+        .unwrap();
+        assert_eq!(ctx.state.get("can_start"), Some(Value::Bool(expected)));
+        assert_eq!(ctx.state.get("unavailable"), Some(Value::Bool(false)));
+    }
+}
+
+#[test]
 fn interface_proxy_tracks_top_level_field_reads() {
     let caps = CapabilitySet::from_ids(["service.audio.read"]);
     let mut ctx = ScriptContext::new("@test/audio-widget", caps).unwrap();

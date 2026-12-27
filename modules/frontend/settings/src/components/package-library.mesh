@@ -8,12 +8,22 @@
             <row class="kit-group-actions">
                 {#if busy}
                     <button class="kit-button kit-button-quiet" onclick={cancel}><text>{t('library.cancel')}</text></button>
+                {:else if #steps == 0}
+                    <button class="kit-button kit-button-quiet" onclick={toggleSource}><text>{t(source_mode and 'library.browse' or 'library.from_source')}</text></button>
+                {/if}
+            </row>
+        </row>
+        {#if not busy and #steps == 0}
+            <row class="library-fields">
+                {#if source_mode}
+                    <input class="library-input" label={t('library.source')} placeholder={t('library.source')} value={source_text} onchange={editSource} />
+                    <button class="kit-button" disabled={source_text == ""} onclick={reviewSource}><text>{t('library.review')}</text></button>
                 {:else}
                     <input class="library-input" label={t('library.query')} placeholder={t('library.query')} value={query} onchange={editQuery} />
                     <button class="kit-button" onclick={searchLibrary}><text>{t('library.search')}</text></button>
                 {/if}
             </row>
-        </row>
+        {/if}
         {#if error_text ~= ""}
             <text class="kit-group-description" role="alert">{error_text}</text>
         {/if}
@@ -26,8 +36,15 @@
                     <list-item class="kit-row-frame">
                         <row class="kit-row">
                             <column class="kit-row-copy">
+                                {#if step.bundle ~= ""}
+                                    <text class="kit-row-title">{t('library.bundle') .. ' · ' .. step.bundle}</text>
+                                    <text class="kit-row-description">{step.bundle_digest}</text>
+                                {/if}
                                 <text class="kit-row-title">{step.module_id .. ' · ' .. step.version .. ' · ' .. step.trust}</text>
                                 <text class="kit-row-description">{step.repository}</text>
+                                {#if step.revision ~= ""}
+                                    <text class="kit-row-description">{t("library.revision") .. ' · ' .. step.revision}</text>
+                                {/if}
                                 <text class="kit-row-description">{step.digest}</text>
                                 {#for permission in step.permissions key={permission.id}}
                                     <text class="kit-row-description">{t(permission.level) .. ' · ' .. t(permission.requirement) .. ' · ' .. permission.id .. ' — ' .. permission.description}</text>
@@ -83,6 +100,8 @@ local PAGE_SIZE = 6
 local ticket, selected, review_id
 local elevated = false
 query = ""
+source_mode = false
+source_text = ""
 progress = ""
 missing = ""
 error_text = ""
@@ -137,7 +156,19 @@ end
 
 function closeReview()
     steps, selected, review_id, missing, error_text = {}, nil, nil, "", ""
-    notice = "library.hint"
+    notice = source_mode and "library.source_hint" or "library.hint"
+end
+
+function toggleSource()
+    if busy then return end
+    source_mode = not source_mode
+    results, offset, next_offset, stale = {}, 0, 0, false
+    closeReview()
+end
+
+function editSource(event)
+    source_text = tostring(type(event) == "table" and event.value or event or "")
+    closeReview()
 end
 
 function editQuery(event)
@@ -168,13 +199,17 @@ function searchLibrary() page(0) end
 function previousPage() page(math.max(0, offset - PAGE_SIZE)) end
 function nextPage() page(next_offset) end
 
-function review(id, version)
-    if string.sub(id, 1, 1) ~= "@" then return end
-    local source = id .. "@" .. version
+local function requestReview(source)
+    if busy then return end
+    closeReview()
     run("library.reviewing", function()
         return packages.plan_install(source)
     end, function(data)
-        local rows, unavailable = {}, {}
+        local rows, unavailable, seen = {}, {}, {}
+        if type(data.review_id) ~= "string" or data.review_id == "" or #(data.steps or {}) == 0 then
+            notice = "library.incomplete"
+            return
+        end
         elevated, high = false, false
         for _, step in ipairs(data.steps or {}) do
             local permissions = {}
@@ -186,9 +221,22 @@ function review(id, version)
                     requirement = cap.required and "library.required" or "library.optional",
                 }
             end
+            local bundle, bundle_digest = "", ""
+            local origin = step.source or {}
+            local repository = origin.repository or origin.url or origin.path or ""
+            if type(step.bundle) == "table" then
+                local group = step.bundle
+                if not seen[group.name] then
+                    seen[group.name] = true
+                    bundle = group.name .. " · " .. group.version
+                    bundle_digest = group.digest or ""
+                end
+                if group.directory then repository ..= " · " .. group.directory end
+            end
             rows[#rows + 1] = {
                 module_id = step.module_id, version = step.version, trust = step.trust,
-                repository = step.source.repository or step.source.url or step.source.path or "",
+                bundle = bundle, bundle_digest = bundle_digest, repository = repository,
+                revision = type(step.revision) == "string" and step.revision or "",
                 digest = step.digest or "", permissions = permissions,
             }
         end
@@ -201,18 +249,34 @@ function review(id, version)
     end)
 end
 
+function review(id, version)
+    if source_mode or string.sub(id, 1, 1) ~= "@" then return end
+    requestReview(id .. "@" .. version)
+end
+
+function reviewSource()
+    if not source_mode then return end
+    local source = string.match(source_text, "^%s*(.-)%s*$")
+    if source == "" or source:sub(1, 1) == "-" or source:find("[\r\n]") or source:match("^https?://[^/]*@") then
+        notice = "library.invalid_source"
+        return
+    end
+    requestReview(source)
+end
+
 function installReviewed()
     if not review_id or not selected or #steps == 0 then return end
     run("library.installing", function()
         return packages.install(selected, "", true, elevated, high, review_id)
     end, function()
         closeReview()
-        results, notice = {}, "library.success"
+        results, source_text, notice = {}, "", "library.success"
     end)
 end
 </script>
 
 <style>
-    .library-input { width: 184px; height: 32px; flex-shrink: 0; }
+    .library-fields { width: 100%; height: auto; gap: var(--spacing-sm); align-items: center; padding-inline: var(--glass-settings-group-inset); }
+    .library-input { flex-grow: 1; min-width: 0; height: 36px; }
     .library-buttons { width: 100%; height: auto; gap: var(--spacing-sm); justify-content: flex-end; }
 </style>

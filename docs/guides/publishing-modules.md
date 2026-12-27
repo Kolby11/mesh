@@ -21,6 +21,29 @@ cargo run -p mesh-tools-registry -- build --sources <dir with your source file> 
 MESH_REGISTRY=/tmp/library/index.json mesh-shell install @you/module
 ```
 
+## Release a desktop and its modules together
+
+Put a [bundle descriptor](../spec/02-installation.md#10-distributing-a-set-of-modules)
+at the root of the source tree. List the module directories explicitly and
+give each a `module.json`. For example, `@you/studio` can contain the
+`@you/studio` composition in `shell/` and `@you/studio-clock` in `clock/`.
+Specify `"shell": "@you/studio"` to make the composition selectable at install.
+Keep the signing key outside this tree. If signing, sign each member before
+the bundle. A change to a member signature changes the bundle digest.
+
+```sh
+mesh-shell install ./studio --dry-run
+mesh-shell install ./studio --available-only
+mesh-shell update @you/studio --dry-run
+mesh-shell lock verify
+mesh-shell uninstall @you/studio
+```
+
+Check the version and permissions of every member in the review. Settings →
+Modules → Install from source offers the same review for a folder or Git URL.
+Installing there leaves the current profile alone. The registry publishes the
+set under one version. Bump that version whenever the source changes.
+
 ## Preview the whole library
 
 ```sh

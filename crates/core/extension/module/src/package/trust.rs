@@ -5,6 +5,8 @@ use std::path::Path;
 
 /// The detached signature file carried by a module source tree.
 pub const MODULE_SIGNATURE_FILE: &str = "module.sig";
+/// A bundle signature attests to the complete distribution, including member sidecars.
+pub const BUNDLE_SIGNATURE_FILE: &str = "bundle.sig";
 
 /// The provenance tier assigned to an installed module.
 ///
@@ -235,7 +237,7 @@ pub fn signed_provenance_payload(module_id: &str, version: &str, digest: &str) -
     format!("mesh-provenance/v1\n{module_id}\n{version}\n{digest}\n").into_bytes()
 }
 
-/// Sign a module tree with an external Ed25519 PKCS#8 DER file. Writes only
+/// Sign a module or bundle with an external Ed25519 PKCS#8 DER file. Writes only
 /// the public detached signature and returns the PEM verification key.
 pub fn sign_module(root: &Path, key_id: &str, key_path: &Path) -> Result<String, String> {
     use ring::signature::{Ed25519KeyPair, KeyPair};
@@ -256,11 +258,23 @@ pub fn sign_module(root: &Path, key_id: &str, key_path: &Path) -> Result<String,
         );
     }
     super::validate_module_tree(&root).map_err(|error| error.to_string())?;
-    let manifest = super::ModuleManifest::from_path(&root.join("module.json"))
-        .map_err(|error| error.to_string())?;
-    check_installable_module_id(&manifest.name)?;
-    let digest = super::module_tree_digest(&root).map_err(|error| error.to_string())?;
-    let payload = signed_provenance_payload(&manifest.name, &manifest.version, &digest);
+    let (sidecar, payload) = if let Some(bundle) =
+        super::StagedBundle::read(&root).map_err(|error| error.to_string())?
+    {
+        (
+            BUNDLE_SIGNATURE_FILE,
+            signed_provenance_payload(&bundle.name, &bundle.locked.version, &bundle.locked.digest),
+        )
+    } else {
+        let manifest = super::ModuleManifest::from_path(&root.join("module.json"))
+            .map_err(|error| error.to_string())?;
+        check_installable_module_id(&manifest.name)?;
+        let digest = super::module_tree_digest(&root).map_err(|error| error.to_string())?;
+        (
+            MODULE_SIGNATURE_FILE,
+            signed_provenance_payload(&manifest.name, &manifest.version, &digest),
+        )
+    };
     let mut der = fs::read(key_path).map_err(|error| error.to_string())?;
     let key = Ed25519KeyPair::from_pkcs8_maybe_unchecked(&der);
     der.fill(0);
@@ -278,7 +292,7 @@ pub fn sign_module(root: &Path, key_id: &str, key_path: &Path) -> Result<String,
     );
     verify_ed25519(&pem, &payload, &record.signature)?;
     let content = serde_json::to_vec_pretty(&record).map_err(|error| error.to_string())?;
-    super::profile::atomic_write_unlocked(&root.join(MODULE_SIGNATURE_FILE), &content)
+    super::profile::atomic_write_unlocked(&root.join(sidecar), &content)
         .map_err(|error| error.to_string())?;
     Ok(pem)
 }
@@ -313,7 +327,14 @@ impl TrustAssessment {
 pub fn load_module_signature(
     root: &Path,
 ) -> Result<Option<SignedProvenance>, super::ModuleManifestError> {
-    let path = root.join(MODULE_SIGNATURE_FILE);
+    load_signature(root, MODULE_SIGNATURE_FILE)
+}
+
+pub(super) fn load_signature(
+    root: &Path,
+    sidecar: &str,
+) -> Result<Option<SignedProvenance>, super::ModuleManifestError> {
+    let path = root.join(sidecar);
     let metadata = match fs::symlink_metadata(&path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -325,7 +346,7 @@ pub fn load_module_signature(
             path.display()
         )));
     }
-    super::validate_regular_file(&path, MODULE_SIGNATURE_FILE)?;
+    super::validate_regular_file(&path, sidecar)?;
     let content = fs::read_to_string(&path).map_err(|source| super::ModuleManifestError::Io {
         path: path.clone(),
         source,
@@ -542,7 +563,8 @@ mod tests {
 
     const RELEASE_KEY: &str = "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAEYEaRXq7W+vyZLw5SxnhZylZ349Kig7suzbL+cg5Lv4=\n-----END PUBLIC KEY-----\n";
     const OTHER_KEY: &str = "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\n-----END PUBLIC KEY-----\n";
-    const RELEASE_SIGNATURE: &str = "4cmj4x5zOntkuyqeN+mocm4BAGpTSIfTa++tK7YFPAlMiHPM+/DrW2QOfQ5OmXArNLT9chbK36LjG885e5f9Cg==";
+    const RELEASE_SIGNATURE: &str =
+        "4cmj4x5zOntkuyqeN+mocm4BAGpTSIfTa++tK7YFPAlMiHPM+/DrW2QOfQ5OmXArNLT9chbK36LjG885e5f9Cg==";
 
     fn assess_release(public_key: &str, signature: &str, version: &str) -> TrustAssessment {
         let policy = TrustPolicy {
@@ -604,7 +626,12 @@ mod tests {
             ("short signature", RELEASE_KEY, "4cmj", "1.0.0"),
             ("truncated key", &truncated_key, RELEASE_SIGNATURE, "1.0.0"),
             ("non-Ed25519 key", &x25519_key, RELEASE_SIGNATURE, "1.0.0"),
-            ("bare base64 key", "MCowBQYDK2Vw", RELEASE_SIGNATURE, "1.0.0"),
+            (
+                "bare base64 key",
+                "MCowBQYDK2Vw",
+                RELEASE_SIGNATURE,
+                "1.0.0",
+            ),
         ] {
             let assessment = assess_release(key, signature, version);
             assert!(!assessment.signature_valid, "{case}");

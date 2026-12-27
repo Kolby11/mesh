@@ -365,7 +365,7 @@ fn showcase_workspaces_mount_their_localized_controls() {
             Some("bubbles"),
             &["Night train", "Studio session", "space", "Battery 72%", "Nothing new — enjoy!", "Take a break"],
         ),
-        ("meridian", "meridian-ribbon", None, &["Settings"]),
+        ("meridian", "meridian-ribbon", None, &[]),
         (
             "ledger",
             "ledger-workspace",
@@ -470,6 +470,13 @@ fn showcase_workspaces_mount_their_localized_controls() {
                 let profile = node("profile").layout;
                 assert!(profile.x + profile.width <= width as f32, "{module} {width}");
                 if module == "meridian-ribbon" {
+                    let settings = node("settings");
+                    assert_eq!(settings.accessibility.label.as_deref(), Some("Settings"));
+                    if width == 390 {
+                        assert!(node("settings-glyph").layout.width > 0.0);
+                    } else {
+                        assert!(rendered_text(&surface).iter().any(|label| label == "Settings"));
+                    }
                     let tasks = node("task-scroll");
                     assert!(tasks.resolved_scroll_metrics().max_x > 0.0);
                     assert!(tasks.layout.width > 0.0);

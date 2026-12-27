@@ -14715,3 +14715,73 @@ pairs of runs. The unoptimized test build had debug symbols disabled.
   out of 576. Local and imported frames matched fresh trees on width and
   height changes. Exact sizing still applies to container queries, their
   ancestors, responsive slots and size-dependent error cards.
+
+## 2026-12-27 · Appearance switches and idle subscribers
+
+On the unoptimized debug frontend runtime with test-support, debug info and
+incremental compilation off, one test thread, Settings Appearance at 920×900
+1×, 240 fonts and 240 icons, three alternating process pairs ran
+`theme_switch_frame_cost_profile`. Ten notifications on the default theme
+followed by ten profiled paints gave mean first-paint wall times of
+341.990–466.645 ms before and 134.118–167.705 ms after. Theme notification
+itself took 8.102–11.563 ms and 3.400–4.407 ms respectively. Tree build
+went from 183.815–230.719 ms to zero. The first attempt retained the wrong
+font context and prior colors as an animation source. Resolving each
+component's token layer and resetting the transition source fixed those
+mismatches. Incompatible token sets or structure still rebuild.
+
+The `theme_switch_material_cpu_profile` control forces a rebuild through
+script invalidation. Under the same debug setup with a held clock and reduced
+motion, three alternating pairs of fresh mounts switching Material light and
+dark six times each spent 351.741–358.079 ms of mean thread CPU on the
+notification and first paint with rebuilds, 143.998–145.997 ms with retention.
+Tree builds were 6–6 and 0–0 respectively. Final pixels matched. Switched
+frames in both directions also matched a fresh mount including the glass
+material layer. Eight checks passed under MESH_VERIFY_RETAINED. These are
+debug measurements.
+
+The unoptimized scripting test binary ran in three private D-Bus sessions
+with PipeWire 1.4.9, WirePlumber policy only, virtual sink and microphone,
+one pw-cat recording. Ordinary and activity subscribers both saw 40–40
+parameter events and zero extra transitions over 40 volume changes from
+40% to 79%. Recording start and stop each emitted 2–2 node-state events
+for one source. In three Luau CLI fixture runs against simultaneous playback
+and input, bece77689 and the candidate took 3–3 and 2–2 commands at start
+and first poll, 3–3 and 2–2 after 1,000 events coalesced at 250 ms, and
+30–30 and 20–20 for ten unchanged polls. Microphone activity stayed true,
+camera false. A video source can add one inspect call per distinct active
+source, bounded at four. Physical cameras were outside this test.
+
+In the release component harness at 360×560, Debug Inspector's Modules
+filter typed zzneveramatch, selected all and typed debug-inspector. Five
+alternating cold runs with the prior recursive matcher recorded 1–1
+50 ms callback budget errors per run, versus 0–0 with explicit contract
+fields. This checks budget compliance. The filter excludes setting values
+and individual instance schemas.
+
+## 2026-12-27 · Wallpaper edges and immutable grant sets
+
+`edge_wallpaper_cache_profile` ran five alternating pairs on CPU Skia
+in the unoptimized debug renderer with debug info and incremental builds
+off, one test thread. Each cold run cover-fits a 256×160 hard-band source
+to 2880×1800 and samples five 288×40 panes at the top and bottom with
+blur radii 0.8, 1, 1.2, 1.6 and 5, twice. The second pass reused the
+same three image IDs. Prepared bytes were 62,208,000–62,208,000 for
+whole images and 4,423,680–4,423,680 for padded 128 px bands. Cold pair
+wall times were 672.599–689.103 ms and 43.463–49.701 ms respectively.
+These figures describe the prepared CPU cache, excluding GPU textures,
+source pixels and other memory. Crossed bands at 1153×671, fractional
+origins, reflection and dispersion matched the full lens within two
+channel values for each edge at radii 0.8, 1.6 and 6. The 999 px initial
+fixture correctly fell back to the full image when a required 256 px
+band exceeded a quarter of the width. The renderer passed all 36 ordinary
+backdrop checks with 11 ignored.
+
+`capability_proof_clone_profile` used the unoptimized debug capability
+test allocator with debug info and incremental builds off. Five alternating
+pairs each retained six callback grant sets for each of 100 owners with
+ten grants. Cloned hash sets used 7,708–7,708 allocations and retained
+386,064–386,064 bytes. Shared immutable grant sets used 1,208–1,208
+allocations and retained 70,744–70,744 bytes, including construction of
+the original proofs. Each activation gets its own grant snapshot. Nineteen
+ordinary tests passed with three ignored.

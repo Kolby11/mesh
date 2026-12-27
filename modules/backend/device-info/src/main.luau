@@ -1,12 +1,12 @@
 -- Linux device-information backend.
 --
 -- This provider deliberately reports facts through generic host execution APIs.
--- Settings owns presentation; the backend only normalizes the host's system
--- identity, hardware summary, and runtime uptime into mesh.device state.
+-- Hostname changes are limited to one hostnamed method and require readback.
 
 state = {
     available = false,
     hostname = "",
+    can_rename = false,
     os_name = "",
     os_version = "",
     kernel = "",
@@ -61,6 +61,36 @@ local function run_raw(program, args)
         return ""
     end
     return result.stdout or ""
+end
+
+local function rename_args(name)
+    return {
+        "--system", "--", "call", "org.freedesktop.hostname1", "/org/freedesktop/hostname1",
+        "org.freedesktop.hostname1", "SetStaticHostname", "sb", name, "true",
+    }
+end
+
+local function valid_hostname(name)
+    return type(name) == "string" and #name > 0 and #name <= 63 and name ~= "localhost"
+        and not name:find("[^a-z0-9%-]") and name:sub(1, 1) ~= "-" and name:sub(-1) ~= "-"
+end
+
+function on_command_set_hostname(self)
+    local request = mesh.service.payload()
+    if not valid_hostname(request.name) then return { ok = false, error = "invalid_name" } end
+    local args = rename_args(request.name)
+    if not mesh.service.can_exec("busctl", args) then return { ok = false, error = "not_permitted" } end
+    local current = run("hostname", {})
+    if current == "" then return { ok = false, error = "unavailable" } end
+    state.hostname = current
+    if request.name == current then return { ok = true } end
+    if request.expected ~= current then return { ok = false, error = "changed" } end
+    local result = mesh.exec("busctl", args)
+    local confirmed = run("hostname", {})
+    if confirmed ~= "" then state.hostname = confirmed end
+    if not result.success then return { ok = false, error = "rename_failed" } end
+    if confirmed ~= request.name then return { ok = false, error = "unconfirmed" } end
+    return { ok = true }
 end
 
 local function unquote(value)
@@ -165,6 +195,7 @@ local function read_state()
     return {
         available = kernel ~= "" or hostname ~= "",
         hostname = hostname,
+        can_rename = hostname ~= "" and mesh.service.can_exec("busctl", rename_args("mesh-desktop")),
         os_name = os_name or "",
         os_version = os_version,
         kernel = kernel,

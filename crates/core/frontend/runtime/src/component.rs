@@ -892,6 +892,9 @@ pub struct FrontendSurfaceComponent {
     #[cfg(any(test, feature = "test-support"))]
     test_storage_root: Option<tempfile::TempDir>,
     pub(super) visible: bool,
+    /// Stays true until the compositor has processed a hide.
+    presentation_visible: bool,
+    presentation_id: u64,
     surface_exiting: bool,
     /// The surface leaves because the shell switched profile.
     profile_exiting: bool,
@@ -1694,6 +1697,8 @@ impl FrontendSurfaceComponent {
             #[cfg(any(test, feature = "test-support"))]
             test_storage_root: None,
             visible: settings_state.layout.visible_on_start,
+            presentation_visible: settings_state.layout.visible_on_start,
+            presentation_id: 1,
             surface_exiting: false,
             profile_exiting: false,
             exit_frame_painted: false,
@@ -2026,6 +2031,7 @@ impl FrontendSurfaceComponent {
         self.settings_diagnostics = settings_state.diagnostics;
         self.surface_layout = settings_state.layout;
         self.visible = self.surface_layout.visible_on_start;
+        self.presentation_visible = self.visible;
         self.window_states.windowed = self.surface_layout.role.is_compositor_sized();
         self
     }

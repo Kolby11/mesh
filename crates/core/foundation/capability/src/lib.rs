@@ -1088,9 +1088,11 @@ impl CapabilityPolicyError {
     }
 }
 
-#[derive(Debug, Clone)]
+/// A snapshot of resolved grants. Callbacks for the same activation share
+/// the proof. Construct a new set after a policy change.
+#[derive(Debug, Clone, Default)]
 pub struct CapabilitySet {
-    granted: HashSet<Capability>,
+    granted: Arc<HashSet<Capability>>,
 }
 
 impl CapabilitySet {
@@ -1113,7 +1115,7 @@ impl CapabilitySet {
         I: IntoIterator<Item = String>,
     {
         Self {
-            granted: ids.into_iter().map(Capability::new).collect(),
+            granted: Arc::new(ids.into_iter().map(Capability::new).collect()),
         }
     }
 
@@ -1123,14 +1125,6 @@ impl CapabilitySet {
 
     pub fn granted(&self) -> &HashSet<Capability> {
         &self.granted
-    }
-}
-
-impl Default for CapabilitySet {
-    fn default() -> Self {
-        Self {
-            granted: HashSet::new(),
-        }
     }
 }
 
@@ -1873,6 +1867,48 @@ mod tests {
     }
 
     // cargo test -p mesh-core-capability --release -- capability_activation_release_benchmark --ignored --nocapture
+    #[test]
+    #[ignore = "paired retained allocation counts for script callbacks"]
+    fn capability_proof_clone_profile() {
+        let grants = CapabilitySet::from_ids([
+            "shell.surface",
+            "shell.widget",
+            "theme.read",
+            "locale.read",
+            "service.audio.read",
+            "service.audio.control",
+            "service.time.read",
+            "service.brightness.read",
+            "service.bluetooth.read",
+            "service.device.read",
+        ]);
+        for run in 0..5 {
+            for shared in [run % 2 == 0, run % 2 != 0] {
+                test_alloc::begin();
+                let mut retained = Vec::new();
+                let mut copied = Vec::new();
+                for _ in 0..100 {
+                    if shared {
+                        let owner =
+                            CapabilitySet::from_ids(grants.granted().iter().map(Capability::id));
+                        retained.extend((0..6).map(|_| owner.clone()));
+                    } else {
+                        let owner = grants.granted().clone();
+                        copied.extend((0..6).map(|_| owner.clone()));
+                    }
+                }
+                let stats = test_alloc::end();
+                assert_eq!(copied.len() + retained.len(), 600);
+                if shared {
+                    assert!(stats.live_bytes < 150_000, "{stats:?}");
+                } else {
+                    assert!(stats.live_bytes > 300_000, "{stats:?}");
+                }
+                eprintln!("capability_proof_clone_profile run={run} shared={shared} {stats:?}");
+            }
+        }
+    }
+
     #[test]
     #[ignore = "release-only capability activation allocation benchmark"]
     fn capability_activation_release_benchmark() {

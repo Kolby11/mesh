@@ -67,6 +67,11 @@ pub struct RegistryPackage {
 #[serde(rename_all = "camelCase")]
 pub struct RegistryVersion {
     pub revision: String,
+    /// Explicit install set for a bundle. Empty for individual modules.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub members: BTreeMap<String, ModuleKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell: Option<String>,
     /// The module's directory in the repository; empty for its root.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub path: String,

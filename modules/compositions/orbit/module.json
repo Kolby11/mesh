@@ -6,8 +6,14 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
-    "minRuntime": 2,
+    "minRuntime": 6,
     "uses": {
+      "optionalInterfaces": {
+        "mesh.insights": ">=2.0",
+        "mesh.quotes": ">=1.0",
+        "mesh.weather": ">=1.0",
+        "mesh.wm": ">=1.0"
+      },
       "modules": {
         "@mesh/sounds-calm": ">=0.1.0",
         "@mesh/orbit-bar": ">=0.1.0",
@@ -30,6 +36,7 @@
       }
     },
     "compose": {
+      "defaultHost": "@mesh/host-hyprland",
       "roots": {
         "@mesh/orbit-bar#default": {
           "module": "@mesh/orbit-bar",
@@ -92,46 +99,13 @@
           "keybinds": false
         }
       },
-      "providers": {
-        "mesh.session": "@mesh/systemd-session",
-        "mesh.sounds": "@mesh/pipewire-sounds",
-        "mesh.device": "@mesh/device-info",
-        "mesh.media": "@mesh/mpris-media",
-        "mesh.wm": "@mesh/hyprland-wm",
-        "mesh.network": "@mesh/networkmanager-network",
-        "mesh.power": "@mesh/upower-power",
-        "mesh.audio": "@mesh/pipewire-audio",
-        "mesh.brightness": "@mesh/backlight-brightness",
-        "mesh.apps": "@mesh/hyprland-apps",
-        "mesh.weather": "@mesh/open-meteo-weather",
-        "mesh.system": "@mesh/proc-system",
-        "mesh.notifications": "@mesh/freedesktop-notifications",
-        "mesh.insights": "@mesh/modern-insights",
-        "mesh.quotes": "@mesh/coinbase-quotes"
-      },
       "resources": {
         "sounds": ["@mesh/sounds-calm"],
         "icons": [
           "@mesh/icons-material-symbols",
           "@mesh/icons-default"
         ]
-      },
-      "backgroundServices": [
-        "@mesh/wallpaper-directory",
-        "@mesh/hyprland-display",
-        "@mesh/hyprland-input",
-        "@mesh/atspi-accessibility",
-        "@mesh/power-profiles-daemon",
-        "@mesh/timedatectl-time",
-        "@mesh/xdg-default-apps",
-        "@mesh/xdg-autostart",
-        "@mesh/bluetoothctl-bluetooth",
-        "@mesh/hypridle-idle",
-        "@mesh/nmcli-network-details",
-        "@mesh/sysfs-hardware",
-        "@mesh/wpctl-audio-devices",
-        "@mesh/hyprland-config"
-      ]
+      }
     }
   }
 }

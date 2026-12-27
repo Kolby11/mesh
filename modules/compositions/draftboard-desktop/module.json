@@ -6,7 +6,7 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
-    "minRuntime": 2,
+    "minRuntime": 6,
     "uses": {
       "modules": {
         "@mesh/sounds-timber": ">=0.1.0",
@@ -24,6 +24,7 @@
       }
     },
     "compose": {
+      "defaultHost": "@mesh/host-hyprland",
       "roots": {
         "@mesh/draftboard-table#default": {
           "module": "@mesh/draftboard-table",
@@ -110,21 +111,6 @@
           "keybinds": false
         }
       },
-      "providers": {
-        "mesh.audio-devices": "@mesh/wpctl-audio-devices",
-        "mesh.bluetooth": "@mesh/bluetoothctl-bluetooth",
-        "mesh.brightness": "@mesh/backlight-brightness",
-        "mesh.hardware": "@mesh/sysfs-hardware",
-        "mesh.idle": "@mesh/hypridle-idle",
-        "mesh.network-details": "@mesh/nmcli-network-details",
-        "mesh.power-profile": "@mesh/power-profiles-daemon",
-        "mesh.system": "@mesh/proc-system",
-        "mesh.sounds": "@mesh/pipewire-sounds",
-        "mesh.device": "@mesh/device-info",
-        "mesh.audio": "@mesh/pipewire-audio",
-        "mesh.wallpapers": "@mesh/wallpaper-directory",
-        "mesh.session": "@mesh/systemd-session"
-      },
       "resources": {
         "sounds": ["@mesh/sounds-timber"],
         "theme": "@mesh/draftboard",
@@ -133,16 +119,7 @@
           "@mesh/icons-material-symbols",
           "@mesh/icons-default"
         ]
-      },
-      "backgroundServices": [
-        "@mesh/hyprland-display",
-        "@mesh/hyprland-input",
-        "@mesh/atspi-accessibility",
-        "@mesh/timedatectl-time",
-        "@mesh/xdg-default-apps",
-        "@mesh/xdg-autostart",
-        "@mesh/hyprland-config"
-      ]
+      }
     }
   }
 }

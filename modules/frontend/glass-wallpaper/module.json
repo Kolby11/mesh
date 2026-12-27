@@ -1,7 +1,7 @@
 {
   "name": "@mesh/glass-wallpaper",
   "version": "0.1.0",
-  "description": "Full-output wallpaper painted from the shell backdrop image, so liquid-glass refraction samples exactly what is shown.",
+  "description": "Full-output wallpaper matching the shell’s refraction source. If the selected image cannot load, the theme gradient and glows return.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
@@ -12,7 +12,7 @@
     },
     "theme": {
       "tokens": {
-        "wallpaper.base": "none",
+        "wallpaper.base": "linear-gradient(145deg, var(--color-background), var(--color-primary))",
         "wallpaper.glow.primary": "none",
         "wallpaper.glow.secondary": "none"
       }

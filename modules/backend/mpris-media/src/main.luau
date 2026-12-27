@@ -36,10 +36,6 @@ local art_url, art_path = "", ""
 local requested_art = ""
 local art_task
 
-local function now()
-    return os.time()
-end
-
 local function micros(value)
     local number = tonumber(value)
     if number == nil or number < 0 then
@@ -90,7 +86,7 @@ local function parse(line)
         artist = fields[6] or "",
         album = fields[7] or "",
         title = title,
-        updated_at = now(),
+        updated_at = task.now(),
     }, fields[5] or ""
 end
 

@@ -36,7 +36,7 @@ effect(function()
     dnd = status.dnd
     count = status.count
     local shown = {}
-    for index, item in notifications.list({ limit = 3 }) do
+    for index, item in notifications.previews(3, t("preview.hidden")) do
         shown[index] = { id = item.id, app = item.app_name, summary = item.summary }
     end
     latest = shown

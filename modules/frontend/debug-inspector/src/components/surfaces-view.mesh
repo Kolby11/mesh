@@ -1,18 +1,18 @@
 <template>
   <column class="surfaces-view">
-    <text class="section-title" role="heading" aria-level="3">Surfaces</text>
-    <text class="section-copy">{state_copy}</text>
+    <text class="section-title" role="heading" aria-level="3">{t("surfaces")}</text>
+    <text class="section-copy">{t("surfaces.copy")}</text>
 
     {#if #rows == 0}
       <empty-state class="empty-card">
         <column class="empty-copy">
-          <text class="empty-title">No recent surface activity</text>
-          <text class="empty-text">Surfaces stay listed here once recent work has been recorded.</text>
+          <text class="empty-title">{t("surfaces.empty")}</text>
+          <text class="empty-text">{t("surfaces.wait")}</text>
         </column>
       </empty-state>
     {:else}
 
-      <list class="surface-list" label="Recent surfaces">
+      <list class="surface-list" label={t('surfaces.list')}>
         {#for row in rows}
           <list-item class="surface-card">
             <column class="surface-copy">
@@ -34,10 +34,14 @@
 
 <script lang="luau">
 rows = {}
-state_copy = ""
 </script>
 
 <style>
+  .surfaces-view {
+    width: 100%;
+    flex-shrink: 0;
+  }
+
   .surfaces-view,
   .surface-list {
     gap: var(--spacing-md);
@@ -70,6 +74,7 @@ state_copy = ""
 
   .empty-copy,
   .surface-copy {
+    width: 100%;
     gap: var(--spacing-xs);
   }
 

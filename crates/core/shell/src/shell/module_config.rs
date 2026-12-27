@@ -269,9 +269,10 @@ pub(super) fn write_composed_module_enabled(
             let graph = mesh_core_module::package::load_authoring_snapshot(path)
                 .map_err(|error| ModuleConfigWriteError::InvalidSelection(error.to_string()))?;
             profile
-                .set_background_service_enabled(
+                .set_background_service_enabled_with_host(
                     module_id,
                     enabled,
+                    graph.machine_host(),
                     graph.modules().into_iter().map(|node| &*node.manifest),
                 )
                 .map_err(|error| ModuleConfigWriteError::InvalidSelection(error.to_string()))?;

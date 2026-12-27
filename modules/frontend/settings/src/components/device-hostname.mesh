@@ -1,0 +1,126 @@
+<template>
+    <SettingsGroup>
+        <SettingsRow stacked={true} first={true} icon="computer" title={t("pref.kv.hostname")} description={description}>
+            <row class="hostname-controls">
+                {#if editing}
+                    <input class="pref-input hostname-input" ref="hostnameField" aria-label={t("pref.hostname.new")}
+                        value={draft} placeholder={expected} disabled={busy} oninput={onInput} onkeydown={onKey} />
+                    <button class="kit-button" disabled={busy or not valid or not can_edit} onclick={onRename}>
+                        <text>{t("pref.hostname.apply")}</text>
+                    </button>
+                    <button class="kit-button kit-button-quiet" disabled={busy} onclick={onCancel}>
+                        <text>{t("pref.hostname.cancel")}</text>
+                    </button>
+                {:else}
+                    <text class="hostname-name">{hostname ~= "" and hostname or t("pref.unavailable")}</text>
+                    <button ref="hostnameEdit" class="kit-button" disabled={not can_edit} onclick={onEdit}>
+                        <text>{t("pref.hostname.edit")}</text>
+                    </button>
+                {/if}
+            </row>
+        </SettingsRow>
+        <text class="hostname-status" role="status" aria-live="polite" hidden={notice == ""}>{notice}</text>
+    </SettingsGroup>
+</template>
+
+<script lang="luau">
+local SettingsGroup = require("@mesh/settings-kit/group")
+local SettingsRow = require("@mesh/settings-kit/row")
+local outcome = require("@mesh/settings/outcome")
+local found, device = pcall(require, "mesh.device@>=1.0")
+if not found then device = nil end
+
+editing = false
+busy = false
+draft = ""
+expected = ""
+notice = ""
+denied = false
+
+hostname = computed(function()
+    return device and device.available == true and device.hostname or ""
+end)
+can_edit = computed(function()
+    return not denied and hostname ~= "" and device.can_rename == true and type(device.set_hostname) == "function"
+end)
+description = computed(function()
+    if hostname == "" then return t("pref.hostname.unavailable") end
+    if not can_edit then return t("pref.hostname.permission") end
+    return t(editing and "pref.hostname.rules" or "pref.hostname.hint")
+end)
+
+local function valid_name(name)
+    return #name > 0 and #name <= 63 and name ~= "localhost" and not name:find("[^a-z0-9%-]")
+        and name:sub(1, 1) ~= "-" and name:sub(-1) ~= "-"
+end
+valid = computed(function() return valid_name(draft) and draft ~= expected end)
+
+function onEdit()
+    if not can_edit or busy then return end
+    expected, draft, notice, editing = hostname, "", "", true
+    task.delay(0, function()
+        if refs.hostnameField and refs.hostnameField.present then refs.hostnameField:focus() end
+    end)
+end
+
+function onInput(value)
+    draft = tostring(value or "")
+    notice = draft ~= "" and not valid_name(draft) and t("pref.hostname.invalid") or ""
+end
+
+function onCancel()
+    if busy then return end
+    editing, draft, notice = false, "", ""
+    task.delay(0, function()
+        if refs.hostnameEdit and refs.hostnameEdit.present then refs.hostnameEdit:focus() end
+    end)
+end
+
+function onRename()
+    if busy or not can_edit or not valid then return end
+    local name, previous = draft, expected
+    busy, notice = true, t("pref.hostname.pending")
+    task.spawn(function()
+        local ok, completion = pcall(function()
+            local call = device.set_hostname(name, previous)
+            if type(call.await) ~= "function" then return { status = "denied" } end
+            return call:await()
+        end)
+        busy = false
+        if ok and not outcome.failed(completion) then
+            onCancel()
+            notice = t("pref.hostname.saved", { name = name })
+            return
+        end
+        local error = ok and completion and completion.result and completion.result.error
+        if error == "changed" then
+            expected = hostname
+            notice = t("pref.hostname.changed", { name = hostname })
+        elseif error == "not_permitted" or ok and completion and completion.status == "denied" then
+            denied = true
+            onCancel()
+            notice = t("pref.hostname.permission")
+        else
+            notice = t(error == "unconfirmed" and "pref.hostname.unconfirmed" or "pref.hostname.failed")
+        end
+    end)
+end
+
+function onKey(event)
+    if event and event.key == "Enter" then onRename() end
+    if event and event.key == "Escape" then onCancel() end
+end
+</script>
+
+<style>
+    .hostname-controls { width: 100%; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .hostname-input { flex-grow: 1; min-width: 140px; }
+    .hostname-name {
+        flex-grow: 1; flex-shrink: 1; min-width: 0;
+        color: var(--glass-settings-text); font-weight: 600; text-overflow: ellipsis;
+    }
+    .hostname-status {
+        width: 100%; height: auto; padding: 8px var(--glass-settings-group-inset);
+        color: var(--glass-settings-text-muted); font-size: var(--typography-size-sm);
+    }
+</style>

@@ -915,6 +915,10 @@ fn full_resolution_blur(source: &BackdropSource, size: (i32, i32), blur: f32) ->
 }
 
 fn banded_source() -> BackdropSource {
+    test_bands(false)
+}
+
+fn test_bands(crossed: bool) -> BackdropSource {
     let mut surface = surfaces::raster_n32_premul((256, 160)).unwrap();
     for band in 0..32 {
         let mut paint = Paint::default();
@@ -926,6 +930,15 @@ fn banded_source() -> BackdropSource {
         surface
             .canvas()
             .draw_rect(Rect::from_xywh(band as f32 * 8.0, 0.0, 8.0, 160.0), &paint);
+    }
+    if crossed {
+        let mut paint = Paint::default();
+        paint.set_color(skia_safe::Color::from_argb(192, 230, 15, 20));
+        for row in 0..10 {
+            surface
+                .canvas()
+                .draw_rect(Rect::from_xywh(0.0, row as f32 * 16.0, 256.0, 8.0), &paint);
+        }
     }
     BackdropSource {
         path: PathBuf::new(),
@@ -1044,6 +1057,143 @@ fn oversized_prepared_image_is_returned_without_cache_admission_or_eviction() {
     let cache = source.prepared.lock().unwrap();
     assert_eq!(cache.len(), 1);
     assert_eq!(cache[0].1.unique_id(), replacement.unique_id());
+}
+
+#[test]
+fn edge_wallpaper_samples_match_the_full_lens_at_fractional_origins() {
+    let source = test_bands(true);
+    let size = (1153, 671);
+    let rect = Rect::from_xywh(2.5, 1.25, 82.0, 52.0);
+    for blur in [0.8, 1.6, 6.0] {
+        let filter = VisualFilter {
+            refract: true,
+            refract_depth: 12.0,
+            refract_edge: 10.0,
+            refract_curve: VisualFilter::CIRCLE,
+            reflection: 0.6,
+            dispersion: 1.5,
+            blur_radius: blur,
+            ..VisualFilter::NONE
+        };
+        let full = PreparedKey::full(size.0, size.1, blur);
+        let reference = test_bands(true)
+            .prepare_area(full, PREPARED_CACHE_BYTES)
+            .unwrap();
+        for origin in [
+            (425.5, 0.25),
+            (445.0, 613.25),
+            (-0.5, 302.25),
+            (1065.25, 285.5),
+        ] {
+            let key = full.for_pane(rect, origin, filter);
+            assert_ne!(key.area, full.area, "blur={blur}, origin={origin:?}");
+            let strip = source.prepare_area(key, PREPARED_CACHE_BYTES).unwrap();
+            let paint = |(area, image): &(SampleArea, skia_safe::Image)| {
+                let mut surface = surfaces::raster_n32_premul((88, 56)).unwrap();
+                let shader = image
+                    .to_shader(
+                        (TileMode::Clamp, TileMode::Clamp),
+                        SamplingOptions::new(FilterMode::Linear, MipmapMode::None),
+                        &area.local_matrix(origin, image),
+                    )
+                    .unwrap();
+                assert!(draw_backdrop(
+                    surface.canvas(),
+                    rect,
+                    Corners::all(16.0),
+                    filter,
+                    shader
+                ));
+                pixels(&mut surface)
+            };
+            let baseline = paint(&reference);
+            let actual = paint(&strip);
+            let error = baseline
+                .iter()
+                .zip(actual)
+                .map(|(a, b)| a.abs_diff(b))
+                .max()
+                .unwrap();
+            assert!(
+                error <= 2,
+                "blur={blur}, origin={origin:?}, key={key:?}, error={error}"
+            );
+        }
+    }
+}
+
+#[test]
+fn edge_wallpaper_adopts_a_larger_cached_area_and_skips_already_reduced_copies() {
+    let source = source();
+    let full = PreparedKey::full(1200, 800, 1.5);
+    let rect = Rect::from_wh(240.0, 32.0);
+    let strip = full.for_pane(rect, (120.0, 8.0), VisualFilter::NONE);
+    assert_eq!(strip.area.h, 128);
+    let (area, small) = source.prepare_area(strip, PREPARED_CACHE_BYTES).unwrap();
+    assert_eq!(area, strip.area);
+    let (_, large) = source.prepare_area(full, PREPARED_CACHE_BYTES).unwrap();
+    let (area, hit) = source.prepare_area(strip, PREPARED_CACHE_BYTES).unwrap();
+    assert_ne!(hit.unique_id(), small.unique_id());
+    assert_eq!(area, full.area);
+    assert_eq!(large.unique_id(), hit.unique_id());
+    assert_eq!(source.prepared.lock().unwrap().len(), 1);
+    for blur in [0.0, 8.0, 16.0] {
+        let key = PreparedKey::full(1200, 800, blur);
+        assert_eq!(key.for_pane(rect, (0.0, 0.0), VisualFilter::NONE), key);
+    }
+    assert_eq!(
+        full.for_pane(rect, (320.0, 240.0), VisualFilter::NONE),
+        full
+    );
+}
+
+#[test]
+#[ignore = "cold wallpaper cache memory comparison"]
+fn edge_wallpaper_cache_profile() {
+    for run in 0..5 {
+        for strips in [run % 2 == 0, run % 2 != 0] {
+            let source = banded_source();
+            let start = Instant::now();
+            let mut ids = Vec::new();
+            for pass in 0..2 {
+                for (n, blur) in [0.8, 1.0, 1.2, 1.6, 5.0].into_iter().enumerate() {
+                    let mut key = PreparedKey::full(2880, 1800, blur);
+                    if strips {
+                        let filter = VisualFilter {
+                            refract: true,
+                            refract_depth: 12.0,
+                            refract_edge: 10.0,
+                            reflection: 0.6,
+                            dispersion: 1.5,
+                            blur_radius: blur,
+                            ..VisualFilter::NONE
+                        };
+                        key = key.for_pane(
+                            Rect::from_wh(288.0, 40.0),
+                            (n as f32 * 319.0, if n < 3 { 12.0 } else { 1748.0 }),
+                            filter,
+                        );
+                    }
+                    let (_, image) = source.prepare_area(key, PREPARED_CACHE_BYTES).unwrap();
+                    if pass == 0 {
+                        ids.push(image.unique_id());
+                    } else {
+                        assert_eq!(image.unique_id(), ids[n]);
+                    }
+                }
+            }
+            let elapsed = start.elapsed();
+            let cache = source.prepared.lock().unwrap();
+            let bytes: i64 = cache
+                .iter()
+                .map(|(_, image)| i64::from(image.width()) * i64::from(image.height()) * 4)
+                .sum();
+            assert_eq!(cache.len(), 3);
+            eprintln!(
+                "edge_wallpaper_cache_profile run={run} strips={strips} bytes={bytes} elapsed={elapsed:?}"
+            );
+        }
+    }
 }
 
 #[test]

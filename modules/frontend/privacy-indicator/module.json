@@ -1,0 +1,33 @@
+{
+  "name": "@mesh/privacy-indicator",
+  "version": "0.1.0",
+  "description": "A compact, read-only status for active microphone and camera sources.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "minRuntime": 6,
+    "entry": "src/main.mesh",
+    "uses": {
+      "modules": { "@mesh/audio-devices-interface": "^1.2.0" },
+      "optionalInterfaces": { "mesh.audio-devices": ">=1.0" },
+      "resources": { "icons": ["@mesh/icons-material-symbols"] },
+      "capabilities": ["locale.read", "service.audio-devices.read"]
+    },
+    "iconRequirements": { "required": ["audio-input-microphone", "camera-video"] },
+    "i18n": { "defaultLocale": "en" },
+    "contributes": {
+      "i18n": [
+        { "id": "en", "locale": "en", "path": "config/i18n/en.json" },
+        { "id": "sk", "locale": "sk", "path": "config/i18n/sk.json" }
+      ]
+    },
+    "provides": {
+      "extensionPoints": {
+        "mesh.navigation.item": [
+          { "id": "privacy", "entry": "src/main.mesh" }
+        ]
+      }
+    },
+    "accessibility": { "role": "status" }
+  }
+}

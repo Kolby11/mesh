@@ -150,7 +150,7 @@ effect(function()
     local w,b,s = net.status(),bt.status(),inbox.status()
     wifi,radio,blue,adapter = w.wifi_enabled,w.available,b.powered,b.available
     quiet,available,awake = s.dnd,s.available,idle.inhibited == true
-    local first = inbox.list()[1]
+    local first = inbox.previews(1, t("preview.hidden"), true)[1]
     count = s.count
     summary,body = first and first.summary or "",first and first.body or ""
     latest = first and first.id

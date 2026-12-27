@@ -2034,7 +2034,7 @@ fn forwarded_label_update_profile() {
     }
 }
 
-fn cpu_ns() -> u64 {
+pub(super) fn cpu_ns() -> u64 {
     std::fs::read_to_string("/proc/thread-self/schedstat")
         .unwrap()
         .split_whitespace()

@@ -69,7 +69,7 @@ impl CoreServiceRegistry {
                 },
                 CoreServiceProvider {
                     interface: "mesh.theme",
-                    version: "1.0",
+                    version: "1.1",
                     base_module: "@mesh/theme-interface",
                     provider_module: "@mesh/shell",
                     backend_name: "Shell Theme",

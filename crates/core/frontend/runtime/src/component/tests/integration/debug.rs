@@ -736,7 +736,7 @@ fn settings_surface_renders_backend_pages_and_advanced_controls_from_the_package
     let text = rendered_text(&component);
     assert!(text.iter().any(|line| line == "Settings"));
     assert!(text.iter().any(|line| line == "Appearance"));
-    assert!(text.iter().any(|line| line == "Wi-Fi"));
+    assert!(text.iter().any(|line| line == "Wi-Fi"), "{text:?}");
     assert!(text.iter().any(|line| line == "Bluetooth"));
     assert!(
         text.iter()

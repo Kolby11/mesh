@@ -42,7 +42,7 @@
       "shell_role": "panel",
       "anchor": "top",
       "layer": "top",
-      "keyboard_mode": "none",
+      "keyboard_mode": "on_demand",
       "visible_on_start": true
     },
     "provides": {

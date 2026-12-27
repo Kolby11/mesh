@@ -45,12 +45,12 @@ NEAR_RIDGE = "M 0 80 C 60 72 120 84 200 76 C 280 68 330 82 410 78 C 500 74 540 6
 -- on the same frame and the full-screen sky repaints once per step, not once
 -- per star.
 TWINKLES = {
-    { id = 1, x = "212px", y = "128px", delay = "0ms" },
-    { id = 2, x = "598px", y = "286px", delay = "2250ms" },
-    { id = 3, x = "902px", y = "96px", delay = "4500ms" },
-    { id = 4, x = "1188px", y = "352px", delay = "1125ms" },
-    { id = 5, x = "148px", y = "441px", delay = "3375ms" },
-    { id = 6, x = "1067px", y = "190px", delay = "6750ms" },
+    { id = 1, x = "14.7%", y = "16.7%", delay = "0ms" },
+    { id = 2, x = "41.5%", y = "37.2%", delay = "2250ms" },
+    { id = 3, x = "62.6%", y = "12.5%", delay = "4500ms" },
+    { id = 4, x = "82.5%", y = "45.8%", delay = "1125ms" },
+    { id = 5, x = "10.3%", y = "57.4%", delay = "3375ms" },
+    { id = 6, x = "74.1%", y = "24.7%", delay = "6750ms" },
 }
 </script>
 

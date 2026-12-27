@@ -46,7 +46,7 @@ inbox = computed(notifications.status)
 
 notes = computed(function()
     local list = {}
-    for _, note in notifications.list({ limit = 5 }) do
+    for _, note in notifications.previews(5, t("preview.hidden")) do
         local app = note.app_name ~= "" and note.app_name or t("clip.app")
         list[#list + 1] = {
             id = note.id,

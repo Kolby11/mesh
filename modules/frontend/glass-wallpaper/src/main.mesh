@@ -11,7 +11,7 @@ local theme = require("mesh.theme")
 has_image = false
 effect(function()
     local image = theme.backdrop_image
-    has_image = type(image) == "string" and image ~= ""
+    has_image = type(image) == "string" and image ~= "" and theme.backdrop_ready ~= false
 end)
 </script>
 

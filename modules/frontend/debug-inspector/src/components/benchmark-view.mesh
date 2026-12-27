@@ -1,8 +1,8 @@
 <template>
   <column class="benchmark-view">
-    <text class="section-title" role="heading" aria-level="3">Benchmark / Interaction</text>
+    <text class="section-title" role="heading" aria-level="3">{t("benchmarks.title")}</text>
     <text class="section-copy">
-      Run fixed shell interactions and compare their live profiling summaries.
+      {t("benchmarks.copy")}
     </text>
 
     <column class="benchmark-list">
@@ -15,11 +15,11 @@
             </row>
             <text class="benchmark-meta">{row.scenario_id} / {row.target}</text>
             <button class="benchmark-action" onclick={onRunScenario(row.scenario_id)} aria-label={row.action_aria_label}>
-              <text class="benchmark-action-text">{row.action_label}</text>
+              <text class="benchmark-action-text" aria-hidden="true">{row.action_label}</text>
             </button>
             <text class="benchmark-primary-metric">{row.primary_metric}</text>
-            <text class="benchmark-secondary-metric">{row.secondary_metric}</text>
-            <text class="benchmark-hint">{row.hint}</text>
+            <text class="benchmark-secondary-metric" hidden={row.secondary_metric == row.primary_metric}>{row.secondary_metric}</text>
+            <text class="benchmark-hint" hidden={row.hint == row.action_label}>{row.hint}</text>
           </column>
         </box>
       {/for}
@@ -33,14 +33,23 @@ onRunScenario = nil
 </script>
 
 <style>
+  .benchmark-view {
+    width: 100%;
+    flex-shrink: 0;
+  }
+
   .benchmark-view,
   .benchmark-list {
     gap: var(--spacing-md);
   }
 
   .benchmark-copy {
+    width: 100%;
     gap: var(--spacing-xs);
   }
+
+  .benchmark-title { min-width: 0; }
+  .benchmark-status { max-width: 45%; text-align: right; }
 
   .benchmark-head {
     width: 100%;
@@ -72,6 +81,7 @@ onRunScenario = nil
   }
 
   .benchmark-row {
+    border-radius: var(--radius-md);
     width: 100%;
     padding: var(--spacing-md);
     background: var(--glass-settings-inset);
@@ -81,6 +91,7 @@ onRunScenario = nil
   }
 
   .benchmark-action {
+    border-radius: var(--radius-md);
     min-height: 32px;
     padding-inline: var(--spacing-sm);
     padding-block: var(--spacing-xs);

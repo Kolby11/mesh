@@ -78,9 +78,36 @@ pub struct StagedModuleSource {
     path: PathBuf,
     source: ModuleSource,
     revision: Option<String>,
+    bundle: Option<Arc<super::StagedBundle>>,
 }
 
 impl StagedModuleSource {
+    /// The distribution record shared by all members of this checkout.
+    pub fn bundle(&self) -> Option<&super::StagedBundle> {
+        self.bundle.as_deref()
+    }
+
+    fn expand(self) -> Result<Vec<Self>, ModuleManifestError> {
+        let Some(bundle) = super::StagedBundle::read(&self.path)? else {
+            return Ok(vec![self]);
+        };
+        let bundle = Arc::new(bundle);
+        let mut members = bundle.locked.members.iter().collect::<Vec<_>>();
+        // The installer only activates the last entry in a dependency plan.
+        members.sort_by_key(|(id, _)| Some(*id) == bundle.locked.shell.as_ref());
+        members
+            .into_iter()
+            .map(|(_, directory)| {
+                Ok(Self {
+                    path: contained_path(&self.path, directory, "bundle member")?,
+                    bundle: Some(bundle.clone()),
+                    source: self.source.clone(),
+                    revision: self.revision.clone(),
+                })
+            })
+            .collect()
+    }
+
     /// The private, validated candidate tree.
     pub fn path(&self) -> &Path {
         &self.path
@@ -300,6 +327,14 @@ impl PackageTransaction {
         self.workspace.join("staging")
     }
 
+    /// Stage a single module or all members of a bundle for one review.
+    pub fn stage_package_source(
+        &self,
+        source: &str,
+    ) -> Result<Vec<StagedModuleSource>, ModuleManifestError> {
+        self.stage_module_source(source)?.expand()
+    }
+
     /// Materialize a local directory or Git source below the transaction
     /// workspace. The returned tree is validated before it can be installed.
     pub fn stage_module_source(
@@ -325,9 +360,16 @@ impl PackageTransaction {
             return Ok(StagedModuleSource {
                 path: staged,
                 source: ModuleSource::Path {
-                    path: local.display().to_string(),
+                    path: fs::canonicalize(&local)
+                        .map_err(|source| ModuleManifestError::Io {
+                            path: local.clone(),
+                            source,
+                        })?
+                        .display()
+                        .to_string(),
                 },
                 revision: None,
+                bundle: None,
             });
         }
 
@@ -340,6 +382,7 @@ impl PackageTransaction {
             path: staged,
             source: ModuleSource::Git { url, reference },
             revision: Some(revision),
+            bundle: None,
         })
     }
 
@@ -398,29 +441,92 @@ impl PackageTransaction {
                     .staging_dir()
                     .join(format!("source-{}", monotonic_nonce()));
                 copy_module_from_checkout(&checkout, path, &staged)?;
-                let digest = super::module_tree_digest(&staged)?;
+                let digest = if staged.join("bundle.json").is_file() {
+                    super::bundle_tree_digest(&staged)?
+                } else {
+                    super::module_tree_digest(&staged)?
+                };
                 if digest != step.digest {
                     return Err(ModuleManifestError::Validation(format!(
                         "{} {} does not match the registry (expected {}, got {digest})",
                         step.module_id, step.version, step.digest
                     )));
                 }
-                let manifest = ModuleManifest::from_path(&staged.join("module.json"))?;
-                if manifest.name != step.module_id || manifest.version != step.version {
+                let (name, version) = if let Some(bundle) = super::StagedBundle::read(&staged)? {
+                    (bundle.name, bundle.locked.version)
+                } else {
+                    let manifest = ModuleManifest::from_path(&staged.join("module.json"))?;
+                    (manifest.name, manifest.version)
+                };
+                if name != step.module_id || version != step.version {
                     return Err(ModuleManifestError::Validation(format!(
                         "the registry lists {} {}, but its source is {} {}",
-                        step.module_id, step.version, manifest.name, manifest.version
+                        step.module_id, step.version, name, version
                     )));
                 }
                 Ok(StagedModuleSource {
                     path: staged,
                     source: step.source.clone(),
                     revision: Some(step.revision.clone()),
+                    bundle: None,
                 })
             })
             .collect::<Result<Vec<_>, ModuleManifestError>>()?;
         progress(steps.len(), steps.len())?;
-        Ok(staged)
+        let mut expanded = Vec::new();
+        for source in staged {
+            expanded.extend(source.expand()?);
+        }
+        Ok(expanded)
+    }
+
+    /// Reproduce a module in a locked bundle, checking the recorded directory
+    /// and content identity even when the current install is missing.
+    pub fn stage_locked_member(
+        &self,
+        entry: &LockedModule,
+        member: &str,
+        installed_at: &Path,
+        destination: &Path,
+    ) -> Result<PathBuf, ModuleManifestError> {
+        if installed_at.exists()
+            && verify_locked_digest(entry, installed_at).is_ok()
+            && super::load_module_signature(installed_at)? == entry.signature
+        {
+            return self.copy_to_staging(installed_at, destination);
+        }
+        let source = match &entry.source {
+            ModuleSource::Path { path } => {
+                let root = self.config_dir.join(path);
+                contained_path(&root, member, "locked bundle member")?
+            }
+            ModuleSource::Git { url, .. } => {
+                let revision = entry.revision.as_deref().ok_or_else(|| {
+                    ModuleManifestError::Validation("locked bundle has no Git revision".into())
+                })?;
+                let checkout = self
+                    .staging_dir()
+                    .join(format!("bundle-{}", monotonic_nonce()));
+                self.stage_git_revision(url, Some(revision), &checkout)?;
+                contained_path(&checkout, member, "locked bundle member")?
+            }
+            ModuleSource::Registry {
+                registry,
+                repository,
+                path,
+            } => {
+                let mut nested = entry.clone();
+                nested.source = ModuleSource::Registry {
+                    registry: registry.clone(),
+                    repository: repository.clone(),
+                    path: Path::new(path).join(member).display().to_string(),
+                };
+                return self.stage_locked_module(&nested, installed_at, destination);
+            }
+        };
+        self.copy_to_staging(&source, destination)?;
+        verify_locked_digest(entry, destination)?;
+        Ok(destination.to_path_buf())
     }
 
     /// Stage a locked module at an exact revision or path for rollback.

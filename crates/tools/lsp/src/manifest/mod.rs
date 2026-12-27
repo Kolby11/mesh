@@ -293,7 +293,7 @@ fn detect_flavor(source: &str) -> ManifestFlavor {
     let mesh = value.get("mesh");
     let has = |key: &str| mesh.and_then(|m| m.get(key)).is_some();
 
-    if has("schemaVersion") || has("modulesDir") || has("providers") {
+    if has("schemaVersion") || has("modulesDir") || has("providers") || has("host") {
         ManifestFlavor::RootConfig
     } else {
         ManifestFlavor::Module
@@ -608,6 +608,23 @@ mod tests {
         let src = r#"{ "name": "@x/y", "version": "1.0.0", "mesh": "nope" }"#;
         let d = diagnostics(&doc(src));
         assert!(d.iter().any(|d| d.message.contains("expected object")));
+    }
+
+    #[test]
+    fn host_presets_have_root_and_composition_field_help() {
+        let root = r#"{"mesh":{"host":"@me/linux"}}"#;
+        assert_eq!(detect_flavor(root), ManifestFlavor::RootConfig);
+        let module = r#"{"mesh":{"kind":"composition","compose":{"defaultHost":"@me/linux"}}}"#;
+        assert_eq!(detect_flavor(module), ManifestFlavor::Module);
+        for (src, key) in [(root, "host"), (module, "defaultHost")] {
+            let at = json::offset_to_position(src, src.find(key).unwrap() + 1);
+            let hover = hover(&doc(src), at).expect("host field help");
+            assert!(hover_text(&hover).contains("host preset"));
+        }
+        let root_fields = complete_at(r#"{"mesh":{| "schemaVersion":1}}"#);
+        assert!(root_fields.iter().any(|field| field == "host"));
+        let fields = complete_at(r#"{"mesh":{"kind":"composition","compose":{|}}}"#);
+        assert!(fields.iter().any(|field| field == "defaultHost"));
     }
 
     #[test]

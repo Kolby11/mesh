@@ -296,7 +296,7 @@ revisions_line = computed(function()
     if inbox.count == 0 then
         return t("notes.no_revisions")
     end
-    local latest = notifications.list({ limit = 1 })[1]
+    local latest = notifications.previews(1, t("preview.hidden"), true)[1]
     local summary = latest and (latest.summary ~= "" and latest.summary or latest.app_name) or ""
     return t("notes.revisions", { count = inbox.count, latest = upper(summary) })
 end)

@@ -85,6 +85,22 @@ A test file may `require` only `"mesh.test"` and the libraries its module provid
 | `h.advance(ms)` | Moves held time forward, rendering each 16 ms frame. |
 | `h.expect(value)` | Starts an expectation (below). |
 
+### Testing embedded components
+
+Use `h.mount({ fixture = "picker.mesh" })` for a component that needs
+slots, handlers or list data from a parent. Put that parent in
+`tests/picker.mesh` and import the actual component with a local
+`require("../src/main.mesh")`. The fixture becomes the root of this
+private mount. It uses the tested module's declared dependencies,
+capabilities and resources. No public component export or installed
+manifest change is needed.
+
+The fixture path is relative to the installed module's `tests/`
+directory. It must name a regular `.mesh` file. Parent traversal, absolute
+paths and symbolic links are rejected. Choose either `fixture` or
+`entrypoint`. A parameterless `h.remount()` repeats the same mount.
+Use `h.remount({})` to return to the default component.
+
 ### `ui` — the mounted surface
 
 | Call | Returns |

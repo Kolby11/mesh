@@ -1,4 +1,5 @@
 mod authoring;
+mod bundle;
 mod composition;
 mod compositor;
 mod content_store;
@@ -36,6 +37,7 @@ pub(crate) use util::{
 };
 
 pub use authoring::*;
+pub use bundle::{LockedBundle, StagedBundle};
 pub use composition::*;
 pub use compositor::*;
 pub use content_store::*;

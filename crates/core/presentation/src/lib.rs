@@ -484,6 +484,9 @@ impl NegotiatedCapabilities {
 /// reconcile with its retained surface targets.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SurfaceLifecycleEvent {
+    /// The compositor processed this particular hide, including release of
+    /// any exclusive keyboard focus held by the surface.
+    Unmapped { surface_id: String, ticket: u64 },
     /// The compositor closed a layer surface. The shell may keep its component
     /// alive, but must invalidate the accepted object state before retrying.
     Closed { surface_id: String },
@@ -1131,6 +1134,18 @@ impl PresentationEngine {
     }
 
     #[doc(hidden)]
+    pub fn testing_push_unmap_receipt(&mut self, surface_id: impl Into<String>, ticket: u64) {
+        if let Backend::Testing(backend) = &mut self.backend {
+            backend
+                .lifecycle_events
+                .push(SurfaceLifecycleEvent::Unmapped {
+                    surface_id: surface_id.into(),
+                    ticket,
+                });
+        }
+    }
+
+    #[doc(hidden)]
     pub fn testing_push_surface_closed(&mut self, surface_id: impl Into<String>) {
         if let Backend::Testing(backend) = &mut self.backend {
             let surface_id = surface_id.into();
@@ -1774,6 +1789,15 @@ impl PresentationEngine {
                     }
                 }
             }
+        }
+    }
+
+    /// Request a nonblocking acknowledgement after the surface role has been
+    /// destroyed. A synchronous backend has already finished and returns None.
+    pub fn confirm_unmap(&mut self, surface_id: &str) -> Option<u64> {
+        match &mut self.backend {
+            Backend::WaylandSurface(bridge) => Some(bridge.confirm_unmap(surface_id)),
+            Backend::DevWindow(_) | Backend::Testing(_) => None,
         }
     }
 

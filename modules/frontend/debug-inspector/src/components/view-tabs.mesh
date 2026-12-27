@@ -1,22 +1,22 @@
 <template>
-  <tabs class="view-tabs" label="Debug inspector views">
-    <tab class="view-tab" class:view-tab-active={active_view == "overview"} onactivate={onOverview} onclick={onOverview} aria-label="Overview" tooltip="Overview">
-      <text class="view-tab-icon">▦</text>
+  <tabs class="view-tabs" label={t('views')}>
+    <tab class="view-tab" selected={active_view == "overview"} onactivate={onOverview} aria-label={t('overview')} tooltip={t('overview')}>
+      <icon name="view-dashboard" size="18" aria-hidden="true" />
     </tab>
-    <tab class="view-tab" class:view-tab-active={active_view == "elements"} onactivate={onElements} onclick={onElements} aria-label="Elements" tooltip="Elements">
-      <text class="view-tab-icon">⌖</text>
+    <tab class="view-tab" selected={active_view == "elements"} onactivate={onElements} aria-label={t('elements')} tooltip={t('elements')}>
+      <icon name="input-mouse" size="18" aria-hidden="true" />
     </tab>
-    <tab class="view-tab" class:view-tab-active={active_view == "modules"} onactivate={onModules} onclick={onModules} aria-label="Modules" tooltip="Modules">
-      <text class="view-tab-icon">◫</text>
+    <tab class="view-tab" selected={active_view == "modules"} onactivate={onModules} aria-label={t('modules')} tooltip={t('modules')}>
+      <icon name="view-grid" size="18" aria-hidden="true" />
     </tab>
-    <tab class="view-tab" class:view-tab-active={active_view == "surfaces"} onactivate={onSurfaces} onclick={onSurfaces} aria-label="Surfaces" tooltip="Surfaces">
-      <text class="view-tab-icon">▱</text>
+    <tab class="view-tab" selected={active_view == "surfaces"} onactivate={onSurfaces} aria-label={t('surfaces')} tooltip={t('surfaces')}>
+      <icon name="computer" size="18" aria-hidden="true" />
     </tab>
-    <tab class="view-tab" class:view-tab-active={active_view == "backend_services"} onactivate={onBackendServices} onclick={onBackendServices} aria-label="Backends" tooltip="Backends">
-      <text class="view-tab-icon">⚙</text>
+    <tab class="view-tab" selected={active_view == "backend_services"} onactivate={onBackendServices} aria-label={t('backends')} tooltip={t('backends')}>
+      <icon name="configure" size="18" aria-hidden="true" />
     </tab>
-    <tab class="view-tab" class:view-tab-active={active_view == "benchmark"} onactivate={onBenchmark} onclick={onBenchmark} aria-label="Benchmarks" tooltip="Benchmarks">
-      <text class="view-tab-icon">◷</text>
+    <tab class="view-tab" selected={active_view == "benchmark"} onactivate={onBenchmark} aria-label={t('benchmarks')} tooltip={t('benchmarks')}>
+      <icon name="utilities-system-monitor" size="18" aria-hidden="true" />
     </tab>
   </tabs>
 </template>
@@ -45,9 +45,11 @@ onBenchmark = nil
   }
 
   .view-tab {
-    width: 36px;
-    height: 32px;
-    flex-shrink: 0;
+    width: 52px;
+    height: 36px;
+    flex-shrink: 1;
+    flex-grow: 1;
+    min-width: 32px;
     padding: 0;
     justify-content: center;
     align-items: center;
@@ -61,13 +63,13 @@ onBenchmark = nil
     color: var(--glass-settings-text-muted);
   }
 
-  .view-tab-active {
+  .view-tab:selected {
     border-bottom-color: var(--color-primary);
     font-weight: 700;
     color: var(--color-primary);
   }
 
-  .view-tab-icon {
-    text-align: center;
+  .view-tab:hover {
+    background: var(--glass-control-fill-hover);
   }
 </style>

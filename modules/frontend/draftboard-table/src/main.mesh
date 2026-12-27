@@ -212,7 +212,7 @@ end)
 
 memos = computed(function()
     local list = {}
-    for _, item in notifications.list({ limit = 4 }) do
+    for _, item in notifications.previews(4, t("preview.hidden")) do
         list[#list + 1] = {
             id = item.id,
             summary = item.summary ~= "" and item.summary or item.app_name,

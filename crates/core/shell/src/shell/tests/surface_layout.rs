@@ -67,6 +67,41 @@ fn frontend_settings_override_surface_placement_without_geometry_fields() {
 }
 
 #[test]
+fn unmap_receipt_belongs_to_one_hidden_presentation() {
+    const ID: &str = "@test/receipt";
+    let state = Arc::new(Mutex::new(TransitionRecordingState::default()));
+    let mut shell = Shell::new();
+    shell.register_component(Box::new(TransitionRecordingComponent::new(
+        ID,
+        0,
+        Arc::clone(&state),
+    )));
+    shell.set_surface_visibility_now(ID.into(), false).unwrap();
+    state.lock().unwrap().unmaps.clear();
+    shell.components[0].parent.unmap_ticket = Some(41);
+
+    shell.set_surface_visibility_now(ID.into(), true).unwrap();
+    assert_eq!(shell.components[0].parent.unmap_ticket, None);
+    shell.presentation_engine.testing_push_unmap_receipt(ID, 41);
+    shell.drain_surface_lifecycle_events().unwrap();
+    assert!(state.lock().unwrap().unmaps.is_empty());
+
+    shell.set_surface_visibility_now(ID.into(), false).unwrap();
+    state.lock().unwrap().unmaps.clear();
+    shell.components[0].parent.unmap_ticket = Some(42);
+    shell.presentation_engine.testing_push_unmap_receipt(ID, 41);
+    shell.drain_surface_lifecycle_events().unwrap();
+    assert_eq!(shell.components[0].parent.unmap_ticket, Some(42));
+    assert!(state.lock().unwrap().unmaps.is_empty());
+    for _ in 0..2 {
+        shell.presentation_engine.testing_push_unmap_receipt(ID, 42);
+    }
+    shell.drain_surface_lifecycle_events().unwrap();
+    assert_eq!(shell.components[0].parent.unmap_ticket, None);
+    assert_eq!(state.lock().unwrap().unmaps, [false]);
+}
+
+#[test]
 fn hide_surface_uses_configured_exit_transition_before_unmapping() {
     let state = Arc::new(Mutex::new(TransitionRecordingState::default()));
     let mut shell = Shell::new();

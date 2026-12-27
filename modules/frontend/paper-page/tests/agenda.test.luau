@@ -22,6 +22,22 @@ end
 
 local OUTPUT = { width = 1920, height = 1080 }
 
+test("desktop letters respect preview privacy without losing dismissal", function(h)
+    local ui = h.mount({ output = OUTPUT, services = {
+        ["mesh.notifications"] = { available = true, banner_content = "app", notifications = {
+            { id = 15, app_name = "Mail", summary = "Private appointment", body = "Private details" },
+        } },
+    } })
+    h.expect(ui:text()).contains("Mail").lacks("Private appointment")
+    h.service("mesh.notifications", { banner_content = "hide" })
+    h.expect(ui:text()).contains("Details hidden").lacks("Mail").lacks("Private appointment")
+    local button = ui:find({ class = "pp-letter" })
+    h.expect(string.find(button.name, "Private", 1, true)).equals(nil)
+    button:click()
+    h.expect(ui:calls("mesh.notifications")[1].args.id).equals(15)
+    h.expect(ui:diagnostics()).count(0)
+end)
+
 test("the agenda lists events in start order", function(h)
     local ui = h.mount({
         output = OUTPUT,

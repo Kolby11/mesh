@@ -1694,11 +1694,7 @@ pub(in crate::shell) fn resolve_profile(
     profile: &ShellProfile,
     graph: &InstalledModuleGraph,
 ) -> Result<ShellProfile, mesh_core_module::package::ModuleManifestError> {
-    let mut resolved = mesh_core_module::package::resolve_composition(
-        profile,
-        graph.modules().into_iter().map(|node| &*node.manifest),
-    )?
-    .to_profile();
+    let mut resolved = graph.resolve_composition(profile)?.to_profile();
     resolved.revision = profile.revision;
     Ok(resolved)
 }
@@ -1833,9 +1829,8 @@ impl Shell {
             .spawn(move || apply_backdrop_settings(&backdrop))
             .inspect_err(|error| tracing::debug!("decoding the backdrop inline: {error}"))
             .ok();
-        if backdrop_load.is_none() {
-            apply_backdrop_settings(&settings.render.backdrop);
-        }
+        let backdrop_ready =
+            backdrop_load.is_none() && apply_backdrop_settings(&settings.render.backdrop);
         let (theme, theme_watch) = default_theme_state(&settings);
         timeline.mark("default theme parsed");
         let mut locale = LocaleEngine::with_fallback_locale(
@@ -1995,6 +1990,7 @@ impl Shell {
             startup_timeline: Some(timeline),
             startup_graph,
             backdrop_load,
+            backdrop_ready,
             pending_mount_checks: Vec::new(),
             switch_timeline: None,
             interaction_trace: super::timeline::InteractionTracer::from_env(),

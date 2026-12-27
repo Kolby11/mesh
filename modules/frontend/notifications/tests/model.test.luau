@@ -187,6 +187,25 @@ test("banner privacy strips every content channel without mutating the inbox", f
     h.expect(notifications.list({ popup_only = true })[1].picture).equals("private")
 end)
 
+test("ambient previews use a localized fallback and never transform the unlocked inbox", function(h)
+    local svc = { available = true, banner_content = "app", notifications = {
+        { id = 7, app_name = "Mail", summary = "Private title", body = "Secret text" },
+        { id = 6, app_name = "", summary = "Older title", body = "" },
+    } }
+    local model = load_with(svc)
+    local items = model.previews(1, "Hidden")
+    h.expect(items).count(1)
+    h.expect(items[1].app_name).equals("Mail")
+    h.expect(items[1].summary).equals("Hidden")
+    h.expect(items[1].body).equals("")
+    h.expect(model.previews(nil, "Hidden", true)[1].summary).equals("Mail")
+    h.expect(model.previews(nil, "Hidden", true)[2].summary).equals("Hidden")
+    svc.banner_content = "hide"
+    h.expect(model.previews(nil, "Skryté", true)[1].summary).equals("Skryté")
+    h.expect(model.list()[1].summary).equals("Private title")
+    h.expect(model.list()[1].body).equals("Secret text")
+end)
+
 test("only explicit lock opt-in reveals a single bounded title", function(h)
     local svc = { available = true, notifications = {
         { id = 2, summary = "Hi\n\226\128\174there", body = "Secret", app_name = "Mail" },

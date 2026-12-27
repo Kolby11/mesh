@@ -30,9 +30,37 @@ test("the strip ticks the workspaces and opens the drawer on hover", function(h)
     ui:find({ ref = "marginStrip" }):hover()
     h.advance(500)
     h.expect(ui:text()).contains("PLACES")
+    h.expect(ui:find({ class = "pm-popover" }).name).equals("Margin")
     h.expect(ui:all({ class = "pm-place-text", hidden = true })[2].attrs.content).equals("ii")
     h.expect(ui:diagnostics()).count(0)
 end)
+
+for _, case in {
+    { edge = "left", height = 720 },
+    { edge = "right", height = 1080 },
+    { edge = "left", height = 1440 },
+    { edge = "left", height = 600 },
+    { edge = "right", height = 360 },
+} do
+    test("the " .. case.edge .. " drawer fits a " .. case.height .. "px display", function(h)
+        local ui = h.mount({
+            output = { width = 1920, height = case.height },
+            safe_area = { top = 32, bottom = 20 },
+            settings = { ["@mesh/paper-margin#test"] = { surface = { anchor = case.edge } } },
+        })
+        local available = case.height - 32 - 20
+        local strip = ui:find({ ref = "marginStrip" })
+        h.expect(strip.rect.height).equals(available)
+        strip:hover()
+        h.advance(250)
+        local drawer = ui:find({ class = "pm-inner" }).rect
+        local foot = ui:find({ class = "pm-foot" }).rect
+        h.expect(drawer.height).equals(available)
+        h.expect(foot.y + foot.height <= drawer.y + available).truthy()
+        h.expect(ui:find({ class = "pm-body" }).rect.height >= 120).truthy()
+        h.expect(ui:diagnostics()).count(0)
+    end)
+end
 
 test("the places follow the window manager and focus on click", function(h)
     local ui = open_margin(h)

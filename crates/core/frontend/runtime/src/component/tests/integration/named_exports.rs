@@ -280,6 +280,77 @@ function change() tint = "var(--deck-active)" end
 }
 
 #[test]
+fn theme_switch_respects_host_tokens_in_an_exported_component() {
+    let root = workspace(
+        r#"<template><Mixer tint="var(--deck-base)" /></template>
+<script lang="luau">local Mixer = require("@mesh/test-kit/mixer")</script>"#,
+    );
+    write(
+        root.path(),
+        "kit/src/mixer.mesh",
+        r##"<props>{ tint = { type = "color", default = "#ffffff" } }</props>
+<template><box class="swatch" /></template>
+<style>.swatch { width: 40px; height: 20px; background: prop(tint); }</style>"##,
+    );
+    let catalog = FrontendCatalog::from_modules(&modules(root.path()), None).unwrap();
+    let mut theme = default_theme();
+    for (id, value) in [(HOST_ID, "#123456"), (KIT_ID, "#778899")] {
+        theme.modules_mut().insert(
+            id.into(),
+            mesh_core_theme::ThemeModule {
+                tokens: HashMap::from([(
+                    "deck.base".into(),
+                    mesh_core_theme::TokenValue::String(value.into()),
+                )]),
+                ..Default::default()
+            },
+        );
+    }
+    let mut component = mount_with_theme(catalog, &theme);
+    let color = |component: &FrontendSurfaceComponent| {
+        let swatch = first_node_by_class(component.last_tree.as_ref().unwrap(), "swatch").unwrap();
+        let value = swatch.computed_style.background_color;
+        [value.r, value.g, value.b]
+    };
+    assert_eq!(color(&component), [0x12, 0x34, 0x56]);
+    theme.tokens_mut().insert(
+        "typography.family".into(),
+        mesh_core_theme::TokenValue::String("Example Sans".into()),
+    );
+    let mut pixels = PixelBuffer::new(240, 200);
+    for (value, wanted) in [
+        (Some("#654321"), [0x65, 0x43, 0x21]),
+        (None, [0x77, 0x88, 0x99]),
+        (Some("#123456"), [0x12, 0x34, 0x56]),
+    ] {
+        let host = theme.modules_mut().get_mut(HOST_ID).unwrap();
+        if let Some(value) = value {
+            host.tokens.insert(
+                "deck.base".into(),
+                mesh_core_theme::TokenValue::String(value.into()),
+            );
+        } else {
+            host.tokens.remove("deck.base");
+        }
+        component.theme_changed().unwrap();
+        component
+            .paint_raster(&theme, SurfaceExtent::unpadded(240, 200), &mut pixels, 1.0)
+            .unwrap();
+        assert_eq!(color(&component), wanted, "host token {value:?}");
+        assert_eq!(
+            component
+                .last_tree
+                .as_ref()
+                .unwrap()
+                .computed_style
+                .font_family
+                .as_ref(),
+            "Example Sans"
+        );
+    }
+}
+
+#[test]
 fn export_sources_are_watched_and_reloaded_with_their_importer() {
     let root = workspace(HOST);
     let modules = modules(root.path());

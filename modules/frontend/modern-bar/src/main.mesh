@@ -34,6 +34,7 @@
             {/if}
         </column>
         <row class="wing actions">
+            <PrivacyIndicator />
             <button class="slot" onclick={launcher} title={t("bar.apps")} aria-label={t("bar.apps")}><icon name="applications-all" size="15" /></button>
             <button class="slot" onclick={screenTime} title={t("bar.usage")} aria-label={t("bar.usage")} ref="usage"><icon name="utilities-system-monitor" size="15" /></button>
             <button class="slot" onclick={settings} title={t("bar.settings")} aria-label={t("bar.settings")}><icon name="settings" size="15" /></button>
@@ -43,6 +44,7 @@
 </template>
 <script lang="luau">
 local ScreenTime = require("./screen-time.mesh")
+local PrivacyIndicator = require("@mesh/privacy-indicator")
 local media = require("@mesh/media/model")
 local workspaces = require("@mesh/workspaces/model")
 local roman = { "I", "II", "III", "IV", "V" }

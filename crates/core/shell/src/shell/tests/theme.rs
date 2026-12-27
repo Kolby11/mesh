@@ -1933,6 +1933,52 @@ fn theme_mode_and_token_requests_use_worker_transaction() {
 }
 
 #[test]
+fn crt_material_tracks_the_active_palette_across_all_declaring_surfaces() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let mut shell = Shell::new();
+    shell.installed_module_graph = Some(
+        mesh_core_module::package::load_installed_module_graph(
+            crate::shell::discovery::test_module_graph_path(),
+        )
+        .unwrap(),
+    );
+    for (pack, phosphor, screen) in [
+        ("amber-crt", Some("#ffb000"), Some("#0d0703")),
+        ("phosphor", Some("#4dff9a"), Some("#020a05")),
+        ("nord", None, None),
+    ] {
+        shell
+            .apply_set_theme(&format!("@mesh/{pack}:{pack}"), None)
+            .unwrap();
+        let theme = shell.theme.active();
+        let resolve = |token: &str| {
+            theme
+                .resolve_token_value(token)
+                .unwrap()
+                .unwrap_or_else(|| panic!("missing {token} in {pack}"))
+                .to_string()
+        };
+        let foreground = phosphor.map(String::from).unwrap_or_else(|| resolve("color.link"));
+        let background = screen.map(String::from).unwrap_or_else(|| resolve("color.background"));
+        for module in [
+            "crt-material",
+            "amber-tube",
+            "amber-status",
+            "amber-console",
+            "phosphor-workspace",
+            "phosphor-rail",
+            "phosphor-scope",
+        ] {
+            let prefix = format!("@mesh/{module}.crt");
+            assert_eq!(resolve(&format!("{prefix}.phosphor")), foreground, "{prefix}");
+            assert_eq!(resolve(&format!("{prefix}.screen")), background, "{prefix}");
+        }
+        assert!(theme.token("@mesh/clock-widget.crt.phosphor").is_none());
+    }
+}
+
+#[test]
 fn accessibility_tokens_reveal_current_user_glass_overrides_when_cleared() {
     const PANEL: &str = "@mesh/glass-material.glass.backdrop.panel";
     const LENS: &str = "@mesh/glass-material.glass.backdrop.lens";
@@ -2560,4 +2606,44 @@ fn keybind_preferences_and_assignment_cache_follow_the_user_across_profiles() {
     assert_eq!(keyboard.hint_corner, "top-left");
     assert_eq!(keyboard.assigned["@mesh/bar"]["find"], "z");
     assert!(keyboard.shell_shortcuts.is_empty());
+}
+
+#[test]
+fn theme_backdrop_readiness_tracks_startup_failure_and_recovery_at_the_same_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let _env = isolated_settings_file(dir.path());
+    let path = dir.path().join("photo.png");
+    let file = path.to_str().unwrap();
+    fs::write(
+        dir.path().join("settings.json"),
+        serde_json::json!({"shell":{"render":{"backdrop":{"image":file}}}}).to_string(),
+    )
+    .unwrap();
+    let check = |shell: &Shell, ready: bool| {
+        let state = &shell.latest_service_state["mesh.theme"].state;
+        assert_eq!(state["backdrop_image"], file);
+        assert_eq!(state["backdrop_ready"], ready);
+    };
+    let mut shell = Shell::new();
+    shell.sync_theme_service_state().unwrap();
+    check(&shell, false);
+    fs::write(&path, "invalid image").unwrap();
+    shell.apply_set_backdrop_image(file).unwrap();
+    check(&shell, false);
+    {
+        let mut encoder = png::Encoder::new(fs::File::create(&path).unwrap(), 1, 1);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(&[12, 72, 131]).unwrap();
+        writer.finish().unwrap();
+    }
+    shell.apply_set_backdrop_image(file).unwrap();
+    check(&shell, true);
+    let mut restarted = Shell::new();
+    restarted.sync_theme_service_state().unwrap();
+    check(&restarted, true);
+    fs::write(&path, "no longer an image").unwrap();
+    restarted.apply_set_backdrop_image(file).unwrap();
+    check(&restarted, false);
 }

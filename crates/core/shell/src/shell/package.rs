@@ -249,6 +249,7 @@ impl Shell {
         available_only: bool,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
         let package_rollback = PackageRuntimeRollback::capture(self);
+        let available_only = available_only || installed.bundle.as_ref().is_some_and(|b| b.locked.shell.is_none());
         let mesh_core_module::package::InstalledPackage {
             manifest,
             modules_dir,

@@ -1,13 +1,13 @@
 {
   "name": "@mesh/audio-devices-interface",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Audio output and input devices and per-application streams, independent of its providers.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.audio-devices",
-      "version": "1.1",
+      "version": "1.2",
       "domain": "audio-devices",
       "relationship": "base",
       "contract": {
@@ -30,6 +30,18 @@
             "type": "boolean",
             "default": false,
             "description": "Whether playing streams can be routed to an output"
+          },
+          "microphone_active": {
+            "type": "boolean?",
+            "description": "An active capture link from an audio input, excluding monitor sources. Absent when unknown."
+          },
+          "camera_active": {
+            "type": "boolean?",
+            "description": "An active capture link from an identified camera source. Absent when unknown."
+          },
+          "privacy_indicators": {
+            "type": "boolean?",
+            "description": "Whether to show input activity on supported panels. Does not grant or block access."
           },
           "streams": {
             "type": "AudioNode[]",

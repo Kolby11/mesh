@@ -2,33 +2,40 @@
     <box class="st-strip" style="width: 100%;" aria-label={t("status.label")}>
         <row class="st-screen">
             <button class="st-badge" onclick={onSettings} title={t("status.settings")} aria-label={t("status.settings")}>
-                <text class="st-badge-text">{t("status.badge")}</text>
+                <text class="st-badge-text" aria-hidden="true">{t("status.badge")}</text>
+                <text class="st-badge-short" aria-hidden="true">M</text>
             </button>
 
-            <row class="st-group" aria-label={t("status.workspaces")}>
-                {#for workspace in workspaces key={workspace.id}}
-                    <button class="st-ws" class:st-ws-busy={workspace.occupied} class:st-ws-on={workspace.active} onclick={onWorkspace(workspace.id)} title={workspace.label} aria-label={workspace.label} aria-pressed={workspace.active}>
-                        <text class="st-ws-text">{workspace.glyph}</text>
-                    </button>
-                {/for}
-            </row>
+            <scroll-area class="st-workspaces" aria-label={t("status.workspaces")} aria-orientation="horizontal">
+                <row class="st-group st-workspace-keys">
+                    {#for workspace in workspaces key={workspace.id}}
+                        <button class="st-ws" class:st-ws-busy={workspace.occupied} class:st-ws-on={workspace.active}
+                            onclick={onWorkspace(workspace.id)} disabled={not workspace_ready} title={workspace.label}
+                            aria-label={workspace.label} aria-pressed={workspace.active}>
+                            <text class="st-ws-text" aria-hidden="true">{workspace.glyph}</text>
+                        </button>
+                    {/for}
+                </row>
+            </scroll-area>
 
             <text class="st-sep" aria-hidden="true">│</text>
             <text class="st-title" title={window_title}>{window_line}</text>
 
-            <text class="st-field" font-features="tnum" title={t("status.cpu")}>{cpu_field}</text>
+            <text class="st-field st-cpu" font-features="tnum" title={t("status.cpu")}>{cpu_field}</text>
             <text class="st-sep" aria-hidden="true">│</text>
-            <text class="st-field" title={net.label} aria-label={net.label}>{net.field}</text>
+            <row class="st-net" title={net.label} aria-label={net.label}>
+                <text class="st-field st-link" aria-hidden="true">{net.field}</text>
+            </row>
             <text class="st-sep" aria-hidden="true">│</text>
 
             <row class="st-group st-volume" aria-label={volume.label}>
                 <button class="st-cell st-vol-label" onclick={onMute} disabled={not audio_ready} title={volume.muted and t("status.unmute") or t("status.mute")} aria-label={volume.muted and t("status.unmute") or t("status.mute")} aria-pressed={volume.muted}>
-                    <text class="st-cell-text">{volume.muted and "MUT" or "VOL"}</text>
+                    <text class="st-cell-text" aria-hidden="true">{volume.muted and "MUT" or "VOL"}</text>
                 </button>
                 <text class="st-bracket" aria-hidden="true">[</text>
                 {#for cell in volume.cells key={cell.id}}
                     <button class="st-cell" class:st-cell-on={cell.on} onclick={onVolume(cell.value)} disabled={not audio_ready} title={cell.label} aria-label={cell.label}>
-                        <text class="st-cell-text">{cell.on and "█" or "░"}</text>
+                        <text class="st-cell-text" aria-hidden="true">{cell.on and "█" or "░"}</text>
                     </button>
                 {/for}
                 <text class="st-bracket" aria-hidden="true">]</text>
@@ -36,9 +43,13 @@
             </row>
 
             <text class="st-sep" aria-hidden="true">│</text>
-            <text class="st-field" class:st-alarm={battery.low} font-features="tnum" title={battery.label} aria-label={battery.label}>{battery.field}</text>
+            <row class="st-battery" class:st-alarm={battery.low} title={battery.label} aria-label={battery.label}>
+                <text class="st-field st-battery-level" font-features="tnum" aria-hidden="true">{battery.field}</text>
+            </row>
             <text class="st-sep" aria-hidden="true">│</text>
-            <text class="st-field" class:st-msg-on={messages.count > 0} font-features="tnum" title={messages.label} aria-label={messages.label}>{messages.field}</text>
+            <row class="st-messages" class:st-msg-on={messages.count > 0} title={messages.label} aria-label={messages.label}>
+                <text class="st-field st-message-count" font-features="tnum" aria-hidden="true">{messages.field}</text>
+            </row>
             <text class="st-sep" aria-hidden="true">│</text>
             <text class="st-clock" font-features="tnum" title={date_label} aria-label={date_label}>{clock}</text>
         </row>
@@ -61,6 +72,10 @@ local function meter(percent, cells)
     local filled = math.clamp(math.floor((percent or 0) / 100 * cells + 0.5), 0, cells)
     return string.rep("█", filled) .. string.rep("░", cells - filled)
 end
+
+workspace_ready = computed(function()
+    return workspaces_model.status().available
+end)
 
 workspaces = computed(function()
     local list = {}
@@ -110,9 +125,11 @@ net = computed(function()
     end
     local signal = link.strength
     local bars = signal >= 75 and "▂▄▆█" or signal >= 50 and "▂▄▆_" or signal >= 25 and "▂▄__" or "▂___"
-    local ssid = string.gsub(link.ssid, "[^%w%-_ ]", "")
+    local ssid = string.gsub(link.ssid, "%c", "")
+    local cut = utf8.offset(ssid, 13)
+    if cut then ssid = string.sub(ssid, 1, cut - 1) end
     return {
-        field = "NET " .. bars .. " " .. mesh.locale.upper(string.sub(ssid ~= "" and ssid or "WLAN", 1, 12)),
+        field = "NET " .. bars .. " " .. mesh.locale.upper(ssid ~= "" and ssid or "WLAN"),
         label = t("status.wifi", { name = link.ssid, signal = tostring(signal) }),
     }
 end)
@@ -256,6 +273,7 @@ end
         color: inherit;
     }
 
+    .st-badge-short { display: none; font-size: 15px; font-weight: 700; color: inherit; }
     .st-badge-text { letter-spacing: 2px; font-weight: 700; }
 
     .st-ws { min-width: 24px; padding: 0 6px; justify-content: center; color: var(--crt-phosphor-muted); }
@@ -293,6 +311,11 @@ end
 
     .st-field { color: var(--crt-phosphor); flex-shrink: 0; }
     .st-alarm { color: var(--crt-alarm); }
+    .st-message-count, .st-battery-level { color: inherit; }
+    .st-net, .st-battery, .st-messages, .st-volume, .st-badge, .st-clock { flex-shrink: 0; }
+    .st-workspaces { height: 24px; width: fit; min-width: 48px; overflow-x: auto; }
+    .st-workspace-keys { width: fit; height: 24px; }
+    .st-link { max-width: 240px; text-overflow: ellipsis; }
 
     .st-msg-on {
         padding: 0 4px;
@@ -312,5 +335,44 @@ end
         letter-spacing: 1px;
         background: var(--crt-phosphor);
         color: var(--crt-inverse);
+    }
+
+    @container (max-width: 1520px) {
+        .st-screen { gap: 6px; padding: 6px 20px 0; }
+        .st-sep { display: none; }
+        .st-badge-text, .st-ws-text, .st-cell-text, .st-field, .st-title, .st-clock {
+            font-size: 15px;
+        }
+    }
+
+    @container (max-width: 1220px) {
+        .st-cpu { display: none; }
+        .st-link { max-width: 142px; }
+        .st-workspaces { max-width: 168px; }
+    }
+
+    @container (max-width: 960px) {
+        .st-net { display: none; }
+        .st-strip { padding: 10px 10px 0; }
+        .st-screen { padding: 6px 12px 0; gap: 4px; }
+        .st-workspaces { max-width: 120px; }
+    }
+
+    @container (max-width: 800px) {
+        .st-battery, .st-title, .st-messages { display: none; }
+        .st-workspaces { max-width: none; flex-grow: 1; flex-basis: 0; }
+    }
+
+    @container (max-width: 540px) {
+        .st-bracket, .st-pct { display: none; }
+        .st-badge-text, .st-ws-text, .st-cell-text, .st-clock { font-size: 13px; letter-spacing: 0; }
+        .st-screen { padding: 6px 8px 0; }
+        .st-strip { padding: 8px 6px 0; }
+    }
+
+    @container (max-width: 380px) {
+        .st-badge-text { display: none; }
+        .st-badge-short { display: flex; }
+        .st-workspaces { min-width: 24px; }
     }
 </style>

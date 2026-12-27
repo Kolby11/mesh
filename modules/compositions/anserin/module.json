@@ -6,8 +6,16 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
-    "minRuntime": 2,
+    "minRuntime": 6,
     "uses": {
+      "optionalInterfaces": {
+        "mesh.recorder": ">=1.0",
+        "mesh.surface-geometry": ">=1.0",
+        "mesh.tray": ">=2.0",
+        "mesh.visualizer": ">=1.0",
+        "mesh.weather": ">=1.0",
+        "mesh.wm": ">=1.0"
+      },
       "modules": {
         "@mesh/sounds-calm": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
@@ -33,7 +41,6 @@
         "@mesh/glass-power": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
         "@mesh/lock-screen": ">=0.1.0",
-        "@mesh/hyprland-config": ">=0.1.0",
         "@mesh/compact-controls": ">=0.1.0",
         "@mesh/atlas-bar": ">=0.1.0",
         "@mesh/atlas-desktop": ">=0.1.0",
@@ -41,6 +48,7 @@
       }
     },
     "compose": {
+      "defaultHost": "@mesh/host-hyprland",
       "roots": {
         "@mesh/glass-wallpaper#default": {
           "module": "@mesh/glass-wallpaper",
@@ -163,21 +171,6 @@
           }
         }
       },
-      "providers": {
-        "mesh.power": "@mesh/upower-power",
-        "mesh.wm": "@mesh/hyprland-wm",
-        "mesh.sounds": "@mesh/pipewire-sounds",
-        "mesh.device": "@mesh/device-info",
-        "mesh.audio": "@mesh/pipewire-audio",
-        "mesh.brightness": "@mesh/backlight-brightness",
-        "mesh.media": "@mesh/mpris-media",
-        "mesh.weather": "@mesh/open-meteo-weather",
-        "mesh.network": "@mesh/networkmanager-network",
-        "mesh.tray": "@mesh/status-notifier-tray",
-        "mesh.recorder": "@mesh/wf-recorder",
-        "mesh.system": "@mesh/proc-system",
-        "mesh.visualizer": "@mesh/cava-visualizer"
-      },
       "resources": {
         "sounds": ["@mesh/sounds-calm"],
         "theme": "@mesh/nocturne",
@@ -185,24 +178,7 @@
           "@mesh/icons-material-symbols"
         ],
         "themeBinding": "paired"
-      },
-      "backgroundServices": [
-        "@mesh/hyprland-display",
-        "@mesh/hyprland-surface-geometry",
-        "@mesh/hyprland-input",
-        "@mesh/atspi-accessibility",
-        "@mesh/power-profiles-daemon",
-        "@mesh/timedatectl-time",
-        "@mesh/xdg-default-apps",
-        "@mesh/xdg-autostart",
-        "@mesh/bluetoothctl-bluetooth",
-        "@mesh/hypridle-idle",
-        "@mesh/status-notifier-tray",
-        "@mesh/nmcli-network-details",
-        "@mesh/sysfs-hardware",
-        "@mesh/wpctl-audio-devices",
-        "@mesh/hyprland-config"
-      ]
+      }
     }
   }
 }

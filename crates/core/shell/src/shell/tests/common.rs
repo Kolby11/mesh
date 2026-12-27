@@ -1288,6 +1288,7 @@ pub(super) struct RecordingClipboard {
 
 #[derive(Debug, Default)]
 pub(super) struct TransitionRecordingState {
+    pub(super) unmaps: Vec<bool>,
     pub(super) exiting: Vec<bool>,
     pub(super) exit_settled: bool,
 }
@@ -1395,6 +1396,14 @@ impl super::types::ShellComponent for TransitionRecordingComponent {
 
     fn set_surface_exiting(&mut self, exiting: bool) {
         self.state.lock().unwrap().exiting.push(exiting);
+    }
+
+    fn surface_unmapped(
+        &mut self,
+        interrupted: bool,
+    ) -> Result<Vec<CoreRequest>, super::types::ComponentError> {
+        self.state.lock().unwrap().unmaps.push(interrupted);
+        Ok(Vec::new())
     }
 
     fn exit_settled(&self) -> bool {

@@ -3,7 +3,7 @@ use super::super::{
     InstalledModuleEntry, MeshLock, ModuleId, ModuleManifest, ModuleManifestDiagnostic,
     ModuleManifestError, ModuleStore, ProfilePaths, RootModuleGraphManifest, RuntimeHold,
     RuntimeIncompatibility, ShellProfile, TrustTier, contained_path, load_module_signature,
-    module_store_dir, module_tree_digest, resolve_composition, validate_module_tree,
+    module_store_dir, module_tree_digest, resolve_composition_with_host, validate_module_tree,
 };
 use super::graph::CompositionContext;
 use super::*;
@@ -347,10 +347,8 @@ fn load_installed_module_graph_with(
         active_profile = profile_paths.load_active()?.map(|(_, profile)| profile);
         active_profile.as_ref()
     };
-    // A profile is a composition instance: resolve its `from` chain first, so
-    // the composition's roots, bindings, and slot arrangement are in effect
-    // before the activation closure runs. A profile with no `from` resolves to
-    // itself.
+    // Activation and slot selection must see the same host and shell
+    // bindings, including a root host for hand-built profiles.
     let mut composition = CompositionContext::default();
     let mut activation = None;
     if let Some(profile) = profile {
@@ -358,7 +356,11 @@ fn load_installed_module_graph_with(
             .iter()
             .map(|loaded| &*loaded.manifest)
             .collect::<Vec<_>>();
-        let resolved = resolve_composition(profile, manifests.iter().copied())?;
+        let resolved = resolve_composition_with_host(
+            profile,
+            root.host.as_deref(),
+            manifests.iter().copied(),
+        )?;
         let mut effective_profile = resolved.to_profile();
         effective_profile.dependency_forks = profile.dependency_forks.clone();
         for (upstream, fork) in &profile.dependency_forks {
@@ -394,13 +396,15 @@ fn load_installed_module_graph_with(
         // closure or make catalog validation fail.
         composition.node_slots = effective_profile.node_slots.clone();
         composition.orphaned_overrides = resolved.orphaned_overrides.clone();
-        effective_profile.apply_activation(
+        effective_profile.apply_resolved_activation(
             &mut root,
             &manifests,
+            &resolved,
             Some(activation.insert(Default::default())),
         )?;
     }
 
+    let rejected_members = lock.bundle_trust_failures(&root.trust_policy);
     let provenance_by_module = modules
         .iter()
         .map(|loaded| {
@@ -426,6 +430,10 @@ fn load_installed_module_graph_with(
                     // only its own module; the rest of the graph still loads.
                     Err(error) => TrustAssessment::rejected(TrustTier::Verified, error.to_string()),
                 }
+            };
+            let assessment = match rejected_members.get(&module_id) {
+                Some(error) => TrustAssessment::rejected(assessment.tier, error.clone()),
+                None => assessment,
             };
             (module_id, assessment)
         })

@@ -33,7 +33,7 @@
                 aria-label={item.title}
             >
                 <box class={item.motion_class}>
-                    <box class={item.core_class} class:bubble-option-core-blur={props.blur_enabled}>
+                    <box class={item.core_class} class:bubble-option-core-blur={props.blur_enabled} aria-hidden={item.title ~= nil and item.title ~= ""}>
                         <icon class={item.icon_class} name={item.icon} size="14" />
                         <text class={item.text_class}>{item.text}</text>
                     </box>
@@ -103,7 +103,7 @@ function bubbleOptionLeft(id)
     return HORIZONTAL_PADDING + HORIZONTAL_STEP * (itemIndex(id) - 1)
 end
 
--- Options sit on a parabolic arc: highest in the middle, level at the ends.
+-- Options sit on a parabolic arc with its lowest point in the middle.
 function bubbleOptionTop(id)
     local count = math.max(#items, 1)
     if count <= 1 then

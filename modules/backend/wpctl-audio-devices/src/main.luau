@@ -51,6 +51,43 @@ local function can_route()
         and mesh.service.can_exec("pw-metadata", route_args(1, "-1"))
 end
 
+local function node_fields(id)
+    local result = mesh.exec("wpctl", { "inspect", tostring(id) })
+    if not result.success then return nil end
+    local fields = {}
+    for line in result.stdout:gmatch("[^\n]+") do
+        local key, value = line:match('^%s*%*?%s*([%w%.%-]+)%s*=%s*"(.*)"$')
+        if key then fields[key] = value end
+    end
+    return fields
+end
+
+local function camera_activity(sources, active)
+    if not mesh.service.can_exec("wpctl", { "inspect", "1" }) then return nil end
+    local checked, unknown = 0, false
+    for name in pairs(active) do
+        local id = sources[name]
+        if not id then
+            unknown = true
+        else
+            if checked >= 4 then return nil end
+            checked += 1
+            local fields = node_fields(id)
+            -- A screen share can also be a Video/Source. Verify the device
+            -- API and recheck the label in case the graph recycled the ID.
+            if fields and fields["media.class"] == "Video/Source"
+                and (fields["node.description"] == name or fields["node.nick"] == name or fields["node.name"] == name)
+                and (fields["device.api"] == "v4l2" or fields["device.api"] == "libcamera"
+                    or fields["api.v4l2.path"] or fields["api.libcamera.path"]) then
+                return true
+            end
+            unknown = true
+        end
+    end
+    if not unknown then return false end
+    return nil
+end
+
 local function refresh()
     local result = mesh.exec("wpctl", { "status" })
     if not result.success then
@@ -59,19 +96,43 @@ local function refresh()
     end
     local sinks, sources, streams = {}, {}, {}
     local sink_ids, targets = {}, {}
-    local section, in_audio = nil, false
+    local section, in_audio, in_video = nil, false, false
+    local microphone, camera, seen_video_streams
+    local inputs, video_sources, active_video = {}, {}, {}
     -- A stream's ports are listed beneath it, indented further.
     local stream_indent = nil
-    local listener = false
+    local listener, capture = false, false
+    local function finish_stream()
+        -- A call can have capture and playback streams with the same app
+        -- name. Grouping both would let speaker controls mute the microphone.
+        local stream = streams[#streams]
+        if stream and (listener or (capture and not stream.playback)) then
+            table.remove(streams)
+        end
+        listener, capture = false, false
+    end
     for line in (result.stdout or ""):gmatch("[^\n]+") do
         if line:match("^Audio") then
             in_audio = true
-        elseif line:match("^Video") or line:match("^Settings") then
-            in_audio = false
+        elseif line:match("^Video") then
+            in_audio, in_video, section = false, true, nil
+        elseif line:match("^Settings") then
+            break
+        elseif in_video then
+            if line:find("Sources:", 1, true) then section = "sources"
+            elseif line:find("Streams:", 1, true) then section, seen_video_streams = "streams", true
+            elseif line:find("Filters:", 1, true) then section = nil
+            elseif section == "sources" then
+                local id, name = line:match("^[%s│├└─]*%*?%s*(%d+)%.%s+(.-)%s*$")
+                if id then video_sources[name] = video_sources[name] == nil and tonumber(id) or false end
+            elseif section == "streams" then
+                local name = line:match("^%s+%d+%.%s+[^<>]+<%s*(.-):[^:]+%s+%[active%]%s*$")
+                if name then active_video[name] = true end
+            end
         elseif in_audio then
             if line:find("Sinks:", 1, true) then section = "sinks"
             elseif line:find("Sources:", 1, true) then section = "sources"
-            elseif line:find("Streams:", 1, true) then section = "streams"
+            elseif line:find("Streams:", 1, true) then section, microphone = "streams", false
             elseif line:find("Devices:", 1, true) or line:find("Filters:", 1, true) then section = nil
             elseif section == "sinks" or section == "sources" then
                 local node = parse_node(line)
@@ -81,12 +142,19 @@ local function refresh()
                         sink_ids[node.name] = sink_ids[node.name] == nil and node.id or false
                     else
                         sources[#sources + 1] = node
+                        inputs[node.name] = true
                     end
                 end
             elseif section == "streams" and line:find("<.*:monitor_") then
                 -- A visualizer listening to an output, not an application
                 -- with sound of its own.
                 listener = true
+            elseif section == "streams" and line:find("<", 1, true) then
+                local name, status = line:match("^%s+%d+%.%s+input_%S+%s+<%s*(.-):capture_%S+%s+%[(%w+)%]%s*$")
+                if name then
+                    capture = true
+                    if status == "active" and inputs[name] then microphone = true end
+                end
             elseif section == "streams" and #streams > 0 and line:match("^%s+%d+%.%s+output_") and line:find("%d") > stream_indent then
                 local stream = streams[#streams]
                 stream.playback = true
@@ -101,23 +169,26 @@ local function refresh()
                 stream_indent = stream_indent or indent
                 local id, name = line:match("^%s+(%d+)%.%s+(.-)%s*$")
                 if id and name ~= "" and indent == stream_indent then
-                    if listener then table.remove(streams) end
-                    listener = false
+                    finish_stream()
                     streams[#streams + 1] = { id = tonumber(id), name = name, default = false }
                 end
             end
         end
     end
-    if listener then table.remove(streams) end
+    finish_stream()
     for _, stream in streams do
         stream.volume, stream.muted = stream_volume(stream.id)
         stream.output_id = targets[stream.id] or nil
     end
-    state = { available = true, can_route = can_route(), sinks = sinks, sources = sources, streams = streams }
+    if seen_video_streams then camera = camera_activity(video_sources, active_video) end
+    state = {
+        available = true, can_route = can_route(), sinks = sinks, sources = sources, streams = streams,
+        microphone_active = microphone, camera_active = camera, privacy_indicators = mesh.config().privacy_indicators ~= false,
+    }
 end
 
 local function subscribe()
-    monitor = mesh.pipewire_subscribe() or nil
+    monitor = mesh.pipewire_subscribe({ state_changes = true }) or nil
     mesh.service.set_poll_interval(monitor and IDLE_POLL_MS or POLL_MS)
 end
 
@@ -201,14 +272,8 @@ end
 -- dispatch time and address the destination by its non-recycled serial.
 local function inspect(node, class)
     if not node then return nil end
-    local result = mesh.exec("wpctl", { "inspect", tostring(node.id) })
-    if not result.success then return nil end
-    local fields = {}
-    for line in result.stdout:gmatch("[^\n]+") do
-        local key, value = line:match('^%s*%*?%s*([%w%.%-]+)%s*=%s*"(.*)"$')
-        if key then fields[key] = value end
-    end
-    if fields["media.class"] ~= class then return nil end
+    local fields = node_fields(node.id)
+    if not fields or fields["media.class"] ~= class then return nil end
     local pinned = fields["node.dont-move"]
     if class == "Stream/Output/Audio" and (pinned == "true" or pinned == "1" or pinned == "yes") then return nil end
     for _, key in ipairs({ "application.name", "node.description", "node.nick", "node.name", "media.name" }) do

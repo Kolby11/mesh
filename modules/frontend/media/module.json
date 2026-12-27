@@ -4,6 +4,7 @@
   "description": "Media presentation model: the current track, its playback state, live position and play/pause icon, and the transport actions, for any media frontend.",
   "mesh": {
     "apiVersion": "0.1",
+    "minRuntime": 6,
     "kind": "library",
     "uses": {
       "optionalInterfaces": {

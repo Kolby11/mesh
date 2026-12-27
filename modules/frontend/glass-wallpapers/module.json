@@ -5,6 +5,7 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
+    "minRuntime": 5,
     "uses": {
       "interfaces": {
         "mesh.theme": ">=1.0",

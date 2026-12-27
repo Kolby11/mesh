@@ -1395,9 +1395,46 @@ impl Shell {
         }
     }
 
+    pub(in crate::shell) fn confirm_root_unmap(&mut self, index: usize) {
+        let surface_id = &self.components[index].surface_id;
+        let ticket = self.presentation_engine.confirm_unmap(surface_id);
+        self.components[index].parent.unmap_ticket = ticket;
+        if ticket.is_none() {
+            self.complete_root_unmap(index);
+        }
+    }
+
+    fn complete_root_unmap(&mut self, index: usize) {
+        self.components[index].parent.unmap_ticket = None;
+        if self.component_is_quarantined(index)
+            || self.surface_is_effectively_visible(&self.components[index].surface_id)
+        {
+            return;
+        }
+        let interrupted = self.session_lock.phase()
+            != crate::shell::session_lock::LockPhase::Unlocked
+            || self.auth_agent.is_open();
+        let runtime = &mut self.components[index];
+        match runtime.component.surface_unmapped(interrupted) {
+            Ok(requests) if !requests.is_empty() => {
+                let origin = runtime.effect_origin();
+                self.enqueue_effects(origin.attribute(requests));
+            }
+            Ok(_) => {}
+            Err(error) => self.contain_component_failure(index, "surface_unmapped", &error),
+        }
+    }
+
     pub(in crate::shell) fn drain_surface_lifecycle_events(&mut self) -> Result<(), ShellRunError> {
         for event in self.presentation_engine.take_surface_lifecycle_events() {
             match event {
+                SurfaceLifecycleEvent::Unmapped { surface_id, ticket } => {
+                    if let Some(index) = self.component_index_for_surface(&surface_id)
+                        && self.components[index].parent.unmap_ticket == Some(ticket)
+                    {
+                        self.complete_root_unmap(index);
+                    }
+                }
                 SurfaceLifecycleEvent::Dismissed { surface_id } => {
                     match self.component_target_for_surface(&surface_id) {
                         Some((index, TargetRef::Child(child_index))) => {
@@ -1808,6 +1845,10 @@ impl Shell {
                 Ok(PresentStatus::Presented | PresentStatus::Submitted) => {
                     if is_parent && visible && self.profile_handoff.is_some() {
                         self.note_profile_frame(index);
+                    }
+                    if is_parent && !visible && self.components[index].parent.unmap_ticket.is_none()
+                    {
+                        self.confirm_root_unmap(index);
                     }
                     self.components[index].target_mut(target).painted_origins = Default::default();
                     presented = true;

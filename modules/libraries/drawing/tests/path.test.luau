@@ -1,0 +1,30 @@
+local test = require("mesh.test")
+local path = require("@mesh/drawing/path")
+
+test("dial coordinates start at twelve and advance clockwise", function(h)
+    for i, point in { { 100, 20 }, { 130, 50 }, { 100, 80 }, { 70, 50 } } do
+        local x, y = path.point(100, 50, 30, (i - 1) * 90)
+        h.expect(math.abs(x - point[1]) < 0.00001).truthy()
+        h.expect(math.abs(y - point[2]) < 0.00001).truthy()
+    end
+end)
+
+test("a full ring uses opposite inner arcs so the center remains a hole", function(h)
+    local sector = path.annular_sector(50, 50, 40, 20, 0, 360)
+    local _, outer = string.gsub(sector, "A 40%.000000 40%.000000 0 0 1 ", "")
+    local _, inner = string.gsub(sector, "A 20%.000000 20%.000000 0 0 0 ", "")
+    h.expect(outer).equals(2)
+    h.expect(inner).equals(2)
+    h.expect(string.sub(sector, -1)).equals("Z")
+    h.expect(path.annular_sector(50, 50, 40, 20, 0, 720)).equals(sector)
+    h.expect(path.annular_sector(50, 50, 40, 20, 5, 5)).equals("")
+end)
+
+test("partial wedges close through the center and counterclockwise arcs use the large flag", function(h)
+    local wedge = path.annular_sector(50, 50, 30, 0, 0, 90)
+    h.expect(wedge).contains("A 30.000000 30.000000 0 0 1 80.000000 50.000000 L 50.000000 50.000000 Z")
+    local arc = path.circle_arc(50, 50, 30, 0, -270)
+    h.expect(arc).contains("A 30.000000 30.000000 0 1 0 80.000000 50.000000").lacks("Z")
+    h.expect(pcall(path.annular_sector, 0, 0, 1, 1, 0, 90)).falsy()
+    h.expect(pcall(path.circle_arc, 0, 0, 0, 0, 90)).falsy()
+end)

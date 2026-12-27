@@ -1977,6 +1977,12 @@ pub trait ShellComponent: Send {
     fn observes_service_event(&self, _event: &ServiceEvent) -> bool {
         true
     }
+    /// The compositor has released this root's role and keyboard focus.
+    /// A root shown again before confirmation receives no stale notification.
+    /// `interrupted` means a lock or credential dialog took precedence.
+    fn surface_unmapped(&mut self, _interrupted: bool) -> Result<Vec<CoreRequest>, ComponentError> {
+        Ok(Vec::new())
+    }
     /// Run the effects a service update left for the next paint and return
     /// the host requests they made. The shell calls this for hidden surfaces,
     /// which do not paint but may need to react (to show themselves).

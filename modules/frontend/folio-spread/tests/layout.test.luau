@@ -20,6 +20,15 @@ test("an unbroken track title is bounded and keeps its full tooltip", function(h
     h.expect(track.rect.width <= ui:find({ class = "folio-quote-block" }).rect.width).truthy()
 end)
 
+for _, height in { 920, 921 } do
+    test("the folio background fits a " .. height .. "px display", function(h)
+        local ui = h.mount({ output = { width = 1920, height = height }, theme = "@mesh/gruvbox-folio" })
+        h.expect(ui:find({ class = "folio" }).rect.height).equals(height)
+        h.expect(ui:find({ class = "folio-quote-mark", hidden = true }).rect.height).equals(height <= 920 and 88 or 120)
+        h.expect(ui:diagnostics()).count(0)
+    end)
+end
+
 for _, width in {1280, 1366, 1600, 1920} do
     test("masthead fits at " .. width, function(h)
         local ui = h.mount({ width = width, output = { width = width, height = 768 }, theme = "@mesh/gruvbox-folio" })

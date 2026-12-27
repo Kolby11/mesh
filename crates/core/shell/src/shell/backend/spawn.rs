@@ -522,6 +522,13 @@ impl Shell {
         if let Some(observer) = &observer {
             self.seed_service_observer(observer);
         }
+        let previous = self.backend_runtimes.get(&interface)
+            .and_then(|slot| slot.tasks.as_ref())
+            .into_iter()
+            .chain(self.retiring_backend_runtimes.iter().rev())
+            .filter_map(|tasks| tasks.storage.as_ref())
+            .find(|storage| storage.can_handoff_to(&provider_id));
+        let (storage, session) = mesh_core_backend::BackendStorage::prepare(&provider_id, previous);
         let task = runtime.spawn(
             mesh_core_backend::spawn_backend_service_with_demand(
                 candidate.module_id,
@@ -540,8 +547,12 @@ impl Shell {
                 demand,
                 observer.as_ref().map(|observer| observer.inbox()),
                 idle_inhibition,
+                Some(session),
             ),
         );
+        let abort = task.abort_handle();
+        let mut tasks = BackendRuntimeTasks::new(task, bridge_task);
+        tasks.storage = Some(storage);
         BackendRuntimeSlot {
             interface,
             provider_id,
@@ -550,8 +561,8 @@ impl Shell {
             generation,
             command_tx: cmd_tx,
             settings_tx,
-            task: task.abort_handle(),
-            tasks: Some(BackendRuntimeTasks::new(task, bridge_task)),
+            task: abort,
+            tasks: Some(tasks),
             observer,
         }
     }

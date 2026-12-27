@@ -260,11 +260,9 @@ pub(super) fn stage_sources(
             .map_err(|error| error.to_string())?
     } else {
         job.report("fetching", 0, 1)?;
-        vec![
-            transaction
-                .stage_module_source(source)
-                .map_err(|error| error.to_string())?,
-        ]
+        transaction
+            .stage_package_source(source)
+            .map_err(|error| error.to_string())?
     };
     job.report("reviewing", staged.len(), staged.len())?;
     Ok((transaction, staged, details))
@@ -295,6 +293,9 @@ pub(super) fn reviewed_steps(
                 .collect::<Vec<_>>();
             json!({"module_id":manifest.name,"version":manifest.version,"kind":manifest.mesh.kind,
                 "source":source.source(), "revision":source.revision(), "digest":review.digest,
+                "bundle":source.bundle().map(|b| json!({"name":b.name, "version":b.locked.version,
+                    "digest":b.locked.digest, "shell":b.locked.shell,
+                    "directory":b.locked.members.get(&manifest.name)})),
                 "trust":review.trust,"permissions":permissions})
         })
         .collect::<Vec<_>>();

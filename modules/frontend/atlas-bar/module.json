@@ -27,6 +27,7 @@
         "service.visualizer.read"
       ],
       "modules": {
+        "@mesh/privacy-indicator": ">=0.1.0",
         "@mesh/clock": ">=0.1.0",
         "@mesh/profile-menu": ">=0.1.0",
         "@mesh/workspaces": ">=0.1.0",

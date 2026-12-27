@@ -6,9 +6,13 @@
   "mesh": {
     "apiVersion": "0.1",
     "kind": "composition",
-    "minRuntime": 2,
+    "minRuntime": 6,
     "extends": "@mesh/glass",
     "uses": {
+      "optionalInterfaces": {
+        "mesh.calendar": ">=1.0",
+        "mesh.tasks": ">=1.0"
+      },
       "modules": {
         "@mesh/sounds-pocket": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
@@ -18,6 +22,7 @@
       }
     },
     "compose": {
+      "defaultHost": "@mesh/host-hyprland",
       "resources": {
         "sounds": ["@mesh/sounds-pocket"],
         "theme": "@mesh/bubblegum"
@@ -73,10 +78,6 @@
         "@mesh/glass-dock#default": {
           "active": false
         }
-      },
-      "providers": {
-        "mesh.tasks": "@mesh/local-tasks",
-        "mesh.calendar": "@mesh/ics-calendar"
       }
     }
   }

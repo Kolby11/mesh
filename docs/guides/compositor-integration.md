@@ -76,9 +76,10 @@ Turn it on or off in **Settings → Appearance → Windows** or
 ```
 
 The settings UI writes the active profile's settings; put the namespace in
-the shared settings file to use the same values in every profile. The backend
-runs in every shipped composition that uses the Hyprland providers, and each
-seeds `{"enabled": true, "keybinds": false}` in its `compose.settings`
+the shared settings file to use the same values in every profile. The
+`@mesh/host-hyprland` machine preset starts the backend as a background
+service. A shell can seed its own preferences in `compose.settings`, for
+example `{"enabled": true, "keybinds": false}`
 (`@mesh/glass`: `{"enabled": true, "glass": true}`, keybinds on).
 
 While it is enabled, the backend:

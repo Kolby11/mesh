@@ -697,7 +697,11 @@ impl Shell {
         }
         let tasks = slot.tasks;
         drop(slot.command_tx);
-        if let Some(tasks) = tasks {
+        if let Some(mut tasks) = tasks {
+            // Closing a discarded candidate's activation channel releases a
+            // runtime waiting for publication without granting write access.
+            tasks.storage = tasks.storage.take()
+                .filter(|storage| storage.can_handoff_to(&slot.provider_id));
             self.retiring_backend_runtimes.push(tasks);
         }
     }
@@ -786,6 +790,9 @@ impl Shell {
         self.service_handlers
             .insert(interface.clone(), slot.command_tx.clone());
         self.commit_backend_provider_generation(&slot);
+        if let Some(storage) = slot.tasks.as_ref().and_then(|tasks| tasks.storage.as_ref()) {
+            storage.commit();
+        }
         self.backend_runtimes.insert(interface, slot);
     }
 

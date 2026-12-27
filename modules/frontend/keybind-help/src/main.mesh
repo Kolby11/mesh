@@ -28,7 +28,7 @@
                                         <text class="keycap">{row.id == capturing and t("help.press_key") or row.chord}</text>
                                     </button>
                                     {#if row.can_reset}
-                                        <button class="action reset" aria-label={t("help.reset_row", { name = row.label })} onclick={onReset(row)} disabled={busy}><text>{t("help.reset")}</text></button>
+                                        <button class="action reset" aria-label={row.reset_label} onclick={onReset(row)} disabled={busy}><text aria-hidden="true">{t("help.reset")}</text></button>
                                     {/if}
                                 </row>
                             {/for}
@@ -143,6 +143,7 @@ local function buildRows()
             inactive = entry.active == false and entry.key ~= "",
             automatic = entry.source == "auto",
             can_reset = supports_reset and has_reset and entry.source == "user_override",
+            reset_label = t("help.reset_row", { name = label }),
             name = t("help.edit_row", {name = label, key = chord}),
             hint = ordinal and t("help.ordinal") or entry.active == false and entry.key ~= "" and t("help.inactive")
                 or entry.source == "auto" and t("help.auto") or description,

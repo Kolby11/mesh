@@ -4,6 +4,7 @@
   "description": "Audio devices and application streams through WirePlumber wpctl.",
   "mesh": {
     "apiVersion": "0.1",
+    "minRuntime": 6,
     "kind": "backend",
     "uses": {
       "capabilities": [
@@ -42,7 +43,7 @@
         }
       ],
       "modules": {
-        "@mesh/audio-devices-interface": "^1.1.0"
+        "@mesh/audio-devices-interface": "^1.2.0"
       }
     },
     "i18n": {
@@ -52,11 +53,23 @@
       ]
     },
     "entry": "src/main.luau",
+    "provides": {
+      "settings": {
+        "namespace": "@mesh/wpctl-audio-devices",
+        "schema": {
+          "privacy_indicators": {
+            "type": "boolean",
+            "default": true,
+            "description": "Show active microphone and camera sources on supported bars."
+          }
+        }
+      }
+    },
     "implements": [
       {
         "demand": "consumers",
         "interface": "mesh.audio-devices",
-        "version": "1.1",
+        "version": "1.2",
         "provider": "wpctl-audio-devices",
         "label": "WirePlumber wpctl",
         "priority": 100

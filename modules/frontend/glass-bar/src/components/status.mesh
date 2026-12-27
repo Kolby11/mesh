@@ -7,6 +7,7 @@
 
 <template>
     <row class="status" class:compact={props.compact} class:rail={props.rail}>
+        <PrivacyIndicator />
         <button class="status-pill status-round status-chip-btn" class:compact-pill={props.compact} class:rail-pill={props.rail} onclick={onOpenControls} title={network_label} aria-label={network_label}>
             <icon class="status-glyph" name={network_glyph} size="14" />
         </button>
@@ -43,6 +44,7 @@ local function pref(name, fallback)
     return fallback
 end
 local ControlCenter = require("./control-center.mesh")
+local PrivacyIndicator = require("@mesh/privacy-indicator")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")
 local network = require("@mesh/network/model")

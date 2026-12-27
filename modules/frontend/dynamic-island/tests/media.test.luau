@@ -129,6 +129,20 @@ test("a second seek wins over a late reply to the first", function(h)
     h.expect(shown(ui)).above(last - 1).below(last + 2)
 end)
 
+test("a paused drag settles to the same whole second as its label", function(h)
+    local ui = open(h, track(h, { playback_state = "paused" }))
+    for index, distance in ipairs({ 110, -60, 75, -32 }) do
+        slider(ui):drag_by(distance, 0)
+        h.advance(100)
+        local target = ui:calls("mesh.media")[index].args.position
+        h.service("mesh.media", { position = target, updated_at = h.now() })
+        h.advance(250)
+        local seconds = math.floor(target)
+        h.expect(shown(ui)).equals(seconds)
+        h.expect(ui:all({ class = "md-time" })[1].text).equals(string.format("%d:%02d", seconds // 60, seconds % 60))
+    end
+end)
+
 test("a stale sample cannot rewind a playing seek by one tick", function(h)
     local ui = open(h)
     local target = seek_forward(h, ui)

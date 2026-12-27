@@ -256,7 +256,7 @@ effect(function()
     notes_ready = status.available
     dnd = status.dnd
     local list = {}
-    for _, note in notifications.list() do
+    for _, note in notifications.previews(nil, t("preview.hidden")) do
         list[#list + 1] = {
             id = note.id,
             app = note.app_name ~= "" and note.app_name or t("notes.app"),

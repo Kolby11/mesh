@@ -1,32 +1,6 @@
 <template>
   <column class="overview-view">
-    <text class="section-title" role="heading" aria-level="3">Overview</text>
-
-    {#if state_kind == "off"}
-      <box class="state-card">
-        <column class="state-copy">
-          <text class="state-title">Profiling is off</text>
-          <text class="state-text">{state_copy}</text>
-        </column>
-      </box>
-
-    {:else if state_kind == "warming"}
-      <box class="state-card">
-        <column class="state-copy">
-          <text class="state-title">Profiling is live but still collecting samples</text>
-          <text class="state-text">The shell is collecting samples and still collecting samples for the first live summary.</text>
-        </column>
-      </box>
-
-    {:else if state_kind == "idle"}
-      <box class="state-card">
-        <column class="state-copy">
-          <text class="state-title">No recent samples yet</text>
-          <text class="state-text">{state_copy}</text>
-        </column>
-      </box>
-
-    {/if}
+    <text class="section-title" role="heading" aria-level="3">{t("overview")}</text>
 
     <box class="summary-card">
       <column class="summary-copy">
@@ -45,37 +19,37 @@
 
     <column class="metric-group">
       <row class="metric-row">
-        <text class="metric-label">Overlay visibility</text>
+        <text class="metric-label">{t("overview.overlay")}</text>
         <text class="metric-value">{overlay_value}</text>
       </row>
       <row class="metric-row">
-        <text class="metric-label">Layout bounds</text>
+        <text class="metric-label">{t("overview.bounds")}</text>
         <text class="metric-value">{layout_bounds_value}</text>
       </row>
       <row class="metric-row">
-        <text class="metric-label">Live session</text>
+        <text class="metric-label">{t("overview.session")}</text>
         <text class="metric-value">{session_value}</text>
       </row>
       <row class="metric-row">
-        <text class="metric-label">Known modules</text>
+        <text class="metric-label">{t("overview.modules")}</text>
         <text class="metric-value">{module_count}</text>
       </row>
       <row class="metric-row">
-        <text class="metric-label">Active surfaces</text>
+        <text class="metric-label">{t("overview.surfaces")}</text>
         <text class="metric-value">{active_surface_count}</text>
       </row>
       <row class="metric-row">
-        <text class="metric-label">Runtime entries</text>
+        <text class="metric-label">{t("overview.runtimes")}</text>
         <text class="metric-value">{backend_count}</text>
       </row>
       <row class="metric-row">
-        <text class="metric-label">Allocation profiling</text>
+        <text class="metric-label">{t("overview.allocation")}</text>
         <text class="metric-value">{allocation_value}</text>
       </row>
     </column>
 
     <column class="metric-group">
-      <text class="metric-group-title">Shell timing</text>
+      <text class="metric-group-title">{t("overview.timing")}</text>
       <text class="metric-summary">{shell_stage_label}</text>
       <text class="metric-summary">{shell_render_label}</text>
     </column>
@@ -85,7 +59,6 @@
 <script lang="luau">
 state_title = ""
 state_copy = ""
-state_kind = "off"
 session_value = ""
 overlay_value = ""
 module_count = ""
@@ -105,6 +78,8 @@ layout_bounds_value = ""
 
 <style>
   .overview-view {
+    width: 100%;
+    flex-shrink: 0;
     gap: var(--spacing-md);
   }
 
@@ -114,7 +89,6 @@ layout_bounds_value = ""
     color: var(--glass-settings-text);
   }
 
-  .state-card,
   .summary-card,
   .metric-group {
     width: 100%;
@@ -126,12 +100,11 @@ layout_bounds_value = ""
     border-color: var(--glass-settings-rim);
   }
 
-  .state-copy,
   .summary-copy {
+    width: 100%;
     gap: var(--spacing-xs);
   }
 
-  .state-title,
   .summary-title,
   .metric-group-title {
     font-size: var(--typography-size-sm);
@@ -139,7 +112,6 @@ layout_bounds_value = ""
     color: var(--glass-settings-text);
   }
 
-  .state-text,
   .summary-text,
   .metric-summary {
     font-size: var(--typography-size-xs);
@@ -193,6 +165,8 @@ layout_bounds_value = ""
   }
 
   .metric-value {
+    max-width: 52%;
+    text-align: right;
     font-size: var(--typography-size-xs);
     font-weight: 700;
     color: var(--glass-settings-text);

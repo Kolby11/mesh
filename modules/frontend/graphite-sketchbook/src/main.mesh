@@ -109,7 +109,7 @@
                         <column class="gk-note-copy">
                             <text class="gk-note-summary">{note.summary}</text>
                             <text class="gk-note-body" hidden={note.body == ""}>{note.body}</text>
-                            <text class="gk-script gk-note-app">{note.app}</text>
+                            <text class="gk-script gk-note-app" hidden={note.app == ""}>{note.app}</text>
                         </column>
                     </row>
                 {/for}
@@ -327,14 +327,14 @@ inbox = computed(notifications.status)
 
 notes = computed(function()
     local list = {}
-    for index, item in notifications.list({ limit = 5 }) do
+    for index, item in notifications.previews(5, t("preview.hidden")) do
         local summary = item.summary ~= "" and item.summary or item.app_name
         list[#list + 1] = {
             id = item.id,
             seed = 50 + index * 3,
             summary = mesh.locale.lower(summary),
             body = item.body,
-            app = "— " .. mesh.locale.lower(item.app_name),
+            app = item.app_name ~= "" and ("— " .. mesh.locale.lower(item.app_name)) or "",
         }
     end
     return list

@@ -16,6 +16,7 @@ mod pipewire_source;
 mod process;
 mod runtime;
 mod state;
+mod storage_handoff;
 mod task_io;
 mod wayland_source;
 mod wayland_workspace;
@@ -41,6 +42,7 @@ pub use runtime::{
     ServiceObservation,
 };
 pub use state::BackendState;
+pub use storage_handoff::{BackendStorage, BackendStorageSession};
 
 #[cfg(test)]
 mod tests;

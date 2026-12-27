@@ -19,9 +19,7 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 
 ---
 
-- [ ] Window switcher closes onto the window under the pointer on Hyprland, losing the selected same-app window when an exclusive overlay unmaps.
 - [ ] Rapid profile switches can leave two instances of the compositor settings provider writing the same storage revision. Reproduce in a two-output session and order the handoff.
-- [ ] Island can leave a fractional drag value in the playback slider after the second seek settles. Check that the time label and thumb follow the same playback clock.
 - [ ] Check the desktop controls across profiles for consistent focus, placement, legibility, empty states and feedback. Cover the missing interaction cases with component tests.
 
 - [ ] Continue manual review outside the source sample in the [16-section audit](../.planning/codebase/audits/2026-12-26-whole-codebase/FINAL.md). Automated coverage alone cannot establish correctness.
@@ -32,7 +30,7 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] Window title bars (`tools/hyprland-titlebars`) and the Windows XP desktop are unverified on a physical Hyprland session: multi-monitor drag, XWayland and fullscreen windows, and coexistence with `hyprglass`. They were checked only in a nested Hyprland 0.57.2.
 - [ ] Text without an authored `color` is white: the surface root starts from the core default instead of the theme's `node` colour, and inheritance then overrides `node { color }` everywhere (04 §1). Every shipped component sets its own colour.
 - [ ] Runtime-revision restart (`mesh.minRuntime`, 2026-12-25 log) is unverified on live Hyprland: `mesh.packages.restart_shell` executing the rebuilt binary under the compositor's session, and the held-module toast and Settings → Diagnostics Restart button on screen.
-- [ ] Verify switching from Forest to Windows XP on live Hyprland with the window-list provider active.
+- [ ] Verify switching from Forest to Windows XP on physical outputs with the window-list provider active.
 - [ ] Map `InstalledModuleGraph::runtime_incompatibilities()` to the module health record when [02 §5](spec/02-installation.md#5-health) health lands; today it reaches users only through `mesh.packages.runtime` and `mesh.diagnostics` issues.
 - [ ] Nothing checks that a commit adding module-facing runtime surface raises `RUNTIME_REVISION` (01 §3.5); decide whether a CI check over the manifest schema, host API table and built-in contracts is worth it.
 - [ ] Settings → Display arrangement: unverified on live Hyprland (harness `ui:drag` tests and `shell.outputs` config/settings plumbing landed 2026-12-20).
@@ -54,8 +52,7 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] Observatory Tab order (UX report 2b): the report's "jumps between unrelated controls" did not reproduce headless (instruments card walks tools, B/s, bit/s, Pause, minus, Today, plus; the shelf walks dots, status, Apps, Shell). Re-test with the Network transfer sample steps visible before closing.
 - [ ] Liquid Glass "placeholder bar for about 4 s after a profile switch" (UX report 2a) does not reproduce headless (desk to liquid-glass settles in about 1.3 s; see the 2026-12-18 log entry). It is probably a provider with a slow first snapshot (PipeWire, UPower, weather) adopted after the 250 ms wait and showing contract defaults; check on real hardware with `mesh_timeline` provider snapshot lines.
 - [ ] Continue extending the theme and component collection and improving shell interactions after the first ten themes and fifty components.
-- [ ] Finish privacy indicators and device rename in Settings and review lock-screen data across every notification surface. [Design](../.planning/todos/pending/2026-11-08-settings-and-shell-surfaces.md).
-- [ ] Session lock follow-ups: verify `mesh-shell lock` and the core-held password input on live Hyprland (only unit tests and the testing backend cover it; every-output lock UI shipped 2026-12-20). A `transform` on the lock screen's wallpaper `<image>` paints the missing-image marker instead of the image, so its edges stay blur-faded (no oversize/scale workaround works; `calc()` widths paint nothing).
+- [ ] Verify the core-held password input with the owner on a physical multi-output session. A `transform` on the lock screen's wallpaper `<image>` paints the missing-image marker instead of the image, so its edges stay blur-faded (no oversize/scale workaround works; `calc()` widths paint nothing).
 - [ ] Measure per-target resource-tracking overhead on unchanged, idle frames. The dock profile covers hover during Settings preview loading.
 - [ ] Validate independent text size and shell scale in a running shell, including controls, profile switching, popup geometry and accessibility. [Design](../.planning/todos/pending/2026-11-06-shell-scaling.md).
 - [ ] Measure end-to-end theme, font-family and size changes across visible surfaces and resource readiness, including compositor presentation feedback; preserve valid retained work and final-value correctness.
@@ -68,7 +65,7 @@ are from the retired milestone scheme and are kept only as rough sequencing.
       Plan, shell list and order: [reference shells](../.planning/todos/pending/2026-10-27-reference-shells.md).
 - [ ] Crossfade the appearance-switch cases that still snap: open popovers and tooltips (only parent surfaces keep a pre-switch frame), surfaces whose size changes with the switch (a font change on a content-measured bar), and icons whose new raster lands after the fade. Mixed frames also repaint the whole surface each frame (~+150 ms CPU per Glass switch, 2026-12 performance log); repainting only once and mixing two retained frames would be cheaper.
 - [ ] Patch changed props through retained child bindings; parent-preserving child-subtree refresh is shipped, but the child template and conservative surface finalization still run.
-- [ ] Finish the keybind system: "reassign all" in the help window; `mesh-shell keys hints` for compositor binds (`keys help` and `surface` commands ship); ordinal keys for repeated items; verify key hints on a live GPU surface and in promoted popups. The Settings keyboard page (`key_priority`, hint mode, corner) and inline remap in the help window ship. Design and status: [keybind system](../.planning/todos/pending/2026-10-28-keybind-system.md).
+- [ ] Verify keyboard reassignment and hints on live GPU surfaces and promoted popups. [Design](../.planning/todos/pending/2026-10-28-keybind-system.md).
 - [ ] Verify `@mesh/hyprland-config` on a live Hyprland session: `hyprctl eval` of the generated binds, `hl.unbind` replacing earlier binds, the guarded include across `hyprctl reload`, and theme switches regenerating it. Also verify the window looks every shell now applies: square windows in Amber CRT/Paper/Tapedeck, `decoration.shadow.sharp` accepted by `hl.config`, shadow/blur turning off and back on across a shell switch, and Settings → Appearance → Windows writing the `window` overrides. Also the typed window rules on XWayland, fullscreen and multi-monitor windows. Checked only in nested Hyprland 0.57.2.
 - [ ] Verify the `glass` part on live Hyprland: `hyprctl plugin load`/`unload` of hyprglass (unload was never run), `hl.plugin.load` from the include at startup, `MESH_GLASS_APPLY()` with Glass-bar strength, and switching Glass → another shell → Glass. Then drop `~/.config/hypr/custom/hyprglass.lua` from the owner's dotfiles.
 - [ ] Verify keyed layer motion on live Hyprland and shortcut re-registration across a real compositor reconnect.
@@ -164,9 +161,7 @@ models shared across shells, host presets.
 migration plan, §8 open questions for the owner).
 
 - [ ] Domain models (step 4, ecosystem lane 3): all 11 Luau domain models (audio, brightness, power, clock, Bluetooth, network, media, workspaces, system, weather, notifications) and `settings/prefs-page.mesh` are ported; only `media-pill` (TypeScript) still reads `mesh.media` directly because the models are Luau.
-- [ ] Step 2 is partial (75 of 327 bindings removed): sole-provider inference covers only required `uses.interfaces`, and most shell UI declares domain interfaces optional, so 226 bindings are the only thing that starts their providers. Either let activation start a sole provider for optional interfaces (spec 01 §5) or move them to step 3's host preset.
-- [ ] A source containing several module directories cannot be installed or reviewed as a unit. Implement explicit `bundle.json` membership, transactional review, grouped update, rollback and removal (steps 9–10).
-- [ ] Add host presets (step 3), shared domain UI and regions (steps 5–7), profile sharing and read-only search roots (steps 12–13). A separate gallery repository (14) needs the owner's publication decision.
+- [ ] Add shared domain UI and regions (steps 5–7), profile sharing and read-only search roots (steps 12–13). A separate gallery repository (14) needs the owner's publication decision.
 
 ## Authoring model
 
@@ -350,9 +345,8 @@ at the top of this file; prefer it over further single-pass scoping.
       about 40 MB of freed heap later. Find both causes (2026-12-25 performance log).
 - [ ] Profile round trips keep about 65 MB RssAnon after the first Glass visit (Desk 98 → 163 MiB, 2026-12-14 performance log). Live heap grows only ~21 MB once and does not leak per trip; the rest is glibc retention from Glass allocations interleaved with long-lived ones. Try building the replacement profile's components after the old ones are dropped, or a separate allocator region for the shared Luau realm.
 - [ ] Diagnose intermittent missing Appearance navigation in Settings on battery during the GPU replay. The translated tab was present with zero layout bounds after presentation.
-- [ ] The backdrop keeps one output-sized prepared wallpaper copy per small blur radius on the CPU (20.7 MiB each at 2880×1800; radii below 4 px round to half pixels). Derive blurred copies at reduced size and keep GPU-uploaded copies GPU-only.
+- [ ] Reduce retained CPU copies for small wallpaper blurs on large interior panes and transformed surfaces. Evaluate GPU-only reuse after upload.
 - [ ] A launcher keystroke that narrows 300 results to 111 costs ~8 ms (`launcher_typing_profile`, `MESH_TYPING_QUERY="n 2"`): 19 of the 20 results shown are new, so row reuse saves little. The rest is per-row build cost (~110 µs), the rest of the dock (1.4 ms) and restyling the reused rows (2026-12-11 and 2026-12-22 performance log).
-- [ ] A theme switch rebuilds every surface's tree: `theme_changed` drops all retained caches and invalidates script state, so `theme_switch_frame_cost_profile` spends 12.8 ms of a 25.9 ms first paint in `tree_build`. Restyling the retained tree instead was tried and paints stale colors: the flat restyle pass resolves `prop()` only from the surface root's props, so it first needs per-instance restyle of embedded components and their module theme layers (2026-12-11 performance log).
 - [ ] Demand-driven providers idle only when nothing reads them, but hidden Glass surfaces read `mesh.system` (glass-dashboard), `mesh.wallpapers` (glass-wallpapers) and `mesh.time` plus visited pages' services (Settings `prefs-page`) inside effects, which count as demand, and recorded reads never expire. Decide how display-only effects of hidden surfaces stop holding demand without breaking OSD-style surfaces, and let recorded reads expire. [Design](../.planning/todos/pending/2026-12-10-demand-driven-providers.md).
 - [ ] A wheel notch scrolls `dy * 28` px, and Wayland's continuous axis value for one notch is usually 15, so one notch may move ~420 px. Check against a real mouse and use `value120`/discrete steps if so.
 - [ ] The live Island shell held 354 MB RssAnon where a headless session at the same output size reaches 150–173 MiB after heavy panel use. Compare again after a restart on the 2026-12-24 build, which reclaims after interaction.
@@ -517,25 +511,20 @@ of payoff.
 
 ## First-wave follow-ups (2026-12-24)
 
-- [ ] Add component tests to the remaining untested UI modules, including `debug-inspector`, `halo-orb`, `glass-controls` and the proof surfaces.
 - [ ] A service first read inside a handler reads as unavailable until its next publication; `prompt-shell` and `amber-console` read at setup to avoid it. The core cause is not confirmed.
-- [ ] Windows XP's clock calendar was reported not to open on live Hyprland; it opens in headless sway, also after profile switches. Reproduce on Hyprland.
 - [ ] The Material theme gives every `text` a fixed 22 px height and most themes extend it, so wrapping text is cut off unless its module sets `height: auto`. Change
       the theme default and re-check each shell's layout.
 - [ ] Cyanotype's drawing polls its size every 5 s because element metrics are not observed; make them, or the surface's logical size, reactive.
 - [ ] Expose a surface's visibility to scripts so tickers can stop while hidden (`zenith-dashboard`'s media page).
 - [ ] Observatory's lunar almanac keeps the date it was mounted with after midnight.
-- [ ] Check `@mesh/window-switcher` on live Hyprland: `focus_window` over the request socket, and order and selection while the overlay holds keyboard focus. Only mocked so far.
 - [ ] Type `mesh.insights` `usage` and `lyrics`; they are still JSON strings that `modern-bar`, Orbit's activity card and the lock screen decode themselves.
 - [ ] Owner decision: `@mesh/coinbase-quotes` is off by default, as quotes were under `modern-insights`, so Orbit's market card says quotes are off until `enabled` is set; Dark Modern enables it. Decide whether Orbit should too.
 - [ ] `mesh.quotes` carries one instrument per provider setting and no display name unless the user sets one; add an instrument list and names if a card needs several.
 - [ ] Component harness: remount with the same scoped storage, so persistence is tested through the component; each `h.mount()` gets a fresh state directory.
-- [ ] Map `edit-undo` and `edit-redo` in `@mesh/icons-material-symbols`; the Material toolbar shows Undo and Redo as text only.
+- [ ] Map `edit-redo` in `@mesh/icons-material-symbols` for the Material toolbar.
 - [ ] Material widget grid toward the 08 artboard: drag a widget back to the picker to remove it; device and photo widgets; a session widget needs new grants. On-grid buttons shrink to about 23 px next to the open picker at 1366 px. [Design](../.planning/todos/pending/2026-10-27-reference-shells.md).
-- [ ] Component harness: `h.mount` cannot give the height of a surface that spans its output's height, so `paper-margin`'s drawer is untested at real output heights.
 - [ ] `ics-calendar` publishes nothing when its files exceed 64 KB together; reading them in pieces needs a changed exact `sh` grant (owner decision).
 - [ ] Paper's agenda clips the time after some dates ("Sun Dec 27,") and says "Nothing in the calendar" when the calendar cannot be read.
-- [ ] Publish `mesh.keybinds` to any consumer, not only while `@mesh/keybind-help` is visible (`sync_keybind_service_state`), so the island can list shell keybinds.
 - [ ] Frontend `self.storage` flushes only on unmount, so notes written since then are lost if the shell is killed; flush dirty storage on an idle turn.
 - [ ] Backend host API has no scoped file write or directory listing; `xdg-autostart` writes through a fixed `sh` script.
 - [ ] Eleven profiles name wallpapers missing from `~/Pictures/Wallpapers/`; ship them or drop the paths. Profiles are owner state.
@@ -584,9 +573,7 @@ From source review only; nothing here was reproduced.
 - [ ] **S14-DEAD-34 / S12-DEAD-34:** Possibly unused: the legacy CompositorHandler::frame path and complete_legacy_frame_callback; SceneRenderThread::wait_completed and shutdown (test callers only); an empty mod tests in dev_window.rs. [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/)
 - [ ] **Moving a layer surface without resizing it (fixed 2026-12-24):** confirm on live Hyprland that a dock moved with `dock_side` still hovers, clicks and opens popups; the cause was inferred from logs and only sway was available.
 - [ ] In `atlas-bar`, an absolutely positioned child with `right: -12px` was laid out at the container's right edge and pulled the row's centring with it. The notch now uses in-flow ears; the core cause was not investigated.
-- [ ] The component harness does not stretch a top-anchored background surface to the `output` height, so `@container (max-height)` rules always match in tests.
 - [ ] `:disabled` styles can stay painted after a button is enabled during startup (Vector picker, 3 of 4 headless starts at 1366x768; it now dims by class). Find the cause in core.
-- [ ] `glass-wallpaper` shows a flat background when the configured image is missing; it needs a fallback.
 - [ ] The Glass date panel's "Add World Clocks…" does nothing and "No Events" is hard-coded; `glass/date_panel.rs` asserts both.
 - [ ] `glass-dock`'s `rail` layout is unused and hard-codes the right edge; support both sides or remove it.
 - [ ] The component harness mounts its surface without an output, so the shell's safe-area pass clears the `safe_area` and `work_area` a test sets (output_placement.rs, harness/component.rs); `tapedeck-shelf`'s "a short output gets a second column" fails for it, though the rack does widen in a headless session. Place the harness root on its output.
@@ -619,7 +606,5 @@ From source review only; nothing here was reproduced.
 - [ ] Host API to open a path with its default application (exec.open-path → mesh.open_path, or file arguments for mesh.launch_app). @mesh/xdg-places uses a fixed sh script around xdg-open because launch_app takes no files and mesh.dbus_call cannot pass the fd the portal's OpenFile needs.
 - [ ] Move the remaining hand-drawn confirmations and menus (Tapedeck session menu, the other shells' power menus, tray drill-down, Settings keep/revert) onto @mesh/overlay-kit and give Paper and Liquid Glass a first consumer.
 - [ ] A `fit`-height box with `overflow-y: auto` and `max-height` grows back to its content height (`resolve_fit_extents` in `layout/lowering.rs`); authors must write `height: auto`.
-- [ ] A component whose template root is another component loses that component's prop defaults (`prop(width)` resolved to 0 for the overlay dialog); cause not traced.
 - [ ] Bubblegum's calendar with three events should run about 45 px past the bottom of a 768 px output (calculated, not observed).
-- [ ] Accessible names: visible text outranks aria-label on every element, so a popover, menu or dialog is named by all its text. Decide whether an authored aria-label should win on containers.
 - [ ] Script-opened grab="click" popovers get no xdg_popup grab on wlroots ("without a live triggering seat/serial"); record aux-press and key serials or document the limit.

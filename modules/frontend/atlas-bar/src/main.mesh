@@ -64,6 +64,7 @@
                     </button>
                 {/if}
                 {#if full}<box class="wing end" />{/if}
+                <PrivacyIndicator />
                 {#if full or retro or paper}
                     <button ref="outputMute" onclick={mute} disabled={not volume.available} aria-pressed={volume.muted} title={t(volume.muted and "unmute" or "mute")} aria-label={t(volume.muted and "unmute" or "mute")}><icon class="output-glyph" name={volume.icon} size="16" /><text class="extra" aria-hidden="true">{volume.text}</text></button>
                 {/if}
@@ -85,6 +86,7 @@
 </template>
 <script lang="luau">
 local ProfileMenu = require("@mesh/profile-menu")
+local PrivacyIndicator = require("@mesh/privacy-indicator")
 local t = import("mesh.i18n","t")
 local clock = require("@mesh/clock/model")
 local wm = require("@mesh/workspaces/model")

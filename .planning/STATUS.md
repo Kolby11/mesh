@@ -5,7 +5,7 @@
 Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurements live in [`log/`](log/README.md).
 
 ## Now
-- Desktop integration is in an isolated worktree. All 47 profile graphs match the earlier provider selections under a shared host preset. A private Hyprland session with GPU rendering covers title bars, the calendar, same-app window selection and two outputs.
+- Desktop integration is in an isolated worktree. All 47 profile graphs match the earlier provider selections under a shared host preset. A private Hyprland session with GPU rendering covers title bars, the calendar, same-app window selection and output hot-plug during session lock. Grouped package review, update and rollback cover local sources and Git.
 - **Runtime revisions 5 and 6** are under integration. Native idle inhibition, keyboard and accessibility controls, new network, Bluetooth and audio settings, shortcut editing, notification privacy, shared controls and placement-aware panels are being exercised before deployment. The live GPU shell runs revision 4.
 - **Module library:** on `main`; the public site waits for the owner to enable Pages.
 - **Verification** in a private nested Hyprland session covered layout and style rollback, shortcuts, text and file drops, presentation feedback and a local package registry. The real desktop, profile and grants were left alone.
@@ -19,11 +19,11 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 - Confirm on live Hyprland: a dock moved to another side responds, Island seek slider with Spotifast after pointer release, window maps and scrollbars.
 - Try the Windows XP desktop and its title bars on a physical Hyprland session.
 - Verify the physical mixer after the private PipeWire routing test.
-- Live Hyprland verification of landed features: Display arrangement/orientation/profiles (`mesh.display` 1.4), `mesh-shell lock` (multi-output), `@mesh/hyprland-config` & `hyprglass` load/unload, and multi-output Dynamic Island.
+- Verify display profiles and multi-output Island in the private session. Physical multi-output layout and password verification require suitable devices and the owner.
 - Verify translated subtree damage and release timings on a quiet machine. Broad display-list collection still touches descendants.
 - Verify the picker, active stream, fallback and retirement together on a consenting portal-selected window.
 - Continue manual review beyond the [16-section sample](codebase/audits/2026-12-26-whole-codebase/FINAL.md).
-- Finish grouped update and rollback verification and the package review UI. Keep gallery shells in tree while implementing the distribution format.
+- Complete read-only distribution checks and portable profile exchange. Keep gallery shells in tree until publication is authorized.
 
 ## Blocked / known baselines
 - D1 compound-table write tracking remains deferred pending supported runtime observation.

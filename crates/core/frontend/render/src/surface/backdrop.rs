@@ -63,10 +63,9 @@ fn prepared_downsample(blur: f32) -> i32 {
     factor
 }
 
-/// The blur a prepared copy is drawn with, in tenths of a device pixel. Each
-/// distinct radius is a full-size copy of the wallpaper below 4 px, where
-/// neighbouring radii are indistinguishable, so those round to half pixels
-/// and panes with nearby radii (0.8, 1.0, 1.2 px) share one copy.
+/// The blur for a prepared copy, in tenths of a device pixel. Below 4 px,
+/// neighbouring radii are indistinguishable. Rounding to half pixels lets
+/// panes with nearby radii (0.8, 1.0, 1.2 px) share one copy.
 fn prepared_blur_tenths(blur: f32) -> u32 {
     let blur = blur.max(0.0);
     if blur < 4.0 {
@@ -93,6 +92,90 @@ struct PreparedKey {
     width: i32,
     height: i32,
     blur_tenths: u32,
+    area: SampleArea,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SampleArea {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+}
+
+impl SampleArea {
+    fn local_matrix(self, origin: (f32, f32), image: &skia_safe::Image) -> Matrix {
+        let mut local = Matrix::translate((self.x as f32 - origin.0, self.y as f32 - origin.1));
+        local.pre_scale(
+            (
+                self.w as f32 / image.width() as f32,
+                self.h as f32 / image.height() as f32,
+            ),
+            None,
+        );
+        local
+    }
+}
+
+impl PreparedKey {
+    fn full(width: i32, height: i32, blur: f32) -> Self {
+        Self {
+            width,
+            height,
+            blur_tenths: prepared_blur_tenths(blur),
+            area: SampleArea {
+                x: 0,
+                y: 0,
+                w: width,
+                h: height,
+            },
+        }
+    }
+
+    fn for_pane(mut self, rect: Rect, origin: (f32, f32), filter: VisualFilter) -> Self {
+        let blur = self.blur_tenths as f32 / 10.0;
+        if self.blur_tenths == 0 || prepared_downsample(blur) > 1 {
+            return self;
+        }
+        // Keep full pixel density along a bar or dock. Quantizing the short
+        // axis shares one copy across siblings and small layout changes. The
+        // extra four pixels cover bilinear filtering and the rotated lens taps.
+        let pad = (filter.refraction_reach() + 3.0 * blur + 4.0).ceil();
+        let bounds = rect.with_offset(origin);
+        let strip = |extent: i32, start: f32, end: f32| -> Option<(i32, i32)> {
+            let from_start = end + pad;
+            let from_end = extent as f32 - start + pad;
+            let length = ((from_start.min(from_end) / 128.0).ceil() * 128.0) as i32;
+            (length > 0 && length <= extent / 4).then(|| {
+                (
+                    if from_start <= from_end {
+                        0
+                    } else {
+                        extent - length
+                    },
+                    length,
+                )
+            })
+        };
+        if let Some((y, h)) = strip(self.height, bounds.top, bounds.bottom) {
+            self.area.y = y;
+            self.area.h = h;
+        } else if let Some((x, w)) = strip(self.width, bounds.left, bounds.right) {
+            self.area.x = x;
+            self.area.w = w;
+        }
+        self
+    }
+
+    fn covers(self, requested: Self) -> bool {
+        self.width == requested.width
+            && self.height == requested.height
+            && self.blur_tenths == requested.blur_tenths
+            && self.area.x <= requested.area.x
+            && self.area.y <= requested.area.y
+            && self.area.x + self.area.w >= requested.area.x + requested.area.w
+            && self.area.y + self.area.h >= requested.area.y + requested.area.h
+    }
 }
 
 static SOURCE: LazyLock<Mutex<Option<Arc<BackdropSource>>>> = LazyLock::new(|| Mutex::new(None));
@@ -365,13 +448,12 @@ impl BackdropSource {
         true
     }
 
-    /// The source cover-fit to a `width` x `height` device output and blurred
-    /// by `blur` device pixels, built once per key. A blurred copy may be
-    /// smaller than the output; callers scale it up to `width` x `height`.
+    #[cfg(test)]
     fn prepared(&self, width: i32, height: i32, blur: f32) -> Option<skia_safe::Image> {
         self.prepared_with_budget(width, height, blur, PREPARED_CACHE_BYTES)
     }
 
+    #[cfg(test)]
     fn prepared_with_budget(
         &self,
         width: i32,
@@ -379,11 +461,21 @@ impl BackdropSource {
         blur: f32,
         budget: usize,
     ) -> Option<skia_safe::Image> {
-        let key = PreparedKey {
+        self.prepare_area(PreparedKey::full(width, height, blur), budget)
+            .map(|(_, image)| image)
+    }
+
+    fn prepare_area(
+        &self,
+        key: PreparedKey,
+        budget: usize,
+    ) -> Option<(SampleArea, skia_safe::Image)> {
+        let PreparedKey {
             width,
             height,
-            blur_tenths: prepared_blur_tenths(blur),
-        };
+            area,
+            ..
+        } = key;
         // A straight-alpha image must be premultiplied before a fractional
         // lens sample interpolates its neighbours, unless all pixels are opaque.
         if key.blur_tenths == 0
@@ -397,27 +489,31 @@ impl BackdropSource {
                     })
             })
         {
-            return self.pixels.image_for_direct_draw();
+            return self
+                .pixels
+                .image_for_direct_draw()
+                .map(|image| (area, image));
         }
         let mut cache = self.prepared.lock().ok()?;
-        if let Some(index) = cache.iter().position(|(cached, _)| *cached == key) {
+        if let Some(index) = cache.iter().position(|(cached, _)| cached.covers(key)) {
             let entry = cache.remove(index);
-            let image = entry.1.clone();
+            let hit = (entry.0.area, entry.1.clone());
             cache.push(entry);
-            return Some(image);
+            return Some(hit);
         }
         let blur = key.blur_tenths as f32 / 10.0;
         let factor = prepared_downsample(blur);
         let (copy_w, copy_h) = (
-            prepared_extent(width, factor),
-            prepared_extent(height, factor),
+            prepared_extent(area.w, factor),
+            prepared_extent(area.h, factor),
         );
         let mut surface = surfaces::raster_n32_premul(ISize::new(copy_w, copy_h))?;
         let canvas = surface.canvas();
         // Cover-fit in output coordinates, then map by the exact copy/output
         // ratio that `draw_refraction` inverts; rounding the copy size up must
         // not shift the image.
-        canvas.scale((copy_w as f32 / width as f32, copy_h as f32 / height as f32));
+        canvas.scale((copy_w as f32 / area.w as f32, copy_h as f32 / area.h as f32));
+        canvas.translate((-area.x as f32, -area.y as f32));
         let dst = self.cover_fit(width, height);
         // Attaching mipmaps eagerly also copies the entire source. Let the
         // raster sampler request levels only when the cover fit shrinks it.
@@ -445,15 +541,16 @@ impl BackdropSource {
         let bytes = |image: &skia_safe::Image| image.width() as usize * image.height() as usize * 4;
         let image_bytes = bytes(&image);
         if image_bytes > budget {
-            return Some(image);
+            return Some((area, image));
         }
+        cache.retain(|(cached, _)| !key.covers(*cached));
         let mut total =
             cache.iter().map(|(_, cached)| bytes(cached)).sum::<usize>() + image_bytes;
         while total > budget && !cache.is_empty() {
             total -= bytes(&cache.remove(0).1);
         }
         cache.push((key, image.clone()));
-        Some(image)
+        Some((area, image))
     }
 }
 
@@ -530,20 +627,15 @@ pub(crate) fn draw_refraction(
     {
         return true;
     }
-    let Some(prepared) = source.prepared(output_w, output_h, filter.blur_radius) else {
+    let mut key = PreparedKey::full(output_w, output_h, filter.blur_radius);
+    if local_to_surface == mesh_core_elements::AffineTransform::IDENTITY {
+        key = key.for_pane(rect, frame.origin, filter);
+    }
+    let Some((area, prepared)) = source.prepare_area(key, PREPARED_CACHE_BYTES) else {
         return false;
     };
     crate::prepared_scene::retain_image(&prepared);
-    // Prepared-image coordinates -> output coordinates -> surface-local device
-    // coordinates; a downsampled copy scales back up to the output.
-    let mut local = Matrix::translate((-frame.origin.0, -frame.origin.1));
-    local.pre_scale(
-        (
-            output_w as f32 / prepared.width() as f32,
-            output_h as f32 / prepared.height() as f32,
-        ),
-        None,
-    );
+    let mut local = area.local_matrix(frame.origin, &prepared);
     if local_to_surface != mesh_core_elements::AffineTransform::IDENTITY {
         let Some(surface_to_local) = local_to_surface.inverse() else {
             return false;

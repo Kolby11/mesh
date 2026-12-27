@@ -54,14 +54,23 @@ length_label = "0:00"
 
 -- What the seek control shows while the player has not yet reported a seek.
 local seek = media.seeker()
+local wake
 
 local function sample()
+    if wake then
+        wake:cancel()
+        wake = nil
+    end
     if not has_track then
         position, position_label = 0, "0:00"
         return
     end
-    position = math.min(length, math.floor(seek.position()))
+    local now = task.now()
+    local current = seek.position(now)
+    position = math.min(length, math.floor(current))
     position_label = media.duration(position)
+    local delay = seek.next_sample_ms(current, now)
+    if delay then wake = task.delay(delay, sample) end
 end
 
 effect(function()
@@ -77,7 +86,6 @@ effect(function()
     length_label = media.duration(length)
     sample()
 end)
-task.every(1000, sample)
 
 function onToggle()
     if has_track then media.toggle() end

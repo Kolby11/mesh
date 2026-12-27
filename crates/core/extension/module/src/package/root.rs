@@ -19,6 +19,9 @@ pub struct RootModuleGraphManifest {
     /// `modulesDir` (i.e. when `modules` is empty). Decisions, not inventory.
     #[serde(default)]
     pub disabled: Vec<String>,
+    /// Machine-level composition containing provider and background defaults.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
     #[serde(default)]
     pub providers: HashMap<String, String>,
     /// Explicit capability approvals keyed by module id. Required grants must
@@ -84,6 +87,11 @@ impl RootModuleGraphManifest {
         for module_id in &self.disabled {
             validate_module_id(module_id)?;
         }
+        if let Some(host) = &self.host {
+            validate_module_id(host).map_err(|error| {
+                ModuleManifestError::Validation(format!("invalid mesh.host: {error}"))
+            })?;
+        }
         for module_id in self.providers.values() {
             validate_module_id(module_id)?;
         }
@@ -148,6 +156,9 @@ impl RootModuleGraphManifest {
             .is_some_and(|layout| layout.entrypoint.split(':').next() == Some(module_id))
         {
             self.layout = None;
+        }
+        if self.host.as_deref() == Some(module_id) {
+            self.host = None;
         }
         self.providers.retain(|_, provider| provider != module_id);
         if self
@@ -235,6 +246,7 @@ impl RootModuleGraphJson {
             modules_dir: mesh.modules_dir,
             modules: mesh.modules,
             disabled: mesh.disabled,
+            host: mesh.host,
             providers: mesh.providers,
             capability_approvals: mesh.capability_approvals,
             trust_policy: mesh.trust_policy,
@@ -255,6 +267,8 @@ pub(super) struct RootMeshSection {
     modules: HashMap<String, InstalledModuleEntry>,
     #[serde(default)]
     disabled: Vec<String>,
+    #[serde(default)]
+    host: Option<String>,
     #[serde(default)]
     providers: HashMap<String, String>,
     #[serde(default, rename = "capabilityApprovals")]

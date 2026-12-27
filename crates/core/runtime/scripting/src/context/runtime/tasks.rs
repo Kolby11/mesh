@@ -513,6 +513,15 @@ pub(crate) fn create_task_library(
 ) -> mlua::Result<Table> {
     let sleep = realm_sleep_function(lua)?;
     let task = lua.create_table()?;
+    task.set(
+        "now",
+        lua.create_function(|_, ()| {
+            Ok(crate::clock::wall_now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs_f64())
+        })?,
+    )?;
 
     let queue = Arc::clone(shared_queue);
     task.set(

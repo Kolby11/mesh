@@ -1,0 +1,63 @@
+<template>
+    <column class="page">
+        <PageHead title="Obrazovka" parent="Systém" back_label="Späť na Systém" onback={onBack} />
+        <Hero icon="go-next" title="Monitor" status={powered and "Pripojený" or "Vypnutý"} on={powered}>
+            <button slot="actions" onclick={identify}>Rozpoznať</button>
+            <switch aria-label="Zapnúť monitor" checked={powered} onchange={togglePower} />
+        </Hero>
+        <SettingsGroup title="Režim" first={true} show_actions={powered}>
+            <button slot="actions" onclick={detect}>Vyhľadať</button>
+            <Setting first={true} nav={true} title="Rozlíšenie" value="60 Hz" description="Vstavaná obrazovka" disabled={not powered} onactivate={openDisplay} />
+            <Setting command={true} title="Rozšírené možnosti" expanded={expanded} onactivate={toggleAdvanced} />
+            <Setting title="Orientácia" hidden={not expanded} stacked={true}>
+                <Choices label="Orientácia" choices={orientationChoices()} disabled={not powered} onpick={pick} />
+            </Setting>
+        </SettingsGroup>
+        <row class="devices">
+            <SettingsObject icon="go-next" title="Pero" status="Batéria 75 %" active={powered} meter={powered and 0.75 or -1} onactivate={openPen} />
+        </row>
+        <text class="result">{result}</text>
+    </column>
+</template>
+
+<script lang="luau">
+local PageHead = require("../src/settings-page-head.mesh")
+local Hero = require("../src/settings-hero.mesh")
+local SettingsGroup = require("../src/settings-group.mesh")
+local Setting = require("../src/settings-row.mesh")
+local Choices = require("../src/settings-choices.mesh")
+local SettingsObject = require("../src/settings-object.mesh")
+
+result = ""
+powered = true
+expanded = false
+orientation = "landscape"
+
+function onBack() result = "back" end
+function identify() result = "identify" end
+function detect() result = "detect" end
+function openDisplay() result = "display" end
+function openPen() result = "pen" end
+function toggleAdvanced() expanded = not expanded end
+function togglePower() powered = not powered end
+function pick(value)
+    orientation = value
+    result = value
+end
+
+function orientationChoices()
+    return {
+        { id = "horizontal", label = "Na šírku", value = "landscape", active = orientation == "landscape" },
+        { id = "vertical", label = "Na výšku", value = "portrait", active = orientation == "portrait" },
+        { id = "reversed", label = "Na šírku obrátene", value = "reverse", disabled = true, active = false },
+    }
+end
+</script>
+
+<style>
+    .page, .devices {
+        width: 100%;
+        min-width: 0;
+        height: auto;
+    }
+</style>

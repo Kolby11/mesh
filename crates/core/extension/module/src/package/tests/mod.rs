@@ -3,6 +3,7 @@ mod contributions;
 mod diagnostics;
 mod extension_points;
 mod graph;
+mod host_presets;
 mod interfaces;
 mod loading;
 mod luau_scan;

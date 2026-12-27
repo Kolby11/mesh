@@ -624,6 +624,7 @@ fn shell_registers_theme_provider_for_frontend_theme_proxy() {
             "binding",
             "system_resources",
             "backdrop_image",
+            "backdrop_ready",
             "compositor_glass",
         ],
         "theme registry fields must be declared so frontend reads are reactive"

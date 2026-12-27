@@ -722,6 +722,11 @@ impl ShellComponent for FrontendSurfaceComponent {
             if surface_id == self.surface_id() {
                 let was_visible = self.visible;
                 self.visible = *visible;
+                if *visible {
+                    self.presentation_id = self.presentation_id.wrapping_add(1);
+                    self.presentation_visible = true;
+                    self.republish_surface_descriptor();
+                }
                 if !visible {
                     self.set_key_hints_visible(Some(false));
                     self.surface_exiting = false;
@@ -1040,6 +1045,18 @@ impl ShellComponent for FrontendSurfaceComponent {
         if seeded {
             self.reactive_effects_pending = true;
         }
+    }
+
+    fn surface_unmapped(&mut self, interrupted: bool) -> Result<Vec<CoreRequest>, ComponentError> {
+        if self.visible || !self.presentation_visible {
+            return Ok(Vec::new());
+        }
+        self.presentation_visible = false;
+        if interrupted {
+            self.presentation_id = self.presentation_id.wrapping_add(1);
+        }
+        self.republish_surface_descriptor();
+        self.settle_effects_offscreen()
     }
 
     fn settle_effects_offscreen(&mut self) -> Result<Vec<CoreRequest>, ComponentError> {
@@ -1605,17 +1622,21 @@ impl ShellComponent for FrontendSurfaceComponent {
     }
 
     fn theme_changed(&mut self) -> Result<(), ComponentError> {
-        // Theme tokens drive every styled property. Drop every retained cache
-        // so the next paint rebuilds the tree from scratch with the new theme,
-        // and force a full pixel-buffer repaint so the selective-damage path
-        // cannot skip the present.
         tracing::debug!("theme_changed for component '{}'", self.id());
         self.active_theme_stale.set(true);
         #[cfg(test)]
         let retain_rules = std::env::var_os("MESH_PROFILE_RESET_THEME_RULES").is_none();
         #[cfg(not(test))]
         let retain_rules = true;
+        let tree = self.last_tree.take().filter(|tree| {
+            self.visible
+                && tree.tag == "surface"
+                && !self.dirty_types.requires_tree_rebuild()
+                && self.pending_component_prop_refreshes.is_empty()
+                && !self.component_subtrees_patched
+        });
         self.reset_render_caches(retain_rules);
+        self.last_tree = tree;
         // A theme swap is a global palette replacement, not a local CSS
         // transition. Drop transition state so stale light/dark colors cannot
         // paint over the newly active theme.
@@ -1625,7 +1646,15 @@ impl ShellComponent for FrontendSurfaceComponent {
         self.keyframe_sources.clear();
         self.reactive_effects_pending = true;
         self.surface_pixels_invalid = true;
-        self.invalidate_script_state();
+        if self.last_tree.is_some() {
+            // A retained tree is also an animation source. A palette swap
+            // must never start transitions from its old colors.
+            self.snap_transitions_once = true;
+            self.interaction_snapshot_valid = false;
+            self.invalidate_style_path(ComponentDirtyFlags::STYLE_RELAYOUT);
+        } else {
+            self.invalidate_script_state();
+        }
         Ok(())
     }
 
@@ -3197,17 +3226,15 @@ impl FrontendSurfaceComponent {
         // intentionally reuses native subtrees, including their computed
         // styles; using it for this combined invalidation would leave those
         // subtrees with their pre-hover appearance even though annotation has
-        // correctly marked them hovered. A full build keeps the script update
-        // and interaction restyle in one coherent frame. Service-only narrow
-        // updates still use the selective path below.
-        let combined_script_and_interaction_update = dirty_types
-            .contains(ComponentDirtyFlags::SCRIPT_NARROW)
-            && dirty_types.contains(ComponentDirtyFlags::STATE);
+        // correctly marked them hovered. A simultaneous theme swap likewise
+        // invalidates styles on clean branches of a narrow script update.
+        let script_needs_full_build = dirty_types.contains(ComponentDirtyFlags::SCRIPT_NARROW)
+            && (dirty_types.contains(ComponentDirtyFlags::STATE) || self.active_theme_stale.get());
         let use_retained_style_path = !requires_tree_rebuild
             && (can_use_retained_path || clean_frame)
             && self.last_tree.is_some()
             && !self.reactive_effects_pending
-            && !combined_script_and_interaction_update;
+            && !script_needs_full_build;
         // Mirrors `finalize_tree`'s paint-only restyle: the retained styles are
         // reused as they are, so no transition can start this frame.
         let styles_unchanged = use_retained_style_path
@@ -3242,7 +3269,7 @@ impl FrontendSurfaceComponent {
         let subtrees_replaced = self.component_subtrees_patched;
         let mut tree_was_rebuilt = false;
         let mut tree = if dirty_types.contains(ComponentDirtyFlags::SCRIPT_NARROW)
-            && !combined_script_and_interaction_update
+            && !script_needs_full_build
         {
             tree_was_rebuilt = true;
             self.narrow_script_update(theme, content_width, content_height, &surface_css_props)

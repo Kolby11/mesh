@@ -501,6 +501,124 @@ fn appearance_frame_cost_profile() {
     );
 }
 
+fn static_appearance(theme: &Theme) -> (FrontendSurfaceComponent, PixelBuffer) {
+    let mut surface =
+        real_frontend_module_component("@mesh/settings", super::super::debug::settings_catalog());
+    reduce_motion(&mut surface);
+    let mut pixels = PixelBuffer::new(920, 900);
+    let extent = SurfaceExtent::unpadded(920, 900);
+    surface
+        .paint_raster(theme, extent, &mut pixels, 1.0)
+        .unwrap();
+    seed_large_resource_catalog(&mut surface, 240);
+    surface
+        .call_namespaced_handler(
+            "__mesh_embed__::@mesh/settings::showPage",
+            &[serde_json::json!("appearance")],
+        )
+        .unwrap();
+    for _ in 0..2 {
+        surface
+            .paint_raster(theme, extent, &mut pixels, 1.0)
+            .unwrap();
+    }
+    (surface, pixels)
+}
+
+#[test]
+fn theme_switch_first_frame_matches_fresh_settings_in_both_material_modes() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
+    let dark = super::settings::settings_material_theme(&shipped_default_theme_mode("dark"));
+    let light = super::settings::settings_material_theme(&shipped_default_theme_mode("light"));
+    let (mut settings, mut pixels) = static_appearance(&dark);
+    let dark_reference = pixels.data().to_vec();
+    let (_, light_reference) = static_appearance(&light);
+    assert!(dark_reference.as_slice() != light_reference.data());
+    settings.set_profiling_enabled(true);
+    for (theme, reference) in [
+        (&light, light_reference.data()),
+        (&dark, dark_reference.as_slice()),
+    ] {
+        settings.theme_changed().unwrap();
+        settings
+            .paint_raster(theme, SurfaceExtent::unpadded(920, 900), &mut pixels, 1.0)
+            .unwrap();
+        let changed = pixels
+            .data()
+            .iter()
+            .zip(reference)
+            .filter(|(a, b)| a != b)
+            .count();
+        assert_eq!(changed, 0, "palette differs from a fresh Settings page");
+        assert!(
+            !settings.take_profiling_records().iter().any(|record| {
+                record.stage == mesh_core_debug::ProfilingStage::TreeBuild
+                    && record.trigger_kind.as_deref() == Some("rebuild")
+            }),
+            "a palette-only change should keep the authored tree"
+        );
+    }
+}
+
+#[test]
+#[ignore = "CPU profile of first paint across Material palettes"]
+fn theme_switch_material_cpu_profile() {
+    use super::super::component_memo::cpu_ns;
+
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
+    let modes = [
+        super::settings::settings_material_theme(&shipped_default_theme_mode("light")),
+        super::settings::settings_material_theme(&shipped_default_theme_mode("dark")),
+    ];
+    let switches = 6;
+    for pair in 0..3 {
+        let mut reference: Option<PixelBuffer> = None;
+        for rebuild in [pair % 2 == 0, pair % 2 != 0] {
+            let (mut settings, mut pixels) = static_appearance(&modes[1]);
+            settings.set_profiling_enabled(true);
+            let mut total = 0;
+            let mut builds = 0;
+            for step in 0..switches {
+                if rebuild {
+                    settings.invalidate_script_state();
+                }
+                let start = cpu_ns();
+                settings.theme_changed().unwrap();
+                settings
+                    .paint_raster(
+                        &modes[step % 2],
+                        SurfaceExtent::unpadded(920, 900),
+                        &mut pixels,
+                        1.0,
+                    )
+                    .unwrap();
+                total += cpu_ns() - start;
+                builds += settings
+                    .take_profiling_records()
+                    .iter()
+                    .filter(|record| {
+                        record.stage == mesh_core_debug::ProfilingStage::TreeBuild
+                            && record.trigger_kind.as_deref() == Some("rebuild")
+                    })
+                    .count();
+            }
+            assert_eq!(builds, if rebuild { switches } else { 0 });
+            if let Some(full) = &reference {
+                assert!(
+                    pixels.data() == full.data(),
+                    "material palette pixels differ"
+                );
+            } else {
+                reference = Some(pixels);
+            }
+            println!(
+                "MESH_PERF metric=theme_switch_material pair={pair} rebuild={rebuild} frames={switches} cpu_us={:.2} builds={builds}",
+                total as f64 / switches as f64 / 1000.,
+            );
+        }
+    }
+}
+
 // cargo test -p mesh-core-frontend-runtime --release -- theme_switch_frame_cost_profile --ignored --nocapture
 #[test]
 #[ignore = "release-only theme switch frame-cost profile"]

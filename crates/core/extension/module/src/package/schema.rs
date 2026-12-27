@@ -74,6 +74,7 @@ pub fn manifest_field_names(root_graph: bool, path: &[&str]) -> Option<Vec<&'sta
             ["mesh"] => names::<MeshModuleSection>(),
             ["mesh", "entrypoints"] => names::<MeshEntrypoints>(),
             ["mesh", "capabilities"] => names::<crate::manifest::CapabilitiesSection>(),
+            ["mesh", "compose"] => names::<CompositionSpec>(),
             ["mesh", "uses"] => names::<MeshUses>(),
             ["mesh", "compositors", "*"] => names::<CompositorSupport>(),
             ["mesh", "compositors", "*", "plugins", "*"] => names::<CompositorPlugin>(),

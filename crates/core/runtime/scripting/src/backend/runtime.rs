@@ -75,6 +75,7 @@ pub struct BackendScriptContext {
     settings: tokio::sync::watch::Receiver<JsonValue>,
     builtin_globals: HashSet<String>,
     pub(super) storage: Arc<Mutex<ScopedStorage>>,
+    storage_session: Option<super::BackendStorageSession>,
     /// Storage is not written again before this.
     next_storage_flush: Option<std::time::Instant>,
     exec: ExecService,
@@ -337,11 +338,23 @@ impl BackendScriptContext {
         settings: tokio::sync::watch::Receiver<JsonValue>,
         capabilities: CapabilitySet,
     ) -> Self {
+        Self::new_with_storage_session(module_id, settings, capabilities, None)
+    }
+
+    /// Prepare a managed generation using the previous provider's in-memory
+    /// document when a replacement is already running.
+    pub fn new_with_storage_session(
+        module_id: impl Into<String>,
+        settings: tokio::sync::watch::Receiver<JsonValue>,
+        capabilities: CapabilitySet,
+        session: Option<super::BackendStorageSession>,
+    ) -> Self {
         Self::new_with_settings_capabilities_and_storage_root(
             module_id,
             settings,
             capabilities,
             default_runtime_storage_root(),
+            session,
         )
     }
 
@@ -356,6 +369,7 @@ impl BackendScriptContext {
             tokio::sync::watch::channel(serde_json::json!({})).1,
             CapabilitySet::default(),
             storage_root,
+            None,
         )
     }
 
@@ -369,6 +383,7 @@ impl BackendScriptContext {
         settings: tokio::sync::watch::Receiver<JsonValue>,
         capabilities: CapabilitySet,
         storage_root: impl Into<PathBuf>,
+        mut storage_session: Option<super::BackendStorageSession>,
     ) -> Self {
         let module_id = module_id.into();
         let capability_ids = capabilities
@@ -379,11 +394,17 @@ impl BackendScriptContext {
         let exec_policy = ExecutableCapabilityPolicy::new(&capability_ids);
         let policy = RuntimePolicy::default();
         let session = RuntimeSession::from_policy(module_id.clone(), capabilities, policy.clone());
-        let storage =
-            StorageManager::new_with_limit(storage_root.into(), policy.storage_budget()).open(
-                StorageScope::backend(module_id.clone(), module_id.clone(), module_id.clone()),
-            );
+        let storage = match &mut storage_session {
+            Some(generation) => generation.open(&module_id),
+            None => {
+                let storage = StorageManager::new_with_limit(storage_root.into(), policy.storage_budget())
+                    .open(StorageScope::backend(&module_id, &module_id, &module_id));
+                Arc::new(Mutex::new(storage))
+            }
+        };
         let storage_diagnostics = storage
+            .lock()
+            .unwrap()
             .diagnostics()
             .iter()
             .map(|diagnostic| diagnostic.reason.clone())
@@ -406,7 +427,8 @@ impl BackendScriptContext {
             runtime,
             settings,
             builtin_globals: HashSet::new(),
-            storage: Arc::new(Mutex::new(storage)),
+            storage,
+            storage_session,
             next_storage_flush: None,
             exec: ExecService::new(policy.budget()),
             exec_policy,
@@ -742,6 +764,7 @@ impl BackendScriptContext {
         self.stop_attempted = true;
         self.idle_inhibition = None;
         self.clear_tasks();
+        self.finish_storage_handoff().await;
         let result = self.stop_coroutine().await;
         self.task_io.close();
         self.clear_tasks();
@@ -1639,6 +1662,25 @@ impl BackendScriptContext {
         std::mem::take(&mut self.runtime.lock().unwrap().storage_diagnostics)
     }
 
+    /// A signal for the supervisor to adopt the outgoing storage after
+    /// publishing this generation. Unrelated providers have no dependency.
+    pub fn storage_activation(&self) -> Option<tokio::sync::watch::Receiver<bool>> {
+        self.storage_session.as_ref().and_then(|session| session.activation())
+    }
+
+    /// Wait for the retiring provider to flush and close, then merge startup
+    /// edits into its final document before dispatching active callbacks.
+    pub async fn finish_storage_handoff(&mut self) {
+        if let Some(session) = self.storage_session.as_mut() {
+            let diagnostics = session.adopt_committed().await;
+            self.runtime.lock().unwrap().storage_diagnostics.extend(diagnostics);
+        }
+    }
+
+    fn storage_pending(&self) -> bool {
+        self.storage_session.as_ref().is_some_and(|session| session.is_pending())
+    }
+
     /// Write changed storage to disk unless it was written less than
     /// [`STORAGE_FLUSH_INTERVAL`] ago. Returns when to call again: storage is
     /// still unwritten then. The supervisor calls this after every callback, so
@@ -1647,7 +1689,7 @@ impl BackendScriptContext {
         &mut self,
         now: std::time::Instant,
     ) -> Option<std::time::Instant> {
-        if !self.storage.lock().unwrap().is_dirty() {
+        if self.storage_pending() || !self.storage.lock().unwrap().is_dirty() {
             return None;
         }
         if let Some(next) = self.next_storage_flush.filter(|next| now < *next) {
@@ -1664,6 +1706,9 @@ impl BackendScriptContext {
     /// Write changed storage to disk now. Returns whether nothing is left
     /// unwritten; a failure is queued as a storage diagnostic.
     pub fn flush_storage(&self) -> bool {
+        if self.storage_pending() {
+            return !self.storage.lock().unwrap().is_dirty();
+        }
         let result = self.storage.lock().unwrap().flush_if_dirty();
         let flushed = result.is_ok();
         if let Err(error) = result {
@@ -2412,12 +2457,17 @@ impl BackendScriptContext {
         let started = Arc::clone(&self.host_side_effects_enabled);
         mesh.set(
             "pipewire_subscribe",
-            self.lua_ref()?.create_function(move |lua, ()| {
+            self.lua_ref()?.create_function(move |lua, options: Option<Table>| {
                 require_started(&started)?;
                 if !granted {
                     return Ok(LuaValue::Boolean(false));
                 }
-                match super::pipewire_source::spawn(&streams) {
+                let state_changes = options
+                    .map(|options| options.get::<Option<bool>>("state_changes"))
+                    .transpose()?
+                    .flatten()
+                    .unwrap_or(false);
+                match super::pipewire_source::spawn(&streams, state_changes) {
                     Ok(handle) => Ok(LuaValue::Table(stream_handle_table(lua, &handle)?)),
                     Err(error) => Err(mlua::Error::external(error)),
                 }

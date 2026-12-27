@@ -29,6 +29,7 @@ test("the menu key opens the menu with its first row focused", function(h)
     local menu = ui:find({ class = "ok-menu" })
     h.expect(menu.role).equals("menu")
     h.expect(menu.attrs["aria-label"]).equals("Sample item actions")
+    h.expect(menu.name).equals("Sample item actions")
     local names = {}
     for _, item in ui:all({ role = "menu-item" }) do names[#names + 1] = item.name end
     h.expect(names).equals({ "Open", "Open with…", "Rename", "Remove" })
@@ -129,6 +130,7 @@ test("a destructive dialog starts on Cancel and Escape leaves things alone", fun
     ui:find({ role = "menu-item", name = "Remove" }):click()
     h.advance(300)
     h.expect(ui:text()).contains("Remove this item?")
+    h.expect(ui:find({ class = "ok-pop" }).name).equals("Remove this item?")
     h.expect(focused_name(ui, "button")).equals("Cancel")
     ui:press("Escape")
     h.advance(300)

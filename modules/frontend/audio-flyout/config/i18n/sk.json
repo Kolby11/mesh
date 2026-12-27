@@ -9,5 +9,6 @@
   "unmute.of": "Zrušiť stlmenie {name}",
   "volume.of": "Hlasitosť {name}",
   "use": "Použiť {name}",
+  "unnamed": "Neznáma aplikácia",
   "none": "žiadne zvukové zariadenia"
 }

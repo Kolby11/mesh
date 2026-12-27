@@ -1,0 +1,47 @@
+<template>
+    <column>
+        <BubbleOptions label="Jazyk" items={options()} rotation={rotation} onselect={pick} onscroll={rotate} />
+        <text class="picked">{selected}</text>
+        <text class="direction">{rotation}</text>
+    </column>
+</template>
+
+<script lang="luau">
+local BubbleOptions = require("../components/bubble-options.mesh")
+local titles = { sk = "Slovenčina", en = "English", fr = "Français", it = "Italiano" }
+local locales = { "sk", "en", "fr", "it" }
+local tick = 0
+
+first = 1
+selected = "en"
+rotation = ""
+
+function options()
+    local items = {}
+    for i = 0, 2 do
+        local id = locales[(first + i - 1) % #locales + 1]
+        table.insert(items, {
+            id = id,
+            title = titles[id],
+            core_class = "bubble-option-core bubble-option-core-language",
+            icon_class = "bubble-option-icon bubble-option-hidden",
+            icon = "palette",
+            text_class = "bubble-option-text",
+            text = string.upper(id),
+            active = selected == id,
+        })
+    end
+    return items
+end
+
+function pick(id)
+    selected = id
+end
+
+function rotate(event)
+    local step = event.delta.y > 0 and 1 or -1
+    tick += 1
+    rotation = (step == 1 and "next-" or "prev-") .. tostring(tick)
+    first = (first + step - 1) % #locales + 1
+end
+</script>

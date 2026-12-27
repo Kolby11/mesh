@@ -131,6 +131,7 @@ static CALL_PARAMS: &[(&str, &str)] = &[
     ("wayland_can_inhibit_idle", "()"),
     ("wayland_inhibit_idle", "($1)"),
     ("task.job", "(function(report)\n    $0\nend)"),
+    ("task.now", "()"),
     ("task.delay", "($1, function()\n    $0\nend)"),
     ("task.every", "($1, function()\n    $0\nend)"),
     ("task.spawn", "(function()\n    $0\nend)"),

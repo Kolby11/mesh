@@ -902,6 +902,22 @@ impl FrontendSurfaceComponent {
         tree
     }
 
+    fn module_token_names_unchanged(&self, theme: &Theme) -> bool {
+        let active = self.active_theme.borrow();
+        let old = active.modules();
+        let new = theme.modules();
+        old.len() == new.len()
+            && old.iter().all(|(id, module)| {
+                new.get(id).is_some_and(|next| {
+                    module.tokens.len() == next.tokens.len()
+                        && module
+                            .tokens
+                            .keys()
+                            .all(|key| next.tokens.contains_key(key))
+                })
+            })
+    }
+
     /// Retained fast path used when only appearance changed (e.g. hover)
     /// without any script-state mutation. Moves the previously built widget
     /// tree out of `last_tree`, mutates it in place, and returns it for paint,
@@ -917,6 +933,20 @@ impl FrontendSurfaceComponent {
     ) -> Option<WidgetNode> {
         let _span = tracing::debug_span!("restyle", surface = %self.id()).entered();
         let mut tree = self.last_tree.take()?;
+        if self.active_theme_stale.get() {
+            // Cross-module inputs qualify references to the author's tokens
+            // at composition time. New or removed names need fresh bindings.
+            if !self.module_token_names_unchanged(theme)
+                || self.component_subtrees_patched
+                || !self.pending_component_prop_refreshes.is_empty()
+            {
+                return None;
+            }
+            // The cascade starts at the surface's children. Its synthetic
+            // root supplies the theme's font and inherited context.
+            tree.computed_style = mesh_core_frontend::surface_style(theme, width, height);
+            tree.seed_root_context(self.root_context_writes(theme));
+        }
         self.refresh_active_theme(theme);
         let replaced = std::mem::take(&mut self.component_subtrees_patched);
         // Input keeps the last painted geometry until paint commits the queued
