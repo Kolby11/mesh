@@ -177,3 +177,13 @@ test("dragging eDP-2 horizontally slides it along the bottom without overlap", f
     h.expect(at["DP-1"]).equals({ 6580, -373 })
     h.expect(at["DP-2"]).equals({ 10420, -373 })
 end)
+
+test("a missing primary display resolves to the connected monitor at the origin", function(h)
+    local rows = { table.clone(OWNER[1]), table.clone(OWNER[2]) }
+    rows[1].x, rows[1].y = -3840, 0
+    rows[2].x, rows[2].y = 0, 0
+    local ui = mount(h, { outputs = rows, settings = { shell = { outputs = { primary = "eDP-2" } } } })
+    h.expect(ui:find({ role = "radio", name = "DP-2" }).checked).equals(true)
+    h.expect(ui:find({ role = "radio", name = "DP-1" }).checked).equals(false)
+    h.expect(ui:diagnostics()).count(0)
+end)

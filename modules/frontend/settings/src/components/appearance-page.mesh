@@ -168,7 +168,7 @@
                 <row class="appearance-size-control">
                     <slider class="appearance-size" min="70" max="200" step="5" value={shell_scale} onchange={onShellScale} onrelease={onShellScaleCommit} aria-label={t('appearance.shell_scale')} />
                     <text class="settings-value">{tostring(shell_scale) .. "%"}</text>
-                    <GlassButton variant="ghost" label={t('appearance.reset')} onclick={onShellScaleReset} hidden={shell_scale == 100} />
+                    <GlassButton variant="ghost" label={t('appearance.shell_scale_reset')} onclick={onShellScaleReset} hidden={shell_scale == 100} />
                 </row>
             </SettingsRow>
         </SettingsGroup>

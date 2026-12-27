@@ -146,16 +146,12 @@ local function boxes()
     return list
 end
 
-local function configured_primary(list)
+local function configured_primary()
     local ns = settings and settings.namespaces
     local shell = type(ns) == "table" and ns.shell or nil
-    local outputs = type(shell) == "table" and shell.outputs or nil
-    local name = type(outputs) == "table" and outputs.primary or nil
-    if type(name) ~= "string" then return nil end
-    for _, box in ipairs(list) do
-        if box.name == name then return name end
-    end
-    return nil
+    local configured = shell and shell.outputs and shell.outputs.primary
+    local live = settings and settings.outputs and settings.outputs.primary
+    return arrange.primary(display and display.outputs, live and live.value, configured)
 end
 
 local function find(list, name)
@@ -181,7 +177,7 @@ local function rebuild()
         return
     end
     if sel == "" or not find(list, sel) then sel = list[1].name end
-    local primary = configured_primary(list)
+    local primary = configured_primary()
     local geom = drag and drag.geom or geometry(list)
     local rows = {}
     for _, box in ipairs(list) do
@@ -342,7 +338,7 @@ local function commit(name, x, y)
 end
 
 effect(function()
-    local _ = { display and display.outputs, display and display.available, settings and settings.namespaces }
+    local _ = { display and display.outputs, display and display.available, settings and settings.namespaces, settings and settings.outputs }
     pending = nil
     rebuild()
 end)
@@ -475,6 +471,17 @@ function onOrientation(transform)
         if output.name == name then current = output end
     end
     if not current or (tonumber(current.transform) or 0) == transform then return end
+    if display.supports_preview and type(display.preview_change) == "function" then
+        local call = display.preview_change({ kind = "transform", name = name, transform = transform })
+        arrange_status = ""
+        task.spawn(function()
+            local ok, response = pcall(function() return call:await() end)
+            if not ok or (response and response.result and response.result.ok == false) then
+                arrange_status = t("pref.orient.failed")
+            end
+        end)
+        return
+    end
     -- A second change before confirming still reverts to the original layout.
     local previous = confirm and confirm.previous or snapshot()
     local call = display.set_transform(name, transform)

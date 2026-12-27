@@ -50,6 +50,7 @@
 <script lang="luau">
 local SettingsGroup = require("@mesh/settings-kit/group")
 local SettingsRow = require("@mesh/settings-kit/row")
+local arrange = require("@mesh/settings/arrange")
 
 local raw_t = import("mesh.i18n", "t")
 local function t(key, ...)
@@ -89,9 +90,9 @@ end
 local function configured_primary()
     local ns = settings and settings.namespaces
     local shell = type(ns) == "table" and ns.shell or nil
-    local outputs = type(shell) == "table" and shell.outputs or nil
-    local name = type(outputs) == "table" and outputs.primary or nil
-    return type(name) == "string" and name or ""
+    local configured = shell and shell.outputs and shell.outputs.primary
+    local live = settings and settings.outputs and settings.outputs.primary
+    return arrange.primary(display and display.outputs, live and live.value, configured)
 end
 
 local function resolution(mode)
@@ -123,10 +124,13 @@ local function rebuild()
         return
     end
     local rows = {}
+    local primary = configured_primary()
     for _, profile in ipairs(display.profiles) do
         rows[#rows + 1] = {
             id = "p:" .. profile.name, name = profile.name, summary = summarize(profile), first = #rows == 0,
-            auto = profile.auto == true, active = display.active_profile == profile.name,
+            auto = profile.auto == true,
+            active = display.active_profile == profile.name
+                and (primary == "" or (profile.primary or "") == "" or profile.primary == primary),
             renaming = renaming == profile.name, deleting = deleting == profile.name,
             auto_label = t("pref.profiles.auto_label", { name = profile.name }),
             rename_label = t("pref.profiles.rename_label", { name = profile.name }),
@@ -180,10 +184,15 @@ local function find_output(entry)
     for _, output in ipairs(display.outputs) do
         if output.name == entry.name and output.description == entry.description then return output end
     end
+    if (entry.description or "") == "" then return nil end
+    local candidate = nil
     for _, output in ipairs(display.outputs) do
-        if output.description == entry.description then return output end
+        if output.description == entry.description then
+            if candidate then return nil end
+            candidate = output
+        end
     end
-    return nil
+    return candidate
 end
 
 -- Disabling an output, or changing resolution, scale or orientation, can leave
@@ -235,7 +244,7 @@ local function tick(token)
 end
 
 effect(function()
-    local _ = { display and display.outputs, display and display.profiles, display and display.active_profile, display and display.available }
+    local _ = { display and display.outputs, display and display.profiles, display and display.active_profile, display and display.available, settings and settings.outputs, settings and settings.namespaces }
     rebuild()
 end)
 
@@ -266,6 +275,17 @@ end
 function onApply(name)
     local profile = find_profile(name)
     if not profile or not usable() then return end
+    if display.supports_preview and type(display.preview_change) == "function" then
+        status = ""
+        if display.active_profile == name and (profile.primary or "") ~= "" then
+            write_primary(profile.primary)
+            return
+        end
+        settle(display.preview_change({ kind = "profile", name = name }), function()
+            status = t("pref.profiles.apply_failed", { name = name })
+        end)
+        return
+    end
     local previous = confirm and confirm.previous or snapshot()
     local risky = needs_confirmation(profile)
     local call = display.apply_profile(name)
@@ -280,15 +300,16 @@ function onApply(name)
         status = t("pref.profiles.applied", { name = name })
         if risky then
             confirm_token += 1
-            confirm = { name = name, previous = previous, left = REVERT_SECONDS }
+            confirm = { name = name, primary = profile.primary, previous = previous, left = REVERT_SECONDS }
             describe_confirm()
             tick(confirm_token)
         end
-        if profile.primary ~= "" then write_primary(profile.primary) end
+        if not risky and (profile.primary or "") ~= "" then write_primary(profile.primary) end
     end)
 end
 
 function onKeep()
+    if confirm and (confirm.primary or "") ~= "" then write_primary(confirm.primary) end
     confirm = nil
     confirm_token += 1
     describe_confirm()

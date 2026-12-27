@@ -4,10 +4,16 @@
 -- through `hyprctl eval`. They are runtime-only: they are persisted in
 -- `self.storage` and re-applied on the first start in a Hyprland session.
 -- A provider restarted within the same session (a profile switch, a crash
--- recovery) leaves the outputs alone: re-applying a monitor rule makes the
--- compositor re-configure the output, which blanks the screen.
+-- recovery) only restores unconfirmed previews. Repeating other monitor
+-- rules would make the compositor blank the screen unnecessarily.
+
+local function empty_preview()
+    return { id = "", kind = "", name = "", primary = "", transform = 0, expires = 0, status = "" }
+end
 
 state = {
+    supports_preview = true,
+    preview = empty_preview(),
     available = false,
     outputs = {},
     night_light = false,
@@ -190,6 +196,11 @@ local MAX_NAME = 48
 local store = nil
 -- The connected monitors' identities at the last read: a change is a hotplug.
 local known_key = nil
+local pending = nil
+local changing = false
+local serial = 0
+local restore_preview
+local PREVIEW_MS = 15000
 
 local function stored_profiles()
     local list = store and store.profiles
@@ -208,23 +219,15 @@ local function mode_of(output)
     return string.format("%dx%d@%d", output.width, output.height, math.floor(output.refresh + 0.5))
 end
 
-local function identity_key(descriptions)
+-- Headless and virtual outputs can all have the empty description.
+local function output_key(outputs)
     local sorted = {}
-    for _, description in ipairs(descriptions) do sorted[#sorted + 1] = description end
+    for _, output in ipairs(outputs) do
+        local description = tostring(output.description or "")
+        sorted[#sorted + 1] = description ~= "" and ("d:" .. description) or ("n:" .. output.name)
+    end
     table.sort(sorted)
     return table.concat(sorted, "\n")
-end
-
-local function connected_key(outputs)
-    local descriptions = {}
-    for _, output in ipairs(outputs) do descriptions[#descriptions + 1] = output.description end
-    return identity_key(descriptions)
-end
-
-local function profile_key(entries)
-    local descriptions = {}
-    for _, entry in ipairs(entries) do descriptions[#descriptions + 1] = tostring(entry.description) end
-    return identity_key(descriptions)
 end
 
 -- Pairs each entry (by index) with the connected output it describes.
@@ -239,12 +242,18 @@ local function resolve_entries(entries, outputs)
         end
     end
     for i, entry in ipairs(entries) do
-        if not paired[i] then
+        if not paired[i] and type(entry.description) == "string" and entry.description ~= "" then
+            local match, candidates, remaining = nil, 0, 0
+            for j, other in ipairs(entries) do
+                if not paired[j] and other.description == entry.description then remaining += 1 end
+            end
             for _, output in ipairs(outputs) do
                 if output.description == entry.description and not used[output.name] then
-                    paired[i], used[output.name] = output, true
-                    break
+                    match, candidates = output, candidates + 1
                 end
+            end
+            if candidates == 1 and remaining == 1 then
+                paired[i], used[match.name] = match, true
             end
         end
     end
@@ -263,6 +272,20 @@ local function entry_matches(entry, output)
         and (entry.hdr == true) == (output.hdr == true)
 end
 
+local function primary_output(profile, paired)
+    local match = nil
+    for i, entry in ipairs(profile.outputs or {}) do
+        local connector = profile.primary_name
+        local selected = connector and connector == entry.name
+            or (connector == nil and profile.primary and profile.primary ~= "" and entry.description == profile.primary)
+        if selected and entry.disabled ~= true then
+            if match then return "" end
+            match = i
+        end
+    end
+    return match and paired[match] and paired[match].name or ""
+end
+
 local function profile_views(outputs, vrr)
     local views, active = {}, ""
     for _, profile in ipairs(stored_profiles()) do
@@ -276,10 +299,7 @@ local function profile_views(outputs, vrr)
             end
         end
         local complete = resolved == #entries and #entries == #outputs
-        local primary = ""
-        for i, entry in ipairs(entries) do
-            if paired[i] and entry.disabled ~= true and entry.description == profile.primary then primary = paired[i].name end
-        end
+        local primary = primary_output(profile, paired)
         views[#views + 1] = {
             name = profile.name,
             auto = profile.auto == true,
@@ -300,12 +320,20 @@ local apply_config
 -- A changed set of monitors applies the first automatic profile saved for
 -- exactly that set, unless it is already in effect.
 local function auto_apply(self)
-    local key = connected_key(state.outputs)
+    if changing or pending then return end
+    local key = output_key(state.outputs)
     if key == "" or state.active_profile ~= "" then return end
     for _, profile in ipairs(stored_profiles()) do
-        if profile.auto == true and profile_key(profile.outputs or {}) == key then
-            apply_config(self, profile.outputs, profile.adaptive_sync == true)
-            return
+        if profile.auto == true and output_key(profile.outputs or {}) == key then
+            local paired = resolve_entries(profile.outputs, state.outputs)
+            local complete = true
+            for index in ipairs(profile.outputs) do
+                if not paired[index] then complete = false end
+            end
+            if complete then
+                apply_config(self, profile.outputs, profile.adaptive_sync == true)
+                return
+            end
         end
     end
 end
@@ -317,6 +345,8 @@ local function refresh(force)
     local kelvin = read_kelvin(force)
     local profiles, active = profile_views(outputs or {}, vrr)
     state = {
+        supports_preview = true,
+        preview = state.preview,
         available = outputs ~= nil and #outputs > 0,
         outputs = outputs or {},
         adaptive_sync = vrr or false,
@@ -326,7 +356,7 @@ local function refresh(force)
         active_profile = active,
     }
     if outputs then
-        local key = connected_key(outputs)
+        local key = output_key(outputs)
         local plugged = known_key ~= nil and key ~= known_key
         known_key = key
         if plugged and hotplug_self then auto_apply(hotplug_self) end
@@ -340,11 +370,11 @@ local function find_output(name)
     return nil
 end
 
--- Every rule restates the output's transform and colour preset: a rule that
--- omitted them would reset a rotated output to normal and its colours to auto.
+-- Hyprland retains a previous disabled flag unless explicitly cleared,
+-- but resets an omitted transform and colour preset to normal and auto.
 local function monitor_code(output, scale, hdr, mode, x, y, transform)
     return string.format(
-        'hl.monitor({ output = "%s", mode = "%s", position = "%dx%d", scale = %s, transform = %d, cm = "%s" })',
+        'hl.monitor({ output = "%s", mode = "%s", position = "%dx%d", scale = %s, transform = %d, cm = "%s", disabled = false })',
         output.name, mode or string.format("%dx%d@%d", output.width, output.height, math.floor(output.refresh + 0.5)),
         x or output.x, y or output.y, tostring(scale), transform or output.transform or 0, color_preset(output.name, hdr))
 end
@@ -499,6 +529,54 @@ function on_demand(self, active)
     sync_event_stream()
 end
 
+local function restore_outputs(saved)
+    local would_enable = 0
+    for _, output in ipairs(state.outputs) do
+        local saved_disabled = saved["disabled:" .. output.name]
+        local want_disabled = saved_disabled == true or (saved_disabled == nil and output.disabled)
+        if not want_disabled then would_enable += 1 end
+    end
+    local restore_enable, restore_disable, keep_positions = {}, {}, {}
+    for _, output in ipairs(state.outputs) do
+        local saved_disabled = saved["disabled:" .. output.name]
+        if not safe_name(output.name) then continue end
+        if saved_disabled == true then
+            if would_enable > 0 and not output.disabled then
+                restore_disable[#restore_disable + 1] = monitor_disabled_code(output.name)
+            end
+        elseif not output.disabled or saved_disabled == false then
+            local scale = tonumber(saved["scale:" .. output.name])
+            if scale and (scale < 0.5 or scale > 4) then scale = nil end
+            local hdr = saved["hdr:" .. output.name]
+            if hdr == nil then hdr = output.hdr end
+            local mode = saved["mode:" .. output.name]
+            if type(mode) ~= "string" or not mode:match("^%d+x%d+@%d+$") then mode = nil end
+            local px, py = tostring(saved["pos:" .. output.name] or ""):match("^(%-?%d+)x(%-?%d+)$")
+            px, py = tonumber(px), tonumber(py)
+            local transform = tonumber(saved["transform:" .. output.name])
+            if transform and (transform % 1 ~= 0 or transform < 0 or transform > 7) then transform = nil end
+            local turned = transform ~= nil and transform ~= output.transform
+            local moved = px ~= nil and (px ~= output.x or py ~= output.y)
+            local reenable = saved_disabled == false and output.disabled
+            local resized = (scale and math.abs(scale - output.scale) > 0.001) or (mode and mode ~= mode_of(output))
+            if reenable or resized or hdr ~= output.hdr or moved or turned then
+                restore_enable[#restore_enable + 1] = monitor_code(output, scale or output.scale, hdr == true, mode, px, py, transform)
+            elseif px then
+                keep_positions[#keep_positions + 1] = monitor_code(output, output.scale, output.hdr)
+            end
+        end
+    end
+    if #restore_enable + #restore_disable == 0 then return false end
+    -- Pin the saved anchors in the same eval. Changing even one monitor
+    -- lets Hyprland auto-place every other output it still considers free.
+    local restore = keep_positions
+    for _, code in ipairs(restore_enable) do restore[#restore + 1] = code end
+    for _, code in ipairs(restore_disable) do restore[#restore + 1] = code end
+    -- One eval, so the compositor sees the whole saved arrangement at once.
+    eval_ok(table.concat(restore, "\n"))
+    return true
+end
+
 function start(self)
     store = self.storage
     hotplug_self = self
@@ -509,12 +587,22 @@ function start(self)
     end
     sync_event_stream()
     local saved = self.storage
+    local unfinished = saved.preview_restore
+    if type(unfinished) == "table" then
+        if unfinished.session == session then
+            changing = true
+            restore_preview(self, unfinished)
+            changing = false
+        else
+            saved.preview_restore = nil
+        end
+    end
     if saved.restored_session == session then
         if mesh.service.has_consumers() then
             refresh(true)
         elseif has_auto_profiles() then
             local outputs = read_outputs()
-            if outputs then known_key = connected_key(outputs) end
+            if outputs then known_key = output_key(outputs) end
         end
         return
     end
@@ -526,40 +614,17 @@ function start(self)
     if saved.night_light ~= nil then
         apply_night(saved.night_light == true, tonumber(saved.night_light_kelvin) or DEFAULT_NIGHT_KELVIN)
     end
-    local would_enable = 0
-    for _, output in ipairs(state.outputs) do
-        local saved_disabled = saved["disabled:" .. output.name]
-        local want_disabled = saved_disabled == true or (saved_disabled == nil and output.disabled)
-        if not want_disabled then would_enable += 1 end
+    if restore_outputs(saved) then
+        -- Loading a compositor plugin can reload Hyprland's config just
+        -- after the initial eval. Verify once after startup has settled.
+        local initial_outputs = known_key
+        task.delay(1500, function()
+            if changing or pending or known_key ~= initial_outputs then return end
+            refresh(false)
+            if changing or pending or known_key ~= initial_outputs then return end
+            if restore_outputs(saved) then refresh(true) end
+        end)
     end
-    local restore_enable, restore_disable = {}, {}
-    for _, output in ipairs(state.outputs) do
-        local saved_disabled = saved["disabled:" .. output.name]
-        if saved_disabled == true then
-            if would_enable > 0 and not output.disabled then
-                restore_disable[#restore_disable + 1] = monitor_disabled_code(output.name)
-            end
-        elseif not output.disabled or saved_disabled == false then
-            local scale = saved["scale:" .. output.name]
-            local hdr = saved["hdr:" .. output.name]
-            if hdr == nil then hdr = output.hdr end
-            local mode = saved["mode:" .. output.name]
-            local px, py = tostring(saved["pos:" .. output.name] or ""):match("^(%-?%d+)x(%-?%d+)$")
-            px, py = tonumber(px), tonumber(py)
-            local transform = tonumber(saved["transform:" .. output.name])
-            local turned = transform ~= nil and transform ~= output.transform
-            local moved = px ~= nil and (px ~= output.x or py ~= output.y)
-            local reenable = saved_disabled == false and output.disabled
-            if reenable or (scale ~= nil and tonumber(scale) ~= output.scale) or hdr ~= output.hdr or mode ~= nil or moved or turned then
-                restore_enable[#restore_enable + 1] = monitor_code(output, tonumber(scale) or output.scale, hdr == true, mode, px, py, transform)
-            end
-        end
-    end
-    local restore = {}
-    for _, code in ipairs(restore_enable) do restore[#restore + 1] = code end
-    for _, code in ipairs(restore_disable) do restore[#restore + 1] = code end
-    -- One eval, so the compositor sees the whole saved arrangement at once.
-    if #restore > 0 then eval_ok(table.concat(restore, "\n")) end
     if mesh.service.has_consumers() then refresh(true) end
 end
 
@@ -574,8 +639,11 @@ function on_poll(self)
     end
 end
 
-function on_command_set_scale(self)
-    local payload = mesh.service.payload()
+local function busy()
+    return { ok = false, error = "confirm or revert the pending display change first" }
+end
+
+local function set_scale(self, payload)
     local output = find_output(payload.name)
     local scale = tonumber(payload.scale)
     if not output or not safe_name(output.name) or not scale or scale < 0.5 or scale > 4 then
@@ -588,8 +656,12 @@ function on_command_set_scale(self)
     return { ok = ok }
 end
 
-function on_command_set_hdr(self)
-    local payload = mesh.service.payload()
+function on_command_set_scale(self)
+    if pending or changing then return busy() end
+    return set_scale(self, mesh.service.payload())
+end
+
+local function set_hdr(self, payload)
     local output = find_output(payload.name)
     if not output or not safe_name(output.name) then
         return { ok = false, error = "unknown output" }
@@ -602,7 +674,13 @@ function on_command_set_hdr(self)
     return { ok = ok }
 end
 
+function on_command_set_hdr(self)
+    if pending or changing then return busy() end
+    return set_hdr(self, mesh.service.payload())
+end
+
 function on_command_set_adaptive_sync(self)
+    if pending or changing then return busy() end
     local enabled = mesh.service.payload().enabled == true
     local ok = apply_vrr(enabled)
     if ok then self.storage.adaptive_sync = enabled end
@@ -623,11 +701,10 @@ function on_command_set_night_light(self)
     return { ok = ok }
 end
 
-function on_command_set_mode(self)
-    local payload = mesh.service.payload()
+local function set_mode(self, payload)
     local output = find_output(payload.name)
     local width, height, hz = tostring(payload.mode or ""):match("^(%d+)x(%d+)@([%d%.]+)")
-    if not output or not safe_name(output.name) or not width then
+    if not output or not safe_name(output.name) or not width or not tonumber(hz) then
         return { ok = false, error = "invalid output or mode" }
     end
     if output.disabled then return { ok = false, error = "output is disabled" } end
@@ -636,6 +713,11 @@ function on_command_set_mode(self)
     if ok then self.storage["mode:" .. output.name] = mode end
     refresh(true)
     return { ok = ok }
+end
+
+function on_command_set_mode(self)
+    if pending or changing then return busy() end
+    return set_mode(self, mesh.service.payload())
 end
 
 local function valid_transform(value)
@@ -761,20 +843,26 @@ local function apply_layout(self, entries, push)
 end
 
 function on_command_set_layout(self)
+    if pending or changing then return busy() end
     return apply_layout(self, mesh.service.payload().positions, false)
 end
 
 function on_command_set_position(self)
+    if pending or changing then return busy() end
     local payload = mesh.service.payload()
     return apply_layout(self, { { name = payload.name, x = payload.x, y = payload.y } }, false)
 end
 
 -- The output keeps its top-left corner; outputs its new logical box overlaps
 -- are pushed aside, so one command never fails for geometry alone.
-function on_command_set_transform(self)
-    local payload = mesh.service.payload()
+local function set_transform(self, payload)
     if valid_transform(payload.transform) == nil then return { ok = false, error = "invalid transform" } end
     return apply_layout(self, { { name = payload.name, transform = payload.transform } }, true)
+end
+
+function on_command_set_transform(self)
+    if pending or changing then return busy() end
+    return set_transform(self, mesh.service.payload())
 end
 
 local function mode_available(output, mode)
@@ -800,8 +888,7 @@ local function fallback_mode(output)
     return "preferred"
 end
 
-function on_command_set_enabled(self)
-    local payload = mesh.service.payload()
+local function set_enabled(self, payload)
     local output = find_output(payload.name)
     if not output or not safe_name(output.name) then
         return { ok = false, error = "unknown output" }
@@ -839,6 +926,11 @@ function on_command_set_enabled(self)
     if ok then self.storage["disabled:" .. output.name] = false end
     refresh(true)
     return { ok = ok }
+end
+
+function on_command_set_enabled(self)
+    if pending or changing then return busy() end
+    return set_enabled(self, mesh.service.payload())
 end
 
 -- Applies full output settings (mode, position, scale, transform, HDR, disabled)
@@ -969,6 +1061,129 @@ local function profile_index(list, name)
     return nil
 end
 
+local function capture_config()
+    local entries = {}
+    for _, output in ipairs(state.outputs) do
+        entries[#entries + 1] = {
+            name = output.name, description = output.description, mode = mode_of(output),
+            x = output.x, y = output.y, scale = output.scale, transform = output.transform or 0,
+            hdr = output.hdr == true, disabled = output.disabled == true,
+        }
+    end
+    return { outputs = entries, adaptive_sync = state.adaptive_sync, session = session }
+end
+
+-- Only Keep copies the tentative writes into the durable configuration.
+-- The recovery record is scoped to the current compositor instance.
+restore_preview = function(self, original)
+    refresh(true)
+    local result = apply_config({ storage = {} }, original.outputs, original.adaptive_sync)
+    if result.ok then
+        self.storage.preview_restore = nil
+    else
+        log_warn("could not restore the previous display configuration")
+    end
+    return result
+end
+
+local function finish_preview(self, current, keep, automatic)
+    changing = true
+    if not automatic then task.cancel(current.timer) end
+    pending = nil
+    local result = { ok = true }
+    if keep then
+        for key, value in pairs(current.writes) do self.storage[key] = value end
+        self.storage.preview_restore = nil
+    else
+        result = restore_preview(self, current.original)
+    end
+    state.preview.status = not result.ok and "failed" or keep and "kept" or automatic and "expired" or "reverted"
+    changing = false
+    return result
+end
+
+local function apply_change(self, change, view)
+    if change.kind == "profile" then
+        for _, profile in ipairs(stored_profiles()) do
+            if profile.name == change.name then
+                view.primary = primary_output(profile, resolve_entries(profile.outputs, state.outputs))
+                return apply_config(self, profile.outputs, profile.adaptive_sync == true)
+            end
+        end
+        return { ok = false, error = "unknown profile" }
+    elseif change.kind == "transform" then
+        view.transform = valid_transform(change.transform) or 0
+        return set_transform(self, change)
+    elseif change.kind == "scale" then
+        return set_scale(self, change)
+    elseif change.kind == "mode" then
+        return set_mode(self, change)
+    elseif change.kind == "enabled" and type(change.enabled) == "boolean" then
+        return set_enabled(self, change)
+    elseif change.kind == "hdr" and type(change.enabled) == "boolean" then
+        return set_hdr(self, change)
+    end
+    return { ok = false, error = "invalid display change" }
+end
+
+function on_command_preview_change(self)
+    local change = mesh.service.payload().change
+    if not session or type(change) ~= "table" or type(change.name) ~= "string" then
+        return { ok = false, error = "invalid display change" }
+    end
+    if changing or (pending and (change.kind ~= state.preview.kind or change.name ~= state.preview.name)) then
+        return busy()
+    end
+    changing = true
+    local previous = pending
+    if previous then task.cancel(previous.timer) end
+    refresh(false)
+    if #state.outputs == 0 then
+        if previous then
+            pending = nil
+            state.preview.status = "failed"
+        end
+        changing = false
+        return { ok = false, error = "no outputs" }
+    end
+    local original = previous and previous.original or capture_config()
+    self.storage.preview_restore = original
+    local writes = setmetatable({}, { __index = function(_, key) return self.storage[key] end })
+    if previous then
+        for key, value in pairs(previous.writes) do writes[key] = value end
+    end
+    local view = empty_preview()
+    view.kind, view.name = change.kind, change.name
+    local result = apply_change({ storage = writes }, change, view)
+    if not result.ok then
+        pending = nil
+        local reverted = restore_preview(self, original)
+        state.preview.status = reverted.ok and "reverted" or "failed"
+        changing = false
+        return result
+    end
+    serial += 1
+    local now = task.now()
+    view.id = string.format("%.6f/%d", now, serial)
+    view.expires, view.status = now + PREVIEW_MS / 1000, "pending"
+    state.preview = view
+    local current = { original = original, writes = writes }
+    pending = current
+    current.timer = task.delay(PREVIEW_MS, function()
+        if pending == current and not changing then finish_preview(self, current, false, true) end
+    end)
+    changing = false
+    return result
+end
+
+function on_command_finish_preview(self)
+    local payload = mesh.service.payload()
+    if changing or not pending or payload.id ~= state.preview.id then
+        return { ok = false, error = "the display preview is no longer active" }
+    end
+    return finish_preview(self, pending, payload.keep == true, false)
+end
+
 local function write_profiles(self, list)
     self.storage.profiles = list
     refresh(false)
@@ -980,6 +1195,7 @@ end
 -- (it may be empty); a profile saved under an existing name replaces it and
 -- keeps its automatic flag.
 function on_command_save_profile(self)
+    if pending or changing then return busy() end
     local payload = mesh.service.payload()
     local name = clean_name(payload.name)
     if not name then return { ok = false, error = "invalid name" } end
@@ -987,24 +1203,18 @@ function on_command_save_profile(self)
     local list = stored_profiles()
     local index = profile_index(list, name)
     if not index and #list >= MAX_PROFILES then return { ok = false, error = "too many profiles" } end
-    local outputs, primary = {}, ""
-    for _, output in ipairs(state.outputs) do
-        outputs[#outputs + 1] = {
-            name = output.name, description = output.description, mode = mode_of(output),
-            x = output.x, y = output.y, scale = output.scale, transform = output.transform or 0,
-            hdr = output.hdr == true, disabled = output.disabled == true,
-        }
-        if not output.disabled and output.name == payload.primary then primary = output.description end
-    end
-    local record = {
-        name = name, auto = index ~= nil and list[index].auto == true or false,
-        adaptive_sync = state.adaptive_sync, primary = primary, outputs = outputs,
-    }
+    local record = capture_config()
+    record.session = nil
+    record.name, record.auto = name, index ~= nil and list[index].auto == true or false
+    local primary = find_output(payload.primary)
+    record.primary = primary and not primary.disabled and primary.description or ""
+    record.primary_name = primary and not primary.disabled and primary.name or ""
     if index then list[index] = record else list[#list + 1] = record end
     return write_profiles(self, list)
 end
 
 function on_command_apply_profile(self)
+    if pending or changing then return busy() end
     local name = mesh.service.payload().name
     for _, profile in ipairs(stored_profiles()) do
         if profile.name == name then
@@ -1015,11 +1225,13 @@ function on_command_apply_profile(self)
 end
 
 function on_command_apply_config(self)
+    if pending or changing then return busy() end
     local payload = mesh.service.payload()
     return apply_config(self, payload.outputs, payload.adaptive_sync)
 end
 
 function on_command_delete_profile(self)
+    if pending or changing then return busy() end
     local list = stored_profiles()
     local index = profile_index(list, mesh.service.payload().name)
     if not index then return { ok = false, error = "unknown profile" } end
@@ -1030,6 +1242,7 @@ function on_command_delete_profile(self)
 end
 
 function on_command_rename_profile(self)
+    if pending or changing then return busy() end
     local payload = mesh.service.payload()
     local new_name = clean_name(payload.new_name)
     local list = stored_profiles()
@@ -1042,6 +1255,7 @@ function on_command_rename_profile(self)
 end
 
 function on_command_set_profile_auto(self)
+    if pending or changing then return busy() end
     local payload = mesh.service.payload()
     local list = stored_profiles()
     local index = profile_index(list, payload.name)

@@ -1933,6 +1933,20 @@ end
 
 local ORIENTATION_NAMES = require("@mesh/settings/orientations")
 
+local function change_output(name, kind, value)
+    if display.supports_preview and type(display.preview_change) == "function" then
+        local change = { name = name, kind = kind }
+        if kind == "hdr" or kind == "enabled" then change.enabled = value
+        elseif kind == "scale" then change.scale = value
+        else change.mode = value end
+        return display.preview_change(change)
+    end
+    if kind == "hdr" then return display.set_hdr(name, value) end
+    if kind == "enabled" then return display.set_enabled(name, value) end
+    if kind == "scale" then return display.set_scale(name, value) end
+    return display.set_mode(name, value)
+end
+
 DETAIL.display = function(id)
     local sections = {}
     local name = id:match("^out:(.+)$")
@@ -1941,7 +1955,7 @@ DETAIL.display = function(id)
     sections[#sections + 1] = back(name)
     local is_disabled = output.disabled == true
     local detail_rows = {
-        kv("out_description", output.description),
+        kv("out_description", (output.description or "") ~= "" and output.description or output.name),
         kv("status", is_disabled and t("common.disabled") or t("common.enabled")),
         sw("output_enabled", {
             get = function()
@@ -1950,7 +1964,7 @@ DETAIL.display = function(id)
             end,
             set = function(value)
                 if usable(display) and type(display.set_enabled) == "function" then
-                    return display.set_enabled(name, value)
+                    return change_output(name, "enabled", value)
                 end
             end,
             disabled = function()
@@ -1973,11 +1987,11 @@ DETAIL.display = function(id)
         detail_rows[#detail_rows + 1] = stepper("output_scale", 0.25, 0.5, 3, {
             label_key = "pref.output_scale", fmt = function(value) return string.format("%.2f×", tonumber(value) or 1) end,
             get = function() local live = find_output_by_name(name); return live and number(live.scale, 1) or 1 end,
-            set = function(value) return display.set_scale(name, value) end,
+            set = function(value) return change_output(name, "scale", value) end,
         })
         detail_rows[#detail_rows + 1] = sw("output_hdr", {
             get = function() local live = find_output_by_name(name); return live ~= nil and live.hdr == true end,
-            set = function(value) return display.set_hdr(name, value) end,
+            set = function(value) return change_output(name, "hdr", value) end,
         })
     end
     sections[#sections + 1] = { id = "out", title = "pref.section.connection_details", copy = "", rows = detail_rows }
@@ -1994,7 +2008,7 @@ DETAIL.display = function(id)
     local res_rows = {}
     for _, entry in ipairs(resolutions) do
         local active = entry.res == current
-        res_rows[#res_rows + 1] = action("res:" .. entry.res, active and "common.active" or "pref.select", function() return display.set_mode(name, entry.mode) end,
+        res_rows[#res_rows + 1] = action("res:" .. entry.res, active and "common.active" or "pref.select", function() return change_output(name, "mode", entry.mode) end,
             { label_text = (entry.res:gsub("x", "×")), copy = "", disabled = active })
     end
     sections[#sections + 1] = { id = "resolution", title = "pref.section.resolution", copy = "", rows = res_rows }
@@ -2002,7 +2016,7 @@ DETAIL.display = function(id)
     for _, mode in ipairs(refreshes) do
         local hz = tonumber(mode:match("@([%d%.]+)")) or 0
         local active = math.floor(hz + 0.5) == math.floor(output.refresh + 0.5)
-        hz_rows[#hz_rows + 1] = action("hz:" .. mode, active and "common.active" or "pref.select", function() return display.set_mode(name, mode) end,
+        hz_rows[#hz_rows + 1] = action("hz:" .. mode, active and "common.active" or "pref.select", function() return change_output(name, "mode", mode) end,
             { label_text = string.format("%d Hz", math.floor(hz + 0.5)), copy = "", disabled = active })
     end
     sections[#sections + 1] = { id = "refresh", title = "pref.section.refresh_rate", copy = "", rows = hz_rows }

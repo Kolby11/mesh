@@ -94,6 +94,7 @@
             </column>
 
             <column class="settings-workspace">
+                {#if active_page == "display"}<DisplayPreview />{/if}
                 <scroll ref="settings_scroll" class="settings-scroll">
                     <column class="settings-page-stack">
                         <column class="settings-page-slot" hidden={active_page ~= "wifi"}>
@@ -170,6 +171,7 @@ local DefaultAppsPage = require("./components/default-apps-page.mesh")
 local DiagnosticsPage = require("./components/diagnostics-page.mesh")
 local KeyboardPage = require("./components/keyboard-page.mesh")
 local PrefsPage = require("./components/prefs-page.mesh")
+local DisplayPreview = require("./components/display-preview.mesh")
 local StartupPage = require("./components/startup-page.mesh")
 local search = require("@mesh/settings/search")
 local raw_t = import("mesh.i18n", "t")

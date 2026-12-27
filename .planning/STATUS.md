@@ -20,7 +20,7 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 - Confirm on live Hyprland: a dock moved to another side responds, Island seek slider with Spotifast after pointer release, window maps and scrollbars.
 - Try the Windows XP desktop and its title bars on a physical Hyprland session.
 - Verify the physical mixer after the private PipeWire routing test.
-- Validate the display service's confirmation timer and Caffeine during multi-output restarts. Physical multi-output layout and password verification require suitable devices and the owner.
+- Check Caffeine across repeated multi-output restarts with a pending display confirmation. Physical multi-output layout and password verification require suitable devices and the owner.
 - Verify translated subtree damage and release timings on a quiet machine. Broad display-list collection still touches descendants.
 - Confirm DMA-BUF and shared-memory negotiation separately after the private portal-selected stream test.
 - Continue manual review beyond the [16-section sample](codebase/audits/2026-12-26-whole-codebase/FINAL.md).

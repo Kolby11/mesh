@@ -3,6 +3,24 @@
 -- out, so the drag, keyboard and test paths share one set of rules.
 local arrange = {}
 
+-- The shell resolves a disconnected primary to the output at the origin,
+-- then to the first live connector. A provider snapshot can lead the shell.
+function arrange.primary(outputs, resolved, configured)
+    local first, origin, selected
+    for _, output in ipairs(outputs or {}) do
+        if output.disabled ~= true then
+            if (resolved or "") ~= "" and output.name == resolved then return resolved end
+            if output.name == configured then selected = output.name end
+            first = first or output.name
+            local x, y = output.x or 0, output.y or 0
+            if x <= 0 and y <= 0 and x + (output.logical_width or 0) > 0 and y + (output.logical_height or 0) > 0 then
+                origin = origin or output.name
+            end
+        end
+    end
+    return selected or origin or first or ""
+end
+
 -- Boxes may share an edge but not area.
 local function overlaps(a, b)
     return a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h

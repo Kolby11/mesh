@@ -2046,7 +2046,7 @@ mesh.exec = function(program, args)
                         local w, h = string.match(mode, "^(%d+)x(%d+)")
                         m.width, m.height = tonumber(w), tonumber(h)
                         m.x, m.y, m.scale, m.transform = tonumber(x), tonumber(y), tonumber(scale), tonumber(t)
-                        m.disabled = false
+                        if line:find("disabled = false", 1, true) then m.disabled = false end
                     end
                 end
             end
@@ -2058,6 +2058,302 @@ mesh.exec = function(program, args)
     return { success = false }
 end
 "#;
+
+fn display_fixture(root: &std::path::Path, setup: &str) -> BackendScriptContext {
+    let script =
+        bundled_backend_script("../../../../modules/backend/hyprland-display/src/main.luau");
+    let mut ctx = BackendScriptContext::new_with_storage_root("@mesh/hyprland-display", root);
+    ctx.load_script(&script).unwrap();
+    let lua = ctx.ensure_lua().unwrap();
+    lua.load(DISPLAY_PROFILE_STUB).exec().unwrap();
+    lua.load(setup).exec().unwrap();
+    ctx.set_has_consumers(true);
+    ctx.call_init().unwrap();
+    ctx
+}
+
+fn display_request(
+    ctx: &mut BackendScriptContext,
+    name: &str,
+    data: serde_json::Value,
+) -> serde_json::Value {
+    let outcome = ctx.run_command_finished(name, &data).unwrap();
+    assert!(outcome.error.is_none(), "{name}: {:?}", outcome.error);
+    outcome.result
+}
+
+#[test]
+fn bundled_hyprland_display_distinguishes_unnamed_and_identical_monitors() {
+    use serde_json::json;
+    let root = temp_storage_root("display identity");
+    let mut ctx = display_fixture(
+        &root,
+        r#"monitors[1].description, monitors[2].description = "", """#,
+    );
+    for (name, primary) in [("Default", ""), ("Explicit", "DP-1")] {
+        assert_eq!(
+            display_request(
+                &mut ctx,
+                "save_profile",
+                json!({"name": name, "primary": primary})
+            )["ok"],
+            true
+        );
+    }
+    let profiles = ctx.run_poll().unwrap().unwrap()["profiles"].clone();
+    assert_eq!(profiles[0]["primary"], "");
+    assert_eq!(profiles[1]["primary"], "DP-1");
+    let lua = ctx.ensure_lua().unwrap().clone();
+    lua.load(r#"monitors[1].name = "DP-3""#).exec().unwrap();
+    let profiles = ctx.run_poll().unwrap().unwrap()["profiles"].clone();
+    assert_eq!(profiles[1]["matches_connected"], false);
+    assert_eq!(profiles[1]["primary"], "");
+    lua.load(r#"monitors[1].description, monitors[2].description = "Identical", "Identical""#)
+        .exec()
+        .unwrap();
+    ctx.run_poll().unwrap();
+    assert_eq!(
+        display_request(
+            &mut ctx,
+            "save_profile",
+            json!({"name":"Pair", "primary":"DP-3"})
+        )["ok"],
+        true
+    );
+    lua.load("monitors[1], monitors[2] = monitors[2], monitors[1]")
+        .exec()
+        .unwrap();
+    let profiles = ctx.run_poll().unwrap().unwrap()["profiles"].clone();
+    assert_eq!(profiles[2]["primary"], "DP-3");
+    lua.load(r#"monitors[2].name = "DP-4""#).exec().unwrap();
+    assert_eq!(
+        ctx.run_poll().unwrap().unwrap()["profiles"][2]["primary"],
+        "DP-4"
+    );
+    lua.load(r#"monitors[1].name = "DP-5""#).exec().unwrap();
+    let profiles = ctx.run_poll().unwrap().unwrap()["profiles"].clone();
+    assert_eq!(profiles[2]["matches_connected"], false);
+    assert_eq!(profiles[2]["primary"], "");
+}
+
+#[test]
+fn bundled_hyprland_display_preview_expires_after_settings_closes() {
+    use serde_json::json;
+    let root = temp_storage_root("display preview timeout");
+    let mut ctx = display_fixture(&root, "");
+    assert_eq!(
+        display_request(
+            &mut ctx,
+            "save_profile",
+            json!({"name":"Dock", "primary":"DP-1"})
+        )["ok"],
+        true
+    );
+    assert_eq!(
+        display_request(&mut ctx, "set_scale", json!({"name":"eDP-2", "scale":1.5}))["ok"],
+        true
+    );
+    assert_eq!(
+        display_request(
+            &mut ctx,
+            "preview_change",
+            json!({"change":{"kind":"profile","name":"Dock"}})
+        )["ok"],
+        true
+    );
+    let shown = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(shown["outputs"][2]["scale"], 1.0);
+    assert_eq!(shown["preview"]["status"], "pending");
+    assert_eq!(shown["preview"]["primary"], "DP-1");
+    assert_eq!(
+        display_request(&mut ctx, "set_scale", json!({"name":"eDP-2", "scale":2}))["ok"],
+        false
+    );
+    ctx.set_has_consumers(false);
+    let before = std::time::Instant::now();
+    ctx.run_due_tasks(before + std::time::Duration::from_secs(14));
+    assert_eq!(ctx.pending_task_count(), 1);
+    let expired = ctx.run_due_tasks(before + std::time::Duration::from_secs(16));
+    assert!(expired.errors.is_empty(), "{:?}", expired.errors);
+    let state = expired.state.unwrap();
+    assert_eq!(state["outputs"][2]["scale"], 1.5);
+    assert_eq!(state["preview"]["status"], "expired");
+    assert_eq!(
+        display_request(
+            &mut ctx,
+            "finish_preview",
+            json!({"id":shown["preview"]["id"],"keep":true})
+        )["ok"],
+        false
+    );
+    drop(ctx);
+    let mut next = display_fixture(&root, r#"session = "new session""#);
+    assert_eq!(
+        next.run_poll().unwrap().unwrap()["outputs"][2]["scale"],
+        1.5
+    );
+}
+
+#[test]
+fn bundled_hyprland_display_preview_supersedes_stale_confirmation_and_keeps_only_on_request() {
+    use serde_json::json;
+    let root = temp_storage_root("display preview lifecycle");
+    let mut ctx = display_fixture(&root, "");
+    let change = |ctx: &mut BackendScriptContext, t| {
+        assert_eq!(
+            display_request(
+                ctx,
+                "preview_change",
+                json!({"change":{"kind":"transform","name":"DP-1","transform":t}})
+            )["ok"],
+            true
+        );
+        let state = ctx.run_poll().unwrap().unwrap();
+        assert_eq!(state["outputs"][0]["transform"], t);
+        state["preview"]["id"].clone()
+    };
+    let first = change(&mut ctx, 1);
+    let second = change(&mut ctx, 2);
+    assert_ne!(first, second);
+    assert_eq!(ctx.pending_task_count(), 1);
+    assert_eq!(
+        display_request(&mut ctx, "finish_preview", json!({"id":first,"keep":true}))["ok"],
+        false
+    );
+    assert_eq!(
+        display_request(
+            &mut ctx,
+            "finish_preview",
+            json!({"id":second,"keep":false})
+        )["ok"],
+        true
+    );
+    assert_eq!(
+        ctx.run_poll().unwrap().unwrap()["outputs"][0]["transform"],
+        0
+    );
+    let third = change(&mut ctx, 2);
+    assert_eq!(
+        display_request(&mut ctx, "finish_preview", json!({"id":third,"keep":true}))["ok"],
+        true
+    );
+    assert_eq!(ctx.pending_task_count(), 0);
+    drop(ctx);
+    let mut next = display_fixture(&root, r#"session = "new session""#);
+    assert_eq!(
+        next.run_poll().unwrap().unwrap()["outputs"][0]["transform"],
+        2
+    );
+}
+
+#[test]
+fn bundled_hyprland_display_startup_verifies_only_changed_rules_after_a_plugin_reload() {
+    use serde_json::json;
+    let root = temp_storage_root("display config reload");
+    let mut ctx = display_fixture(&root, "");
+    assert_eq!(
+        display_request(&mut ctx, "set_scale", json!({"name":"eDP-2", "scale":1.5}))["ok"],
+        true
+    );
+    drop(ctx);
+    let mut next = display_fixture(&root, r#"session = "second""#);
+    let lua = next.ensure_lua().unwrap().clone();
+    assert_eq!(lua.globals().get::<Table>("evals").unwrap().raw_len(), 1);
+    lua.load("monitors[3].scale = 1.0").exec().unwrap();
+    next.set_has_consumers(false);
+    let run = next.run_due_tasks(std::time::Instant::now() + std::time::Duration::from_secs(2));
+    assert!(run.errors.is_empty(), "{:?}", run.errors);
+    assert_eq!(lua.globals().get::<Table>("evals").unwrap().raw_len(), 2);
+    assert_eq!(run.state.unwrap()["outputs"][2]["scale"], 1.5);
+    assert_eq!(next.pending_task_count(), 0);
+    drop(next);
+    let mut clean = display_fixture(&root, r#"session = "third""#);
+    let lua = clean.ensure_lua().unwrap().clone();
+    let run = clean.run_due_tasks(std::time::Instant::now() + std::time::Duration::from_secs(2));
+    assert!(run.errors.is_empty());
+    assert_eq!(lua.globals().get::<Table>("evals").unwrap().raw_len(), 1);
+    assert_eq!(clean.pending_task_count(), 0);
+}
+
+#[test]
+fn bundled_hyprland_display_restore_keeps_saved_anchors_and_skips_an_unchanged_layout() {
+    use serde_json::json;
+    let root = temp_storage_root("display anchor restore");
+    let mut ctx = display_fixture(&root, "monitors[3].scale = 1.5");
+    assert_eq!(
+        display_request(
+            &mut ctx,
+            "save_profile",
+            json!({"name":"Desk","primary":"DP-1"})
+        )["ok"],
+        true
+    );
+    assert_eq!(
+        display_request(&mut ctx, "apply_profile", json!({"name":"Desk"}))["ok"],
+        true
+    );
+    drop(ctx);
+    let mut next = display_fixture(&root, r#"session = "second""#);
+    let rules = next
+        .ensure_lua()
+        .unwrap()
+        .globals()
+        .get::<Table>("evals")
+        .unwrap()
+        .get::<String>(1)
+        .unwrap();
+    assert!(
+        rules.contains(r#"output = "DP-1""#) && rules.contains(r#"position = "6580x-373""#),
+        "{rules}"
+    );
+    assert!(
+        rules.contains(r#"output = "eDP-2""#) && rules.contains("scale = 1.5"),
+        "{rules}"
+    );
+    drop(next);
+    let mut same = display_fixture(&root, r#"session = "third"; monitors[3].scale = 1.5"#);
+    assert_eq!(
+        same.ensure_lua()
+            .unwrap()
+            .globals()
+            .get::<Table>("evals")
+            .unwrap()
+            .raw_len(),
+        0
+    );
+    assert_eq!(same.pending_task_count(), 0);
+}
+
+#[test]
+fn bundled_hyprland_display_preview_recovers_unconfirmed_output_after_provider_restart() {
+    use serde_json::json;
+    let root = temp_storage_root("display preview restart");
+    let mut ctx = display_fixture(&root, "");
+    assert_eq!(
+        display_request(
+            &mut ctx,
+            "preview_change",
+            json!({"change":{"kind":"enabled","name":"DP-2","enabled":false}})
+        )["ok"],
+        true
+    );
+    assert_eq!(
+        ctx.run_poll().unwrap().unwrap()["outputs"][1]["disabled"],
+        true
+    );
+    drop(ctx);
+    let mut next = display_fixture(&root, "monitors[2].disabled = true");
+    assert_eq!(
+        next.run_poll().unwrap().unwrap()["outputs"][1]["disabled"],
+        false
+    );
+    drop(next);
+    let mut again = display_fixture(&root, "monitors[2].disabled = true");
+    assert_eq!(
+        again.run_poll().unwrap().unwrap()["outputs"][1]["disabled"],
+        true
+    );
+}
 
 #[test]
 fn bundled_hyprland_display_saves_and_applies_profiles_in_one_eval() {

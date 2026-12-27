@@ -1,13 +1,13 @@
 {
   "name": "@mesh/display-interface",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Standard display output and comfort contract, independent of its providers.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "interface",
     "interface": {
       "name": "mesh.display",
-      "version": "1.4",
+      "version": "1.5",
       "domain": "display",
       "relationship": "base",
       "contract": {
@@ -45,6 +45,24 @@
             "type": "string",
             "default": "",
             "description": "Name of the saved profile equal to the current configuration, or empty"
+          },
+          "supports_preview": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether the provider can restore a temporary display change without a running client"
+          },
+          "preview": {
+            "type": "DisplayPreview",
+            "default": {
+              "id": "",
+              "kind": "",
+              "name": "",
+              "primary": "",
+              "transform": 0,
+              "expires": 0,
+              "status": ""
+            },
+            "description": "The current temporary display change or its most recent outcome. Only pending changes can be confirmed."
           }
         },
         "methods": {
@@ -62,7 +80,9 @@
           "apply_config": "(outputs: ProfileOutput[], adaptive_sync: boolean) -> Result",
           "delete_profile": "(name: string) -> Result",
           "rename_profile": "(name: string, new_name: string) -> Result",
-          "set_profile_auto": "(name: string, enabled: boolean) -> Result"
+          "set_profile_auto": "(name: string, enabled: boolean) -> Result",
+          "preview_change": "(change: DisplayChange) -> Result",
+          "finish_preview": "(id: string, keep: boolean) -> Result"
         },
         "events": {},
         "types": {
@@ -108,6 +128,23 @@
             "adaptive_sync": "boolean",
             "primary": "string",
             "matches_connected": "boolean"
+          },
+          "DisplayChange": {
+            "kind": "string",
+            "name": "string",
+            "transform": "int?",
+            "scale": "float?",
+            "mode": "string?",
+            "enabled": "boolean?"
+          },
+          "DisplayPreview": {
+            "id": "string",
+            "kind": "string",
+            "name": "string",
+            "primary": "string",
+            "transform": "int",
+            "expires": "float",
+            "status": "string"
           }
         },
         "capabilities": {
@@ -161,6 +198,12 @@
               "service.display.control"
             ],
             "set_profile_auto": [
+              "service.display.control"
+            ],
+            "preview_change": [
+              "service.display.control"
+            ],
+            "finish_preview": [
               "service.display.control"
             ]
           },

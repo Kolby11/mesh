@@ -402,6 +402,41 @@ like layout preferences (`source` is `default`, `global` or `profile`, and
 outputs in compositor order as `{ name, x, y, width, height, primary }` in
 logical pixels, republished when outputs change.
 
+#### Display confirmation
+
+**Shipped.** `mesh.display` 1.5 providers that publish `supports_preview`
+accept `preview_change(change)` and `finish_preview(id, keep)` through
+`service.display.control`. A change supplies a `name` and one `kind`.
+`profile` names a saved profile. `transform`, `scale` and `mode` name an
+output and supply the matching field. `enabled` and `hdr` name an output
+and supply `enabled`. Existing immediate commands remain available.
+
+The Hyprland provider snapshots the connected outputs and adaptive sync
+before a preview. Its `preview` state supplies an opaque `id`, the change
+kind and name, the resolved `primary`, `transform`, expiry in Unix seconds
+and `status` (`pending`, `kept`, `reverted`, `expired`, `failed` or empty).
+A later preview of the same kind and target supersedes the confirmation
+ID and preserves the original return point. Other layout edits wait.
+Only the current ID can confirm or revert a pending preview.
+
+Settings shows Keep and Revert above the scrolling Display page. Only
+Keep writes the selected profile's resolved primary connector. Without
+confirmation, the provider restores the previous configuration after
+15 seconds, including while Settings is closed. A same-compositor provider
+restart restores an unfinished preview immediately. A new compositor
+session starts with the last saved settings. When startup changes a rule,
+the provider verifies the restored arrangement once after compositor
+plugins load. It keeps stable outputs anchored without resetting a new
+preview or applying a saved layout to a changed set of outputs.
+Without provider support,
+Settings retains the page-owned profile and orientation confirmations.
+
+A named profile uses hardware descriptions for portable matching and
+connector names to disambiguate identical hardware. A blank description
+only matches the saved connector. If a primary was omitted or can no
+longer be identified, applying the profile leaves the current primary
+choice alone.
+
 ### 1.4 Automation clients
 
 `shell.automation.clients` holds the programs that may use the automation

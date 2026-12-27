@@ -1,0 +1,128 @@
+<template>
+    <column class="display-preview-strip" hidden={not visible}>
+        <row class="display-preview-content" role="alert">
+            <text class="display-preview-text">{message}</text>
+            <button class="kit-button" hidden={not pending} disabled={sending} onclick={onFinish(false)}>
+                <text>{t("pref.orient.revert")}</text>
+            </button>
+            <button class="kit-button" hidden={not pending} disabled={sending} onclick={onFinish(true)}>
+                <text>{t("pref.orient.keep")}</text>
+            </button>
+        </row>
+    </column>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local orientations = require("@mesh/settings/orientations")
+local has_display, display = pcall(require, "mesh.display@>=1.3")
+local has_settings, settings = pcall(require, "mesh.settings")
+local current = nil
+local last_id = ""
+local last_status = ""
+local timer = nil
+
+visible = false
+pending = false
+sending = false
+message = ""
+
+local function clear_timer()
+    if timer then task.cancel(timer) end
+    timer = nil
+end
+
+local function notice(text)
+    clear_timer()
+    visible, pending, message = true, false, text
+    timer = task.delay(6000, function()
+        timer = nil
+        visible = false
+    end)
+end
+
+local function countdown()
+    timer = nil
+    if not current then return end
+    local remaining = math.max(0, current.expires - task.now())
+    local data = { name = current.name, seconds = math.min(15, math.ceil(remaining)) }
+    if current.kind == "profile" then
+        message = t("pref.profiles.confirm", data)
+    elseif current.kind == "transform" then
+        data.orientation = t(orientations[current.transform])
+        message = t("pref.orient.confirm", data)
+    else
+        message = t("pref.preview.confirm", data)
+    end
+    if remaining > 0 then
+        timer = task.delay(math.ceil((remaining - math.ceil(remaining) + 1) * 1000), countdown)
+    end
+end
+
+effect(function()
+    local view = has_display and display.supports_preview and display.preview or nil
+    local id = view and view.id or ""
+    local status = view and view.status or ""
+    if id == last_id and status == last_status then return end
+    local observed = last_id == id and last_status == "pending"
+    last_id, last_status = id, status
+    clear_timer()
+    current, sending, visible, pending = nil, false, false, false
+    if id ~= "" and status == "pending" then
+        current = { id = id, kind = view.kind, name = view.name, transform = view.transform,
+            primary = view.primary, expires = view.expires }
+        visible, pending = true, true
+        countdown()
+    elseif status == "failed" then
+        notice(t("pref.preview.restore_failed"))
+    elseif observed and (status == "expired" or status == "reverted") then
+        notice(t(status == "expired" and "pref.profiles.reverted_auto" or "pref.profiles.reverted"))
+    end
+end)
+
+local function accepted(call)
+    local ok, completion = pcall(function() return call:await() end)
+    local result = ok and type(completion) == "table" and completion.result or nil
+    return ok and not (type(result) == "table" and result.ok == false)
+end
+
+function onFinish(keep)
+    if not current or sending then return end
+    local saved = current
+    sending = true
+    local call = display.finish_preview(saved.id, keep)
+    task.spawn(function()
+        local ok = accepted(call)
+        if saved.id ~= last_id then return end
+        sending = false
+        if not ok then
+            if current and current.id == saved.id then message = t("pref.preview.failed") end
+        elseif keep and saved.primary ~= "" and has_settings and type(settings.set_output_preference) == "function" then
+            if not accepted(settings.set_output_preference("primary", saved.primary)) then
+                notice(t("pref.arrange.primary_failed"))
+            end
+        end
+    end)
+end
+</script>
+
+<style>
+    .display-preview-strip {
+        width: 100%; height: auto; flex-shrink: 0;
+        padding: 14px 30px 0;
+    }
+    .display-preview-content {
+        width: 100%; height: auto; gap: 10px; align-items: center;
+        padding: 10px 12px;
+        border-radius: var(--glass-radius-card);
+        border-width: var(--glass-border-width);
+        border-style: solid;
+        border-color: var(--glass-settings-rim);
+        background: var(--glass-settings-inset);
+    }
+    .display-preview-text {
+        min-width: 0; height: auto; flex-grow: 1;
+        font-size: var(--typography-size-sm); font-weight: 600;
+        color: var(--glass-settings-text);
+    }
+</style>
