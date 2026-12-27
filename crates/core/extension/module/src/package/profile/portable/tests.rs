@@ -25,7 +25,14 @@ impl Fixture {
         )
         .unwrap();
         for (id, mut spec) in [
-            ("base", json!({"kind":"backend","entry":"src/main.luau"})),
+            (
+                "base",
+                json!({"kind":"backend","entry":"src/main.luau",
+                   "provides":{"settings":{"namespace":"@demo/base","schema":{
+                      "compact":{"type":"boolean","portable":true}
+                   }}}
+                }),
+            ),
             (
                 "bar",
                 json!({
@@ -543,6 +550,75 @@ fn local_bundle_never_replaces_files_or_uses_a_live_module_location() {
 }
 
 #[test]
+fn rejected_packages_cannot_classify_preferences_or_satisfy_exchange_requirements() {
+    let f = Fixture::new();
+    f.export();
+    fs::write(
+        f.root(),
+        json!({"mesh":{"modulesDir":"modules","trustPolicy":{"minimum":"community"}}}).to_string(),
+    )
+    .unwrap();
+    fs::write(
+        f.0.join("profiles/empty.json"),
+        json!({"settings":{"@demo/base":{"compact":true}}}).to_string(),
+    )
+    .unwrap();
+    let file = f.0.join("empty.profile.json");
+    let report = export_portable_profile(&f.root(), "empty", &file).unwrap();
+    assert!(report.omitted_local_preferences);
+    let exported = Document::read(&file).unwrap();
+    assert!(exported.profile.settings.is_empty());
+    assert!(exported.requires.modules.is_empty());
+    for dry_run in [true, false] {
+        let error = f.import("copy", dry_run).unwrap_err();
+        assert!(error.to_string().contains("trust policy"), "{error}");
+    }
+    assert!(!f.0.join("profiles/copy.json").exists());
+    assert!(bundle_profile(&f.root(), "local", "@me/bundle", &f.0.join("out")).is_err());
+    assert!(!f.0.join("out").exists());
+}
+
+#[test]
+fn exchange_cannot_occupy_a_package_journal_or_a_transaction_workspace() {
+    let f = Fixture::new();
+    let workspace = f.0.join(".mesh-package-transaction-private");
+    fs::create_dir(&workspace).unwrap();
+    for destination in [
+        f.0.join(".mesh-package-transaction.json"),
+        f.0.join(".mesh-package.lock"),
+        workspace.join("state"),
+    ] {
+        assert!(export_portable_profile(&f.root(), "local", &destination).is_err());
+        assert!(bundle_profile(&f.root(), "local", "@demo/new", &destination).is_err());
+        assert!(!destination.exists());
+    }
+}
+
+#[test]
+fn install_dir_rejects_profile_and_bundle_exports_into_either_inventory() {
+    let f = Fixture::new();
+    fs::write(
+        f.root(),
+        json!({"mesh":{"modulesDir":"modules","installDir":"managed/apps"}}).to_string(),
+    )
+    .unwrap();
+    let managed = f.0.join("managed");
+    let apps = managed.join("apps");
+    assert!(export_portable_profile(&f.root(), "local", &managed).is_err());
+    assert!(!managed.exists());
+    fs::create_dir(&managed).unwrap();
+    assert!(bundle_profile(&f.root(), "local", "@me/bundle", &apps).is_err());
+    assert!(!apps.exists());
+    fs::create_dir(&apps).unwrap();
+    for location in [apps.join("out"), f.0.join("modules/out")] {
+        assert!(export_portable_profile(&f.root(), "local", &location).is_err());
+        assert!(bundle_profile(&f.root(), "local", "@me/bundle", &location).is_err());
+        assert!(!location.exists());
+    }
+    f.export();
+}
+
+#[test]
 fn composition_design_converts_layout_and_theme_pins_without_flattening() {
     use crate::package::{EffectiveComposition, LayoutRoot, ProfileRootInstance, ShellRole};
     let mut effective = EffectiveComposition::default();
@@ -594,4 +670,43 @@ fn composition_design_converts_layout_and_theme_pins_without_flattening() {
             Some(edge)
         );
     }
+}
+
+#[test]
+fn checking_a_dormant_provider_preference_does_not_activate_it() {
+    use crate::package::ModuleManifest;
+    let fixture = Fixture::new();
+    let source = fixture.0.join("profiles/local.json");
+    let mut profile = ShellProfile::from_path(&source).unwrap();
+    profile
+        .settings
+        .insert("@demo/base".into(), json!({"compact":true}));
+    fs::write(&source, serde_json::to_string(&profile).unwrap()).unwrap();
+
+    let graph = load_installed_module_graph_for_profile(&fixture.root(), &profile).unwrap();
+    assert!(!graph.module("@demo/base").unwrap().enabled);
+    fixture.export();
+    fixture.import("copy", false).unwrap();
+    let copy = ShellProfile::from_path(&fixture.0.join("profiles/copy.json")).unwrap();
+    assert_eq!(copy.settings["@demo/base"]["compact"], true);
+
+    let output = fixture.0.join("saved");
+    bundle_profile(&fixture.root(), "local", "@alice/saved", &output).unwrap();
+    let descriptor: Value =
+        serde_json::from_slice(&fs::read(output.join("bundle.json")).unwrap()).unwrap();
+    assert_eq!(descriptor["requires"]["@demo/base"], "^1.0.2");
+    let module = ModuleManifest::from_path(&output.join("shell/module.json")).unwrap();
+    assert!(!module.mesh.uses.modules.contains_key("@demo/base"));
+    let derived = ShellProfile::from_json_str(r#"{"from":{"module":"@alice/saved"}}"#).unwrap();
+    let active = derived
+        .active_module_ids(
+            graph
+                .modules()
+                .into_iter()
+                .map(|node| node.manifest.as_ref())
+                .chain([&module]),
+        )
+        .unwrap();
+    assert!(!active.contains("@demo/base"));
+    assert!(active.contains("@demo/service"));
 }

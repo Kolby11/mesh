@@ -192,7 +192,9 @@ this way.
 ```
 
 The field must be in the module's own namespace and pass the installed
-schema on both machines. Supported fields are booleans, numbers, integers
+schema on both machines. Only modules accepted by the local trust policy
+can classify a preference as portable. Reading a declared schema never starts a provider
+that the receiving machine has left inactive. Supported fields are booleans, numbers, integers
 and enumerated strings made of simple identifiers. Secret fields are always
 local. Free text, nested objects, component props, slot props and settings
 from unknown namespaces stay local.

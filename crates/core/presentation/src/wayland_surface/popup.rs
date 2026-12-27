@@ -13,8 +13,10 @@
 //! element-model placement into this presentation type, so the presentation
 //! backend never needs to know about the element model.
 
+use mesh_core_render::DamageRect;
 use wayland_protocols::xdg::shell::client::xdg_positioner;
 
+use super::SurfacePadding;
 use crate::PointerButtonIdentity;
 
 /// Edge/corner of the anchor rectangle the popup is positioned against.
@@ -100,6 +102,48 @@ pub struct PopupPlacement {
 }
 
 impl PopupPlacement {
+    // The positioner, configure reply and every subsequent commit describe
+    // the same window geometry. Only the reserve outside it grows the buffer.
+    fn outside_geometry(&self, padding: SurfacePadding) -> SurfacePadding {
+        SurfacePadding {
+            left: padding.left.saturating_sub(self.constraint_margin),
+            top: padding.top.saturating_sub(self.constraint_margin),
+            right: padding.right.saturating_sub(self.constraint_margin),
+            bottom: padding.bottom.saturating_sub(self.constraint_margin),
+        }
+    }
+
+    pub(super) fn geometry_for_extent(
+        &self,
+        padding: SurfacePadding,
+        extent: (u32, u32),
+    ) -> DamageRect {
+        self.outside_geometry(padding)
+            .content_rect(extent.0, extent.1)
+            .unwrap_or(DamageRect {
+                x: 0,
+                y: 0,
+                width: extent.0.max(1),
+                height: extent.1.max(1),
+            })
+    }
+
+    pub(super) fn extent_for_geometry(
+        &self,
+        padding: SurfacePadding,
+        size: (u32, u32),
+    ) -> (u32, u32) {
+        let outside = self.outside_geometry(padding);
+        (
+            size.0
+                .saturating_add(outside.left)
+                .saturating_add(outside.right),
+            size.1
+                .saturating_add(outside.top)
+                .saturating_add(outside.bottom),
+        )
+    }
+
     /// The same placement with the offset from an edge of the anchor rectangle
     /// moved into the rectangle. Compositors flip the edge but not the offset,
     /// which would put a popup flipped above its trigger over the trigger.
@@ -137,33 +181,78 @@ impl PopupPlacement {
     /// Position of a `size` window geometry before constraint adjustment, by
     /// the `xdg_positioner` rules.
     pub fn unconstrained_position(&self, size: (i32, i32)) -> (i32, i32) {
+        self.position_before_slide(size, false)
+    }
+
+    fn position_before_slide(&self, size: (i32, i32), flipped: bool) -> (i32, i32) {
         use {PopupAnchor as A, PopupGravity as G};
         let (x, y, width, height) = self.anchor_rect;
         let (width, height) = (width.max(1), height.max(1));
+        let near = |span| if flipped { span } else { 0 };
+        let far = |span| if flipped { 0 } else { span };
         let anchor_x = match self.anchor {
-            A::Left | A::TopLeft | A::BottomLeft => x,
-            A::Right | A::TopRight | A::BottomRight => x + width,
+            A::Left | A::TopLeft | A::BottomLeft => x + near(width),
+            A::Right | A::TopRight | A::BottomRight => x + far(width),
             A::Center | A::Top | A::Bottom => x + width / 2,
         };
         let anchor_y = match self.anchor {
-            A::Top | A::TopLeft | A::TopRight => y,
-            A::Bottom | A::BottomLeft | A::BottomRight => y + height,
+            A::Top | A::TopLeft | A::TopRight => y + near(height),
+            A::Bottom | A::BottomLeft | A::BottomRight => y + far(height),
             A::Center | A::Left | A::Right => y + height / 2,
         };
         let grow_x = match self.gravity {
-            G::Left | G::TopLeft | G::BottomLeft => size.0,
-            G::Right | G::TopRight | G::BottomRight => 0,
+            G::Left | G::TopLeft | G::BottomLeft => far(size.0),
+            G::Right | G::TopRight | G::BottomRight => near(size.0),
             G::Center | G::Top | G::Bottom => size.0 / 2,
         };
         let grow_y = match self.gravity {
-            G::Top | G::TopLeft | G::TopRight => size.1,
-            G::Bottom | G::BottomLeft | G::BottomRight => 0,
+            G::Top | G::TopLeft | G::TopRight => far(size.1),
+            G::Bottom | G::BottomLeft | G::BottomRight => near(size.1),
             G::Center | G::Left | G::Right => size.1 / 2,
         };
         (
             anchor_x - grow_x + self.offset.0,
             anchor_y - grow_y + self.offset.1,
         )
+    }
+
+    /// Constrain a wire positioner to the known axes of a layer. An
+    /// unconstrained or oversized axis stays under compositor control.
+    pub(super) fn constrain_spanning_axes(&mut self, width: Option<u32>, height: Option<u32>) {
+        let size = (self.size.0 as i32, self.size.1 as i32);
+        let origin = self.unconstrained_position(size);
+        let flipped = self.position_before_slide(size, true);
+        let shift = |span: Option<u32>, length, start: i32, reverse: i32, flip, slide| {
+            let Some(limit) = span.and_then(|total| total.checked_sub(length)) else {
+                return 0;
+            };
+            let limit = limit.min(i32::MAX as u32) as i32;
+            if (0..=limit).contains(&start) {
+                0
+            } else if flip && (0..=limit).contains(&reverse) {
+                reverse.saturating_sub(start)
+            } else if slide {
+                start.clamp(0, limit).saturating_sub(start)
+            } else {
+                0
+            }
+        };
+        self.offset.0 = self.offset.0.saturating_add(shift(
+            width,
+            self.size.0,
+            origin.0,
+            flipped.0,
+            self.constraint.flip_x,
+            self.constraint.slide_x,
+        ));
+        self.offset.1 = self.offset.1.saturating_add(shift(
+            height,
+            self.size.1,
+            origin.1,
+            flipped.1,
+            self.constraint.flip_y,
+            self.constraint.slide_y,
+        ));
     }
 }
 
@@ -195,7 +284,7 @@ pub struct PopupConfig {
     /// over the transparent ring falling through to whatever is behind it.
     /// The same rectangle defines window geometry so the compositor constrains
     /// the content instead of keeping transparent shadow reserves on-screen.
-    pub padding: super::SurfacePadding,
+    pub padding: SurfacePadding,
     /// Commit an empty input region, so pointer input over the popup reaches
     /// whatever is beneath it. Tooltips use this: they describe what is under
     /// the pointer and must never take hover from it.
@@ -252,23 +341,9 @@ impl PopupConfig {
     /// Window geometry in buffer-local logical coordinates: the content plus
     /// `constraint_margin` of the reserve. The rest of the shadow/filter
     /// reserve paints outside it and does not constrain placement.
-    pub fn window_geometry(&self) -> mesh_core_render::DamageRect {
-        let margin = self.placement.constraint_margin;
-        let kept = |side: u32| margin.min(side);
-        let padding = super::SurfacePadding {
-            left: self.padding.left - kept(self.padding.left),
-            top: self.padding.top - kept(self.padding.top),
-            right: self.padding.right - kept(self.padding.right),
-            bottom: self.padding.bottom - kept(self.padding.bottom),
-        };
-        padding
-            .content_rect(self.placement.size.0, self.placement.size.1)
-            .unwrap_or(mesh_core_render::DamageRect {
-                x: 0,
-                y: 0,
-                width: self.placement.size.0.max(1),
-                height: self.placement.size.1.max(1),
-            })
+    pub fn window_geometry(&self) -> DamageRect {
+        self.placement
+            .geometry_for_extent(self.padding, self.placement.size)
     }
 
     pub(super) fn positioner_placement(&self) -> PopupPlacement {
@@ -405,6 +480,94 @@ mod tests {
         assert_eq!((geometry.x, geometry.y), (14, 14));
         assert_eq!((geometry.width, geometry.height), (150 - 28, 70 - 14 - 0));
         assert_eq!(config.positioner_placement().size, (122, 56));
+        let configured = config
+            .placement
+            .extent_for_geometry(config.padding, config.positioner_placement().size);
+        assert_eq!(configured, (150, 70));
+        assert_eq!(
+            config
+                .placement
+                .geometry_for_extent(config.padding, configured),
+            geometry
+        );
+    }
+
+    #[test]
+    fn constrained_popup_replies_keep_the_compositor_size_after_a_reserve_change() {
+        let placement = PopupPlacement {
+            size: (187, 78),
+            constraint_margin: 8,
+            ..Default::default()
+        };
+        let padding = SurfacePadding {
+            left: 26,
+            top: 26,
+            right: 26,
+            bottom: 26,
+        };
+        let extent = placement.extent_for_geometry(padding, (116, 35));
+        assert_eq!(extent, (152, 71));
+        let geometry = placement.geometry_for_extent(padding, extent);
+        assert_eq!((geometry.width, geometry.height), (116, 35));
+        let changed = SurfacePadding {
+            left: 6,
+            top: 8,
+            right: 0,
+            bottom: 20,
+        };
+        let extent = placement.extent_for_geometry(changed, (geometry.width, geometry.height));
+        assert_eq!(extent, (116, 47));
+        let geometry = placement.geometry_for_extent(changed, extent);
+        assert_eq!((geometry.x, geometry.y), (0, 0));
+        assert_eq!((geometry.width, geometry.height), (116, 35));
+    }
+
+    #[test]
+    fn a_repositioned_layer_popup_flips_before_sliding_on_known_axes() {
+        let mut placement = PopupPlacement {
+            anchor_rect: (780, 80, 16, 20),
+            size: (140, 50),
+            anchor: PopupAnchor::BottomRight,
+            gravity: PopupGravity::BottomRight,
+            offset: (6, 8),
+            ..Default::default()
+        }
+        .with_mirrored_offset();
+        let position =
+            |p: &PopupPlacement| p.unconstrained_position((p.size.0 as i32, p.size.1 as i32));
+        let authored = placement;
+        assert_eq!(position(&placement), (802, 108));
+        placement.constrain_spanning_axes(Some(800), None);
+        assert_eq!(position(&placement), (634, 108));
+        placement.constrain_spanning_axes(None, Some(120));
+        assert_eq!(position(&placement), (634, 22));
+        let mut grown = PopupPlacement {
+            size: (360, 132),
+            ..authored
+        };
+        grown.constrain_spanning_axes(Some(800), Some(120));
+        assert_eq!(position(&grown), (414, 108));
+    }
+
+    #[test]
+    fn layer_reposition_respects_disabled_constraints_and_fixed_axes() {
+        let mut placement = PopupPlacement {
+            anchor_rect: (0, 0, 36, 36),
+            size: (396, 459),
+            anchor: PopupAnchor::Center,
+            gravity: PopupGravity::Center,
+            ..Default::default()
+        };
+        let position = |p: &PopupPlacement| p.unconstrained_position((396, 459));
+        assert_eq!(position(&placement), (-180, -211));
+        placement.constraint.slide_x = false;
+        placement.constrain_spanning_axes(Some(1280), None);
+        assert_eq!(position(&placement), (-180, -211));
+        placement.constraint.slide_x = true;
+        placement.constrain_spanning_axes(Some(1280), None);
+        assert_eq!(position(&placement), (0, -211));
+        placement.constrain_spanning_axes(None, Some(720));
+        assert_eq!(position(&placement), (0, 0));
     }
 
     #[test]

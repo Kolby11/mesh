@@ -113,6 +113,12 @@ pub static MESH_API_ENTRIES: &[MeshApiEntry] = &[
         backend_only: true,
     },
     MeshApiEntry {
+        path: "wayland_resume_idle_inhibition",
+        signature: "mesh.wayland_resume_idle_inhibition(): boolean",
+        description: "Opt in to restoring this provider's previous request within the current Wayland session. Returns the requested state. Requires wayland.inhibit_idle.",
+        backend_only: true,
+    },
+    MeshApiEntry {
         path: "wayland_inhibit_idle",
         signature: "mesh.wayland_inhibit_idle(enabled: boolean): boolean",
         description: "Set this provider's idle-inhibition request on mapped shell surfaces. Returns true if accepted. Requires wayland.inhibit_idle.",

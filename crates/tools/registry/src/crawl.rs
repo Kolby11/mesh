@@ -915,7 +915,21 @@ mod tests {
         assert_eq!(version.capabilities[0].id, "locale.read");
         assert_eq!(version.dependencies.len(), 1);
         assert_eq!(version.dependencies["@me/base"], "^1");
-        let plan = library
+
+        workspace.write("studio/kits/clock/src/main.mesh", "<text>Unreleased</text>");
+        workspace.commit();
+        let republished = workspace.build(&library.index, 2);
+        assert!(
+            republished
+                .notes
+                .iter()
+                .any(|note| { note.contains("@me/studio") && note.contains("Raise `version`") })
+        );
+        assert_eq!(
+            republished.index.packages["@me/studio"].versions["2.2.0"],
+            *version
+        );
+        let plan = republished
             .index
             .plan_install("index.json", "@me/studio", &[])
             .unwrap();
@@ -939,6 +953,10 @@ mod tests {
         let lock = MeshLock::from_path(&config.join("mesh.lock")).unwrap();
         assert_eq!(lock.generation, 1);
         assert_eq!(lock.modules.len(), 3);
+        assert_eq!(
+            fs::read_to_string(config.join("modules/me/studio-clock/src/main.mesh")).unwrap(),
+            "<text>Clock</text>"
+        );
         assert_eq!(
             lock.bundles["@me/studio"].members["@me/studio-clock"],
             "kits/clock"

@@ -129,6 +129,7 @@ static CALL_PARAMS: &[(&str, &str)] = &[
     ("processes", "(\"$1\")"),
     ("watch_process", "(\"$1\", $2)"),
     ("wayland_can_inhibit_idle", "()"),
+    ("wayland_resume_idle_inhibition", "()"),
     ("wayland_inhibit_idle", "($1)"),
     ("task.job", "(function(report)\n    $0\nend)"),
     ("task.now", "()"),
@@ -1115,6 +1116,7 @@ mod contract_completion_tests {
             assert_eq!(offers("mesh.", "collection"), !provider);
             assert_eq!(offers("mesh.", "watch_process"), provider);
             assert_eq!(offers("mesh.", "wayland_can_inhibit_idle"), provider);
+            assert_eq!(offers("mesh.", "wayland_resume_idle_inhibition"), provider);
             assert_eq!(offers("mesh.", "wayland_inhibit_idle"), provider);
             assert_eq!(offers("mesh.", "processes"), provider);
         }

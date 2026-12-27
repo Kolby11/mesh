@@ -4,7 +4,7 @@
   "description": "Idle dimming, screen off, lock and suspend through a MESH-owned hypridle instance, and Caffeine through Wayland idle inhibition.",
   "mesh": {
     "apiVersion": "0.1",
-    "minRuntime": 5,
+    "minRuntime": 8,
     "kind": "backend",
     "uses": {
       "optionalCapabilities": [

@@ -39,7 +39,8 @@ const DIGEST_EXCLUDED_DIRS: [&str; 3] = [".git", "node_modules", "target"];
 pub struct MeshLock {
     #[serde(default = "default_lock_schema_version")]
     pub schema_version: u32,
-    /// Monotonic counter. Rollback restores generation `n - 1`.
+    /// The selected revision. Rollback may select an older ID. Each new
+    /// commit receives an ID above all retained revisions.
     #[serde(default)]
     pub generation: u64,
     /// The composition this lock was resolved for, when one is active.
@@ -384,18 +385,35 @@ impl MeshLock {
     /// downgraded to a warning: the lock *is* the rollback record, so a
     /// composition whose lock did not land cannot be rolled back.
     pub fn save(&mut self, path: &Path) -> Result<(), ModuleManifestError> {
-        self.validate()?;
-        if path.exists() {
-            validate_regular_file(path, "mesh.lock")?;
+        let parent = path.parent().unwrap_or_else(|| Path::new("."));
+        let _lock = super::profile::acquire_control_plane_lock(parent)?;
+        let generation = self.next_generation(path, &super::module_store_dir(parent))?;
+        self.save_generation(path, generation)
+    }
+
+    // Rollback selects a previous generation without deleting newer history.
+    // Allocate under the control-plane lock, before publishing any objects.
+    fn next_generation(&self, path: &Path, store_root: &Path) -> Result<u64, ModuleManifestError> {
+        let archived = Self::read_history(&path.with_file_name("lock-history"))?
+            .first()
+            .map_or(0, |(number, _)| *number);
+        let published = super::ModuleStore::latest_published_generation(store_root)?;
+        let current = Self::load_or_default(path)?.generation;
+        self.generation
+            .max(current)
+            .max(archived)
+            .max(published)
+            .checked_add(1)
+            .ok_or_else(|| ModuleManifestError::Validation("mesh.lock generation overflow".into()))
+    }
+
+    fn save_generation(&mut self, path: &Path, generation: u64) -> Result<(), ModuleManifestError> {
+        let previous = std::mem::replace(&mut self.generation, generation);
+        if let Err(error) = self.save_exact_unlocked(path) {
+            self.generation = previous;
+            return Err(error);
         }
-        self.generation += 1;
-        let mut content =
-            serde_json::to_string_pretty(self).map_err(|source| ModuleManifestError::Json {
-                path: path.to_path_buf(),
-                source,
-            })?;
-        content.push('\n');
-        atomic_write(path, content.as_bytes())
+        Ok(())
     }
 
     /// Persist a lock generation together with the immutable module objects
@@ -427,14 +445,11 @@ impl MeshLock {
         installed_path: impl Fn(&str) -> Result<PathBuf, ModuleManifestError>,
     ) -> Result<(), ModuleManifestError> {
         self.validate()?;
-        let generation = self.generation.checked_add(1).ok_or_else(|| {
-            ModuleManifestError::Validation("mesh.lock generation overflow".into())
-        })?;
+        let generation = self.next_generation(path, store_root)?;
         let store = super::ModuleStore::new(store_root.to_path_buf())?;
         let snapshot = store.snapshot_from_installed_lock(generation, self, installed_path)?;
         store.publish_snapshot(&snapshot)?;
-        self.generation = generation;
-        self.save_exact_unlocked(path)?;
+        self.save_generation(path, generation)?;
         store.activate_generation(generation)
     }
 
@@ -523,28 +538,40 @@ impl MeshLock {
 
     /// Lock generations available for rollback, newest first.
     pub fn history(history_dir: &Path) -> Vec<(u64, PathBuf)> {
-        let Ok(metadata) = fs::symlink_metadata(history_dir) else {
-            return Vec::new();
+        Self::read_history(history_dir).unwrap_or_default()
+    }
+
+    fn read_history(history_dir: &Path) -> Result<Vec<(u64, PathBuf)>, ModuleManifestError> {
+        super::validate_no_symlink_path(history_dir, "lock history")?;
+        let io = |source| ModuleManifestError::Io {
+            path: history_dir.to_path_buf(),
+            source,
         };
-        if metadata.file_type().is_symlink() || !metadata.is_dir() {
-            return Vec::new();
+        let entries = match fs::read_dir(history_dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(io(error)),
+        };
+        let mut generations = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(io)?;
+            let name = entry.file_name();
+            let Some(number) = name
+                .to_str()
+                .and_then(|name| name.strip_prefix("mesh-"))
+                .and_then(|name| name.strip_suffix(".lock"))
+                .and_then(|digits| digits.parse::<u64>().ok())
+            else {
+                continue;
+            };
+            if name == format!("mesh-{number}.lock").as_str()
+                && entry.file_type().map_err(io)?.is_file()
+            {
+                generations.push((number, entry.path()));
+            }
         }
-        let Ok(entries) = fs::read_dir(history_dir) else {
-            return Vec::new();
-        };
-        let mut generations: Vec<(u64, PathBuf)> = entries
-            .filter_map(Result::ok)
-            .filter_map(|entry| {
-                let path = entry.path();
-                if entry.file_type().ok()?.is_symlink() || !entry.file_type().ok()?.is_file() {
-                    return None;
-                }
-                let stem = path.file_stem()?.to_str()?.strip_prefix("mesh-")?;
-                Some((stem.parse::<u64>().ok()?, path))
-            })
-            .collect();
         generations.sort_by(|left, right| right.0.cmp(&left.0));
-        generations
+        Ok(generations)
     }
 }
 
@@ -723,6 +750,19 @@ fn module_tree_digest_excluding(
 
 /// The files a digest covers, by relative path, after checking the whole tree.
 fn digested_files(root: &Path, excluded: Option<&str>) -> Result<Vec<String>, ModuleManifestError> {
+    collect_source_files(root, Some(excluded.unwrap_or(MODULE_SIGNATURE_FILE)))
+}
+
+/// Sorted relative source paths, including the detached signature. Generated
+/// directories are omitted, but any link or special file invalidates the tree.
+pub fn module_source_files(root: &Path) -> Result<Vec<String>, ModuleManifestError> {
+    collect_source_files(root, None)
+}
+
+fn collect_source_files(
+    root: &Path,
+    excluded: Option<&str>,
+) -> Result<Vec<String>, ModuleManifestError> {
     let mut files = Vec::new();
     super::paths::visit_module_files(root, |path| {
         let relative = path.strip_prefix(root).map_err(|_| {
@@ -742,9 +782,7 @@ fn digested_files(root: &Path, excluded: Option<&str>) -> Result<Vec<String>, Mo
             return Ok(());
         }
         let relative = relative.to_string_lossy().replace('\\', "/");
-        if Some(relative.as_str()) != excluded
-            && (excluded.is_some() || relative != MODULE_SIGNATURE_FILE)
-        {
+        if Some(relative.as_str()) != excluded {
             files.push(relative);
         }
         Ok(())
@@ -1027,6 +1065,15 @@ mod tests {
         for excluded in DIGEST_EXCLUDED_DIRS {
             write(&root, &format!("assets/{excluded}/file"), "ignored");
         }
+        assert_eq!(
+            module_source_files(&root).unwrap(),
+            [
+                "module.json",
+                MODULE_SIGNATURE_FILE,
+                "src/module.sig",
+                "src/target"
+            ]
+        );
         assert_eq!(module_tree_digest(&root).unwrap(), tree);
         assert_eq!(module_source_digest(&root).unwrap(), source);
         write(&root, "module.json", "changed");
@@ -1161,6 +1208,38 @@ mod tests {
             reloaded.modules["@me/x"].revision.as_deref(),
             Some("abc123")
         );
+    }
+
+    #[test]
+    fn standalone_lock_writes_advance_past_archives_and_reject_overflow() {
+        let dir = temp_dir("save-after-rollback");
+        let path = dir.join("mesh.lock");
+        let history = dir.join("lock-history");
+        let mut first = MeshLock::new();
+        first.save(&path).unwrap();
+        let mut second = first.clone();
+        second.save(&path).unwrap();
+        MeshLock::archive(&path, &history).unwrap();
+        first.save_exact(&path).unwrap();
+        first.save(&path).unwrap();
+        assert_eq!(first.generation, 3);
+        assert_eq!(
+            MeshLock::from_path(&history.join("mesh-2.lock")).unwrap(),
+            second
+        );
+        let mut stale = MeshLock::new();
+        stale.save(&path).unwrap();
+        assert_eq!(stale.generation, 4);
+        first.generation = u64::MAX;
+        assert!(
+            first
+                .save(&path)
+                .unwrap_err()
+                .to_string()
+                .contains("generation overflow")
+        );
+        assert_eq!(MeshLock::from_path(&path).unwrap(), stale);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

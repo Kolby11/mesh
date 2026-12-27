@@ -13,7 +13,7 @@ use std::path::Path;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct BundleManifest {
+pub(super) struct BundleManifest {
     schema_version: u32,
     name: String,
     version: String,
@@ -34,7 +34,7 @@ struct BundleManifest {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct IndexSource {
+pub(super) struct IndexSource {
     index: String,
 }
 
@@ -102,13 +102,110 @@ fn validate_paths<'a>(paths: impl IntoIterator<Item = &'a String>) -> Result<(),
     Ok(())
 }
 
+fn validate_member_id(name: &str, member: &str) -> Result<(), Error> {
+    ModuleId::parse(member)?;
+    if member != name
+        && !member
+            .strip_prefix(name)
+            .is_some_and(|suffix| suffix.starts_with('-'))
+    {
+        return Err(Error::Validation(format!(
+            "bundle {name} cannot own {member}, expected {name} or {name}-…"
+        )));
+    }
+    Ok(())
+}
+
+type FieldIssue = (&'static str, Error);
+
+fn validate_metadata(
+    name: &str,
+    version: &str,
+    shell: Option<&str>,
+    requires: &BTreeMap<String, String>,
+) -> Result<(), FieldIssue> {
+    ModuleId::parse(name).map_err(|error| ("name", error))?;
+    check_installable_module_id(name).map_err(|message| ("name", Error::Validation(message)))?;
+    if parse_contract_version(version).is_none() {
+        return Err((
+            "version",
+            Error::Validation(format!("invalid version for bundle {name}")),
+        ));
+    }
+    if let Some(shell) = shell {
+        validate_member_id(name, shell).map_err(|error| ("shell", error))?;
+    }
+    for (id, range) in requires {
+        ModuleId::parse(id).map_err(|error| ("requires", error))?;
+        if id == name || Some(id.as_str()) == shell || parse_version_req(range).is_none() {
+            return Err((
+                "requires",
+                Error::Validation(format!(
+                    "invalid requirement {id}@{range} for bundle {name}"
+                )),
+            ));
+        }
+    }
+    Ok(())
+}
+
+impl BundleManifest {
+    fn parse(bytes: &[u8], path: &Path) -> Result<Self, Error> {
+        serde_json::from_slice(bytes).map_err(|source| Error::Json {
+            path: path.to_path_buf(),
+            source,
+        })
+    }
+
+    fn validate(&self) -> Result<(), FieldIssue> {
+        if self.schema_version != 1 {
+            return Err((
+                "schemaVersion",
+                Error::Validation(format!(
+                    "unsupported bundle schemaVersion {}",
+                    self.schema_version
+                )),
+            ));
+        }
+        validate_metadata(
+            &self.name,
+            &self.version,
+            self.shell.as_deref(),
+            &self.requires,
+        )?;
+        if let Some(range) = &self.mesh_api
+            && !parse_version_req(range).is_some_and(|req| {
+                req.matches(&parse_contract_version(env!("CARGO_PKG_VERSION")).unwrap())
+            })
+        {
+            return Err((
+                "meshApi",
+                Error::Validation(format!("bundle {} needs MESH API {range}", self.name)),
+            ));
+        }
+        for (id, source) in &self.sources {
+            if !self.requires.contains_key(id) || source.index != "mesh" {
+                return Err((
+                    "sources",
+                    Error::Validation(format!("unsupported bundle dependency source for {id}")),
+                ));
+            }
+        }
+        for preview in &self.preview {
+            ModuleRelativePath::parse("bundle preview", preview)
+                .map_err(|error| ("preview", error))?;
+        }
+        validate_paths(&self.modules).map_err(|error| ("modules", error))
+    }
+}
+
 impl LockedBundle {
     fn validate(&self, name: &str) -> Result<(), Error> {
-        ModuleId::parse(name)?;
-        check_installable_module_id(name).map_err(Error::Validation)?;
-        if parse_contract_version(&self.version).is_none() || !self.digest.starts_with("sha256:") {
+        validate_metadata(name, &self.version, self.shell.as_deref(), &self.requires)
+            .map_err(|(_, error)| error)?;
+        if !self.digest.starts_with("sha256:") {
             return Err(Error::Validation(format!(
-                "invalid version or digest for bundle {name}"
+                "invalid digest for bundle {name}"
             )));
         }
         if let Some(signature) = &self.signature {
@@ -116,16 +213,7 @@ impl LockedBundle {
         }
         validate_paths(self.members.values())?;
         for member in self.members.keys() {
-            ModuleId::parse(member)?;
-            if member != name
-                && !member
-                    .strip_prefix(name)
-                    .is_some_and(|suffix| suffix.starts_with('-'))
-            {
-                return Err(Error::Validation(format!(
-                    "bundle {name} cannot own {member}, expected {name} or {name}-…"
-                )));
-            }
+            validate_member_id(name, member)?;
         }
         if let Some(shell) = &self.shell
             && !self.members.contains_key(shell)
@@ -134,11 +222,10 @@ impl LockedBundle {
                 "bundle {name} does not contain its shell {shell}"
             )));
         }
-        for (id, range) in &self.requires {
-            ModuleId::parse(id)?;
-            if id == name || self.members.contains_key(id) || parse_version_req(range).is_none() {
+        for id in self.requires.keys() {
+            if self.members.contains_key(id) {
                 return Err(Error::Validation(format!(
-                    "invalid requirement {id}@{range} for bundle {name}"
+                    "bundle {name} cannot require its own member {id}"
                 )));
             }
         }
@@ -185,6 +272,27 @@ impl LockedBundle {
 }
 
 impl StagedBundle {
+    /// Validate unsaved `bundle.json` text without accessing its source tree.
+    /// Use [`Self::from_directory`] to check member manifests and files on disk.
+    pub fn validate_descriptor(source: &str) -> Result<(), Error> {
+        let path = Path::new("bundle.json");
+        let bundle = BundleManifest::parse(source.as_bytes(), path)?;
+        bundle
+            .validate()
+            .map_err(|(field, error)| Error::Diagnostic {
+                diagnostic: super::ModuleManifestDiagnostic::error(
+                    path,
+                    None,
+                    Some(field.into()),
+                    match error {
+                        Error::Validation(message) => message,
+                        other => other.to_string(),
+                    },
+                    "",
+                ),
+            })
+    }
+
     /// Read the distribution descriptor after validating the entire source.
     /// A module directory without a descriptor returns `None`.
     pub fn from_directory(dir: &Path) -> Result<Option<Self>, Error> {
@@ -204,31 +312,8 @@ impl StagedBundle {
                 "a source cannot contain both bundle.json and module.json at its root".into(),
             ));
         }
-        let bundle: BundleManifest =
-            serde_json::from_slice(&bytes).map_err(|source| Error::Json { path, source })?;
-        if bundle.schema_version != 1 {
-            return Err(Error::Validation(format!(
-                "unsupported bundle schemaVersion {}",
-                bundle.schema_version
-            )));
-        }
-        if let Some(range) = &bundle.mesh_api
-            && !parse_version_req(range).is_some_and(|req| {
-                req.matches(&parse_contract_version(env!("CARGO_PKG_VERSION")).unwrap())
-            })
-        {
-            return Err(Error::Validation(format!(
-                "bundle {} needs MESH API {range}",
-                bundle.name
-            )));
-        }
-        for (id, source) in &bundle.sources {
-            if !bundle.requires.contains_key(id) || source.index != "mesh" {
-                return Err(Error::Validation(format!(
-                    "unsupported bundle dependency source for {id}"
-                )));
-            }
-        }
+        let bundle = BundleManifest::parse(&bytes, &path)?;
+        bundle.validate().map_err(|(_, error)| error)?;
         for preview in &bundle.preview {
             let path = contained_path(dir, preview, "bundle preview")?;
             if !path.is_file() {
@@ -237,7 +322,6 @@ impl StagedBundle {
                 )));
             }
         }
-        validate_paths(&bundle.modules)?;
         let mut members = BTreeMap::new();
         for path in bundle.modules {
             let member = contained_path(dir, &path, "bundle member")?;
@@ -427,4 +511,58 @@ pub(super) fn check_install_set(
             .check_requirements(name, |id| versions.get(id).map(String::as_str))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn bundle_descriptor_validates_unsaved_metadata_and_marks_fields_without_file_access() {
+        let valid = json!({
+            "schemaVersion":1, "name":"@me/studio", "version":"1.0.0",
+            "modules":["shell","ui/panel"], "shell":"@me/studio-shell",
+            "meshApi":">=0.1", "requires":{"@tools/base":"^1"},
+            "sources":{"@tools/base":{"index":"mesh"}}, "preview":["desk.webp"]
+        });
+        StagedBundle::validate_descriptor(&valid.to_string()).unwrap();
+        for (field, value) in [
+            ("schemaVersion", json!(2)),
+            ("name", json!("@mesh/core")),
+            ("version", json!("latest")),
+            ("modules", json!(["../popup"])),
+            ("modules", json!(["ui", "ui/nested"])),
+            (
+                "modules",
+                json!((0..257).map(|id| id.to_string()).collect::<Vec<_>>()),
+            ),
+            ("shell", json!("@me/elsewhere")),
+            ("meshApi", json!(">=9000")),
+            ("requires", json!({"@me/studio-shell":"^1"})),
+            ("requires", json!({"@tools/base":"broken"})),
+            ("sources", json!({"@tools/other":{"index":"mesh"}})),
+            ("sources", json!({"@tools/base":{"index":"other"}})),
+            ("preview", json!(["../photo.webp"])),
+        ] {
+            let mut invalid = valid.clone();
+            invalid[field] = value;
+            let Err(Error::Diagnostic { diagnostic }) =
+                StagedBundle::validate_descriptor(&invalid.to_string())
+            else {
+                panic!("expected field diagnostic for {invalid}");
+            };
+            assert_eq!(
+                diagnostic.field_path.as_deref(),
+                Some(field),
+                "{diagnostic:?}"
+            );
+        }
+        let mut bad = valid.clone();
+        bad["sources"]["@tools/base"]["path"] = json!("local");
+        assert!(matches!(
+            StagedBundle::validate_descriptor(&bad.to_string()),
+            Err(Error::Json { .. })
+        ));
+    }
 }

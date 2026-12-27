@@ -362,6 +362,8 @@ pub(super) struct State {
     pub(super) idle_notifier: Option<ExtIdleNotifierV1>,
     pub(super) idle_inhibit_manager: Option<ZwpIdleInhibitManagerV1>,
     pub(super) idle_inhibition_enabled: bool,
+    pub(super) inhibition_checks: HashMap<SeatId, ExtIdleNotificationV1>,
+    pub(super) last_inhibition_retry: Option<Instant>,
     /// One notification per seat, with whether that seat is idle.
     pub(super) idle_notifications: HashMap<SeatId, (ExtIdleNotificationV1, bool)>,
     /// The last value handed to the shell by `take_session_idle_change`.
@@ -456,9 +458,13 @@ impl State {
             notifier.get_idle_notification(timeout, seat, &self.qh, seat_id.clone())
         };
         self.idle_notifications.insert(seat_id, (notification, false));
+        self.ensure_inhibition_check(seat);
     }
 
     pub(super) fn drop_idle_notification_for_seat(&mut self, seat_id: &SeatId) {
+        if let Some(check) = self.inhibition_checks.remove(seat_id) {
+            check.destroy();
+        }
         if let Some((notification, _)) = self.idle_notifications.remove(seat_id) {
             notification.destroy();
         }
@@ -1217,6 +1223,7 @@ impl State {
         self.connection_lost = Some(reason.clone());
         self.idle_inhibit_manager = None;
         self.idle_inhibition_enabled = false;
+        self.inhibition_checks.clear();
 
         let seat_ids = self.input_seat_order.clone();
         self.activation_seat = None;

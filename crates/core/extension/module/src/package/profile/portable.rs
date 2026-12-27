@@ -152,7 +152,13 @@ fn export_destination(paths: &ProfilePaths, root: &Path, destination: &Path) -> 
             });
         }
     };
+    let touches_install = root.install_dir.is_some() && {
+        let install = root.writable_modules_dir(&config);
+        directory.starts_with(&install) || install.starts_with(&directory)
+    };
     if under_modules
+        || touches_install
+        || crate::package::distribution::package_workspace(&config, &directory)
         || root
             .read_only_roots
             .iter()

@@ -664,13 +664,21 @@ fn resolve_fit_extents(node: &mut WidgetNode) -> (f32, f32) {
             fit_bottom = fit_bottom.max(fit.1);
         }
     }
-    if matches!(node.computed_style.width, Dimension::Fit) {
+    apply_fit_extents(node, (fit_right, fit_bottom));
+    clip_layout_extents(node, (max_right, max_bottom))
+}
+
+pub(super) fn apply_fit_extents(node: &mut WidgetNode, extents: (f32, f32)) {
+    // On a clipped axis Taffy already sized the viewport, including its
+    // flex and max-size constraints. The overflow belongs to scrolling.
+    let style = &node.computed_style;
+    let (fit_right, fit_bottom) = extents;
+    if matches!(style.width, Dimension::Fit) && !style.overflow_x.clips_contents() {
         node.layout.width = (fit_right - node.layout.x).max(0.0);
     }
-    if matches!(node.computed_style.height, Dimension::Fit) {
+    if matches!(style.height, Dimension::Fit) && !style.overflow_y.clips_contents() {
         node.layout.height = (fit_bottom - node.layout.y).max(0.0);
     }
-    clip_layout_extents(node, (max_right, max_bottom))
 }
 
 /// The part of a child's extents that grows its `fit` parent. An absolute

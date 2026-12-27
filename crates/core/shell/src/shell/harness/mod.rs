@@ -17,6 +17,8 @@ mod accessibility_check;
 #[cfg(any(test, feature = "harness"))]
 mod component;
 #[cfg(any(test, feature = "harness"))]
+mod installation;
+#[cfg(any(test, feature = "harness"))]
 mod luau;
 #[cfg(any(test, feature = "harness"))]
 mod measure;

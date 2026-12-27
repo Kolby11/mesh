@@ -354,8 +354,13 @@ impl Shell {
         let idle_inhibition = (self.presentation_engine.idle_inhibition_supported()
             && candidate
                 .capabilities
-                .is_granted(&mesh_core_capability::Capability::new("wayland.inhibit_idle")))
-        .then(|| self.idle_inhibitors.register(&interface, generation, wake.clone()));
+                .is_granted(&mesh_core_capability::Capability::new(
+                    "wayland.inhibit_idle",
+                )))
+        .then(|| {
+            self.idle_inhibitors
+                .register(&interface, &provider_id, generation, wake.clone())
+        });
         let bridge_wake = wake;
         let bridge_task = runtime.spawn(async move {
             while let Some(event) = backend_rx.recv().await {

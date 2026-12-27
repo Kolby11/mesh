@@ -493,8 +493,8 @@ fn select_resource_chain(
 }
 
 impl InstalledModuleGraph {
-    /// External ownership for a module, bundle, or bundle member. A module
-    /// held out by the runtime gate still reserves its external ID.
+    /// Ownership outside the writable package tree. A module held out by
+    /// the runtime gate still reserves its distribution ID.
     pub fn read_only_source(&self, id: &str) -> Option<&ReadOnlySource> {
         self.distributions.sources.get(id)
     }
@@ -1645,7 +1645,16 @@ impl InstalledModuleGraph {
         for module_id in before_ids.intersection(&after_ids) {
             let before = &self.inventory.modules[module_id];
             let after = &next.inventory.modules[module_id];
-            if before.kind != after.kind
+            let approvals = self.inventory.capability_approvals.get(module_id);
+            let next_approvals = next.inventory.capability_approvals.get(module_id);
+            let approvals_changed = approvals != next_approvals
+                && approvals.into_iter().flatten().collect::<BTreeSet<_>>()
+                    != next_approvals
+                        .into_iter()
+                        .flatten()
+                        .collect::<BTreeSet<_>>();
+            if approvals_changed
+                || before.kind != after.kind
                 || before.path != after.path
                 || self.read_only_source(module_id) != next.read_only_source(module_id)
                 || (self.read_only_source(module_id).is_some()
@@ -2427,8 +2436,8 @@ fn catalog_source(
 pub struct InstalledModuleNode {
     pub id: String,
     pub kind: ModuleKind,
-    /// Relative to the writable modules directory, or absolute for an
-    /// external distribution. Resolve source files from `manifest_path`.
+    /// Relative to the configured modulesDir or installDir, or absolute
+    /// for an external distribution. Resolve files from `manifest_path`.
     pub path: String,
     pub enabled: bool,
     pub trust: TrustTier,

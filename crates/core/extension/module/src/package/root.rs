@@ -13,6 +13,10 @@ pub struct RootModuleGraphManifest {
     pub schema_version: u32,
     #[serde(default = "default_modules_dir")]
     pub modules_dir: String,
+    /// Optional writable package tree within the configuration directory.
+    /// With this set, modulesDir is the distribution owned by the author.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install_dir: Option<String>,
     /// Explicit package-manager roots outside the writable module inventory.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub read_only_roots: Vec<PathBuf>,
@@ -87,6 +91,30 @@ impl RootModuleGraphManifest {
             )));
         }
         validate_modules_dir(&self.modules_dir)?;
+        if let Some(directory) = &self.install_dir {
+            super::ModuleRelativePath::parse("mesh.installDir", directory)?;
+            let first = directory.split('/').next().unwrap_or_default();
+            if first.starts_with(".mesh-")
+                || directory.contains('\0')
+                || matches!(
+                    first,
+                    "module.json"
+                        | "active-profile"
+                        | "profiles"
+                        | "settings.json"
+                        | "mesh.lock"
+                        | "lock-history"
+                )
+                || directory
+                    .split('/')
+                    .any(|part| matches!(part, "" | "." | ".." | ".git"))
+            {
+                return Err(ModuleManifestError::Validation(
+                    "mesh.installDir must name a separate directory below the configuration root"
+                        .into(),
+                ));
+            }
+        }
         super::distribution::validate_roots(&self.read_only_roots)?;
         for (module_id, entry) in &self.modules {
             validate_module_id(module_id)?;
@@ -116,6 +144,41 @@ impl RootModuleGraphManifest {
             theme.validate()?;
         }
         Ok(())
+    }
+
+    // Graph resolution populates the modules map after discovery. Only
+    // documents read from or written to disk need this structural check.
+    fn validate_authored_inventory(&self) -> Result<(), ModuleManifestError> {
+        if self.install_dir.is_some() && !self.modules.is_empty() {
+            return Err(ModuleManifestError::Validation(
+                "mesh.installDir requires automatic discovery. Remove the explicit modules map."
+                    .into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Root of the writable package tree for a validated configuration.
+    pub fn writable_modules_dir(&self, config_dir: &Path) -> PathBuf {
+        config_dir.join(self.install_dir.as_deref().unwrap_or(&self.modules_dir))
+    }
+
+    /// Resolve a candidate destination without creating its parent.
+    /// A separate installDir may be absent until the first approved write.
+    pub fn package_destination(
+        &self,
+        config_dir: &Path,
+        module_id: &str,
+    ) -> Result<PathBuf, ModuleManifestError> {
+        if let Some(directory) = &self.install_dir {
+            let id = super::ModuleId::parse(module_id)?;
+            super::check_installable_module_id(module_id)
+                .map_err(ModuleManifestError::Validation)?;
+            let relative = format!("{directory}/{}", id.relative_path());
+            super::contained_path(config_dir, &relative, "installed module path")
+        } else {
+            self.installed_module_path(&self.writable_modules_dir(config_dir), module_id)
+        }
     }
 
     /// Resolve the editable module tree using the inventory path when present.
@@ -195,6 +258,7 @@ impl RootModuleGraphManifest {
         _lock: &super::profile::ControlPlaneLock,
     ) -> Result<(), ModuleManifestError> {
         self.validate()?;
+        self.validate_authored_inventory()?;
         super::distribution::validate_locations(
             self,
             path.parent().unwrap_or_else(|| Path::new(".")),
@@ -253,9 +317,10 @@ impl RootModuleGraphJson {
             ));
         };
 
-        Ok(RootModuleGraphManifest {
+        let manifest = RootModuleGraphManifest {
             schema_version: mesh.schema_version,
             modules_dir: mesh.modules_dir,
+            install_dir: mesh.install_dir,
             read_only_roots: mesh.read_only_roots,
             modules: mesh.modules,
             disabled: mesh.disabled,
@@ -265,7 +330,9 @@ impl RootModuleGraphJson {
             trust_policy: mesh.trust_policy,
             layout: mesh.layout,
             theme: mesh.theme,
-        })
+        };
+        manifest.validate_authored_inventory()?;
+        Ok(manifest)
     }
 }
 
@@ -276,6 +343,8 @@ pub(super) struct RootMeshSection {
     schema_version: u32,
     #[serde(default = "default_modules_dir")]
     modules_dir: String,
+    #[serde(default)]
+    install_dir: Option<String>,
     #[serde(default)]
     read_only_roots: Vec<PathBuf>,
     #[serde(default)]

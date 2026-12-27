@@ -1,7 +1,7 @@
 use super::{Error, InstalledModuleGraph, MeshLock, ShellProfile};
 use crate::package::{
-    ModuleId, composition::resolve_layout, profile::version_satisfies_requirement,
-    resolve_closure_with_forks,
+    InstalledModuleNode, ModuleId, composition::resolve_layout,
+    profile::version_satisfies_requirement, resolve_closure_with_forks,
 };
 use mesh_core_service::{parse_contract_version, parse_version_req};
 use serde::{Deserialize, Serialize};
@@ -34,10 +34,20 @@ fn check_range(id: &str, range: &str, version: Option<&str>) -> Result<bool, Err
     Ok(version.is_some_and(|version| version_satisfies_requirement(range, version)))
 }
 
-pub(super) fn direct_references(
-    profile: &ShellProfile,
-    graph: &InstalledModuleGraph,
-) -> BTreeSet<String> {
+fn reviewed_module<'a>(
+    graph: &'a InstalledModuleGraph,
+    id: &str,
+) -> Result<Option<&'a InstalledModuleNode>, Error> {
+    let node = graph.module(id);
+    if node.is_some_and(|node| !node.trust_allowed) {
+        return Err(Error::Validation(format!(
+            "{id} failed provenance checks under the local trust policy. Verify the installed package before sharing this profile."
+        )));
+    }
+    Ok(node)
+}
+
+pub(super) fn composition_references(profile: &ShellProfile) -> BTreeSet<String> {
     let mut roots = BTreeSet::new();
     roots.extend(profile.from.iter().map(|from| from.module.clone()));
     roots.extend(
@@ -66,6 +76,14 @@ pub(super) fn direct_references(
     for slot in profile.slots.values() {
         roots.extend(slot.replace.values().cloned());
     }
+    roots
+}
+
+pub(super) fn direct_references(
+    profile: &ShellProfile,
+    graph: &InstalledModuleGraph,
+) -> BTreeSet<String> {
+    let mut roots = composition_references(profile);
     if let Some(active) = profile
         .settings
         .get("shell")
@@ -80,7 +98,7 @@ pub(super) fn direct_references(
         );
     }
     for name in profile.settings.keys() {
-        if graph.module(name).is_some() {
+        if graph.module(name).is_some_and(|node| node.trust_allowed) {
             roots.insert(name.to_owned());
         }
     }
@@ -121,7 +139,7 @@ impl Requirements {
                 if !visited.insert(id.clone()) {
                     continue;
                 }
-                let node = graph.module(&id).ok_or_else(|| {
+                let node = reviewed_module(graph, &id)?.ok_or_else(|| {
                     Error::Validation(format!("install {id} before exporting this profile"))
                 })?;
                 let uses = &node.manifest.mesh.uses;
@@ -182,7 +200,7 @@ impl Requirements {
             if !check_range(
                 id,
                 range,
-                graph.module(id).map(|m| m.manifest.version.as_str()),
+                reviewed_module(graph, id)?.map(|m| m.manifest.version.as_str()),
             )? {
                 missing.push(format!("module {id}@{range}"));
             }

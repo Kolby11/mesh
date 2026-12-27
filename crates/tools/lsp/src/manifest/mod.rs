@@ -1,10 +1,5 @@
-//! Language support for canonical MESH `module.json` manifests.
-//!
-//! Two manifest flavors share the same `name`/`version`/`mesh` envelope:
-//! per-module manifests ([`ManifestFlavor::Module`]) and the workspace root
-//! graph config ([`ManifestFlavor::RootConfig`]). [`schema`] describes both;
-//! the generic [`crate::json`] engine serves diagnostics, completion, and
-//! hover from that description.
+//! Language support for module manifests, root graph configs and bundle
+//! descriptors. [`schema`] supplies editor metadata to [`crate::json`].
 
 use tower_lsp::lsp_types::{
     CompletionItem, Diagnostic, DiagnosticSeverity, Hover, NumberOrString, Position, Range, Url,
@@ -18,7 +13,10 @@ pub use schema::ManifestFlavor;
 
 /// True if `uri` points at a manifest file the LSP should serve as JSON.
 pub fn is_manifest_uri(uri: &Url) -> bool {
-    matches!(uri.path().rsplit('/').next(), Some("module.json"))
+    matches!(
+        uri.path().rsplit('/').next(),
+        Some("module.json" | "bundle.json")
+    )
 }
 
 /// A parsed-on-demand manifest document.
@@ -30,7 +28,11 @@ pub struct ManifestDocument {
 
 impl ManifestDocument {
     pub fn new(uri: Url, source: String) -> Self {
-        let flavor = detect_flavor(&source);
+        let flavor = if uri.path().rsplit('/').next() == Some("bundle.json") {
+            ManifestFlavor::Bundle
+        } else {
+            detect_flavor(&source)
+        };
         Self {
             uri,
             source,
@@ -47,10 +49,7 @@ pub fn hover(doc: &ManifestDocument, position: Position) -> Option<Hover> {
     json::hover::hover(&schema::root(doc.flavor), &doc.source, position)
 }
 
-/// Editor-schema diagnostics plus canonical runtime validation for both
-/// manifest flavors. The schema tree supplies completion, hover, and useful
-/// structural feedback; the runtime contract remains the authority for
-/// semantic validation and serde shape errors.
+/// Editor-schema diagnostics plus runtime validation of the open document.
 pub fn diagnostics(doc: &ManifestDocument) -> Vec<Diagnostic> {
     let source = &doc.source;
     let mut out = json::diagnostics::check(&schema::root(doc.flavor), source, "mesh-manifest");
@@ -139,6 +138,9 @@ fn canonical_validation(
     source: &str,
 ) -> Result<(), mesh_core_module::package::ModuleManifestError> {
     match flavor {
+        ManifestFlavor::Bundle => {
+            mesh_core_module::package::StagedBundle::validate_descriptor(source)
+        }
         ManifestFlavor::Module => {
             mesh_core_module::package::ModuleManifest::from_json_str(source).map(|_| ())
         }
@@ -206,6 +208,7 @@ fn canonical_diagnostic(
     };
 
     let flavor_code = match flavor {
+        ManifestFlavor::Bundle => "bundle",
         ManifestFlavor::Module => "module",
         ManifestFlavor::RootConfig => "root",
     };
@@ -295,6 +298,7 @@ fn detect_flavor(source: &str) -> ManifestFlavor {
 
     if has("schemaVersion")
         || has("modulesDir")
+        || has("installDir")
         || has("providers")
         || has("host")
         || has("readOnlyRoots")
@@ -415,17 +419,103 @@ mod tests {
     }
 
     #[test]
-    fn only_canonical_module_json_is_a_manifest_document() {
-        for name in ["package.json", "mesh.toml"] {
+    fn only_canonical_module_and_bundle_files_are_manifest_documents() {
+        for name in [
+            "package.json",
+            "mesh.toml",
+            "bundle.jsonc",
+            "extra-bundle.json",
+        ] {
             let uri = Url::parse(&format!("file:///m/{name}")).unwrap();
             assert!(
                 !is_manifest_uri(&uri),
                 "{name} must not receive MESH manifest support"
             );
         }
-        assert!(is_manifest_uri(
-            &Url::parse("file:///m/module.json").expect("canonical manifest URI")
-        ));
+        for name in ["module.json", "bundle.json"] {
+            let uri = Url::parse(&format!("file:///m/{name}")).unwrap();
+            assert!(is_manifest_uri(&uri));
+        }
+    }
+
+    fn bundle(src: &str) -> ManifestDocument {
+        ManifestDocument::new(Url::parse("file:///work/bundle.json").unwrap(), src.into())
+    }
+
+    #[test]
+    fn bundle_keys_and_index_completion_follow_the_distribution_descriptor() {
+        let labels = |src: &str| {
+            let offset = src.find('|').unwrap();
+            let clean = src.replacen('|', "", 1);
+            let at = json::offset_to_position(&clean, offset);
+            complete(&bundle(&clean), at)
+                .into_iter()
+                .map(|item| item.label)
+                .collect::<Vec<_>>()
+        };
+        let mut actual = labels(r#"{ "|" }"#);
+        let mut known = mesh_core_module::package::bundle_field_names(&[]).unwrap();
+        actual.sort();
+        known.sort();
+        assert_eq!(actual, known);
+        assert!(!actual.iter().any(|key| key == "mesh"));
+        assert_eq!(labels(r#"{"sources":{"@me/base":{"|"}}}"#), ["index"]);
+        assert_eq!(
+            labels(r#"{"sources":{"@me/base":{"index":"m|"}}}"#),
+            ["mesh"]
+        );
+    }
+
+    #[test]
+    fn bundle_hover_and_runtime_diagnostics_target_the_open_descriptor() {
+        let src = r#"{
+            "schemaVersion":1, "name":"@me/studio", "version":"1.0.0",
+            "modules":["shell","ui/panel"], "shell":"@me/studio-shell",
+            "meshApi":">=0.1", "requires":{"@me/base":"^1"},
+            "sources":{"@me/base":{"index":"mesh"}}, "preview":["cover.webp"],
+            "description":"My desk", "repository":"source", "license":"MIT"
+        }"#;
+        let document = bundle(src);
+        assert_eq!(document.flavor, ManifestFlavor::Bundle);
+        let errors = diagnostics(&document);
+        assert!(errors.is_empty(), "{errors:?}");
+        let at = json::offset_to_position(src, src.find("modules").unwrap() + 1);
+        let help = hover(&document, at).unwrap();
+        assert!(hover_text(&help).contains("non-overlapping"));
+        for (find, replace, key) in [
+            ("ui/panel", "shell/nested", "modules"),
+            ("@me/studio-shell", "@me/foreign", "shell"),
+            ("cover.webp", "../cover.webp", "preview"),
+            (">=0.1", ">=999", "meshApi"),
+            ("^1", "bad", "requires"),
+        ] {
+            let text = src.replace(find, replace);
+            let errors = diagnostics(&bundle(&text));
+            let runtime = errors
+                .iter()
+                .find(|diagnostic| {
+                    diagnostic.code
+                        == Some(NumberOrString::String(
+                            "mesh.manifest.runtime.bundle".into(),
+                        ))
+                })
+                .unwrap_or_else(|| panic!("expected {key} error: {errors:?}"));
+            assert_eq!(
+                runtime.range.start,
+                json::offset_to_position(&text, text.find(&format!("\"{key}\":")).unwrap())
+            );
+        }
+        let invalid = diagnostics(&bundle(&src.replace("\"license\"", "\"postinstall\"")));
+        assert!(
+            invalid
+                .iter()
+                .any(|diagnostic| diagnostic.message.contains("unknown field"))
+        );
+        let incomplete = bundle(r#"{ "schemaVersion": "#);
+        assert_eq!(incomplete.flavor, ManifestFlavor::Bundle);
+        let errors = diagnostics(&incomplete);
+        assert_eq!(errors.len(), 1);
+        assert!(errors[0].message.contains("JSON syntax error"));
     }
 
     #[test]
@@ -613,6 +703,26 @@ mod tests {
         let src = r#"{ "name": "@x/y", "version": "1.0.0", "mesh": "nope" }"#;
         let d = diagnostics(&doc(src));
         assert!(d.iter().any(|d| d.message.contains("expected object")));
+    }
+
+    #[test]
+    fn install_directory_has_its_own_root_type_and_help() {
+        let root = r#"{"mesh":{"installDir":"managed"}}"#;
+        assert_eq!(doc(root).flavor, ManifestFlavor::RootConfig);
+        let at = json::offset_to_position(root, root.find("installDir").unwrap() + 1);
+        let help = hover(&doc(root), at).expect("install directory help");
+        assert!(hover_text(&help).contains("writable package directory"));
+        let keys = complete_at(r#"{"mesh":{| "modulesDir":"../modules"}}"#);
+        assert!(keys.iter().any(|key| key == "installDir"));
+        let invalid = doc(r#"{"mesh":{"schemaVersion":1,"installDir":"../modules"}}"#);
+        assert!(
+            diagnostics(&invalid)
+                .iter()
+                .any(|d| d.message.contains("contained relative path"))
+        );
+        let shipped =
+            doc(r#"{"mesh":{"schemaVersion":1,"modulesDir":"../modules","installDir":"modules"}}"#);
+        assert!(diagnostics(&shipped).is_empty());
     }
 
     #[test]

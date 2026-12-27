@@ -3,8 +3,8 @@
 -- The timers only run while "managed" is on. A user who already runs their
 -- own hypridle must turn one of the two off, or both react to idleness.
 --
--- Native inhibition bypasses hypridle's systemd inhibitor counter. Never
--- persist the request or start a second inhibitor when the screen locks.
+-- Keep the request local to this compositor session. A durable setting
+-- would also suppress the normal idle policy on a fresh login.
 
 state = {
     available = true,
@@ -92,6 +92,7 @@ end
 function start(self)
     native = mesh.wayland_can_inhibit_idle and mesh.wayland_can_inhibit_idle() or false
     state.inhibit_available = native or mesh.service.can_exec("systemd-inhibit", INHIBIT_ARGS)
+    state.inhibited = native and mesh.wayland_resume_idle_inhibition() or false
     can_manage = mesh.service.can_exec("sh", { "-c", WRITE_CONF, "sh", "" })
         and mesh.service.can_exec("sh", { "-c", RUN })
     local saved = self.storage

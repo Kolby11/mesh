@@ -457,6 +457,7 @@ impl Shell {
     }
 
     fn commit_backend_provider_generation(&mut self, slot: &BackendRuntimeSlot) {
+        self.clear_denied_idle_request(&slot.interface, &slot.provider_id);
         let identity = *slot
             .identity
             .read()

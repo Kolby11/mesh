@@ -122,6 +122,12 @@ fn load_installed_module_graph_with(
     })?;
     let lock = MeshLock::load_or_default(&root_dir.join("mesh.lock"))?;
     let modules_dir = root_dir.join(&root.modules_dir);
+    let writable_dir = root.writable_modules_dir(root_dir);
+    let mut primary = root
+        .install_dir
+        .as_ref()
+        .map(|_| super::super::distribution::PrimaryInventory::new(&modules_dir, &lock))
+        .transpose()?;
     let active_store = load_active_store(root_dir)?;
     let mut owned_ids = std::collections::BTreeSet::new();
     if !root.read_only_roots.is_empty() {
@@ -141,22 +147,26 @@ fn load_installed_module_graph_with(
         // and build the installed set from each module's own manifest. The root
         // file then holds only decisions — `disabled`, `providers`, `layout`,
         // `theme` — and a discovered module is enabled unless disabled there.
-        let discovered = discover_module_dirs_reporting(&modules_dir);
-        isolated.extend(discovered.skipped.into_iter().map(|(path, reason)| {
-            isolated_module_diagnostic(
-                display_relative(&path, &modules_dir),
-                "module_discovery_failed",
-                format!("module directory {} was skipped: {reason}", path.display()),
-            )
-        }));
-        let module_dirs = if let Some((store, snapshot)) = &active_store {
+        let mut discover = |tree: &Path| {
+            let discovered = discover_module_dirs_reporting(tree);
+            isolated.extend(discovered.skipped.into_iter().map(|(path, reason)| {
+                isolated_module_diagnostic(
+                    display_relative(&path, tree),
+                    "module_discovery_failed",
+                    format!("module directory {} was skipped: {reason}", path.display()),
+                )
+            }));
+            discovered.dirs
+        };
+        let discovered = discover(&writable_dir);
+        let mut module_dirs = if let Some((store, snapshot)) = &active_store {
             let mut directories = snapshot_module_dirs(store, snapshot)?;
             // A generation owns managed modules, not the unlocked authoring
             // inventory. Keep untracked distribution/local sources available.
-            for directory in discovered.dirs {
+            for directory in discovered {
                 let managed_path = snapshot.modules.keys().any(|id| {
                     ModuleId::parse(id)
-                        .is_ok_and(|id| directory == modules_dir.join(id.relative_path()))
+                        .is_ok_and(|id| directory == writable_dir.join(id.relative_path()))
                 });
                 let managed_name = declared_name(&directory)
                     .is_some_and(|name| snapshot.modules.contains_key(&name));
@@ -166,10 +176,27 @@ fn load_installed_module_graph_with(
             }
             directories
         } else {
-            discovered.dirs
+            discovered
         };
+        // A generation can replace a writable module but can never shadow
+        // a distribution ID, including one excluded by this runtime.
+        let package_count = module_dirs.len();
+        if primary.is_some() {
+            module_dirs.extend(discover(&modules_dir));
+        }
         let loaded_manifests = load_manifests(&module_dirs);
-        for (module_dir, loaded) in module_dirs.iter().cloned().zip(loaded_manifests) {
+        for (index, (module_dir, loaded)) in module_dirs
+            .iter()
+            .cloned()
+            .zip(loaded_manifests)
+            .enumerate()
+        {
+            let authored = index >= package_count;
+            let tree = if authored {
+                &modules_dir
+            } else {
+                &writable_dir
+            };
             let loaded = match loaded {
                 Ok(loaded) => loaded,
                 Err(ModuleManifestError::RuntimeTooOld {
@@ -179,9 +206,24 @@ fn load_installed_module_graph_with(
                     ..
                 }) => {
                     let held = held_module_version(
-                        previous.filter(|old| old.read_only_source(&module_id).is_none()),
+                        previous.filter(|old| {
+                            if authored {
+                                old.read_only_source(&module_id)
+                                    == primary.as_ref().map(|inventory| &inventory.source)
+                                    && old.module(&module_id).is_some_and(|node| {
+                                        node.manifest_path.parent() == Some(&module_dir)
+                                    })
+                            } else {
+                                old.read_only_source(&module_id).is_none()
+                            }
+                        }),
                         &module_id,
                     );
+                    if held.is_none()
+                        && let Some(inventory) = &mut primary
+                    {
+                        inventory.claim(&module_id, authored)?;
+                    }
                     runtime_incompatibilities.push(RuntimeIncompatibility {
                         module_id,
                         manifest_path: path,
@@ -212,11 +254,17 @@ fn load_installed_module_graph_with(
                     None => {
                         // A broken writable module is still owned locally.
                         // A distribution must never silently take its ID.
-                        if !root.read_only_roots.is_empty() {
-                            owned_ids.extend(declared_name(&module_dir));
+                        if (primary.is_some() || !root.read_only_roots.is_empty())
+                            && let Some(id) = declared_name(&module_dir)
+                            && ModuleId::parse(&id).is_ok()
+                        {
+                            if let Some(inventory) = &mut primary {
+                                inventory.claim(&id, authored)?;
+                            }
+                            owned_ids.insert(id);
                         }
                         isolated.push(isolated_module_diagnostic(
-                            display_relative(&module_dir, &modules_dir),
+                            display_relative(&module_dir, tree),
                             "module_manifest_invalid",
                             format!("module at {} was not loaded: {error}", module_dir.display()),
                         ));
@@ -225,6 +273,9 @@ fn load_installed_module_graph_with(
                 },
             };
             let name = loaded.manifest.name.clone();
+            if let Some(inventory) = &mut primary {
+                inventory.claim(&name, authored)?;
+            }
             let kind = loaded.manifest.mesh.kind;
             let relative = if active_store
                 .as_ref()
@@ -233,7 +284,7 @@ fn load_installed_module_graph_with(
                 ModuleId::parse(&name)?.relative_path().to_string()
             } else {
                 module_dir
-                    .strip_prefix(&modules_dir)
+                    .strip_prefix(tree)
                     .unwrap_or(&module_dir)
                     .to_string_lossy()
                     .replace('\\', "/")
@@ -347,7 +398,7 @@ fn load_installed_module_graph_with(
         }
     }
 
-    let distributions = super::super::distribution::ReadOnlyInventory::load(
+    let mut distributions = super::super::distribution::ReadOnlyInventory::load(
         &mut root,
         owned_ids,
         &lock,
@@ -356,6 +407,9 @@ fn load_installed_module_graph_with(
         &mut runtime_incompatibilities,
         &load_manifests,
     )?;
+    if let Some(primary) = primary {
+        primary.register(&mut distributions);
+    }
 
     // Profiles are opt-in: without an `active-profile` file the root graph's
     // decisions stay authoritative. Once selected, the profile owns composition

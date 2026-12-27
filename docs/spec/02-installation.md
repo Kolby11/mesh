@@ -124,7 +124,8 @@ included in turn. The shipped catalog works without a lock.
 
 Import checks this list, verifies that it covers the profile's direct
 references and resolves the candidate against the local catalog before
-saving. Review and install any missing requirements through the
+saving. Required modules must pass local signature and trust checks on
+each machine. Review and install any missing requirements through the
 ordinary installer, then retry. Import never fetches a source, grants a
 permission or switches profiles. `--dry-run` performs the same checks
 without writing. A successful import starts at revision one with the
@@ -134,7 +135,8 @@ active pointer is reserved even if its file is missing.
 Both operations require a fresh destination and refuse symlinks. The
 exchange document must be a regular file no larger than 2 MiB. Keep
 exports outside `profiles/`, the installed module trees and the package
-store. MESH creates the files with owner-only permissions.
+store. MESH reserves `.mesh-*` names under the configuration directory
+for package operations and creates exported files with owner-only permissions.
 
 #### Creating local bundle source
 
@@ -142,8 +144,10 @@ store. MESH creates the files with owner-only permissions.
 directory outside the module trees. The bundle and its single composition
 use the supplied scoped ID and start at version `0.1.0`. The composition
 declares the current runtime revision. It extends the source profile's
-`from.module` when present. Direct external module requirements appear in
-both the bundle and the composition. A hand-built profile contributes its
+`from.module` when present. The bundle lists direct external module
+requirements. The composition activates only its structural dependencies.
+Storing a preference for a provider requires that provider's schema without
+activating it on another host. A hand-built profile contributes its
 roots directly. The command performs no installation, registry publication
 or network access.
 
@@ -194,6 +198,12 @@ privileges and runtime. A bundle has no runtime entry point or grants.
   release. Preview paths must name files inside the source. Extra directories
   are never implicitly installed. Unknown descriptor fields are rejected.
 
+The language server uses the same descriptor parser for unsaved
+`bundle.json` text. It offers field completion, registry index suggestions,
+hover help and diagnostics for IDs, version ranges, paths and source hints.
+It does not read the source tree while typing. The installer checks actual
+member manifests, file existence, ownership and trust during staging.
+
 Review expands the exact staged set in deterministic order and checks
 permissions separately for every member against the combined catalog. The
 optional composition comes last. One journal, one lock generation and at
@@ -211,6 +221,27 @@ the exact locked content is still available.
 
 ### Distribution roots
 
+**Shipped in runtime revision 8.** The checkout keeps authored modules
+in `modulesDir: "../modules"` and puts package writes in
+`installDir: "modules"` relative to `config/module.json`. This arrangement
+keeps installs, updates, rollback, removal and local forks under the
+configuration directory. The package journal, generations and lock cover
+the writable inventory. Updates check their candidates against the combined
+catalog. The original source files still participate in development reloads.
+
+The optional `mesh.installDir` requires automatic discovery and an existing
+`modulesDir`. Choose a relative directory below the graph directory with
+no symbolic links or overlap with the original modules, external sources,
+profiles or package state. A preview leaves an absent install directory
+absent. An approved install or local fork can create it. The original
+distribution alone can supply the reserved `@mesh` scope. Neither tree
+can shadow the other, including disabled modules and IDs reserved by a
+lock or newer runtime. `mesh-shell list` labels the original distribution.
+Configurations without `installDir` continue using `modulesDir` for both
+discovery and package writes. Adding this field never moves existing
+files. Keep an existing single-tree setup until its managed packages
+and original distribution are in separate directories.
+
 **Shipped in runtime revision 7.** A user may opt into externally packaged
 modules through [`mesh.readOnlyRoots`](01-module-system.md#5-providers-and-the-root-graph). MESH searches
 only the directories the user names. Roots must be existing absolute
@@ -227,7 +258,7 @@ other distribution roots and writable lock entries. Search order gives no
 source priority. An external standalone module requiring a newer runtime
 reserves its ID even when inactive.
 
-Distribution packages cannot claim the core `@mesh` scope. Unsigned modules
+External packages cannot claim the core `@mesh` scope. Unsigned modules
 have local provenance. Bundle and member trust are checked independently.
 No grant is added by discovery. `mesh-shell list` shows each external
 module's root and its bundle name and version when applicable.
@@ -289,6 +320,12 @@ step before the commit can refuse without touching the running shell:
    `git show <rev>:module.json` — the candidate version without a checkout. A
    revision is reproducible but has no update semantics; the version is what
    answers *"is there a compatible newer release"*.
+   For a local module or bundle, MESH stages a copy of the recorded
+   directory. It compares file digests and detached signatures, so a change
+   with the same version still goes through review. A relative lock path
+   resolves from the directory containing `mesh.lock`. Missing or linked
+   sources, a source overlapping its installed copy, and a change of module
+   ID or package type stop the update. A local path never falls back to Git.
 2. **Build the candidate closure** (one version per module id, [01 §5.2](01-module-system.md)).
    Resolve changed registry releases together by registry, including new
    transitive dependencies. Already installed dependencies stay fixed unless
@@ -311,8 +348,10 @@ step before the commit can refuse without touching the running shell:
 
 4. **Capability diff.** New `elevated`/`high` capabilities anywhere in the
    closure require explicit re-approval, exactly as at install.
-5. **Local-edit gate.** Any module whose recomputed digest differs from the lock
-   is reported and not overwritten.
+5. **Local-edit gate.** An installed tree or detached signature that
+   differs from the lock stops the update. `--keep` skips the edited
+   module or its entire bundle. `--replace` restores the staged source,
+   including when its version has stayed the same.
 6. **Commit**, in order: source, then the lock generation, then the profile
    switch. A **lock write failure fails the transaction** — the lock is the
    rollback record, so a composition whose lock did not land cannot be rolled
@@ -322,8 +361,16 @@ step before the commit can refuse without touching the running shell:
    archived: git is content-addressed, so the revision is an exact and cheap way
    back. History lives beside `mesh.lock` in `lock-history/`. Rollback
    refuses to overwrite a locally edited tree, changed signature or unlocked
-   destination. Restored signatures must still satisfy current trust policy.
+   destination. Local modules and bundle members can reuse a matching
+   installed copy even if their source directory moved. Both the digest
+   and detached signature must match the target generation. Restored
+   signatures must still satisfy current trust policy.
    Unlocked inventory entries unrelated to the selected generation survive.
+   Rollback restores the exact selected generation number. The next package
+   commit chooses a number above the active lock, archived locks and every
+   published activation snapshot, including snapshots published before an
+   interruption. Gaps are valid. A change after rollback preserves newer
+   generations and never overwrites an earlier snapshot.
 
 An `update`, `rollback`, `install` or `uninstall` that fails restores the
 previous state and closes its journal before it exits, so a later start never
@@ -457,13 +504,16 @@ best-effort.
 ### 4.1 Tracked forks
 
 **Shipped.** Updates refuse to discard local edits unless given `--replace`.
-Use `--keep` to skip edited modules.
+Use `--keep` to skip edited modules. The CLI names each skipped module or
+bundle. Before publishing, MESH rechecks installed copies for edits saved
+during planning and stops if a copy outside the replacement list changed.
 `mesh-shell module fork <id> [--as <new-id>]` copies the module to
-`<modulesDir>/<new-id>` (default `@local/<name>`; the `@mesh` scope is
-reserved), renames it in its `module.json` (any formatting; the rest of the
-file is kept byte for byte), builds the copy in a hidden staging directory
-published with one rename so a failure leaves nothing behind, copies upstream's capability
-approvals, and stores the upstream id, version and a snapshot of its tree in
+`<installDir>/<new-id>` when configured, otherwise `<modulesDir>/<new-id>`.
+The default ID is `@local/<name>`. The `@mesh` scope remains reserved.
+MESH changes the name in `module.json` and keeps the remaining bytes intact.
+It builds the copy in a hidden staging directory and publishes it with one
+rename. It copies upstream's capability approvals and stores the upstream
+ID, version and a snapshot of its tree in
 `.mesh-fork/` (module discovery never loads that snapshot). The active
 profile is rewired to the copy: roots, background services and providers that used upstream, and
 `upstream:<contribution>` placements in customizable slots — including host

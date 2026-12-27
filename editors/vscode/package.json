@@ -1,7 +1,7 @@
 {
   "name": "mesh-language",
   "displayName": "MESH Language",
-  "description": "Language support for MESH .mesh components, module.json manifests, settings and profiles.",
+  "description": "Language support for MESH .mesh components, module.json manifests, bundle.json descriptors, settings and profiles.",
   "version": "0.1.0",
   "publisher": "mesh",
   "private": true,
@@ -18,6 +18,7 @@
     "onLanguage:json",
     "onLanguage:jsonc",
     "workspaceContains:**/module.json",
+    "workspaceContains:**/bundle.json",
     "workspaceContains:**/*.mesh"
   ],
   "contributes": {

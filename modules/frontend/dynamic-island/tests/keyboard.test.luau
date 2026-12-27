@@ -25,13 +25,23 @@ local function mount(h, services)
 end
 
 test("Tab visits only the visible controls of the compact island", function(h)
-    local ui = mount(h)
-    local names = tab_names(h, ui, 5)
+    local ui = mount(h, { ["mesh.idle"] = { available = true, inhibit_available = true, inhibited = false } })
+    local names = tab_names(h, ui, 6)
     h.expect(names[1]).equals("Show all panels")
+    h.expect(names[3]).equals("Workspaces")
+    h.expect(names[4]).equals("Caffeine")
+    h.expect(names[5]).equals("Offline")
+    h.expect(names[6]).equals("Volume 0%")
+    for _, name in tab_names(h, ui, 8) do h.expect(name).differs("Clock").differs("Now playing: ") end
+end)
+
+test("Tab skips Caffeine when inhibition is unavailable", function(h)
+    local ui = mount(h, { ["mesh.idle"] = { available = true, inhibit_available = false, inhibited = false } })
+    local names = tab_names(h, ui, 5)
     h.expect(names[3]).equals("Workspaces")
     h.expect(names[4]).equals("Offline")
     h.expect(names[5]).equals("Volume 0%")
-    for _, name in tab_names(h, ui, 8) do h.expect(name).differs("Clock").differs("Now playing: ") end
+    h.expect(ui:query({ name = "Caffeine" })).missing()
 end)
 
 test("the tab row takes the keyboard while it shows and Escape puts it away", function(h)

@@ -167,6 +167,15 @@ fn blur_prefers_background_effect_only_while_it_can_blur() {
 
 #[test]
 fn padded_popup_content_stays_at_output_edge_on_live_compositor() {
+    check_padded_popup_on_live_compositor(0, false);
+}
+
+#[test]
+fn tooltip_popup_keeps_its_constraint_margin_on_live_compositor() {
+    check_padded_popup_on_live_compositor(8, true);
+}
+
+fn check_padded_popup_on_live_compositor(constraint_margin: u32, input_passthrough: bool) {
     if !super::super::live_compositor_tests_requested() {
         return;
     }
@@ -244,6 +253,7 @@ fn padded_popup_content_stays_at_output_edge_on_live_compositor() {
                 anchor,
                 gravity,
                 offset: (0, offset_y),
+                constraint_margin,
                 ..Default::default()
             },
             padding: SurfacePadding {
@@ -252,19 +262,25 @@ fn padded_popup_content_stays_at_output_edge_on_live_compositor() {
                 right: 188,
                 bottom: 206,
             },
-            input_passthrough: false,
+            input_passthrough,
             grab: false,
             grab_identity: None,
         };
         backend
             .configure_popup("padded-popup", config.clone())
             .unwrap();
+        assert_eq!(
+            backend.surface_scale("padded-popup"),
+            backend.surface_scale("anchor-parent"),
+            "first paint must inherit the parent's scale before any popup event"
+        );
         wait(&mut backend, "padded-popup");
         let entry = &backend.state.surfaces["padded-popup"];
         let WaylandRole::Popup(role) = &entry.role else {
             unreachable!()
         };
-        let right_gap = width as i32 - (role.position.0 + 396);
+        let geometry = config.window_geometry();
+        let right_gap = width as i32 - (role.position.0 + geometry.width as i32);
         assert!(
             (0..=36).contains(&right_gap),
             "{edge:?}: shadow pushed content inward: {right_gap}"
@@ -272,7 +288,7 @@ fn padded_popup_content_stays_at_output_edge_on_live_compositor() {
         let expected_y = if edge == Edge::Top {
             42 + 12
         } else {
-            6 - 459 - 12
+            6 - geometry.height as i32 - 12
         };
         assert_eq!(role.position.1, expected_y, "{edge:?}: vertical anchor gap");
         assert_eq!(
@@ -299,24 +315,43 @@ fn padded_popup_content_stays_at_output_edge_on_live_compositor() {
                 .unwrap(),
             PresentStatus::Presented
         );
+        let WaylandRole::Popup(role) = &backend.state.surfaces["padded-popup"].role else {
+            unreachable!()
+        };
+        assert_eq!(
+            role.applied_geometry,
+            Some(geometry),
+            "first commit must match the positioner"
+        );
+        let object = backend.state.surfaces["padded-popup"]
+            .surface_generation()
+            .object;
         config.placement.anchor_rect.0 = 0;
-        backend.configure_popup("padded-popup", config).unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        loop {
-            backend.pump().unwrap();
-            let WaylandRole::Popup(role) = &backend.state.surfaces["padded-popup"].role else {
-                unreachable!()
-            };
-            if role.pending_reposition_token.is_none() {
-                assert!(
-                    (0..=36).contains(&role.position.0),
-                    "shadow constrained reposition: {:?}",
-                    role.position
-                );
-                break;
+        for width in [772, 820] {
+            config.placement.size.0 = width;
+            backend
+                .configure_popup("padded-popup", config.clone())
+                .unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            loop {
+                backend.pump().unwrap();
+                let entry = &backend.state.surfaces["padded-popup"];
+                let WaylandRole::Popup(role) = &entry.role else {
+                    unreachable!()
+                };
+                if role.pending_reposition_token.is_none() {
+                    assert_eq!(entry.surface_generation().object, object);
+                    assert_eq!(entry.width, width);
+                    assert!(
+                        (0..=36).contains(&role.position.0),
+                        "shadow constrained reposition: {:?}",
+                        role.position
+                    );
+                    break;
+                }
+                assert!(std::time::Instant::now() < deadline, "reposition timed out");
+                std::thread::sleep(std::time::Duration::from_millis(5));
             }
-            assert!(std::time::Instant::now() < deadline, "reposition timed out");
-            std::thread::sleep(std::time::Duration::from_millis(5));
         }
         backend.destroy_surface("anchor-parent");
     }

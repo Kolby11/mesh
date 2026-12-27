@@ -1,6 +1,14 @@
 /target
 /crates/**/target/
 /profiles/
+/config/modules/
+/config/.mesh-store/
+/config/.mesh-package-transaction-*/
+/config/.mesh-package-transaction.json
+/config/.mesh-control-plane.lock
+/config/.mesh-package.lock
+/config/lock-history/
+/config/mesh.lock
 /perf.data
 /.claude/worktrees/
 /rust_out

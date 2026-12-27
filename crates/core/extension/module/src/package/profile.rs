@@ -13,7 +13,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod portable;
-pub use portable::{ProfileTransfer, bundle_profile, export_portable_profile, import_portable_profile};
+pub use portable::{
+    ProfileTransfer, bundle_profile, export_portable_profile, import_portable_profile,
+};
 
 pub const PROFILE_SCHEMA_VERSION: u32 = 3;
 pub const DEFAULT_PROFILE_ID: &str = "default";
@@ -1752,6 +1754,7 @@ mod tests {
             schema_version: 1,
             host: None,
             read_only_roots: Vec::new(),
+            install_dir: None,
             modules_dir: "modules".into(),
             capability_approvals: Default::default(),
             trust_policy: Default::default(),
@@ -1804,6 +1807,7 @@ mod tests {
             schema_version: 1,
             host: None,
             read_only_roots: Vec::new(),
+            install_dir: None,
             modules_dir: "../modules".into(),
             capability_approvals: Default::default(),
             trust_policy: Default::default(),

@@ -132,7 +132,10 @@ styles can select horizontal scrolling or disable an axis. `scroll-fade: 24px`
 fades the viewport edges that have content scrolled past them, over any
 background ([04 §12.4](../spec/04-styling.md#124-alpha-masks-mask-image-scroll-fade)).
 
-Example:
+Use `height: fit` with `max-height: 220px` for a list that grows with its
+rows until it needs to scroll. The same rule works horizontally with
+`width: fit`, `max-width` and `overflow-x: auto`. To reserve a fixed height,
+give the scroll area an explicit size.
 
 ```xml
 <scroll-area class="panel-scroll">
@@ -324,6 +327,11 @@ the transition. A popup opening upwards grows and shrinks above the trigger.
 Its controls can still receive keyboard focus and `click()` when the parent
 slot has zero size and clips its contents. A closed popup adds nothing to
 the parent's scroll range.
+
+Use logical pixels for popup dimensions and offsets, including on scaled
+outputs. The first frame uses the parent's scale, then the compositor sets
+the popup's own scale. When the compositor flips or slides the popup,
+assistive technology receives the new positions of the controls inside it.
 
 When a panel or dock can move, bind all four popup properties together.
 In a revision 5 module with `@mesh/overlay-kit` in `mesh.uses.modules`,

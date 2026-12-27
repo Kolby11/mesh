@@ -85,19 +85,34 @@ pub fn default_module_graph_path() -> PathBuf {
     {
         return path.into();
     }
-    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../..")
-        .join("config/module.json");
-    if repo.exists() {
-        repo
-    } else {
-        crate::mesh_home_path().join("module.json")
-    }
+    checkout_graph_path(Path::new(env!("CARGO_MANIFEST_DIR")))
+        .filter(|graph| graph.exists())
+        .unwrap_or_else(|| crate::mesh_home_path().join("module.json"))
+}
+
+fn checkout_graph_path(manifest_dir: &Path) -> Option<PathBuf> {
+    // Package transactions reject parent components, including ones we
+    // introduce ourselves when resolving the checkout's default graph.
+    manifest_dir
+        .ancestors()
+        .nth(4)
+        .map(|repo| repo.join("config/module.json"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checkout_graph_resolves_without_parent_segments_in_package_targets() {
+        let crate_dir = Path::new("/work/mesh/crates/core/foundation/config");
+        assert_eq!(
+            checkout_graph_path(crate_dir).as_deref(),
+            Some(Path::new("/work/mesh/config/module.json"))
+        );
+        assert!(checkout_graph_path(Path::new("/not/a/checkout")).is_none());
+    }
+
     #[test]
     fn a_guard_for_another_directory_cannot_commit_or_check_settings() {
         let root = std::env::temp_dir().join(format!(

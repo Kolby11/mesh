@@ -207,9 +207,15 @@ pub struct UninstallPlan {
 }
 
 impl InstalledModuleGraph {
-    /// Reject changes to a module or bundle owned by an external distribution.
+    /// Reject package mutations outside the writable inventory.
     pub fn check_writable_package(&self, id: &str) -> Result<(), ModuleManifestError> {
         if let Some(source) = self.read_only_source(id) {
+            if source.primary {
+                return Err(ModuleManifestError::Validation(format!(
+                    "{id} belongs to the read-only distribution in {}. Create a local fork to edit it",
+                    source.root.display()
+                )));
+            }
             return Err(ModuleManifestError::Validation(format!(
                 "{id} belongs to the read-only root {}. Change it with the package manager that supplies it",
                 source.root.display()
@@ -986,6 +992,8 @@ mod tests {
         let removed = tx.uninstall_package(&root, "@me/studio", true).unwrap();
         assert!(removed.active_profile_changed);
         assert!(removed.graph.module("@me/studio-tools").is_none());
+        let published = MeshLock::from_path(&lock_path).unwrap().generation;
+        assert_eq!(published, 2);
         tx.abort().unwrap();
         assert_eq!(before, fs::read(&lock_path).unwrap());
         assert_eq!(paths.load("work").unwrap().revision, profile.revision);
@@ -996,7 +1004,9 @@ mod tests {
         tx.uninstall_package(&root, "@me/studio", true).unwrap();
         tx.commit().unwrap();
         let lock = MeshLock::from_path(&lock_path).unwrap();
-        assert_eq!(lock.generation, 2);
+        assert_eq!(lock.generation, published + 1);
+        assert!(fixture.0.join(".mesh-store/activations/2/snapshot.json").is_file());
+        assert!(!fixture.0.join("lock-history/mesh-2.lock").exists());
         assert!(lock.bundles.is_empty() && lock.modules.is_empty() && lock.composition.is_none());
         assert!(paths.load("work").unwrap().from.is_none());
         assert_eq!(paths.load("work").unwrap().revision, profile.revision + 1);
@@ -1376,7 +1386,6 @@ impl PackageTransaction {
         let config_dir = root_path.parent().ok_or_else(|| {
             ModuleManifestError::Validation("root module graph has no parent directory".into())
         })?;
-        let modules_dir = config_dir.join(&root.modules_dir);
         let mut packages = Vec::with_capacity(staged.len());
         let graph = load_authoring_snapshot(root_path)?;
         let installed = graph
@@ -1392,7 +1401,7 @@ impl PackageTransaction {
                 graph.check_writable_package(&bundle.name)?;
             }
             catalog = candidate_catalog(&catalog, &manifest);
-            let destination = root.installed_module_path(&modules_dir, &manifest.name)?;
+            let destination = root.package_destination(config_dir, &manifest.name)?;
             if destination.exists() {
                 return Err(ModuleManifestError::Validation(format!(
                     "module {} is already installed at {}",
@@ -1433,13 +1442,13 @@ impl PackageTransaction {
         let config_dir = root_path.parent().ok_or_else(|| {
             ModuleManifestError::Validation("root module graph has no parent directory".into())
         })?;
-        let modules_dir = config_dir.join(&root.modules_dir);
+        let modules_dir = root.writable_modules_dir(config_dir);
         self.protect_package_state(root_path, &modules_dir)?;
         let reviewed = self.preview_install(root_path, &staged)?;
         let mut packages = Vec::with_capacity(staged.len());
         for (source, (manifest, review)) in staged.into_iter().zip(reviewed) {
             review.require_approval(&manifest.name, approval)?;
-            let destination = root.installed_module_path(&modules_dir, &manifest.name)?;
+            let destination = root.package_destination(config_dir, &manifest.name)?;
             packages.push((source, manifest, destination));
         }
         for (staged, manifest, destination) in &packages {
@@ -1534,7 +1543,7 @@ impl PackageTransaction {
         let config_dir = root_path.parent().ok_or_else(|| {
             ModuleManifestError::Validation("root module graph has no parent directory".into())
         })?;
-        let modules_dir = config_dir.join(&root.modules_dir);
+        let modules_dir = root.writable_modules_dir(config_dir);
         let graph = load_authoring_snapshot(root_path)?;
         let paths = ProfilePaths::from_root_graph(root_path)?;
         let active_profile_id = paths.active_profile_id()?;

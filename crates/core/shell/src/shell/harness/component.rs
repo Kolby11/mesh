@@ -223,7 +223,8 @@ impl ComponentHarness {
         options: &MountOptions,
     ) -> Result<Self, HarnessError> {
         let config = dir.path().join("config");
-        write_private_config(graph_path, module_dir, &config, module_id, options)?;
+        let private = write_private_config(graph_path, module_dir, &config, module_id, options)?;
+        let module_dir = private.as_deref().unwrap_or(module_dir);
         let env = EnvOverride::set(&[
             (
                 "MESH_MODULE_GRAPH_PATH",
@@ -1211,7 +1212,7 @@ fn write_private_config(
     config: &Path,
     module_id: &str,
     options: &MountOptions,
-) -> Result<(), HarnessError> {
+) -> Result<Option<PathBuf>, HarnessError> {
     let setup =
         |what: &str, error: &dyn std::fmt::Display| HarnessError::Setup(format!("{what}: {error}"));
     let source = std::fs::read_to_string(graph_path)
@@ -1231,6 +1232,7 @@ fn write_private_config(
     let config = config
         .canonicalize()
         .map_err(|error| setup("private config", &error))?;
+    let installed = super::installation::stage_installs(graph_path, &config, &graph)?;
     graph["mesh"]["modulesDir"] =
         serde_json::Value::String(relative_path(&config, &modules).display().to_string());
     let mut settings = options.settings.clone();
@@ -1243,7 +1245,14 @@ fn write_private_config(
     // Providers are never started; the selections only resolve interfaces
     // that several installed modules implement.
     let providers = graph["mesh"]["providers"].clone();
-    let manifest: serde_json::Value = std::fs::read_to_string(module_dir.join("module.json"))
+    let manifest_path = installed
+        .as_ref()
+        .and_then(|inventory| inventory.module(module_id))
+        .map_or_else(
+            || module_dir.join("module.json"),
+            |module| module.manifest_path.clone(),
+        );
+    let manifest: serde_json::Value = std::fs::read_to_string(manifest_path)
         .ok()
         .and_then(|source| serde_json::from_str(&source).ok())
         .unwrap_or_default();
@@ -1265,7 +1274,7 @@ fn write_private_config(
     }
     let profile = serde_json::json!({
         "schemaVersion": 3,
-        "backgroundServices": used_interface_modules(&modules, &manifest),
+        "backgroundServices": used_interface_modules(&modules, &manifest, installed.as_ref()),
         "resources": resources,
         "providers": if providers.is_object() { providers } else { serde_json::json!({}) },
         "roots": {
@@ -1282,7 +1291,10 @@ fn write_private_config(
     write("module.json", graph.to_string())?;
     write("settings.json", "{}".to_string())?;
     write("profiles/test.json", profile.to_string())?;
-    write("active-profile", "test\n".to_string())
+    write("active-profile", "test\n".to_string())?;
+    Ok(installed.as_ref().and_then(|inventory| {
+        super::installation::private_source(inventory, &config, module_id, module_dir)
+    }))
 }
 
 /// Whether a module only contributes to a host's extension point. Its root's
@@ -1328,7 +1340,11 @@ fn approve_declared_capabilities(
 /// The installed modules that declare an interface `manifest` uses, required
 /// or optional, so every contract it names resolves and its capabilities
 /// are known even where no installed composition selects a provider.
-fn used_interface_modules(modules: &Path, manifest: &serde_json::Value) -> Vec<String> {
+fn used_interface_modules(
+    modules: &Path,
+    manifest: &serde_json::Value,
+    installed: Option<&mesh_core_module::package::InstalledModuleGraph>,
+) -> Vec<String> {
     let uses = &manifest["mesh"]["uses"];
     let wanted: std::collections::BTreeSet<&str> = ["interfaces", "optionalInterfaces"]
         .iter()
@@ -1336,6 +1352,22 @@ fn used_interface_modules(modules: &Path, manifest: &serde_json::Value) -> Vec<S
         .flat_map(|map| map.keys().map(String::as_str))
         .collect();
     let mut found = Vec::new();
+    if let Some(inventory) = installed {
+        for module in inventory.modules() {
+            let mesh = &module.manifest.mesh;
+            if module.kind == mesh_core_module::package::ModuleKind::Interface
+                && mesh
+                    .interface
+                    .iter()
+                    .chain(&mesh.interfaces)
+                    .any(|decl| wanted.contains(decl.name.as_str()))
+            {
+                found.push(module.id.clone());
+            }
+        }
+        found.sort();
+        return found;
+    }
     let Ok(kinds) = std::fs::read_dir(modules) else {
         return found;
     };

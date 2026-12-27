@@ -315,8 +315,8 @@ impl WaylandSurfaceBackend {
         let opaque_region_staged = entry.stage_opaque_region(&state.compositor_state);
         let blur_staged =
             stage_blur_region(&state.blur_protocols, &state.compositor_state, entry, &qh);
-        let geometry = if entry.role.is_popup() {
-            entry.padding.content_rect(extent.0, extent.1)
+        let geometry = if let WaylandRole::Popup(role) = &entry.role {
+            Some(role.placement.geometry_for_extent(entry.padding, extent))
         } else {
             content_region
         };

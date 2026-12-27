@@ -1187,6 +1187,7 @@ and kind); the root file holds only what is genuinely the user's choice:
   "mesh": {
     "schemaVersion": 1,
     "modulesDir": "../modules",
+    "installDir": "modules",
     "host": "@mesh/host-hyprland",
     "disabled": ["@mesh/text-selection-proof"],
     "providers": { "mesh.audio": "@mesh/pipewire-audio" },
@@ -1205,6 +1206,13 @@ and kind); the root file holds only what is genuinely the user's choice:
   [Distribution roots](02-installation.md#distribution-roots) join the
   catalog before activation. Their modules use the same profile, trust,
   compatibility and permission rules as local sources.
+- Since runtime revision 8, optional `mesh.installDir` selects a writable
+  package tree below the graph directory. With it, MESH discovers both trees
+  and treats `modulesDir` as the original distribution for package operations.
+  The two trees must be separate, and module IDs cannot overlap. Only the
+  original distribution can supply the reserved `@mesh` scope. This split
+  requires automatic discovery. Omitting `installDir` keeps the single-tree
+  behavior. See [distribution roots](02-installation.md#distribution-roots).
 - In a root without an active profile, a discovered module is enabled unless
   listed in `disabled`.
   Shipped UI modules, including the debug inspector, follow the same activation
@@ -2150,9 +2158,19 @@ without the grant.
   lets a backend check `mesh.wayland_can_inhibit_idle()` and set one
   idempotent request with `mesh.wayland_inhibit_idle(enabled)` from runtime
   revision 5. Both return false without the grant or compositor protocol.
+  Since revision 8, a provider may call
+  `mesh.wayland_resume_idle_inhibition()` during startup to restore and
+  remember its choice within the same Wayland session. It returns the
+  requested state. Editing the approval set of an active module triggers
+  graph reconciliation. A committed provider activation without the grant
+  clears its previous idle request. The saved
+  request is scoped to the compositor socket, graph, interface and provider.
   Only active provider generations contribute. The presentation backend
   applies requests to mapped layer and toplevel surfaces, releasing them
   during session lock and reacquiring them after unlock or remapping.
+  An output enter refreshes the request after mapping. Where
+  `ext_idle_notifier_v1` is available, a normal idle event during an active
+  request triggers a bounded recheck, independent of input-only tracking.
   The compositor determines visibility and whether to defer idle actions.
   See [idle inhibition](../modules/backend-events.md#idle-inhibition).
 - **Shipped — scoped processes.** Elevated `process.observe:<basename>`

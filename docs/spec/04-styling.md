@@ -945,8 +945,9 @@ The `fit` size includes descendant layout extents, including absolute children.
 An absolute child that a negative `right` or `bottom` hangs outside its parent
 is the exception: that parent keeps its size on the axis, so the child stays
 outside. Its ancestors still cover it.
-Overflow-clipping viewports stop those extents on each clipped axis: offscreen
-scroll content does not enlarge a fit-sized ancestor or its popup surface.
+Overflow-clipping viewports stop those extents on each clipped axis. A
+fit-sized viewport keeps its flex and maximum-size constraints. Offscreen
+scroll content does not enlarge the viewport, its ancestors or its popup surface.
 Fixed and promoted surface subtrees do not contribute to ancestor fit sizing.
 
 There is **no CSS specificity**. Matching rules apply in source order and the
@@ -2067,6 +2068,9 @@ window reserves none. When the placed tooltip does not fit inside its surface,
 the shell presents it as an `xdg_popup` anchored to the element instead of
 painting it in place. The popup takes the placed side as its anchor and
 gravity, keeps `gap` from the element, flips across the element when the
-output edge is in the way, slides along it, and accepts no pointer input. A
-bottom dock's tooltip therefore shows above its icons with either anchor.
+output edge is in the way, slides along it, and accepts no pointer input.
+Its window geometry includes up to 8 logical pixels of the paint reserve on
+each side to keep text away from output edges. Configure replies and later
+commits use that same geometry so the tooltip keeps its original scale.
+A bottom dock's tooltip therefore shows above its icons with either anchor.
 Cursor placement always paints in place.

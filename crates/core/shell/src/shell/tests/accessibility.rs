@@ -22,6 +22,7 @@ struct Heard {
     id: u64,
     role: Role,
     name: String,
+    bounds: Option<accesskit::Rect>,
     value: Option<String>,
     number: Option<f64>,
     expanded: Option<bool>,
@@ -125,6 +126,7 @@ impl Assistive {
                 id: node.locate().0.0,
                 role: node.role(),
                 name: node.label().unwrap_or_default(),
+                bounds: node.raw_bounds(),
                 value: node.value(),
                 number: node.numeric_value(),
                 expanded: node.data().is_expanded(),
@@ -819,6 +821,29 @@ fn an_open_popover_is_heard_inside_its_owner_and_leaves_when_it_closes() {
     assert_eq!(
         assistive.find(window, Role::Button, "Volume").expanded,
         Some(true)
+    );
+
+    // A configure can slide or flip the popup without a new component frame.
+    let popup = &harness.popups()[0].surface;
+    let (shell, _, _) = harness.accessibility_parts();
+    let (x, y) = shell
+        .presentation_engine
+        .placed_popup(popup)
+        .unwrap()
+        .position;
+    shell
+        .presentation_engine
+        .testing_set_popup_position(popup, (x + 37, y - 54));
+    shell.publish_accessibility();
+    let moved = assistive.find(window, Role::Slider, "Volume");
+    assert_eq!(moved.id, slider.id);
+    let before = slider.bounds.unwrap();
+    let after = moved.bounds.unwrap();
+    assert!((after.x0 - before.x0 - 37.0).abs() < 0.01);
+    assert!((after.y0 - before.y0 + 54.0).abs() < 0.01);
+    assert_eq!(
+        (after.width(), after.height()),
+        (before.width(), before.height())
     );
 
     assistive.ask(window, slider.id, AccessibilityAction::SetNumber(65.0));

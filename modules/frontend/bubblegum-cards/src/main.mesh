@@ -6,7 +6,7 @@
 
 <template>
     <column class="bc" style={room_style}>
-        <column class="bc-card" aria-label={t("calendar.title")}>
+        <column class="bc-card bc-calendar" aria-label={t("calendar.title")}>
             <row class="bc-band">
                 <column class="bc-band-text">
                     <text class="bc-band-week">{week_label}</text>
@@ -33,8 +33,10 @@
                     </column>
                 {/for}
             </row>
-            <button class="bc-back" hidden={offset == 0} onclick={thisMonth}>{t("calendar.today_button")}</button>
-            <text class="bc-section">{t("calendar.upcoming")}</text>
+            <row class="bc-upcoming">
+                <text class="bc-section">{t("calendar.upcoming")}</text>
+                <button class="bc-back" hidden={offset == 0} onclick={thisMonth}>{t("calendar.today_button")}</button>
+            </row>
             <column class="bc-events" aria-label={t("calendar.upcoming")}>
                 {#for event in events key={event.id}}
                     <row class="bc-event" aria-label={event.label}>
@@ -121,10 +123,14 @@ local OverlayDialog = require("@mesh/overlay-kit/dialog")
 
 local MAX_EVENTS = 3
 
--- Caps the cards at the height the output leaves; the task list gives way.
+-- Leave room for the neighboring desktop widgets as the lists grow.
 room_style = computed(function()
     local area = surface and surface.work_area
-    if area and area.height > 0 then return "max-height: " .. math.floor(area.height) .. "px;" end
+    if area and area.height > 0 then
+        local style = "max-height: " .. math.floor(area.height) .. "px;"
+        if area.width > 0 then style ..= " max-width: " .. math.floor(area.width) .. "px;" end
+        return style
+    end
     return ""
 end)
 
@@ -416,6 +422,7 @@ end
     side-by-side breakpoint below, whose container is this surface itself. */
     .bc {
         width: 428px;
+        height: auto;
         min-height: 1010px;
         padding: prop(top_offset) 24px 24px 24px;
         gap: 24px;
@@ -427,6 +434,9 @@ end
 
     .bc-card {
         width: 380px;
+        height: auto;
+        max-height: 100%;
+        min-height: 0;
         flex-shrink: 0;
         padding: 14px;
         gap: 8px;
@@ -436,9 +446,11 @@ end
         box-shadow: 6px 6px 0 var(--color-outline);
     }
 
-    .bc-card-tasks { flex-shrink: 1; min-height: 0; }
+    .bc-calendar { overflow-y: auto; }
+    .bc-card-tasks { flex-shrink: 1; }
 
     .bc-band {
+        flex-shrink: 0;
         width: 100%;
         height: 64px;
         padding: 6px 10px 6px 14px;
@@ -479,7 +491,7 @@ end
     .bc-nav:focus-visible { outline: 3px solid var(--color-secondary-fixed-dim); }
     .bc-nav-mark { height: 24px; font-size: 20px; font-weight: 800; line-height: 1.1; color: inherit; }
 
-    .bc-weekdays { width: 100%; height: 20px; gap: 0; }
+    .bc-weekdays { flex-shrink: 0; width: 100%; height: 20px; gap: 0; }
 
     .bc-weekday {
         width: 49px;
@@ -494,7 +506,7 @@ end
 
     .bc-weekend { color: var(--color-primary); }
 
-    .bc-days { width: 100%; flex-wrap: wrap; gap: 2px 0; }
+    .bc-days { flex-shrink: 0; width: 100%; flex-wrap: wrap; gap: 2px 0; }
 
     .bc-day {
         width: 49px;
@@ -535,6 +547,8 @@ end
         font-weight: 800;
     }
 
+    .bc-upcoming { width: 100%; height: 26px; flex-shrink: 0; align-items: center; justify-content: space-between; }
+
     .bc-section {
         height: 16px;
         margin-top: 2px;
@@ -545,7 +559,7 @@ end
         color: var(--color-on-surface-variant);
     }
 
-    .bc-events { width: 100%; gap: 6px; }
+    .bc-events { width: 100%; flex-shrink: 0; gap: 6px; }
 
     .bc-event {
         width: 100%;
@@ -632,9 +646,7 @@ end
 
     .bc-rule { width: 100%; height: 2px; flex-shrink: 0; border-radius: 1px; background: var(--color-outline-variant); }
 
-    /* An explicit auto height: the default grows to the content past
-    `max-height`, which draws the list over the field below it. The padding
-    keeps the scrollbar off the remove buttons. */
+    /* Padding keeps the scrollbar off the remove buttons. */
     .bc-tasks { width: 100%; height: auto; padding-right: 14px; flex-shrink: 1; min-height: 84px; max-height: 190px; gap: 4px; overflow-y: auto; }
 
     .bc-task { width: 100%; min-height: 34px; gap: 8px; align-items: center; flex-shrink: 0; }
@@ -777,8 +789,18 @@ end
     .bc-add-button:hover { background: var(--color-primary-container); }
     .bc-add-mark { height: 22px; font-size: 18px; font-weight: 800; line-height: 1.15; color: inherit; }
 
-    /* The stacked cards need about 1010 px; below that they sit side by side. */
-    @container (max-height: 1000px) {
-        .bc { width: fit; min-height: 0; flex-direction: row; align-items: flex-start; }
+    /* Short displays keep the default top offset below the weather and
+    media row. If neither pair fits, the cards wrap and scroll together. */
+    @container (max-height: 1009px) {
+        .bc { width: fit; min-height: 0; flex-direction: row; flex-wrap: wrap; align-items: flex-start; overflow-y: auto; }
+    }
+    @container (max-height: 1120px) {
+        .bc-calendar { padding: 7px 14px; gap: 3px; }
+        .bc-days { gap: 0; }
+        .bc-day { height: 26px; }
+        .bc-day-number { height: 16px; font-size: 13px; }
+        .bc-dot { height: 4px; width: 4px; }
+        .bc-events { gap: 4px; }
+        .bc-event { padding: 2px 10px; }
     }
 </style>

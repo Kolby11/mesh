@@ -1,11 +1,9 @@
 //! Editor descriptions reconciled with the core manifest field declarations.
 //!
-//! Core serde declarations supply MESH keys and kinds (`ModuleManifest` /
-//! `MeshModuleSection` for per-module manifests and `RootModuleGraphManifest`
-//! for the workspace `config/module.json`). It supplies key completion, hover
-//! documentation, and structural editor hints. Parse and semantic validation
-//! is performed by the runtime contracts in `manifest::diagnostics`, so this
-//! tree must not become a second runtime validation authority.
+//! Core serde declarations supply keys and kinds for modules, root configs
+//! and bundles. Runtime contracts perform semantic validation in
+//! `manifest::diagnostics`. This schema supplies key completion, hover
+//! documentation and structural editor hints.
 
 use crate::json::schema::{ContractSyntax, Kind, Node, enumeration, field, obj, scalar};
 
@@ -18,14 +16,15 @@ fn node(doc: &'static str, type_hint: &'static str, kind: Kind) -> Node {
     }
 }
 
-/// Which manifest flavor a document is. Both share the `name`/`version`/`mesh`
-/// envelope but the contents of the `mesh` section differ completely.
+/// The kind of MESH package document open in the editor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ManifestFlavor {
     /// A per-module manifest (`mesh.kind`, `mesh.apiVersion`, ...).
     Module,
     /// The workspace root graph config (`mesh.schemaVersion`, `mesh.modulesDir`, ...).
     RootConfig,
+    /// An independent distribution descriptor (`bundle.json`).
+    Bundle,
 }
 
 /// Resolve the schema root for a flavor.
@@ -33,24 +32,28 @@ pub fn root(flavor: ManifestFlavor) -> Node {
     let mut root = match flavor {
         ManifestFlavor::Module => module_root(),
         ManifestFlavor::RootConfig => root_config_root(),
+        ManifestFlavor::Bundle => bundle_root(),
     };
-    reconcile_core_fields(
-        &mut root,
-        flavor == ManifestFlavor::RootConfig,
-        &mut Vec::new(),
-    );
+    reconcile_core_fields(&mut root, flavor, &mut Vec::new());
     root
 }
 
-fn reconcile_core_fields(node: &mut Node, root_graph: bool, path: &mut Vec<String>) {
+fn reconcile_core_fields(node: &mut Node, flavor: ManifestFlavor, path: &mut Vec<String>) {
     let parts = path.iter().map(String::as_str).collect::<Vec<_>>();
-    if let Some(names) = mesh_core_module::package::manifest_field_names(root_graph, &parts) {
+    let names = match flavor {
+        ManifestFlavor::Bundle => mesh_core_module::package::bundle_field_names(&parts),
+        _ => mesh_core_module::package::manifest_field_names(
+            flavor == ManifestFlavor::RootConfig,
+            &parts,
+        ),
+    };
+    if let Some(names) = names {
         if !matches!(node.kind, Kind::Object(_)) {
             node.kind = Kind::Object(Vec::new());
             node.type_hint = "object".into();
         }
         if let Kind::Object(fields) = &mut node.kind {
-            if !path.is_empty() {
+            if !path.is_empty() || flavor == ManifestFlavor::Bundle {
                 fields.retain(|field| names.contains(&field.name.as_str()));
             }
             for name in names {
@@ -68,13 +71,13 @@ fn reconcile_core_fields(node: &mut Node, root_graph: bool, path: &mut Vec<Strin
         Kind::Object(fields) | Kind::OpenObject { fields, .. } => {
             for field in fields {
                 path.push(field.name.clone());
-                reconcile_core_fields(&mut field.node, root_graph, path);
+                reconcile_core_fields(&mut field.node, flavor, path);
                 path.pop();
             }
         }
         Kind::Array(element) | Kind::Map(element) => {
             path.push("*".into());
-            reconcile_core_fields(element, root_graph, path);
+            reconcile_core_fields(element, flavor, path);
             path.pop();
         }
         _ => {}
@@ -2025,6 +2028,99 @@ fn surface_layout_node() -> Node {
     )
 }
 
+fn bundle_root() -> Node {
+    obj(
+        "A distribution of ordinary MESH modules. Installation reviews each member separately.",
+        vec![
+            field(
+                "schemaVersion",
+                true,
+                scalar("Bundle schema version. Use `1`.", "integer"),
+            ),
+            field(
+                "name",
+                true,
+                scalar(
+                    "Bundle ID such as `@alice/studio`. Each member ID equals the bundle ID or extends it with a hyphen and a suffix.",
+                    "string",
+                ),
+            ),
+            field(
+                "version",
+                true,
+                scalar("Semantic version of the entire distribution.", "string"),
+            ),
+            field(
+                "modules",
+                true,
+                string_array(
+                    "List 1 to 256 non-overlapping relative directories. Each contains a module.json file. Only listed members are installed.",
+                    "Member directory relative to this bundle.",
+                ),
+            ),
+            field(
+                "shell",
+                false,
+                scalar(
+                    "Member composition ID to select on install. Omit to make every member available without switching profiles.",
+                    "string",
+                ),
+            ),
+            field(
+                "meshApi",
+                false,
+                scalar("Compatible MESH API range, for example `>=0.1`.", "string"),
+            ),
+            field(
+                "requires",
+                false,
+                dependency_map(
+                    "External module IDs mapped to version ranges. Local installs need these modules available first.",
+                ),
+            ),
+            field(
+                "sources",
+                false,
+                node(
+                    "Registry hints keyed by module IDs listed in `requires`.",
+                    "object<module-id, source>",
+                    Kind::Map(Box::new(obj(
+                        "Registry source for one external dependency.",
+                        vec![field(
+                            "index",
+                            true,
+                            enumeration("The configured MESH registry.", &["mesh"]),
+                        )],
+                    ))),
+                ),
+            ),
+            field(
+                "description",
+                false,
+                scalar("Summary shown in the module library.", "string"),
+            ),
+            field(
+                "repository",
+                false,
+                scalar("Upstream source repository.", "string"),
+            ),
+            field(
+                "license",
+                false,
+                scalar("License for the distribution.", "string"),
+            ),
+            field(
+                "preview",
+                false,
+                string_array(
+                    "Preview files inside the source tree.",
+                    "Relative path to a preview file.",
+                ),
+            ),
+        ],
+    )
+}
+
 fn root_config_root() -> Node {
     obj(
         "The workspace root module-graph config (`config/module.json`). Selects \
@@ -2055,7 +2151,18 @@ fn root_config_root() -> Node {
                         field(
                             "modulesDir",
                             false,
-                            scalar("Relative path to the writable modules directory.", "path"),
+                            scalar(
+                                "Base module directory. Package writes go here unless `installDir` is set.",
+                                "path",
+                            ),
+                        ),
+                        field(
+                            "installDir",
+                            false,
+                            scalar(
+                                "Separate writable package directory under the configuration directory. Requires automatic discovery and cannot overlap `modulesDir` or `readOnlyRoots`.",
+                                "path",
+                            ),
                         ),
                         field(
                             "readOnlyRoots",

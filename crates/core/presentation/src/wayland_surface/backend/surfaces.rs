@@ -96,7 +96,8 @@ impl WaylandSurfaceBackend {
         let seat_state = SeatState::new(&globals, &qh);
 
         let pool = SlotPool::new(INITIAL_SHM_POOL_BYTES, &shm).ok();
-        let keyboard_hold = KeyboardHold::new(compositor_is_sway(&conn));
+        let is_sway = compositor_is_sway(&conn);
+        let keyboard_hold = KeyboardHold::new(is_sway);
         let session_lock = super::session_lock::SessionLockRuntime::bind(&globals, &qh);
         #[cfg(feature = "gpu")]
         let dmabuf = DmabufProtocol::bind(&globals, &qh);
@@ -121,6 +122,8 @@ impl WaylandSurfaceBackend {
             idle_notifier,
             idle_inhibit_manager: globals.bind(&qh, 1..=1, ()).ok(),
             idle_inhibition_enabled: false,
+            inhibition_checks: HashMap::new(),
+            last_inhibition_retry: None,
             idle_notifications: HashMap::new(),
             reported_session_idle: false,
             fractional_scale_manager,
@@ -163,6 +166,7 @@ impl WaylandSurfaceBackend {
         #[allow(unused_mut)]
         let mut backend = Self {
             _conn: conn,
+            is_sway,
             event_queue,
             state,
             shortcuts: crate::global_shortcuts::GlobalShortcuts::new(&globals, reconnectable),
@@ -571,24 +575,20 @@ impl WaylandSurfaceBackend {
             if placement_changed {
                 self.reposition_popup(surface_id, &config)?;
             }
-            if let Some(entry) = self.state.surfaces.get_mut(surface_id) {
-                // The extent is the configured content plus the padding, which
-                // changes without a new configure (it travels as window
-                // geometry). Keeping the old padding in the extent scales the
-                // next buffer into the old envelope through the viewport.
-                let old = entry.padding;
-                let new = config.padding;
-                entry.width = (entry.width + new.left + new.right)
-                    .saturating_sub(old.left + old.right)
-                    .max(1);
-                entry.height = (entry.height + new.top + new.bottom)
-                    .saturating_sub(old.top + old.bottom)
-                    .max(1);
+            if let Some(entry) = self.state.surfaces.get_mut(surface_id)
+                && let WaylandRole::Popup(role) = &mut entry.role
+            {
+                // A reserve-only update receives no configure. Preserve the
+                // compositor's last geometry while resizing the paint envelope.
+                let geometry = role
+                    .placement
+                    .geometry_for_extent(entry.padding, (entry.width, entry.height));
+                (entry.width, entry.height) = config
+                    .placement
+                    .extent_for_geometry(config.padding, (geometry.width, geometry.height));
+                role.placement = config.placement;
                 entry.padding = config.padding;
                 entry.input_passthrough = config.input_passthrough;
-                if let WaylandRole::Popup(role) = &mut entry.role {
-                    role.placement = config.placement;
-                }
             }
             return Ok(());
         }
@@ -626,7 +626,7 @@ impl WaylandSurfaceBackend {
                 )));
             }
         };
-        let (parent_object_generation, parent_wl_surface) = {
+        let (parent_object_generation, parent_wl_surface, parent_scale) = {
             let parent_entry = self
                 .state
                 .surfaces
@@ -635,6 +635,7 @@ impl WaylandSurfaceBackend {
             (
                 parent_entry.surface_generation().object,
                 parent_entry.wl_surface().clone(),
+                parent_entry.scale,
             )
         };
 
@@ -650,7 +651,7 @@ impl WaylandSurfaceBackend {
                 .expect("xdg_shell presence checked above");
             let positioner = build_positioner(
                 xdg_shell,
-                &config,
+                config.positioner_placement(),
                 self.state
                     .negotiated_capabilities
                     .supports_xdg_popup_reactive_positioner(),
@@ -754,6 +755,9 @@ impl WaylandSurfaceBackend {
             KeyboardMode::None,
             object_generation,
         );
+        // Some compositors report a popup's preferred scale only after
+        // mapping its first buffer. Start at its parent's density.
+        entry.scale = parent_scale;
         entry.input_passthrough = config.input_passthrough;
         let wl_surface = entry.wl_surface().clone();
         self.state.insert_surface(surface_id.to_string(), entry);
@@ -850,7 +854,23 @@ impl WaylandSurfaceBackend {
                 "xdg_wm_base unavailable; cannot reposition popup".into(),
             ));
         };
-        let positioner = build_positioner(xdg_shell, config, false)?;
+        let mut placement = config.positioner_placement();
+        // Sway 1.11 applies constraints to layer popups at creation but
+        // skips them on reposition. A spanning layer gives us a known
+        // interval on that axis without guessing its global position or
+        // recreating the popup and losing its grab.
+        if self.is_sway
+            && let Some(parent) = self.state.surfaces.get(&config.parent_surface_id)
+            && parent.role.as_layer().is_some()
+            && let Some((width, height)) = self.surface_size_if_known(&config.parent_surface_id)
+        {
+            let wire = layer_protocol_size(&parent.cfg);
+            placement.constrain_spanning_axes(
+                (wire.0 == 0).then_some(width),
+                (wire.1 == 0).then_some(height),
+            );
+        }
+        let positioner = build_positioner(xdg_shell, placement, false)?;
         let Some(entry) = self.state.surfaces.get_mut(surface_id) else {
             return Err(PresentationError::SurfaceCreate(format!(
                 "popup surface '{surface_id}' no longer exists"

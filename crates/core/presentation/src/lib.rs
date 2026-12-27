@@ -1684,8 +1684,17 @@ impl PresentationEngine {
                         config.parent_surface_id
                     )));
                 }
-                if backend.missing_surfaces.remove(surface_id) {
+                let recreated = backend.missing_surfaces.remove(surface_id);
+                if recreated {
                     clear_testing_surface_runtime_state(backend, surface_id);
+                }
+                if (recreated || existing_popup_parent.is_none())
+                    && let Some(scale) = backend
+                        .surface_scales
+                        .get(&config.parent_surface_id)
+                        .copied()
+                {
+                    backend.surface_scales.insert(surface_id.to_string(), scale);
                 }
                 backend.destroyed_popup_ids.remove(surface_id);
                 backend.popup_configs.insert(surface_id.to_string(), config);
@@ -3480,6 +3489,37 @@ mod tests {
                 .unwrap(),
             PresentStatus::Presented
         );
+    }
+
+    #[test]
+    fn popup_scale_starts_at_its_parent_and_then_follows_its_own_output() {
+        let mut engine = PresentationEngine::testing_with_popup_support(true);
+        engine.configure("panel", SurfaceConfig::default()).unwrap();
+        let mut config = PopupConfig {
+            input_passthrough: false,
+            parent_surface_id: "panel".into(),
+            placement: PopupPlacement::default(),
+            padding: SurfacePadding::default(),
+            grab: false,
+            grab_identity: None,
+        };
+        assert!(engine.testing_set_surface_scale("panel", 1.25));
+        engine.configure_popup("popup", config.clone()).unwrap();
+        assert_eq!(engine.surface_scale("popup"), 1.25);
+        assert!(engine.testing_set_surface_scale("popup", 1.25));
+        assert!(!engine.surface_needs_full_redraw("popup"));
+
+        assert!(engine.testing_set_surface_scale("popup", 2.0));
+        assert!(engine.surface_needs_full_redraw("popup"));
+        assert!(engine.testing_set_surface_scale("panel", 1.5));
+        config.placement.offset = (8, 10);
+        engine.configure_popup("popup", config.clone()).unwrap();
+        assert_eq!(engine.surface_scale("popup"), 2.0);
+
+        engine.destroy_popup("popup");
+        engine.configure_popup("popup", config).unwrap();
+        assert_eq!(engine.surface_scale("popup"), 1.5);
+        assert!(!engine.surface_needs_full_redraw("popup"));
     }
 
     #[test]

@@ -96,6 +96,12 @@ impl CompositorHandler for State {
         {
             tracing::debug!(surface_id = surface_id.as_str(), "wl_surface::enter fired");
             if entry.enter_output(output.clone()) {
+                // A first buffer may have been committed while the compositor
+                // still considered the surface off-screen.
+                if self.idle_inhibition_enabled {
+                    self.last_inhibition_retry = None;
+                    entry.renew_idle_inhibitor(self.idle_inhibit_manager.as_ref(), &self.qh);
+                }
                 tracing::debug!(
                     surface_id = surface_id.as_str(),
                     output_generation = entry.surface_generation().output,
@@ -1270,20 +1276,17 @@ impl PopupHandler for State {
             reposition = matches!(config.kind, ConfigureKind::Reposition { .. }),
             "layer_shell: popup configure"
         );
-        // The compositor decides the popup's final size (it may have constrained
-        // or resized the positioner request). Adopt it as the authoritative
-        // content size; the paint reserve remains outside that geometry.
-        if config.width > 0 {
-            entry.width = (config.width as u32)
-                .saturating_add(entry.padding.left)
-                .saturating_add(entry.padding.right);
-        }
-        if config.height > 0 {
-            entry.height = (config.height as u32)
-                .saturating_add(entry.padding.top)
-                .saturating_add(entry.padding.bottom);
-        }
         if let WaylandRole::Popup(role) = &mut entry.role {
+            let extent = role.placement.extent_for_geometry(
+                entry.padding,
+                (config.width.max(0) as u32, config.height.max(0) as u32),
+            );
+            if config.width > 0 {
+                entry.width = extent.0;
+            }
+            if config.height > 0 {
+                entry.height = extent.1;
+            }
             role.position = config.position;
             if let ConfigureKind::Reposition { token } = &config.kind {
                 if role.pending_reposition_token != Some(*token) {

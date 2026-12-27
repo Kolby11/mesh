@@ -1,5 +1,5 @@
 //! The schema description language shared by every JSON document the LSP
-//! serves (`module.json`, `config/module.json`, `settings.json`).
+//! serves (module manifests, bundle descriptors, settings and profiles).
 //!
 //! A schema is a tree of [`Node`]s. The tree drives key completion, value
 //! completion, hover documentation, and unknown-key / enum diagnostics — one

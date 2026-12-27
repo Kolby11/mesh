@@ -405,6 +405,41 @@ impl ModuleStore {
         )
     }
 
+    /// Published snapshots reserve their numbers even if the transaction
+    /// failed before it could switch the active pointer.
+    pub(super) fn latest_published_generation(root: &Path) -> Result<u64, ModuleManifestError> {
+        let path = root.join(ACTIVATIONS_DIR);
+        super::validate_no_symlink_path(&path, "activation history")?;
+        let io = |source| ModuleManifestError::Io {
+            path: path.clone(),
+            source,
+        };
+        let entries = match fs::read_dir(&path) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+            Err(error) => return Err(io(error)),
+        };
+        let mut latest = 0;
+        for entry in entries {
+            let entry = entry.map_err(io)?;
+            let name = entry.file_name();
+            let Some(number) = name.to_str().and_then(|name| name.parse::<u64>().ok()) else {
+                continue;
+            };
+            if name != number.to_string().as_str() {
+                continue;
+            }
+            if !entry.file_type().map_err(io)?.is_dir() {
+                return Err(ModuleManifestError::Validation(format!(
+                    "activation generation {} must be a real directory",
+                    entry.path().display()
+                )));
+            }
+            latest = latest.max(number);
+        }
+        Ok(latest)
+    }
+
     fn activation_generation_path(&self, generation: u64) -> Result<PathBuf, ModuleManifestError> {
         if generation == 0 {
             return Err(ModuleManifestError::Validation(
@@ -918,6 +953,78 @@ mod tests {
         assert!(fs::metadata(&first.path).unwrap().permissions().readonly());
         assert_eq!(store.object(&first.digest).unwrap(), first.path);
 
+        remove_snapshot_tree(&root);
+    }
+
+    #[test]
+    fn commits_skip_old_lock_archives_and_unactivated_snapshots() {
+        let root = temp_dir("activation-gaps");
+        let store = ModuleStore::new(root.join(".mesh-store")).unwrap();
+        let modules = root.join("modules");
+        let path = root.join("mesh.lock");
+        let history = root.join("lock-history");
+        let mut legacy = MeshLock::new();
+        legacy.generation = 8;
+        legacy.save_exact(&path).unwrap();
+        MeshLock::archive(&path, &history).unwrap();
+        fs::write(history.join("mesh-919.backup"), "unrelated").unwrap();
+        let mut selected = MeshLock::new();
+        selected.generation = 1;
+        selected
+            .save_exact_with_store(&path, &modules, store.root())
+            .unwrap();
+        selected
+            .save_with_store(&path, &modules, store.root())
+            .unwrap();
+        assert_eq!(selected.generation, 9);
+        assert_eq!(store.active_snapshot().unwrap().unwrap().generation, 9);
+        assert_eq!(
+            MeshLock::from_path(&history.join("mesh-8.lock")).unwrap(),
+            legacy
+        );
+
+        let pending = ActivationSnapshot::new(15, BTreeMap::new(), None).unwrap();
+        store.publish_snapshot(&pending).unwrap();
+        assert_eq!(store.active_snapshot().unwrap().unwrap().generation, 9);
+        selected
+            .save_with_store(&path, &modules, store.root())
+            .unwrap();
+        assert_eq!(selected.generation, 16);
+        assert_eq!(store.activation_snapshot(15).unwrap(), pending);
+        assert_eq!(store.active_snapshot().unwrap().unwrap().generation, 16);
+        remove_snapshot_tree(&root);
+    }
+
+    #[test]
+    fn invalid_or_exhausted_activation_history_preserves_the_active_lock() {
+        let root = temp_dir("activation-invalid");
+        let store = ModuleStore::new(root.join(".mesh-store")).unwrap();
+        let modules = root.join("modules");
+        let path = root.join("mesh.lock");
+        let mut lock = MeshLock::new();
+        lock.save_with_store(&path, &modules, store.root()).unwrap();
+        let before = fs::read(&path).unwrap();
+        let link = store.root().join(ACTIVATIONS_DIR).join("2");
+        std::os::unix::fs::symlink(store.root().join(ACTIVATIONS_DIR).join("1"), &link).unwrap();
+        let reason = lock
+            .save_with_store(&path, &modules, store.root())
+            .unwrap_err()
+            .to_string();
+        assert!(reason.contains("real directory"), "{reason}");
+        fs::remove_file(link).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), before);
+
+        let last = ActivationSnapshot::new(u64::MAX, BTreeMap::new(), None).unwrap();
+        store.publish_snapshot(&last).unwrap();
+        let reason = lock
+            .save_with_store(&path, &modules, store.root())
+            .unwrap_err()
+            .to_string();
+        assert!(reason.contains("generation overflow"), "{reason}");
+        assert_eq!(lock.generation, 1);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert_eq!(store.active_snapshot().unwrap().unwrap().generation, 1);
+        assert_eq!(store.activation_snapshot(u64::MAX).unwrap(), last);
         remove_snapshot_tree(&root);
     }
 

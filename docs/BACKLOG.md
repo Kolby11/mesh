@@ -19,8 +19,11 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 
 ---
 
-- [ ] Include approval-only edits to enabled modules in graph reconciliation. The file watcher currently discards them as inactive.
-- [ ] Keep an explicit Caffeine request across desktop switches and restarts in the same Wayland session. Verify release on disable, loss of a grant or replacement of the compositor.
+- [ ] Correct scrolled harness coordinates, AT-SPI bounds and pointer helpers. Settings Reset appears in the viewport but element bounds and taps still use content coordinates.
+- [ ] Keep pending language, clock and first-day changes independent when preference requests share a refresh.
+- [ ] Verify and renew native inhibitors after compositor mapping. A two-output Hyprland restart can report idle despite accepting the requests before entering the outputs.
+- [ ] Apply the chosen start of week consistently across calendars and use correct local dates across UTC offsets and daylight-saving transitions.
+- [ ] Give the Desk clock a keyboard-accessible calendar with shared month calculations and no event permission.
 - [ ] Check the desktop controls across profiles for consistent focus, placement, legibility, empty states and feedback. Cover the missing interaction cases with component tests.
 
 - [ ] Continue manual review outside the source sample in the [16-section audit](../.planning/codebase/audits/2026-12-26-whole-codebase/FINAL.md). Automated coverage alone cannot establish correctness.
@@ -36,7 +39,8 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] Nothing checks that a commit adding module-facing runtime surface raises `RUNTIME_REVISION` (01 §3.5); decide whether a CI check over the manifest schema, host API table and built-in contracts is worth it.
 - [ ] Settings → Display arrangement: unverified on live Hyprland (harness `ui:drag` tests and `shell.outputs` config/settings plumbing landed 2026-12-20).
 - [ ] Settings → Display orientation needs hardware verification of session restoration and timed reversion on multiple physical displays.
-- [ ] Display profiles (`mesh.display` 1.4) are unverified on live Hyprland (apply in one eval, disabled-output `hl.monitor` rule, passive hotplug auto-apply, restore after a session change). See the 2026-12-18 and 2026-12-20 log entries.
+- [ ] Fix ambiguous primary selection on outputs with identical descriptions. Keep the 15-second confirmation in the provider if an affected Settings surface closes or moves.
+- [ ] Check the disabled-output `hl.monitor` rule, passive hotplug auto-apply and restore after a session change in Hyprland. See the 2026-12-18 and 2026-12-20 log entries.
 - [ ] Decide whether `mesh-shell start` should set `AMD_DEBUG=useaco` on radeonsi (before threads, beside the EGL vendor choice): it saved about 31–40 MB RSS in headless Glass by keeping LLVM's shader compiler out of the process (2026-12-14 performance log), but it is a Mesa debug flag and needs live checks on the owner's GPU.
 - [ ] `shell.fonts.ui_family` replaces every typography token, so a theme cannot keep a separate display face; decide whether the user's family should apply to body text only.
 - [ ] Re-check after the 2026-12-16 overflow-copy placement fix (copies were drawn one box size up-left of their node); if these are gone, delete this item. Content-changing children of absolutely positioned boxes leave stale copies on screen (kiln shelf plank painted twice, a sorbet bubble that grew past its box), sometimes outside the surface's own area; the damage apparently misses their old bounds. Not reproduced on 2026-12-14 (see that day's log): CPU parity tests and headless sway sessions (GPU, scale 1 and 1.5) show no stale pixels; reproduce on Hyprland before changing damage.
@@ -161,10 +165,6 @@ models shared across shells, host presets.
 migration plan, §8 open questions for the owner).
 
 - [ ] Domain models (step 4, ecosystem lane 3): all 11 Luau domain models (audio, brightness, power, clock, Bluetooth, network, media, workspaces, system, weather, notifications) and `settings/prefs-page.mesh` are ported; only `media-pill` (TypeScript) still reads `mesh.media` directly because the models are Luau.
-- [ ] Support bundle.json in the language server and editor with shared validation, diagnostics, hover and completion.
-- [ ] Check local-source updates for consistent behavior between bundles and single modules, including detaching local edits.
-- [ ] A write after rollback can collide with an immutable archived activation. Allocate the next free generation across history and active state.
-- [ ] Enable safe package writes in development checkouts with sibling modulesDir. Keep transaction targets inside their approved root.
 - [ ] Add shared domain UI and regions (steps 5–7). A separate gallery repository (14) needs the owner's publication decision.
 
 ## Authoring model
@@ -394,9 +394,7 @@ at the top of this file; prefer it over further single-pass scoping.
       (slowed Glass toasts, headless, 2026-12-23); reproduce on Hyprland.
 - [ ] Component tests that set `motion_policy.reduced_motion` directly do not run with reduced motion: the first paint
       refreshes the policy from settings. Give them one helper that sets the setting.
-- [ ] Under sway 1.11 a popup of a layer surface leaves the output when its trigger moves to an edge while it is
-      open: sway constrains those popups when they open but not on `xdg_popup.reposition` (it does for windows). A
-      popup that grows while open is unchecked. Decide whether MESH reopens such popups or leaves it to sway.
+- [ ] Verify popup moves and growth under Sway 1.11 on non-spanning layer axes. The parent lacks output-relative coordinates for those axes.
 - [ ] A popup's gap is part of the positioner's anchor rectangle (`with_mirrored_offset`, and promoted tooltips), so for
       a trigger near its surface's edge the rectangle reaches outside the parent's window geometry. xdg-shell forbids
       that; sway accepts it. Check other compositors, and clamp the rectangle if one rejects it.
@@ -553,7 +551,6 @@ From source review only; nothing here was reproduced.
 - [ ] **S11-PERF-26 (rest):** `wallpaper-directory` hard-codes Prism's ribbon image and its English name; move it to a theme contribution. [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/11-luau-runtime-and-sandbox.md)
 - [ ] **S11-DEAD-21:** Six Hyprland providers each carry their own session-probe, socket and `eval` helpers (two `sh` spawns per start each). [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/11-luau-runtime-and-sandbox.md)
 - [ ] **S10-DEAD-02:** Decide whether to retain the five public `UiTag` variants with no constructor. [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/10-frontend-compiler-and-host.md)
-- [ ] Tooltip popups derive extent and window geometry three ways and only creation honours constraint_margin; a configure sets a larger extent than the shell paints, so the tooltip may present stretched and offset. Not reproduced. [Audit S14-LOGIC-33](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/14-wayland-platform-and-presentation.md)
 - [ ] A hidden on-demand root with output: "every" (@mesh/monitor-identify) retires one output instance and mounts another each time the active output changes, because its home follows the active output. Keep the home stable. [Audit S13-LOGIC-31](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/13-surface-policy-and-configuration.md)
 - [ ] Scroll-only frames leave the scroll owner's scrollbar-salted display entry stale (next full reconcile damages its whole box), and non-test debug builds empty the entry map on such frames. [Audit S12-LOGIC-36](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/12-rendering-and-paint.md)
 - [ ] A material or primitive change on a surface with a scroll viewport is excluded from the sparse display-list path and rebuilds the batch index; find out why the guard exists and measure. [Audit S12-PERF-31](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/12-rendering-and-paint.md)
@@ -581,7 +578,6 @@ From source review only; nothing here was reproduced.
 - [ ] `glass-dock`'s `rail` layout is unused and hard-codes the right edge; support both sides or remove it.
 - [ ] Run a real screen reader against MESH: AT-SPI publication was tested with a D-Bus client on a private bus only, never with Orca and never on live Hyprland.
 - [ ] `accesskit_unix` is held at 0.22 (AccessKit 0.24): 0.24 needs zbus 5.19, which `mesh-core-scripting` pins at `~5.12.0`, and Rust 1.87. Raise them together. The release binary's size with the adapter is unmeasured.
-- [ ] Accessibility bounds inside a promoted popup sit at the trigger's anchor rectangle; carry the position `xdg_popup.configure` reports to the publisher.
 - [ ] Automation IPC: surface and widget promote/demote, `shell.publish` and a `mesh tree` command are still target ([11](spec/11-automation-ipc.md)).
 - [ ] Give the consent and authentication prompts a presentation other surfaces cannot imitate.
 - [ ] The Settings privacy page can exceed the script time budget on first open in a loaded debug build; measure it in release.
@@ -601,5 +597,3 @@ From source review only; nothing here was reproduced.
 - [ ] Owner: approve or decline @mesh/xdg-places' optional xdg-open grant (High) in config/module.json; until then Tapedeck's tapes list and manage shortcuts but open answers open_not_permitted. Then try it on live Hyprland: right-click, focus return, a real open.
 - [ ] Host API to open a path with its default application (exec.open-path → mesh.open_path, or file arguments for mesh.launch_app). @mesh/xdg-places uses a fixed sh script around xdg-open because launch_app takes no files and mesh.dbus_call cannot pass the fd the portal's OpenFile needs.
 - [ ] Move the remaining hand-drawn confirmations and menus (Tapedeck session menu, the other shells' power menus, tray drill-down, Settings keep/revert) onto @mesh/overlay-kit and give Paper and Liquid Glass a first consumer.
-- [ ] A `fit`-height box with `overflow-y: auto` and `max-height` grows back to its content height (`resolve_fit_extents` in `layout/lowering.rs`); authors must write `height: auto`.
-- [ ] Bubblegum's calendar with three events should run about 45 px past the bottom of a 768 px output (calculated, not observed).

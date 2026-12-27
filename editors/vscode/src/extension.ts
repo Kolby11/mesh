@@ -12,6 +12,7 @@ import {
 // within the paths it accepts (`is_manifest_uri` and `is_settings_uri`).
 const JSON_DOCUMENTS = [
   "**/module.json",
+  "**/bundle.json",
   "**/{config,mesh}/settings.json",
   "**/{config,mesh}/profiles/*.json",
 ];
@@ -43,7 +44,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     ],
     synchronize: {
       fileEvents: vscode.workspace.createFileSystemWatcher(
-        "**/{module.json,*.mesh}",
+        "**/{module.json,bundle.json,*.mesh}",
       ),
     },
   };

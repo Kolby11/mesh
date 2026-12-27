@@ -1936,6 +1936,71 @@ fn fit_extents_stop_at_overflow_viewports() {
 }
 
 #[test]
+fn a_fit_scrollport_keeps_its_own_length_and_percentage_bounds() {
+    use crate::style::Overflow;
+
+    for overflow in [Overflow::Auto, Overflow::Hidden, Overflow::Scroll] {
+        let mut root = keyed_node("root", "column", Dimension::Px(400.0), Dimension::Px(360.0));
+        root.computed_style.direction = FlexDirection::Column;
+        root.computed_style.align_items = AlignItems::Start;
+        let mut viewport = keyed_node("root/0", "column", Dimension::Fit, Dimension::Fit);
+        viewport.computed_style.max_width = Dimension::Percent(45.0);
+        viewport.computed_style.max_height = Dimension::Px(120.0);
+        viewport.computed_style.overflow_x = overflow;
+        viewport.computed_style.overflow_y = overflow;
+        let mut content = keyed_node(
+            "root/0/0",
+            "box",
+            Dimension::Px(380.0),
+            Dimension::Px(420.0),
+        );
+        content.computed_style.flex_shrink = 0.0;
+        viewport.children.push(content);
+        root.children.push(viewport);
+        root.children.push(keyed_node(
+            "root/1",
+            "box",
+            Dimension::Px(40.0),
+            Dimension::Px(24.0),
+        ));
+
+        let mut state = PerSurfaceLayoutState::new();
+        let mut cache = IntrinsicLayoutCache::default();
+        LayoutEngine::compute_incremental(
+            &mut root, &mut state, 400.0, 360.0, true, true, &mut cache, None,
+        );
+        let initial = root.children[0].layout;
+        assert_eq!((initial.width, initial.height), (180.0, 120.0));
+        for (width, height) in [(160.0_f32, 90.0_f32), (380.0, 90.0), (380.0, 420.0)] {
+            let previous = crate::FrameSnapshot::complete(&root, 0, None).unwrap();
+            let content = &mut root.children[0].children[0];
+            content.computed_style.width = Dimension::Px(width);
+            content.computed_style.height = Dimension::Px(height);
+            let id = content.id;
+            let mut full = root.clone();
+            LayoutEngine::compute(&mut full, 400.0, 360.0);
+            LayoutEngine::compute_incremental_for_stable_tree(
+                &mut root,
+                &mut state,
+                &previous,
+                &HashSet::from([id]),
+                400.0,
+                360.0,
+                &mut cache,
+                None,
+            );
+            let bounds = root.children[0].layout;
+            assert_eq!(bounds.width, width.min(180.0));
+            assert_eq!(bounds.height, height.min(120.0));
+            assert_eq!(root.children[1].layout.y, bounds.y + bounds.height);
+            let content = root.children[0].children[0].layout;
+            assert_eq!((content.width, content.height), (width, height));
+            assert_layout_maps_eq(&keyed_layouts(&root), &keyed_layouts(&full));
+        }
+    }
+}
+
+#[test]
 fn stable_fit_layout_preserves_scroll_viewport_boundary() {
     let mut root = keyed_node("root", "column", Dimension::Fit, Dimension::Fit);
     let mut viewport = keyed_node(

@@ -30,37 +30,36 @@ completion and hover help, including `mesh.service.has_consumers()` and
 the `on_demand(self, active)` hook after `function`. The client can leave
 Luau diagnostics and formatting to its Luau language tools.
 
-## `module.json` manifests
+## Package documents
 
-Two manifest flavors are recognized automatically:
+The language server recognizes three kinds of JSON document.
 
-- **Per-module manifests** — the `name` / `version` / `mesh` envelope with
-  `mesh.kind`, `mesh.apiVersion`, `mesh.uses`, `mesh.provides`, and
-  `mesh.implements`.
-- **The workspace root config** (`config/module.json`) — `mesh.schemaVersion`,
-  `mesh.modulesDir`, `mesh.providers`, `mesh.layout`, `mesh.theme`.
+- **Per-module manifests** use the `name`, `version` and `mesh` envelope in
+  `module.json`, with `mesh.kind`, `mesh.apiVersion`, `mesh.uses`,
+  `mesh.provides` and `mesh.implements`.
+- **The workspace root** in `config/module.json` selects `mesh.modulesDir`,
+  optional `mesh.installDir` and `mesh.readOnlyRoots`, host defaults,
+  providers, layout and theme.
+- **Distribution descriptors** in `bundle.json` list member directories,
+  external requirements and an optional shell. Completion, hover and
+  validation use the descriptor text even before the file has been saved.
+  Run `mesh-shell install ./bundle-directory --dry-run` to check member files,
+  ownership, required versions and permissions together.
 
-For both:
+Completion suggests keys and enum values at the cursor. Hover explains fields.
+Diagnostics report syntax, unknown keys, missing required fields, structural
+type errors and runtime validation failures. Capabilities are suggestions.
 
-- **Completion** of object keys at the cursor's path and enum values
-  (`mesh.kind`, surface `anchor` / `layer` / `keyboard_mode`, ...). Capabilities
-  are offered as non-binding suggestions.
-- **Hover** documentation for every known key, including allowed enum values.
-- **Diagnostics**: JSON syntax errors, editor-schema unknown properties and
-  enum/missing-property hints, structural type mismatches, and canonical
-  runtime validation for both per-module manifests and the root graph config.
-
-`src/manifest/schema.rs` provides editor metadata for completion and hover;
-canonical manifest keys, module kinds and capability suggestions come from
-core metadata. Parse and semantic validation comes from the runtime contracts in
-`mesh-core-module` (`ModuleManifest` / `MeshModuleSection` and
-`RootModuleGraphManifest`). The `tests/real_manifests.rs` guard fails if any
-shipped `module.json` stops validating cleanly against either layer.
+`src/manifest/schema.rs` describes the editor help. Core declarations supply
+keys, kinds and capabilities. The runtime validates document semantics through
+`ModuleManifest`, `RootModuleGraphManifest` and
+`StagedBundle::validate_descriptor`. The `tests/real_manifests.rs` guard
+checks shipped `module.json` files against both layers.
 
 ## Editor setup
 
 The server is a generic stdio LSP. Point your editor's language client at the
-`mesh-tools-lsp` binary for `*.mesh` files and canonical `module.json` files in
+`mesh-tools-lsp` binary for `*.mesh`, `module.json` and `bundle.json` files in
 a MESH workspace. Legacy manifest filenames may receive migration diagnostics
 but are not public alternatives. The client-supplied workspace root URI is
 used to discover modules and their interface contracts. Clients may omit

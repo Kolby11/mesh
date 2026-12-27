@@ -1551,6 +1551,30 @@ fn bundled_idle_provider_prefers_wayland_and_releases_without_a_stop_hook() {
 }
 
 #[test]
+fn idle_provider_resumes_only_in_the_current_session_and_can_turn_it_off() {
+    let request = IdleInhibition::with_previous(true, || {});
+    assert!(!request.requested());
+    assert_eq!(request.session_request(), None);
+    let mut ctx = BackendScriptContext::new_with_capabilities(
+        "@test/idle-native",
+        ["wayland.inhibit_idle".to_string()],
+    );
+    ctx.set_idle_inhibition(request.clone());
+    ctx.load_script(&bundled_backend_script(
+        "../../../../modules/backend/hypridle-idle/src/main.luau",
+    ))
+    .unwrap();
+    let initial = ctx.call_init().unwrap().unwrap();
+    assert_eq!(initial["inhibited"], true);
+    assert_eq!(request.session_request(), Some(true));
+    assert_eq!(ctx.stream_state().active_stream_count(), 0);
+    ctx.run_command_finished("set_inhibited", &serde_json::json!({ "enabled": false }))
+        .unwrap();
+    assert_eq!(request.session_request(), Some(false));
+    assert!(!request.resume());
+}
+
+#[test]
 fn idle_inhibition_needs_an_explicit_grant_and_a_live_compositor() {
     for (granted, supported) in [(false, true), (true, false), (true, true)] {
         let mut ctx = BackendScriptContext::new_with_capabilities(
@@ -1558,13 +1582,14 @@ fn idle_inhibition_needs_an_explicit_grant_and_a_live_compositor() {
             granted.then(|| "wayland.inhibit_idle".to_string()),
         );
         if supported {
-            ctx.set_idle_inhibition(IdleInhibition::new(|| {}));
+            ctx.set_idle_inhibition(IdleInhibition::with_previous(true, || {}));
         }
         ctx.load_script(
             r#"
             state = {}
             function start(self)
                 state.available = mesh.wayland_can_inhibit_idle()
+                state.resumed = mesh.wayland_resume_idle_inhibition()
                 state.accepted = mesh.wayland_inhibit_idle(true)
                 state.malformed = pcall(mesh.wayland_inhibit_idle, "false")
             end
@@ -1573,6 +1598,7 @@ fn idle_inhibition_needs_an_explicit_grant_and_a_live_compositor() {
         .unwrap();
         let state = ctx.call_init().unwrap().unwrap();
         assert_eq!(state["available"], granted && supported);
+        assert_eq!(state["resumed"], granted && supported);
         assert_eq!(state["accepted"], granted && supported);
         assert_eq!(state["malformed"], false);
     }
@@ -5273,6 +5299,7 @@ fn native_event_sources_require_grants_and_startup() {
         "mesh.netlink_subscribe({'link'})",
         "mesh.wayland_subscribe('foreign-toplevel')",
         "mesh.wayland_inhibit_idle(true)",
+        "mesh.wayland_resume_idle_inhibition()",
     ];
     for call in calls {
         let mut ctx = BackendScriptContext::new("@test/native-denied");

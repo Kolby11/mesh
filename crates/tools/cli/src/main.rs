@@ -156,16 +156,21 @@ fn cmd_list() {
         let manifest = (*module.manifest).clone().into_runtime_manifest();
         let id = &module.id;
         let kind = manifest.package.module_type;
-        let origin = graph.read_only_source(id).map_or_else(String::new, |source| {
-            let root = source.root.display();
-            match source.bundle.as_ref() {
-                Some(bundle) => {
-                    let version = &graph.read_only_bundles()[bundle].version;
-                    format!(" [read-only bundle {bundle} {version} from {root}]")
+        let origin = graph
+            .read_only_source(id)
+            .map_or_else(String::new, |source| {
+                if source.primary {
+                    return " [distribution]".into();
                 }
-                None => format!(" [read-only from {root}]"),
-            }
-        });
+                let root = source.root.display();
+                match source.bundle.as_ref() {
+                    Some(bundle) => {
+                        let version = &graph.read_only_bundles()[bundle].version;
+                        format!(" [read-only bundle {bundle} {version} from {root}]")
+                    }
+                    None => format!(" [read-only from {root}]"),
+                }
+            });
         match (&kind, manifest.primary_service()) {
             (ModuleType::Backend, Some(svc)) => {
                 println!(
@@ -174,7 +179,10 @@ fn cmd_list() {
                 );
             }
             _ => {
-                println!("{id}  ({kind}, manifest: {}){origin}", module.manifest_source);
+                println!(
+                    "{id}  ({kind}, manifest: {}){origin}",
+                    module.manifest_source
+                );
             }
         }
         count += 1;
@@ -1341,8 +1349,10 @@ fn exit_error(message: impl std::fmt::Display) -> ! {
 fn cmd_profile(args: &[String]) {
     let paths = profile_paths();
     match args.first().map(String::as_str) {
-        Some("export" | "import" | "bundle") => profile_sharing::run(&root_module_graph_path(), args)
-            .unwrap_or_else(|error| exit_error(error)),
+        Some("export" | "import" | "bundle") => {
+            profile_sharing::run(&root_module_graph_path(), args)
+                .unwrap_or_else(|error| exit_error(error))
+        }
         Some("list") | None => {
             let active = paths
                 .active_profile_id()
@@ -1886,8 +1896,11 @@ fn cmd_module_fork(args: &[String]) {
     if graph.module(&fork_id).is_some() || graph.read_only_source(&fork_id).is_some() {
         exit_error(format!("module {fork_id} is already installed"));
     }
-    let (root_path, _, modules_dir) = lock_paths();
-    let destination = mesh_core_module::package::module_install_path(&modules_dir, &fork_id)
+    let (root_path, config_dir, modules_dir) = lock_paths();
+    let mut root = mesh_core_module::package::RootModuleGraphManifest::from_path(&root_path)
+        .unwrap_or_else(|error| exit_error(error));
+    let destination = root
+        .package_destination(&config_dir, &fork_id)
         .unwrap_or_else(|error| exit_error(error));
     mesh_core_module::package::create_fork(
         &module_dir(upstream),
@@ -1900,8 +1913,6 @@ fn cmd_module_fork(args: &[String]) {
 
     // The fork requests what upstream requests; carry over the approvals the
     // user already gave so the copy activates the same way.
-    let mut root = mesh_core_module::package::RootModuleGraphManifest::from_path(&root_path)
-        .unwrap_or_else(|error| exit_error(error));
     let relative_path = destination
         .strip_prefix(&modules_dir)
         .unwrap_or_else(|error| exit_error(error))
@@ -2131,7 +2142,7 @@ fn lock_paths() -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) 
         .parent()
         .expect("root graph path has a parent directory")
         .to_path_buf();
-    let modules_dir = config_dir.join(&root.modules_dir);
+    let modules_dir = root.writable_modules_dir(&config_dir);
     (root_path, config_dir, modules_dir)
 }
 
@@ -2226,7 +2237,7 @@ fn apply_update(
 ) -> Result<Option<(Vec<String>, u64)>, String> {
     let root = mesh_core_module::package::RootModuleGraphManifest::from_path(root_path)
         .map_err(|error| error.to_string())?;
-    let modules_dir = config_dir.join(&root.modules_dir);
+    let modules_dir = root.writable_modules_dir(config_dir);
     let mut lock =
         mesh_core_module::package::MeshLock::load_or_default(&config_dir.join("mesh.lock"))
             .map_err(|error| error.to_string())?;
@@ -2244,8 +2255,13 @@ fn apply_update(
     )?;
 
     let changed = plan.changed().collect::<Vec<_>>();
+    for id in &plan.kept {
+        println!("kept {id} at its locked version because of local edits");
+    }
     if changed.is_empty() && !plan.is_refused() {
-        println!("everything is already at its locked revision");
+        if plan.kept.is_empty() {
+            println!("everything is already at its locked revision");
+        }
         return Ok(None);
     }
     for (id, step) in &plan.additions {
@@ -2257,7 +2273,10 @@ fn apply_update(
             candidate.module_id,
             candidate.locked.version,
             candidate.candidate_version,
-            candidate.candidate_revision.as_deref().unwrap_or("?")
+            candidate
+                .candidate_revision
+                .as_deref()
+                .unwrap_or("local source")
         );
     }
 
@@ -2294,12 +2313,6 @@ fn apply_update(
         return Ok(None);
     }
 
-    // Planning only stages, and may wait on the network for a long time.
-    // Protecting the live state no earlier than this means an update killed
-    // while planning leaves nothing for recovery to restore.
-    transaction
-        .protect_package_state(root_path, &modules_dir)
-        .map_err(|error| error.to_string())?;
     let updated = update::commit_update(
         root_path,
         &root,
@@ -2351,7 +2364,7 @@ fn cmd_rollback(args: &[String]) {
         |transaction| {
             let root = mesh_core_module::package::RootModuleGraphManifest::from_path(&root_path)
                 .map_err(|error| error.to_string())?;
-            let modules_dir = config_dir.join(&root.modules_dir);
+            let modules_dir = root.writable_modules_dir(config_dir);
             transaction
                 .protect_package_state(&root_path, &modules_dir)
                 .map_err(|error| error.to_string())?;
@@ -3566,9 +3579,13 @@ fn cmd_help() {
     println!("                                 create a profile, empty or from a composition");
     println!("            export <profile> --out <file>   save a portable profile to a new file");
     println!("            import <file> [--as <profile>] [--dry-run]");
-    println!("                                 check local requirements and create an inactive profile");
+    println!(
+        "                                 check local requirements and create an inactive profile"
+    );
     println!("            bundle <profile> --as <@scope/name> --out <directory>");
-    println!("                                 create a local shell bundle without installing or publishing it");
+    println!(
+        "                                 create a local shell bundle without installing or publishing it"
+    );
     println!("            use <profile>        select the active profile");
     println!("            next                 switch the running shell to the next profile");
     println!("            show [profile]       print a profile");

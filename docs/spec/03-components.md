@@ -282,6 +282,12 @@ gravity, offsets and edge constraints apply to the laid-out content rectangle.
 Transparent shadow/filter buffer reserves remain outside its `xdg_surface`
 window geometry and do not push visible content away from screen edges;
 compositor size replies resize content while preserving those paint reserves.
+The first popup frame uses its parent's display scale. A preferred scale
+from the compositor then applies independently, including across repositioning.
+Sway 1.11 skips constraint adjustment when a layer popup is repositioned.
+On Sway, MESH applies the enabled flips and slides along axes the parent
+layer spans. The popup keeps its existing surface and grab. Fixed axes and
+popups wider or taller than the available span remain compositor-managed.
 When the popup's content resizes, its layout animation
 ([04 §10](04-styling.md)) starts where the old content was on screen; the
 popup keeps its final content size and anchoring, and the room the animated

@@ -139,14 +139,17 @@ fn theme_pin(graph: &InstalledModuleGraph, pin: &str) -> bool {
     let (module, id) = pin
         .split_once(':')
         .map_or((pin, None), |(module, id)| (module, Some(id)));
-    graph.module(module).is_some_and(|node| {
-        node.manifest
-            .mesh
-            .contributes
-            .themes
-            .iter()
-            .any(|theme| id.is_none_or(|id| name(id) && theme.id == id))
-    })
+    graph
+        .module(module)
+        .filter(|node| node.trust_allowed)
+        .is_some_and(|node| {
+            node.manifest
+                .mesh
+                .contributes
+                .themes
+                .iter()
+                .any(|theme| id.is_none_or(|id| name(id) && theme.id == id))
+        })
 }
 
 fn fields(value: &Value, allowed: impl Fn(&str, &Value) -> bool) -> Value {
@@ -206,9 +209,14 @@ fn public(spec: &Value) -> bool {
 }
 
 fn module_preferences(graph: &InstalledModuleGraph, namespace: &str, raw: &Value) -> Value {
-    let Some(owner) = graph.settings_schemas().iter().find(|schema| {
-        schema.module_id == namespace && schema.namespace == namespace && public(&schema.schema)
-    }) else {
+    // Another host can use a different provider. Consult the owning
+    // declaration without enabling that provider just to read its schema.
+    let Some(owner) = graph
+        .module(namespace)
+        .filter(|node| node.trust_allowed)
+        .and_then(|node| node.manifest.mesh.contributes.settings.as_ref())
+        .filter(|schema| schema.namespace == namespace && public(&schema.schema))
+    else {
         return Value::Null;
     };
     let specs = owner.schema.get("properties").unwrap_or(&owner.schema);

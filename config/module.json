@@ -11,6 +11,7 @@
       "entrypoint": "@mesh/navigation-bar:main"
     },
     "modulesDir": "../modules",
+    "installDir": "modules",
     "host": "@mesh/host-hyprland",
     "providers": {
       "mesh.audio": "@mesh/pipewire-audio",

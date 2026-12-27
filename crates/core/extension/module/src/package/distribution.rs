@@ -10,11 +10,13 @@ use super::{
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
-/// Provenance of an externally managed module or bundle.
+/// Provenance of a module or bundle outside the writable package tree.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct ReadOnlySource {
-    /// Explicit search root from the user's module graph.
+    /// Validated search root from the user's module graph.
     pub root: PathBuf,
+    /// The graph's own modulesDir when package writes go to installDir.
+    pub primary: bool,
     /// Distribution name for a bundle and all of its declared members.
     pub bundle: Option<String>,
 }
@@ -25,8 +27,75 @@ pub(super) struct ReadOnlyInventory {
     pub(super) bundles: BTreeMap<String, LockedBundle>,
 }
 
+/// Keep the author's modules out of the package journal and generations.
+/// Only this original modulesDir can supply unlocked modules in core scope.
+pub(super) struct PrimaryInventory {
+    pub source: ReadOnlySource,
+    primary: BTreeSet<String>,
+    writable: BTreeSet<String>,
+}
+
+impl PrimaryInventory {
+    pub fn new(path: &Path, lock: &MeshLock) -> Result<Self, Error> {
+        let root = path.canonicalize().map_err(|source| Error::Io {
+            path: path.into(),
+            source,
+        })?;
+        let mut writable = BTreeSet::new();
+        for id in lock.modules.keys().chain(lock.bundles.keys()) {
+            check_installable_module_id(id).map_err(Error::Validation)?;
+            writable.insert(id.clone());
+        }
+        Ok(Self {
+            source: ReadOnlySource {
+                root,
+                primary: true,
+                bundle: None,
+            },
+            primary: BTreeSet::new(),
+            writable,
+        })
+    }
+
+    pub fn claim(&mut self, id: &str, primary: bool) -> Result<(), Error> {
+        ModuleId::parse(id)?;
+        if !primary {
+            check_installable_module_id(id).map_err(Error::Validation)?;
+        }
+        if (primary && self.writable.contains(id)) || (!primary && self.primary.contains(id)) {
+            return Err(Error::Validation(format!(
+                "duplicate_module: {id} appears in both modulesDir and the writable package inventory"
+            )));
+        }
+        if primary {
+            if !self.primary.insert(id.to_owned()) {
+                return Err(Error::Validation(format!(
+                    "duplicate_module: {id} appears twice in modulesDir"
+                )));
+            }
+        } else {
+            self.writable.insert(id.to_owned());
+        }
+        Ok(())
+    }
+
+    pub fn register(self, inventory: &mut ReadOnlyInventory) {
+        inventory
+            .sources
+            .extend(self.primary.into_iter().map(|id| (id, self.source.clone())));
+    }
+}
+
 fn overlap(a: &Path, b: &Path) -> bool {
     a.starts_with(b) || b.starts_with(a)
+}
+
+pub(super) fn package_workspace(config: &Path, directory: &Path) -> bool {
+    directory
+        .strip_prefix(config)
+        .ok()
+        .and_then(|path| path.components().next())
+        .is_some_and(|name| name.as_os_str().as_encoded_bytes().starts_with(b".mesh-"))
 }
 
 pub(super) fn validate_roots(roots: &[PathBuf]) -> Result<(), Error> {
@@ -58,7 +127,7 @@ pub(super) fn validate_locations(
     root: &RootModuleGraphManifest,
     config_dir: &Path,
 ) -> Result<(), Error> {
-    if root.read_only_roots.is_empty() {
+    if root.read_only_roots.is_empty() && root.install_dir.is_none() {
         return Ok(());
     }
     let config_dir = if config_dir.as_os_str().is_empty() {
@@ -87,21 +156,42 @@ pub(super) fn validate_locations(
     if requested != modules {
         super::paths::validate_no_symlink_path(&modules, "modulesDir")?;
     }
-    let mutable = [
-        modules,
+    let mut protected = vec![
         module_store_dir(&config_dir),
         config_dir.join("profiles"),
         config_dir.join("lock-history"),
     ];
+    if let Some(directory) = &root.install_dir {
+        let target = contained_path(&config_dir, directory, "mesh.installDir")?;
+        if !requested.is_dir() || !modules.is_dir() {
+            return Err(Error::Validation(
+                "mesh.modulesDir must exist when using mesh.installDir".into(),
+            ));
+        }
+        if target.exists() && !target.is_dir() {
+            return Err(Error::Validation(
+                "mesh.installDir must be a directory".into(),
+            ));
+        }
+        if package_workspace(&config_dir, &modules)
+            || protected.iter().any(|area| overlap(&modules, area))
+        {
+            return Err(Error::Validation(
+                "mesh.modulesDir overlaps package state".into(),
+            ));
+        }
+        if overlap(&target, &modules) || protected.iter().any(|area| overlap(&target, area)) {
+            return Err(Error::Validation(
+                "mesh.installDir overlaps the distribution or package state".into(),
+            ));
+        }
+        protected.push(target);
+    }
+    protected.push(modules);
     for directory in &root.read_only_roots {
-        let package_workspace = directory
-            .strip_prefix(&config_dir)
-            .ok()
-            .and_then(|path| path.components().next())
-            .is_some_and(|name| name.as_os_str().as_encoded_bytes().starts_with(b".mesh-"));
         if config_dir.starts_with(directory)
-            || package_workspace
-            || mutable.iter().any(|area| overlap(directory, area))
+            || package_workspace(&config_dir, directory)
+            || protected.iter().any(|area| overlap(directory, area))
         {
             return Err(Error::Validation(format!(
                 "mesh.readOnlyRoots entry {} overlaps writable module or package state",
@@ -167,6 +257,7 @@ impl ReadOnlyInventory {
             for path in found.dirs {
                 let mut source = ReadOnlySource {
                     root: directory.clone(),
+                    primary: false,
                     bundle: None,
                 };
                 if !path

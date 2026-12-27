@@ -49,14 +49,30 @@ and `mesh.wayland_inhibit_idle(false)` to release it. Each returns a boolean
 indicating whether the host accepted the request. Repeating a value is safe.
 Missing grants and unsupported compositors return `false`.
 
+On revision 8, call `mesh.wayland_resume_idle_inhibition()` in `start(self)`
+before changing the request to opt in to restoring the last choice. It
+returns the requested state. Repeating it reports the current request.
+A private, empty marker in `$XDG_RUNTIME_DIR` belongs to one compositor
+socket, root graph, interface and provider. Turning the request off clears
+the marker. Missing grants, a new compositor or an unidentifiable socket
+start with the request off. Providers that skip this call always start off.
+
 The host combines requests from active providers. Stopping, replacing or
 removing a provider releases its request even when its stop hook fails.
 The host creates a Wayland inhibitor on each mapped root surface and
 removes it on teardown or session lock. Active requests resume when a
-root maps again or the session unlocks. A request can remain enabled while
+root maps again or the session unlocks. The host refreshes the request
+after the compositor places a surface on an output. With
+`ext_idle_notifier_v1`, it monitors normal idle notifications during
+inhibition and retries on an unexpected idle event. Retries are limited
+to one per ten seconds between output entries. This check is separate
+from the input-only timeout for decorative animations.
+A request can remain enabled while
 no surface is visible. The compositor decides which inhibitors take effect.
 
-The bundled Caffeine provider prefers this mechanism and falls back to
+The bundled Caffeine provider resumes a native request after a shell
+restart in the same Wayland session. While MESH is stopped, there is no
+native inhibitor. The provider falls back to
 `systemd-inhibit --what=idle` where native inhibition is unavailable.
 The fallback depends on the system's idle daemon honoring logind inhibitors.
 The provider's command grants are optional. Without the matching `sh`

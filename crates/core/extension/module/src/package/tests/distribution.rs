@@ -491,3 +491,250 @@ fn signed_store_modules_make_writable_local_forks_without_reusing_signatures() {
         .to_string();
     assert!(reason.contains("provenance was rejected"), "{reason}");
 }
+
+impl Fixture {
+    fn install_dir(&self, mut mesh: Value) {
+        fs::create_dir_all(self.dir.join("modules")).unwrap();
+        mesh["modulesDir"] = json!("../modules");
+        if mesh.get("installDir").is_none() {
+            mesh["installDir"] = json!("modules");
+        }
+        fs::write(
+            &self.graph,
+            json!({"name":"@me/config","mesh":mesh}).to_string(),
+        )
+        .unwrap();
+    }
+
+    fn transaction(&self, operation: PackageOperation) -> PackageTransaction {
+        PackageTransaction::begin(self.graph.parent().unwrap(), PackageOwner::Cli, operation)
+            .unwrap()
+    }
+}
+
+#[test]
+fn install_dir_reviews_without_writes_and_journals_only_the_local_tree() {
+    let f = Fixture::new();
+    fs::remove_dir(&f.local).unwrap();
+    f.install_dir(json!({"readOnlyRoots":[f.external]}));
+    let panel = f.module("modules/frontend/panel", "@mesh/panel");
+    f.module("distribution/system", "@demo/system");
+    let source = f.module("new", "@me/widget");
+    let shipped = module_tree_digest(&f.dir.join("modules")).unwrap();
+    let external = module_tree_digest(&f.external).unwrap();
+    let before = fs::read(&f.graph).unwrap();
+    let lock_path = f.graph.with_file_name("mesh.lock");
+    let graph = f.load();
+    let root = RootModuleGraphManifest::from_path(&f.graph).unwrap();
+    let config = f.graph.parent().unwrap();
+    assert_eq!(root.writable_modules_dir(config), f.local);
+    assert_eq!(
+        root.package_destination(config, "@me/widget").unwrap(),
+        f.local.join("me/widget")
+    );
+    assert!(root.package_destination(config, "@mesh/untrusted").is_err());
+    assert_eq!(
+        graph
+            .module("@mesh/panel")
+            .unwrap()
+            .manifest_path
+            .canonicalize()
+            .unwrap(),
+        panel.join("module.json")
+    );
+    assert_eq!(graph.module("@mesh/panel").unwrap().trust, TrustTier::Core);
+    assert!(graph.read_only_source("@mesh/panel").unwrap().primary);
+    assert!(!graph.read_only_source("@demo/system").unwrap().primary);
+    graph.check_fork_source("@mesh/panel").unwrap();
+    let tx = f.transaction(PackageOperation::Install);
+    let staged = tx.stage_package_source(source.to_str().unwrap()).unwrap();
+    assert_eq!(tx.preview_install(&f.graph, &staged).unwrap().len(), 1);
+    tx.abort().unwrap();
+    assert!(!f.local.exists() && !lock_path.exists());
+    assert_eq!(fs::read(&f.graph).unwrap(), before);
+
+    let mut tx = f.transaction(PackageOperation::Install);
+    {
+        let _failure = super::super::transaction::inject_failure_at("replace.after_rename");
+        let failure = tx
+            .install_package(
+                &f.graph,
+                source.to_str().unwrap(),
+                None,
+                true,
+                InstallApproval::default(),
+            )
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(failure.contains("replace.after_rename"), "{failure}");
+        assert!(f.local.join("me/widget/module.json").is_file());
+    }
+    tx.abort().unwrap();
+    assert!(!f.local.exists() && !lock_path.exists());
+    assert_eq!(fs::read(&f.graph).unwrap(), before);
+    assert_eq!(module_tree_digest(&f.dir.join("modules")).unwrap(), shipped);
+
+    let mut tx = f.transaction(PackageOperation::Install);
+    tx.install_package(
+        &f.graph,
+        source.to_str().unwrap(),
+        None,
+        true,
+        InstallApproval::default(),
+    )
+    .unwrap();
+    tx.commit().unwrap();
+    let root = RootModuleGraphManifest::from_path(&f.graph).unwrap();
+    assert!(root.modules.is_empty());
+    assert_eq!(root.install_dir.as_deref(), Some("modules"));
+    assert_eq!(root.modules_dir, "../modules");
+    assert!(f.local.join("me/widget/module.json").is_file());
+    let lock = MeshLock::from_path(&lock_path).unwrap();
+    assert_eq!(lock.modules.len(), 1);
+    assert!(lock.modules.contains_key("@me/widget"));
+    let graph = f.load();
+    assert!(graph.module("@me/widget").is_some());
+    assert!(graph.read_only_source("@me/widget").is_none());
+    assert!(graph.read_only_source("@mesh/panel").unwrap().primary);
+    let mut tx = f.transaction(PackageOperation::Uninstall);
+    let error = tx
+        .uninstall_package(&f.graph, "@mesh/panel", true)
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(error.contains("read-only distribution"), "{error}");
+    tx.abort().unwrap();
+    let mut tx = f.transaction(PackageOperation::Uninstall);
+    tx.uninstall_package(&f.graph, "@me/widget", true).unwrap();
+    tx.commit().unwrap();
+    let graph = f.load();
+    assert!(graph.module("@me/widget").is_none());
+    assert!(graph.module("@mesh/panel").is_some());
+    assert!(graph.module("@demo/system").is_some());
+    assert!(!f.local.join("me/widget").exists());
+    assert_eq!(module_tree_digest(&f.dir.join("modules")).unwrap(), shipped);
+    assert_eq!(module_tree_digest(&f.external).unwrap(), external);
+}
+
+#[test]
+fn install_dir_rejects_reserved_ids_and_shadowing_even_when_disabled_held_or_locked() {
+    let f = Fixture::new();
+    f.install_dir(json!({"disabled":["@demo/panel","@mesh/pretender"]}));
+    let panel = f.module("modules/shell", "@demo/panel");
+    let old = f.load();
+    assert!(!old.module("@demo/panel").unwrap().enabled);
+    let impostor = f.module("config/modules/other", "@mesh/pretender");
+    f.error("reserved @mesh");
+    fs::remove_dir_all(impostor).unwrap();
+    let local = f.module("config/modules/copy", "@demo/panel");
+    f.error("duplicate_module: @demo/panel");
+    let mut lock = MeshLock::new();
+    lock.upsert_module(
+        &ModuleManifest::from_path(&local.join("module.json")).unwrap(),
+        &local,
+        &ModuleSource::Path {
+            path: local.display().to_string(),
+        },
+        None,
+        &[],
+        false,
+    )
+    .unwrap();
+    fs::remove_dir_all(local).unwrap();
+    let lock_path = f.graph.with_file_name("mesh.lock");
+    lock.save(&lock_path).unwrap();
+    f.error("duplicate_module: @demo/panel");
+    let entry = lock.modules.remove("@demo/panel").unwrap();
+    lock.modules.insert("@mesh/pretender".into(), entry);
+    lock.save_exact(&lock_path).unwrap();
+    f.error("reserved @mesh");
+    fs::remove_file(lock_path).unwrap();
+
+    fs::write(
+        panel.join("module.json"),
+        json!({"name":"@demo/panel","version":"2.0.0","mesh":{
+            "apiVersion":"0.1","kind":"new","minRuntime":RUNTIME_REVISION+1
+        }})
+        .to_string(),
+    )
+    .unwrap();
+    let held = load_installed_module_graph_retaining(&f.graph, None, &old).unwrap();
+    assert_eq!(held.runtime_incompatibilities()[0].hold, RuntimeHold::Held);
+    assert!(held.read_only_source("@demo/panel").unwrap().primary);
+    fs::rename(panel, f.dir.join("modules/moved")).unwrap();
+    let moved = load_installed_module_graph_retaining(&f.graph, None, &old).unwrap();
+    assert_eq!(
+        moved.runtime_incompatibilities()[0].hold,
+        RuntimeHold::Excluded
+    );
+    f.module("config/modules/copy", "@demo/panel");
+    f.error("duplicate_module: @demo/panel");
+    fs::write(
+        f.dir.join("modules/moved/module.json"),
+        json!({"name":"@demo/panel","mesh":{"kind":"unknown"}}).to_string(),
+    )
+    .unwrap();
+    f.error("duplicate_module: @demo/panel");
+}
+
+#[test]
+fn install_dir_requires_a_separate_contained_auto_discovered_tree() {
+    let f = Fixture::new();
+    f.install_dir(json!({}));
+    let mut root = RootModuleGraphManifest::from_path(&f.graph).unwrap();
+    let original = fs::read(&f.graph).unwrap();
+    root.modules.insert(
+        "@demo/panel".into(),
+        InstalledModuleEntry {
+            kind: ModuleKind::Ui,
+            path: "panel".into(),
+            enabled: true,
+        },
+    );
+    assert!(root.save(&f.graph).is_err());
+    assert_eq!(fs::read(&f.graph).unwrap(), original);
+    fs::create_dir(f.dir.join("config/profiles")).unwrap();
+    fs::write(
+        &f.graph,
+        json!({"mesh":{"modulesDir":"profiles","installDir":"managed"}}).to_string(),
+    )
+    .unwrap();
+    f.error("modulesDir overlaps package state");
+    for invalid in [
+        "",
+        ".",
+        "../modules",
+        "/tmp/managed",
+        "profiles/data",
+        "mesh.lock",
+        ".mesh-store/managed",
+        "apps/.git",
+        "apps/../managed",
+        "apps//managed",
+    ] {
+        f.install_dir(json!({"installDir":invalid}));
+        f.error("mesh.installDir");
+    }
+    f.install_dir(json!({"modules":{"@demo/panel":{"kind":"ui","path":"panel"}}}));
+    f.error("automatic discovery");
+    f.install_dir(json!({"readOnlyRoots":[f.local]}));
+    f.error("overlaps");
+    fs::write(
+        &f.graph,
+        json!({"mesh":{"modulesDir":"modules","installDir":"modules/local"}}).to_string(),
+    )
+    .unwrap();
+    f.error("overlaps");
+    f.install_dir(json!({"installDir":"managed/packages"}));
+    std::os::unix::fs::symlink(&f.external, f.dir.join("config/managed")).unwrap();
+    f.error("symlink");
+    f.install_dir(json!({}));
+    let root = RootModuleGraphManifest::from_path(&f.graph).unwrap();
+    std::os::unix::fs::symlink(&f.external, f.local.join("me")).unwrap();
+    assert!(
+        root.package_destination(f.graph.parent().unwrap(), "@me/new")
+            .is_err()
+    );
+    assert!(fs::read_dir(&f.external).unwrap().next().is_none());
+}

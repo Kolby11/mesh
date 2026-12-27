@@ -14799,3 +14799,14 @@ fix. With no change the initial frame was still reused. These are counts,
 not latency measurements. The targeted suite passed 47 checks with one
 ignored timing workload. Six related graph and popup cases passed eight
 times on six threads with assertions accounting for shared registry changes.
+
+## 2026-12-27 · Initial popup scale
+
+Release shell, CPU renderer, private Sway 1.11 on a 1280×720 headless
+output. Three fresh tooltip openings at each of 1.25× and 2×, 240×48
+parent, 187×78 logical popup. Before inheriting the parent scale, the
+first buffer was 187×78 on every run. Afterwards it was 234×98 at 1.25×
+and 374×156 at 2× in all runs. The preferred-scale event caused one
+full redraw in each baseline trace and zero in each revised trace.
+Both sets of traces still had two samples. This measures the reason
+for redrawing and the initial resolution, not total work or frame time.

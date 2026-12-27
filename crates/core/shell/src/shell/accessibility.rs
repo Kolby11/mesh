@@ -10,6 +10,7 @@ use super::Shell;
 use super::types::{ComponentRuntime, SourcedRequest};
 use mesh_core_frontend_shell_adapter::ChildSurfaceKind;
 use mesh_core_elements::{FrameSnapshot, StableNodeIdentity};
+use mesh_core_presentation::PresentationEngine;
 use mesh_core_presentation::accessibility::{
     AccessibilityAction, AccessibilityEvent, AccessibilityPlatform, AccessibilityWindow,
     AccessibilityWindowId,
@@ -146,6 +147,7 @@ fn element_action(
 fn promoted_subtrees<'a>(
     runtime: &'a ComponentRuntime,
     frame: &FrameSnapshot,
+    presentation: &PresentationEngine,
 ) -> Vec<PromotedSubtree<'a>> {
     if runtime.children.is_empty() {
         return Vec::new();
@@ -168,12 +170,17 @@ fn promoted_subtrees<'a>(
             let identity = StableNodeIdentity::MeshKey(Arc::from(child.node_key.as_str()));
             let id = frame.node(&identity)?.id();
             let (_, root) = frame.live_nodes(tree, [&id], || {})?.pop()?;
-            // Bounds inside a popup are placed at its trigger's anchor, the
-            // only position the shell knows; a window's are its own.
             let origin = if window {
                 (0.0, 0.0)
             } else {
-                (child.anchor_rect.0 as f32, child.anchor_rect.1 as f32)
+                // While a reposition waits for its configure, use the
+                // content origin from the last frame.
+                let (x, y) = presentation
+                    .placed_popup(&child.target.surface_id)
+                    .map(|placed| placed.position)
+                    .or_else(|| root.placed_popup().map(|placed| placed.position))
+                    .unwrap_or((child.anchor_rect.0, child.anchor_rect.1));
+                (x as f32, y as f32)
             };
             Some(PromotedSubtree {
                 root,
@@ -340,7 +347,7 @@ impl Shell {
             if !window.wants_tree && !window.live {
                 continue;
             }
-            let promoted = promoted_subtrees(runtime, frame);
+            let promoted = promoted_subtrees(runtime, frame, &self.presentation_engine);
             let window_label = frame
                 .root()
                 .semantic()

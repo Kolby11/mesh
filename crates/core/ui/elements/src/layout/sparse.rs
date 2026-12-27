@@ -283,12 +283,10 @@ fn write(
     crate::frame_work::visit(crate::frame_work::Pass::LayoutFit);
     crate::frame_work::visit(crate::frame_work::Pass::LayoutExtents);
     if !hidden {
-        if matches!(node.computed_style.width, Dimension::Fit) {
-            node.layout.width = (own.0.max(fit_children.0) - raw.x).max(0.0);
-        }
-        if matches!(node.computed_style.height, Dimension::Fit) {
-            node.layout.height = (own.1.max(fit_children.1) - raw.y).max(0.0);
-        }
+        super::lowering::apply_fit_extents(
+            node,
+            (own.0.max(fit_children.0), own.1.max(fit_children.1)),
+        );
     }
     let extents = super::lowering::clip_layout_extents(node, extents);
     if let Some(previous) = previous

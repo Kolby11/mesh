@@ -58,6 +58,15 @@ pub fn module_kind_names() -> &'static [&'static str] {
     names::<ModuleKind>()
 }
 
+/// Distribution descriptor fields. A wildcard denotes one source index entry.
+pub fn bundle_field_names(path: &[&str]) -> Option<Vec<&'static str>> {
+    match path {
+        [] => Some(names::<bundle::BundleManifest>().to_vec()),
+        ["sources", "*"] => Some(names::<bundle::IndexSource>().to_vec()),
+        _ => None,
+    }
+}
+
 /// Canonical keys for editor-visible structured manifest sections. `*` denotes
 /// a map entry or an array element. Unknown sections remain freeform.
 pub fn manifest_field_names(root_graph: bool, path: &[&str]) -> Option<Vec<&'static str>> {

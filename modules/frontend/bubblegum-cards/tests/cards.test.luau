@@ -163,6 +163,87 @@ test("an overdue task is marked and Slovak strings are used", function(h)
     h.expect(ui:find({ role = "button", name = "Odstrániť Daňové priznanie" })).exists()
 end)
 
+local function full_cards(h, width, height, reserved)
+    local tasks = {}
+    for i = 1, 12 do tasks[i] = task(tostring(i), "Task " .. i) end
+    return h.mount({
+        theme = BUBBLEGUM,
+        output = { width = width, height = height },
+        safe_area = { top = reserved },
+        services = {
+            ["mesh.calendar"] = { upcoming = {
+                event(h, "a", "Stand-up", 1, { location = "Studio" }),
+                event(h, "b", "Planning", 2, { location = "Office" }),
+                event(h, "c", "Meet-up", 3, { location = "Cafe" }),
+            } },
+            ["mesh.tasks"] = { tasks = tasks },
+        },
+    })
+end
+
+for _, size in { { 1366, 768, 0 }, { 1920, 1080, 52 } } do
+    test("three events fit below the desktop widgets at " .. size[2] .. " px", function(h)
+        local ui = full_cards(h, size[1], size[2], size[3])
+        h.advance(300)
+        local function check()
+            local cards = ui:all({ class = "bc-card" })
+            local calendar, tasks = cards[1].rect, cards[2].rect
+            local last = ui:all({ class = "bc-event" })[3].rect
+            h.expect(calendar.y >= 310).truthy()
+            h.expect(last.y + last.height <= calendar.y + calendar.height).truthy()
+            h.expect(calendar.y + calendar.height <= size[2] - size[3]).truthy()
+            h.expect(tasks.y + tasks.height <= size[2] - size[3]).truthy()
+        end
+        check()
+        ui:find({ role = "button", name = "Next month" }):tap()
+        h.advance(300)
+        check()
+        ui:find({ role = "button", name = "Back to this month" }):tap()
+        h.expect(ui:all({ class = "bc-day-today" })).count(1)
+        h.expect(ui:diagnostics()).count(0)
+    end)
+end
+
+test("short calendars scroll to the agenda and the return button", function(h)
+    local ui = full_cards(h, 1366, 600, 0)
+    h.advance(300)
+    ui:find({ role = "button", name = "Next month" }):tap()
+    h.advance(300)
+    local calendar = ui:find({ class = "bc-calendar" })
+    local bottom = calendar.rect.y + calendar.rect.height
+    local back = ui:find({ role = "button", name = "Back to this month" }).rect
+    local last = ui:all({ class = "bc-event" })[3].rect
+    h.expect(bottom <= 600).truthy()
+    h.expect(back.y + back.height / 2).above(bottom)
+    calendar:wheel(-300)
+    h.advance(500)
+    local inset = ui:find({ class = "bc-band" }).rect.y - calendar.rect.y
+    local offset = last.y + last.height + inset - bottom
+    ui:tap(back.x + back.width / 2, back.y + back.height / 2 - offset)
+    h.expect(ui:all({ class = "bc-day-today" })).count(1)
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("a narrow output wraps the desktop cards and scrolls to the add field", function(h)
+    local ui = full_cards(h, 800, 600, 0)
+    h.advance(300)
+    local root = ui:find({ class = "bc" }).rect
+    local cards = ui:all({ class = "bc-card" })
+    local input = ui:find({ ref = "taskInput" }).rect
+    local task = cards[2].rect
+    local bottom = root.y + root.height
+    local y = input.y + input.height / 2
+    h.expect(task.x).equals(cards[1].rect.x)
+    h.expect(task.y).above(cards[1].rect.y)
+    h.expect(y).above(bottom)
+    local padding = task.x - root.x
+    ui:wheel(root.x + padding / 2, root.y + root.height / 2, -300)
+    h.advance(500)
+    ui:tap(input.x + input.width / 2, y - (task.y + task.height + padding - bottom))
+    h.expect(ui:find({ ref = "taskInput" }).focused).truthy()
+    h.expect(ui:diagnostics()).count(0)
+end)
+
 for _, height in { 1080, 768 } do
     test("both cards stay on a " .. height .. " px tall screen", function(h)
         local ui = h.mount({ theme = BUBBLEGUM, output = { width = height == 768 and 1366 or 1920, height = height } })

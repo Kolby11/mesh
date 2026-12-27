@@ -1,16 +1,13 @@
 use super::*;
 
-/// Build an `xdg_positioner` for the popup's content geometry, excluding paint
-/// reserves. The compositor performs anchoring and flip-at-edge math on that
-/// geometry. Reactive mode is used only for the initial
-/// popup positioner; later explicit reposition requests must remain
-/// token-correlated.
+/// Build an `xdg_positioner` for the popup's window geometry.
+/// Only initial positioning is reactive. Explicit repositions pair each
+/// configure response with a request token.
 pub(super) fn build_positioner(
     xdg_shell: &XdgShell,
-    config: &PopupConfig,
+    placement: PopupPlacement,
     reactive: bool,
 ) -> Result<XdgPositioner, PresentationError> {
-    let placement = config.positioner_placement();
     tracing::debug!(
         anchor_rect = ?placement.anchor_rect,
         size = ?placement.size,

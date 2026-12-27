@@ -2481,6 +2481,18 @@ impl BackendScriptContext {
                 Ok(available.as_ref().is_some_and(|request| request.strong_count() > 0))
             })?,
         )?;
+        let resume = request.clone();
+        let started = Arc::clone(&self.host_side_effects_enabled);
+        mesh.set(
+            "wayland_resume_idle_inhibition",
+            self.lua_ref()?.create_function(move |_, ()| {
+                require_started(&started)?;
+                Ok(resume
+                    .as_ref()
+                    .and_then(std::sync::Weak::upgrade)
+                    .is_some_and(|request| request.resume()))
+            })?,
+        )?;
         let started = Arc::clone(&self.host_side_effects_enabled);
         mesh.set(
             "wayland_inhibit_idle",

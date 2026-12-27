@@ -335,6 +335,71 @@ impl PackageTransaction {
         self.stage_module_source(source)?.expand()
     }
 
+    /// Stage a path recorded in the lock, resolving relative paths from the
+    /// configuration directory. Missing paths never fall back to Git. The
+    /// source must remain separate from every copy it will replace.
+    pub fn stage_local_update(
+        &self,
+        source: &Path,
+        installed: &[PathBuf],
+    ) -> Result<Vec<StagedModuleSource>, ModuleManifestError> {
+        let local = self.config_dir.join(source);
+        super::validate_no_symlink_path(&local, "local package source")?;
+        self.stage_local_source(&local, installed)?.expand()
+    }
+
+    fn local_source_path(&self, local: &Path) -> Result<PathBuf, ModuleManifestError> {
+        let source = fs::canonicalize(local).map_err(|error| {
+            ModuleManifestError::Validation(format!(
+                "local package source {} is unavailable: {error}",
+                local.display()
+            ))
+        })?;
+        // Never recurse into the transaction while copying its own input.
+        if self.workspace.starts_with(&source) || source.starts_with(&self.workspace) {
+            return Err(ModuleManifestError::Validation(format!(
+                "local package source {} overlaps the package workspace",
+                local.display()
+            )));
+        }
+        Ok(source)
+    }
+
+    fn stage_local_source(
+        &self,
+        local: &Path,
+        installed: &[PathBuf],
+    ) -> Result<StagedModuleSource, ModuleManifestError> {
+        let source = self.local_source_path(local)?;
+        for destination in installed {
+            let path = fs::canonicalize(destination).map_err(|source| ModuleManifestError::Io {
+                path: destination.clone(),
+                source,
+            })?;
+            if path.starts_with(&source) || source.starts_with(&path) {
+                return Err(ModuleManifestError::Validation(format!(
+                    "local package source {} overlaps the installed copy {}",
+                    local.display(),
+                    destination.display()
+                )));
+            }
+        }
+        validate_module_tree(local)?;
+        let staged = self
+            .staging_dir()
+            .join(format!("source-{}", monotonic_nonce()));
+        self.copy_to_staging(local, &staged)?;
+        validate_module_tree(&staged)?;
+        Ok(StagedModuleSource {
+            path: staged,
+            source: ModuleSource::Path {
+                path: source.display().to_string(),
+            },
+            revision: None,
+            bundle: None,
+        })
+    }
+
     /// Materialize a local directory or Git source below the transaction
     /// workspace. The returned tree is validated before it can be installed.
     pub fn stage_module_source(
@@ -346,31 +411,7 @@ impl PackageTransaction {
             .map(|metadata| metadata.is_dir())
             .unwrap_or(false)
         {
-            validate_module_tree(&local)?;
-            let staged = self
-                .staging_dir()
-                .join(format!("source-{}", monotonic_nonce()));
-            let metadata =
-                fs::symlink_metadata(&local).map_err(|source| ModuleManifestError::Io {
-                    path: local.clone(),
-                    source,
-                })?;
-            copy_path(&local, &staged, &metadata)?;
-            validate_module_tree(&staged)?;
-            return Ok(StagedModuleSource {
-                path: staged,
-                source: ModuleSource::Path {
-                    path: fs::canonicalize(&local)
-                        .map_err(|source| ModuleManifestError::Io {
-                            path: local.clone(),
-                            source,
-                        })?
-                        .display()
-                        .to_string(),
-                },
-                revision: None,
-                bundle: None,
-            });
+            return self.stage_local_source(&local, &[]);
         }
 
         let (url, reference) = parse_git_source(source)?;
@@ -480,6 +521,23 @@ impl PackageTransaction {
         Ok(expanded)
     }
 
+    fn stage_matching_copy(
+        &self,
+        entry: &LockedModule,
+        installed_at: &Path,
+        destination: &Path,
+    ) -> Result<bool, ModuleManifestError> {
+        if !installed_at.exists()
+            || verify_locked_digest(entry, installed_at).is_err()
+            || super::load_module_signature(installed_at)? != entry.signature
+        {
+            return Ok(false);
+        }
+        self.copy_to_staging(installed_at, destination)?;
+        verify_locked_digest(entry, destination)?;
+        Ok(true)
+    }
+
     /// Reproduce a module in a locked bundle, checking the recorded directory
     /// and content identity even when the current install is missing.
     pub fn stage_locked_member(
@@ -489,15 +547,14 @@ impl PackageTransaction {
         installed_at: &Path,
         destination: &Path,
     ) -> Result<PathBuf, ModuleManifestError> {
-        if installed_at.exists()
-            && verify_locked_digest(entry, installed_at).is_ok()
-            && super::load_module_signature(installed_at)? == entry.signature
-        {
-            return self.copy_to_staging(installed_at, destination);
+        if self.stage_matching_copy(entry, installed_at, destination)? {
+            return Ok(destination.to_path_buf());
         }
         let source = match &entry.source {
             ModuleSource::Path { path } => {
                 let root = self.config_dir.join(path);
+                super::validate_no_symlink_path(&root, "local bundle source")?;
+                let root = self.local_source_path(&root)?;
                 contained_path(&root, member, "locked bundle member")?
             }
             ModuleSource::Git { url, .. } => {
@@ -554,9 +611,8 @@ impl PackageTransaction {
                     installed_at.display()
                 ))
             })?;
-            // An unedited installed tree already is the locked one.
-            if installed_at.exists() && verify_locked_digest(entry, installed_at).is_ok() {
-                return self.copy_to_staging(installed_at, destination);
+            if self.stage_matching_copy(entry, installed_at, destination)? {
+                return Ok(destination.to_path_buf());
             }
             super::registry::validate_listed_repository(registry, repository)?;
             let checkout = self
@@ -609,18 +665,13 @@ impl PackageTransaction {
                 installed_at.display()
             )));
         };
-        let source = Path::new(path);
-        let source = if source.is_absolute() {
-            source.to_path_buf()
-        } else {
-            self.config_dir.join(source)
-        };
-        let metadata =
-            fs::symlink_metadata(&source).map_err(|source_error| ModuleManifestError::Io {
-                path: source.clone(),
-                source: source_error,
-            })?;
-        copy_path(&source, destination, &metadata)?;
+        if self.stage_matching_copy(entry, installed_at, destination)? {
+            return Ok(destination.to_path_buf());
+        }
+        let source = self.config_dir.join(path);
+        super::validate_no_symlink_path(&source, "local module source")?;
+        let source = self.local_source_path(&source)?;
+        self.copy_to_staging(&source, destination)?;
         validate_module_tree(destination)?;
         verify_locked_digest(entry, destination)?;
         Ok(destination.to_path_buf())
@@ -1470,12 +1521,12 @@ pub(super) fn maybe_inject_failure(point: &str) -> Result<(), ModuleManifestErro
 }
 
 #[cfg(test)]
-struct FailureInjectionGuard {
+pub(super) struct FailureInjectionGuard {
     previous: Option<&'static str>,
 }
 
 #[cfg(test)]
-fn inject_failure_at(point: &'static str) -> FailureInjectionGuard {
+pub(super) fn inject_failure_at(point: &'static str) -> FailureInjectionGuard {
     let previous = TEST_FAILURE_POINT.with(|failure| failure.replace(Some(point)));
     FailureInjectionGuard { previous }
 }
@@ -2082,6 +2133,55 @@ mod tests {
     }
 
     #[test]
+    fn locked_local_updates_use_real_separate_trees_and_never_resolve_as_git() {
+        let root = temp_dir("local-update");
+        let config = root.join("config");
+        let installed = config.join("modules/me/panel");
+        fs::create_dir_all(&installed).unwrap();
+        let source = root.join("source#main");
+        fs::create_dir_all(&source).unwrap();
+        fs::write(source.join("module.json"), r#"{"name":"@me/panel","version":"1.0.0","mesh":{"apiVersion":"0.1","kind":"library"}}"#).unwrap();
+        let tx = PackageTransaction::begin(&config, PackageOwner::Cli, PackageOperation::Update)
+            .unwrap();
+        let destinations = std::slice::from_ref(&installed);
+        let staged = tx
+            .stage_local_update(Path::new("../source#main"), destinations)
+            .unwrap();
+        assert_eq!(staged.len(), 1);
+        assert!(staged[0].path().starts_with(tx.staging_dir()));
+        assert_eq!(staged[0].revision(), None);
+        assert_eq!(
+            staged[0].source(),
+            &ModuleSource::Path {
+                path: source.to_string_lossy().into_owned()
+            }
+        );
+        for (path, expected) in [
+            (Path::new("../missing#main"), "unavailable"),
+            (Path::new("."), "package workspace"),
+            (installed.as_path(), "installed copy"),
+            (Path::new("modules"), "installed copy"),
+        ] {
+            let error = tx
+                .stage_local_update(path, destinations)
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains(expected), "{error}");
+        }
+        let link = config.join("linked");
+        std::os::unix::fs::symlink(&source, &link).unwrap();
+        let error = tx
+            .stage_local_update(&link, destinations)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("symlink"), "{error}");
+        fs::remove_file(link).unwrap();
+        tx.abort().unwrap();
+        assert!(source.join("module.json").is_file());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn git_source_splits_an_optional_ref() {
         assert_eq!(
             parse_git_source("https://example.test/mesh.git#v1").unwrap(),
@@ -2280,6 +2380,15 @@ mod tests {
             assert_eq!(fs::read_to_string(module.join("version")).unwrap(), "old");
             if point == "store.activate.after" {
                 assert!(!root.join(".mesh-store/active-generation").exists());
+                // Journal recovery leaves immutable publications intact.
+                let mut next = super::super::MeshLock::new();
+                next.save_with_store(&root.join("mesh.lock"), &modules, &root.join(".mesh-store"))
+                    .unwrap();
+                assert_eq!(next.generation, 2);
+                assert!(
+                    root.join(".mesh-store/activations/1/snapshot.json")
+                        .is_file()
+                );
             }
             assert!(!root.join(JOURNAL_FILE).exists());
             assert!(

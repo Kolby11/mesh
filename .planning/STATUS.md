@@ -7,6 +7,7 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 ## Now
 - Desktop integration continues in an isolated worktree. All 47 profile graphs match the earlier provider selections under a shared host preset. A private Hyprland session with GPU rendering covers title bars, the calendar, same-app window selection and output hot-plug during session lock. Grouped package review, update and rollback cover local sources and Git.
 - **Runtime revision 7** is running on the live Island desktop. Native idle inhibition is active. The new keyboard, accessibility, network, Bluetooth, audio routing, notification, shortcut, preview and shared panel controls are installed with the approved grants.
+- **Revision 8** is in isolated testing. Idle requests restore within the compositor session. Native timers, approval changes, popup scaling, accessible bounds and separate writable package roots have dedicated checks.
 - **Module library:** on `main`; the public site waits for the owner to enable Pages.
 - **Verification** in a private nested Hyprland session covered layout and style rollback, shortcuts, text and file drops, presentation feedback and a local package registry.
 - **Window previews** can use a renderer-owned GPU image with implicit or explicit synchronization. A private PipeWire server covered shared memory and hardware tests exercised GPU replay on an RX 6800.
@@ -19,11 +20,11 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 - Confirm on live Hyprland: a dock moved to another side responds, Island seek slider with Spotifast after pointer release, window maps and scrollbars.
 - Try the Windows XP desktop and its title bars on a physical Hyprland session.
 - Verify the physical mixer after the private PipeWire routing test.
-- Verify display profiles and multi-output Island in the private session. Physical multi-output layout and password verification require suitable devices and the owner.
+- Validate the display service's confirmation timer and Caffeine during multi-output restarts. Physical multi-output layout and password verification require suitable devices and the owner.
 - Verify translated subtree damage and release timings on a quiet machine. Broad display-list collection still touches descendants.
 - Confirm DMA-BUF and shared-memory negotiation separately after the private portal-selected stream test.
 - Continue manual review beyond the [16-section sample](codebase/audits/2026-12-26-whole-codebase/FINAL.md).
-- Verify the read-only distribution and profile exchange CLI with release binaries. Keep gallery shells in tree until publication is authorized.
+- Continue checking activation revisions and rollback. Keep gallery shells in tree until publication is authorized.
 
 ## Blocked / known baselines
 - D1 compound-table write tracking remains deferred pending supported runtime observation.

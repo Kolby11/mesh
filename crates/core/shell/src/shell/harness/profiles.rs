@@ -188,6 +188,7 @@ fn prepare_sandbox_config(
     let sandbox_config = sandbox_config
         .canonicalize()
         .map_err(|error| setup("sandbox config", &error))?;
+    super::installation::stage_installs(graph_path, &sandbox_config, &graph)?;
     graph["mesh"]["modulesDir"] = serde_json::Value::String(
         relative_path(&sandbox_config, &modules)
             .display()

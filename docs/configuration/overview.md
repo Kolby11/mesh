@@ -26,6 +26,17 @@ that graph's directory unless `MESH_SETTINGS_PATH` selects another file. A
 checkout uses `config/module.json` by default; installed builds fall back to
 `$MESH_HOME/module.json` (`~/.mesh/module.json`).
 
+Since runtime revision 8, the checkout uses `mesh.modulesDir: "../modules"`
+for the shipped desktop and `mesh.installDir: "modules"` for packages and
+local forks. An install creates `config/modules/` on first use. Editing
+the shipped sources still triggers reload. To use the split in your own
+graph, choose a separate relative installation directory below the graph,
+leave `mesh.modules` empty and give local modules their own scope. Existing
+graphs without `installDir` keep their current layout.
+Changing this setting leaves files in place. If you already manage
+packages in `modulesDir`, keep that configuration until the packages
+have their own directory.
+
 `mesh-shell config show` and locale inspection show the effective active
 profile settings, including composition defaults. `config path` prints the
 active profile file, or the shared settings file in legacy mode. `config eject`
@@ -302,6 +313,11 @@ original composition and refers to its dependencies by ID. Dock and banner
 preferences become anchors. Theme selection names a theme module, leaving
 the variant, mode and token overrides to each user. For a profile with
 dependency forks or stale overrides, use the JSON exchange above.
+
+Open `studio/bundle.json` with the MESH language server to see completion
+and help for [distribution fields](../spec/02-installation.md#10-distributing-a-set-of-modules).
+It highlights invalid member paths and dependency ranges while you type.
+Run the dry run again after editing to check the files on disk.
 
 ## Frontend visual-effect settings
 

@@ -22,6 +22,14 @@ install is refused rather than tested against the original's sources. A
 directory holding only `tests/` runs those tests against the installed
 module.
 
+With a separate `mesh.installDir` (runtime revision 8), component tests
+and profile checks stage the installed modules in a private configuration.
+They use the active generation for managed packages, retain local forks
+and verify the copied files against their reviewed digests. The private
+shell applies the original package lock and trust policy. A remount reuses
+that private copy. Edits to a managed package's working tree become visible
+after an approved update.
+
 ## What a test runs against
 
 Every `h.mount()` builds a private headless shell: the real module graph,

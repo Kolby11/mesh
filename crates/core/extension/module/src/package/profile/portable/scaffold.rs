@@ -3,7 +3,9 @@
 
 use super::{
     Error, MeshLock, ProfilePaths, ProfileTransfer, Requirements, ShellProfile, check_size,
-    export_destination, project, requirements::direct_references, write_atomically,
+    export_destination, project,
+    requirements::{composition_references, direct_references},
+    write_atomically,
 };
 use crate::package::{
     EffectiveComposition, ModuleId, ModuleManifest, ProfileRootInstance, RUNTIME_REVISION,
@@ -176,6 +178,13 @@ pub fn bundle_profile(
     let direct = direct_references(&profile, &graph);
     let mut requires = Requirements::for_profile(&profile, &graph, &lock)?.modules;
     requires.retain(|module, _| direct.contains(module));
+    // A settings owner is needed to validate a preference. It becomes a
+    // runtime dependency only if the composition also references it.
+    let used = composition_references(&profile);
+    let modules = requires
+        .iter()
+        .filter(|(id, _)| used.contains(*id))
+        .collect::<std::collections::BTreeMap<_, _>>();
     let mut compose = json!(profile.as_composition_spec());
     if let Some(map) = compose.as_object_mut() {
         map.retain(|_, entry| {
@@ -186,7 +195,7 @@ pub fn bundle_profile(
     let mut module = json!({
         "name":name, "version":"0.1.0", "mesh":{
             "apiVersion":"0.1", "minRuntime":RUNTIME_REVISION, "kind":"composition",
-            "uses":{"modules":requires}, "compose":compose
+            "uses":{"modules":modules}, "compose":compose
         }
     });
     if let Some(from) = profile.from {

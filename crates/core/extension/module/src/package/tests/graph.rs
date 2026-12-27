@@ -1508,6 +1508,35 @@ fn a_composition_without_a_profile_switcher_is_diagnosed() {
 }
 
 #[test]
+fn approval_only_changes_trigger_reconciliation_for_active_modules() {
+    let graph = |enabled, approvals: &[&str]| {
+        let mut root = root_with_modules(&[("@me/front", ModuleKind::Ui)], &[], None);
+        root.modules.get_mut("@me/front").unwrap().enabled = enabled;
+        if !approvals.is_empty() {
+            root.capability_approvals.insert(
+                "@me/front".to_owned(),
+                approvals.iter().map(|value| value.to_string()).collect(),
+            );
+        }
+        let module = loaded_module(
+            "@me/front",
+            ModuleKind::Ui,
+            MeshDependencies::default(),
+            vec![],
+            MeshContributes::default(),
+        );
+        InstalledModuleGraph::from_parts(root, vec![module]).unwrap()
+    };
+    let allowed = graph(true, &["locale.read", "theme.read"]);
+    let denied = graph(true, &[]);
+    assert_eq!(allowed.diff(&denied).updated_modules, vec!["@me/front"]);
+    assert!(allowed.affects_active_composition(&denied));
+    assert!(denied.affects_active_composition(&allowed));
+    assert!(!allowed.affects_active_composition(&graph(true, &["theme.read", "locale.read"])));
+    assert!(!graph(false, &["locale.read"]).affects_active_composition(&graph(false, &[])));
+}
+
+#[test]
 fn inactive_module_changes_do_not_affect_the_active_composition() {
     let front = loaded_module(
         "@me/front",

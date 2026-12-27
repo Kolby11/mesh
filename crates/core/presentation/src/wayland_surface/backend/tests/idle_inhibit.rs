@@ -135,3 +135,68 @@ fn idle_inhibition_prevents_idle_notifications_until_released() {
     assert!(idled(&mut backend, Duration::from_secs(3)));
     backend.destroy_surface("root");
 }
+
+#[test]
+#[ignore = "requires an isolated compositor with idle-notify, no other inhibitors or input"]
+fn idle_inhibition_recovers_a_lost_request_without_input_and_ignores_stale_events() {
+    assert!(super::super::live_compositor_tests_requested());
+    let mut backend = WaylandSurfaceBackend::new().unwrap();
+    map(&mut backend, "root");
+    let seat = backend.state.seat_state.seats().next().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while backend.state.surfaces["root"].active_output().is_none() {
+        assert!(Instant::now() < deadline);
+        backend.pump().unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let id = seat.id();
+    assert!(backend.state.inhibition_checks.is_empty());
+    backend.set_idle_inhibited(true);
+    let old = backend.state.inhibition_checks[&id].clone();
+    backend.set_idle_inhibited(false);
+    assert!(!old.is_alive());
+    backend.set_idle_inhibited(true);
+    let current = backend.state.inhibition_checks[&id].clone();
+    let initial = backend.state.surfaces["root"]
+        .idle_inhibitor
+        .clone()
+        .unwrap();
+    backend.state.recover_idle_inhibition(&id, &old);
+    assert!(initial.is_alive());
+    backend.state.recover_idle_inhibition(&id, &current);
+    assert!(!initial.is_alive());
+    let renewed = backend.state.surfaces["root"]
+        .idle_inhibitor
+        .clone()
+        .unwrap();
+    backend.state.recover_idle_inhibition(&id, &current);
+    assert!(renewed.is_alive());
+    backend.set_idle_inhibited(false);
+    backend.set_idle_inhibited(true);
+    let current = backend.state.inhibition_checks[&id].clone();
+    let entry = backend.state.surfaces.get_mut("root").unwrap();
+    entry.idle_inhibitor.take().unwrap().destroy();
+    let deadline = Instant::now() + Duration::from_secs(4);
+    while backend.state.surfaces["root"].idle_inhibitor.is_none() {
+        assert!(
+            Instant::now() < deadline,
+            "compositor did not trigger a retry"
+        );
+        backend.pump().unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let recovered = backend.state.surfaces["root"]
+        .idle_inhibitor
+        .clone()
+        .unwrap();
+    backend.state.drop_idle_notification_for_seat(&id);
+    assert!(!current.is_alive());
+    backend.state.recover_idle_inhibition(&id, &current);
+    assert!(recovered.is_alive());
+    backend.state.ensure_idle_notification_for_seat(&seat);
+    assert!(backend.state.inhibition_checks[&id].is_alive());
+    backend.set_idle_inhibited(false);
+    assert!(!recovered.is_alive());
+    assert!(backend.state.inhibition_checks.is_empty());
+    backend.destroy_surface("root");
+}

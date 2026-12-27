@@ -1,15 +1,9 @@
 //! `mesh update`, `mesh rollback`, `mesh uninstall`, `mesh lock verify`.
 //!
-//! An update is a transaction with a pre-commit refusal point, not a fetch:
-//!
-//! 1. resolve candidate revisions from each git source
-//! 2. diff interface contracts as data — no module code runs
-//! 3. diff capabilities, requiring re-approval for new elevated/high grants
-//! 4. refuse to overwrite modules the user has edited
-//! 5. stage, validate the candidate graph
-//! 6. commit source, then the lock, then ask the shell to switch
-//!
-//! Everything before step 6 can refuse without touching the running shell.
+//! Updates stage local, Git and registry sources together and review their
+//! combined graph before publication. A local file change can alter contracts
+//! and permissions even when its declared version stays the same. The same
+//! staged trees go through review and into the transaction journal.
 
 use mesh_core_capability::{
     Capability, CapabilityCatalog, CapabilityPolicy, EffectiveCapabilities, PrivilegeLevel,
@@ -19,8 +13,9 @@ use mesh_core_module::package::module_install_path;
 use mesh_core_module::package::{
     InstallApproval, InstallPlan, InstalledModuleGraph, LockedBundle, LockedModule, MeshLock,
     ModuleGraphDiff, ModuleId, ModuleManifest, ModuleSource, PackageTransaction, ProfilePaths,
-    RegistryStep, RootModuleGraphManifest, TrustTier, has_local_edits, load_authoring_snapshot,
-    load_module_signature, module_tree_digest, review_install, validate_module_tree,
+    RegistryStep, RootModuleGraphManifest, StagedModuleSource, TrustTier, has_local_edits,
+    load_authoring_snapshot, load_module_signature, module_tree_digest, review_install,
+    validate_module_tree,
 };
 use mesh_core_service::{
     CompatibilityClass, diff_contracts, parse_contract_version, parse_interface_contract,
@@ -139,7 +134,9 @@ impl CandidateModule {
 pub struct UpdatePlan {
     pub additions: BTreeMap<String, RegistryStep>,
     pub bundles: BTreeMap<String, LockedBundle>,
-    bundle_trees: BTreeMap<String, PathBuf>,
+    /// Sources already materialized for content or bundle comparison. A
+    /// local change need not have a new version or Git revision.
+    prepared_trees: BTreeMap<String, PathBuf>,
     pub candidates: Vec<CandidateModule>,
     /// Contract changes that break an installed consumer.
     pub breaking: Vec<String>,
@@ -150,6 +147,8 @@ pub struct UpdatePlan {
     pub capability_additions: Vec<(String, Capability, PrivilegeLevel)>,
     /// Modules with local edits, under `EditPolicy::Refuse`.
     pub edited: Vec<String>,
+    /// Edited modules or whole bundles skipped by `EditPolicy::Keep`.
+    pub kept: BTreeSet<String>,
     /// Modules whose local edits will be discarded by `EditPolicy::Replace`.
     pub replaced: BTreeSet<String>,
     /// Required dependency/provider failures in the staged candidate graph.
@@ -173,11 +172,31 @@ impl UpdatePlan {
             || !self.graph_breaking.is_empty()
     }
 
+    fn prepare_tree(
+        &mut self,
+        manifest: ModuleManifest,
+        locked: &LockedModule,
+        source: &StagedModuleSource,
+        registry: Option<RegistryStep>,
+    ) {
+        let id = manifest.name.clone();
+        self.prepared_trees
+            .insert(id.clone(), source.path().to_path_buf());
+        self.candidates.push(CandidateModule {
+            module_id: id,
+            locked: locked.clone(),
+            candidate_version: manifest.version.clone(),
+            candidate_manifest: manifest,
+            candidate_revision: source.revision().map(str::to_owned),
+            registry,
+        });
+    }
+
     pub fn changed(&self) -> impl Iterator<Item = &CandidateModule> {
         self.candidates.iter().filter(|candidate| {
             !candidate.is_unchanged()
                 || self.replaced.contains(&candidate.module_id)
-                || self.bundle_trees.contains_key(&candidate.module_id)
+                || self.prepared_trees.contains_key(&candidate.module_id)
         })
     }
 }
@@ -416,7 +435,7 @@ pub fn plan_update(
             continue;
         }
         let ModuleSource::Git { reference, .. } = &locked.source else {
-            // Path installs have no upstream to poll; they update by reinstall.
+            // This revision-only test helper has no staging transaction.
             continue;
         };
         if edited && policy == EditPolicy::Replace {
@@ -465,7 +484,15 @@ pub fn plan_update_from_staged_graph(
             ));
         }
     }
-    let mut plan = collect_update_candidates(&root, modules_dir, lock, only, policy, installed)?;
+    let mut plan = collect_update_candidates(
+        &root,
+        modules_dir,
+        lock,
+        only,
+        policy,
+        installed,
+        transaction,
+    )?;
     stage_bundle_updates(
         &root,
         modules_dir,
@@ -534,6 +561,15 @@ pub fn plan_update_from_staged_graph(
         candidate.candidate_manifest = (*module.manifest).clone();
         if let Some(path) = plan.staged_paths.get(&candidate.module_id) {
             let signature = load_module_signature(path).map_err(|error| error.to_string())?;
+            if !candidate.locked.source.is_remote()
+                && candidate.locked.signature.is_some()
+                && signature.is_none()
+            {
+                return Err(format!(
+                    "local module {} no longer carries its publisher signature",
+                    candidate.module_id
+                ));
+            }
             let digest = module_tree_digest(path).map_err(|error| error.to_string())?;
             trust_policy.validate_candidate(
                 &candidate.module_id,
@@ -566,6 +602,7 @@ fn collect_update_candidates(
     only: Option<&str>,
     policy: EditPolicy,
     installed: &BTreeMap<String, ModuleManifest>,
+    transaction: &PackageTransaction,
 ) -> Result<UpdatePlan, String> {
     let mut plan = UpdatePlan::default();
     let mut registries = BTreeMap::new();
@@ -580,19 +617,50 @@ fn collect_update_candidates(
         let installed_at = root
             .installed_module_path(modules_dir, module_id)
             .map_err(|error| error.to_string())?;
-        if !installed_at.exists() {
-            continue;
-        }
-        let edited = has_local_edits(&installed_at, locked).map_err(|error| error.to_string())?;
-        if edited && policy == EditPolicy::Refuse {
-            plan.edited.push(module_id.clone());
-            continue;
-        }
-        if edited && policy == EditPolicy::Keep {
-            continue;
+        let edited = tree_changed(&installed_at, locked)
+            .map_err(|error| format!("cannot inspect installed {module_id}: {error}"))?;
+        if edited {
+            match policy {
+                EditPolicy::Refuse => {
+                    plan.edited.push(module_id.clone());
+                    continue;
+                }
+                EditPolicy::Keep => {
+                    plan.kept.insert(module_id.clone());
+                    continue;
+                }
+                EditPolicy::Replace => {}
+            }
         }
         let registry = match &locked.source {
-            ModuleSource::Path { .. } => continue,
+            ModuleSource::Path { path } => {
+                let staged = transaction
+                    .stage_local_update(Path::new(path), std::slice::from_ref(&installed_at))
+                    .map_err(|error| format!("cannot update {module_id}: {error}"))?;
+                let source = staged
+                    .first()
+                    .filter(|source| source.bundle().is_none())
+                    .ok_or_else(|| {
+                        format!(
+                            "{module_id} is now distributed as a bundle, review it with install"
+                        )
+                    })?;
+                let manifest = ModuleManifest::from_path(&source.path().join("module.json"))
+                    .map_err(|error| format!("cannot update {module_id}: {error}"))?;
+                if manifest.name != *module_id {
+                    return Err(format!(
+                        "local source for {module_id} now declares {}. Review a new install before replacing it",
+                        manifest.name
+                    ));
+                }
+                if edited || tree_changed(source.path(), locked)? {
+                    if edited {
+                        plan.replaced.insert(module_id.clone());
+                    }
+                    plan.prepare_tree(manifest, locked, source, None);
+                }
+                continue;
+            }
             ModuleSource::Git { .. } => None,
             ModuleSource::Registry { registry, .. } => {
                 if !registries.contains_key(registry) {
@@ -623,7 +691,7 @@ fn collect_update_candidates(
                 )
             }
         };
-        if edited && policy == EditPolicy::Replace {
+        if edited {
             plan.replaced.insert(module_id.clone());
         }
         let revision = match &registry {
@@ -645,6 +713,14 @@ fn collect_update_candidates(
         });
     }
     let mut versions = installed.clone();
+    for candidate in &plan.candidates {
+        if matches!(candidate.locked.source, ModuleSource::Path { .. }) {
+            versions.insert(
+                candidate.module_id.clone(),
+                candidate.candidate_manifest.clone(),
+            );
+        }
+    }
     let mut pins = BTreeMap::<String, BTreeMap<String, String>>::new();
     for step in plan
         .changed()
@@ -681,6 +757,13 @@ fn collect_update_candidates(
     Ok(plan)
 }
 
+fn tree_changed(path: &Path, locked: &LockedModule) -> Result<bool, String> {
+    Ok(
+        has_local_edits(path, locked).map_err(|error| error.to_string())?
+            || load_module_signature(path).map_err(|error| error.to_string())? != locked.signature,
+    )
+}
+
 fn stage_bundle_updates(
     root: &RootModuleGraphManifest,
     modules_dir: &Path,
@@ -695,20 +778,22 @@ fn stage_bundle_updates(
             continue;
         }
         let mut edited = Vec::new();
+        let mut destinations = Vec::new();
         for id in bundle.members.keys() {
             let path = root
                 .installed_module_path(modules_dir, id)
                 .map_err(|e| e.to_string())?;
-            if has_local_edits(&path, &lock.modules[id]).map_err(|e| e.to_string())?
-                || load_module_signature(&path).map_err(|e| e.to_string())?
-                    != lock.modules[id].signature
-            {
+            if tree_changed(&path, &lock.modules[id])? {
                 edited.push(id.clone());
             }
+            destinations.push(path);
         }
         if !edited.is_empty() {
             match policy {
-                EditPolicy::Keep => continue,
+                EditPolicy::Keep => {
+                    plan.kept.insert(name.clone());
+                    continue;
+                }
                 EditPolicy::Refuse => {
                     plan.edited.extend(edited);
                     continue;
@@ -727,10 +812,7 @@ fn stage_bundle_updates(
                 transaction.stage_package_source(&format!("{url}#{revision}"))
             }
             ModuleSource::Path { path } => {
-                if !Path::new(path).is_dir() {
-                    return Err(format!("bundle {name} has no local source at {path}"));
-                }
-                transaction.stage_package_source(path)
+                transaction.stage_local_update(Path::new(path), &destinations)
             }
             ModuleSource::Registry { registry, .. } => {
                 let index = crate::registry::load_from(registry)?.index;
@@ -787,17 +869,8 @@ fn stage_bundle_updates(
         for source in &staged {
             let manifest = ModuleManifest::from_path(&source.path().join("module.json"))
                 .map_err(|e| e.to_string())?;
-            let id = manifest.name.clone();
-            plan.bundle_trees
-                .insert(id.clone(), source.path().to_path_buf());
-            plan.candidates.push(CandidateModule {
-                module_id: id.clone(),
-                locked: lock.modules[&id].clone(),
-                candidate_version: manifest.version.clone(),
-                candidate_manifest: manifest,
-                candidate_revision: source.revision().map(str::to_owned),
-                registry: registry_step.clone(),
-            });
+            let locked = &lock.modules[&manifest.name];
+            plan.prepare_tree(manifest, locked, source, registry_step.clone());
         }
     }
     Ok(())
@@ -843,18 +916,24 @@ fn stage_candidate_graph(
     };
 
     for module_id in module_ids {
-        let live = current_root
-            .installed_module_path(modules_dir, &module_id)
-            .map_err(|error| error.to_string())?;
+        // Keep custom discovery paths stable across the review. The graph
+        // retains the editable path even when executing an immutable object.
+        let locate = |directory: &Path| match installed.module(&module_id) {
+            Some(module) => mesh_core_module::package::contained_path(
+                directory,
+                &module.path,
+                "writable module",
+            ),
+            None => current_root.installed_module_path(directory, &module_id),
+        };
+        let live = locate(modules_dir).map_err(|error| error.to_string())?;
         if !live.exists() {
             return Err(format!(
                 "candidate graph references missing installed module {module_id}"
             ));
         }
-        let destination = current_root
-            .installed_module_path(&candidate_modules_dir, &module_id)
-            .map_err(|error| error.to_string())?;
-        if let Some(source) = plan.bundle_trees.get(&module_id) {
+        let destination = locate(&candidate_modules_dir).map_err(|error| error.to_string())?;
+        if let Some(source) = plan.prepared_trees.get(&module_id) {
             transaction
                 .copy_to_staging(source, &destination)
                 .map_err(|error| error.to_string())?;
@@ -898,8 +977,31 @@ fn stage_candidate_graph(
         }
     }
 
+    let config_dir = root_path.parent().ok_or_else(|| {
+        format!(
+            "root module graph has no parent directory: {}",
+            root_path.display()
+        )
+    })?;
     let mut candidate_root = current_root;
-    candidate_root.modules_dir = "modules".into();
+    if candidate_root.install_dir.is_some() {
+        // Like other read-only roots, the distribution stays at its real
+        // location. Flattening it into staging would report every shipped
+        // module as updated and give it a different package owner.
+        let base = config_dir
+            .canonicalize()
+            .map_err(|error| format!("cannot resolve the installed graph directory: {error}"))?;
+        let depth = candidate_root_dir
+            .strip_prefix(&base)
+            .map_err(|_| "candidate graph must stay under its installation")?
+            .components()
+            .count();
+        candidate_root.modules_dir =
+            format!("{}{}", "../".repeat(depth), candidate_root.modules_dir);
+        candidate_root.install_dir = Some("modules".into());
+    } else {
+        candidate_root.modules_dir = "modules".into();
+    }
     let additions = plan.additions.values().cloned().collect::<Vec<_>>();
     let staged = transaction
         .stage_registry_modules(&additions)
@@ -934,12 +1036,6 @@ fn stage_candidate_graph(
         .save(&candidate_root_path)
         .map_err(|error| format!("failed to write candidate root graph: {error}"))?;
 
-    let config_dir = root_path.parent().ok_or_else(|| {
-        format!(
-            "root module graph has no parent directory: {}",
-            root_path.display()
-        )
-    })?;
     for name in ["profiles", "active-profile"] {
         let source = config_dir.join(name);
         if !source.exists() {
@@ -1030,7 +1126,9 @@ fn classify_candidate_graph(plan: &mut UpdatePlan, graph: &InstalledModuleGraph)
 ///
 /// Contracts are data, so this decides breakage without executing anything.
 fn classify_contract_changes(plan: &mut UpdatePlan, installed: &BTreeMap<String, ModuleManifest>) {
-    for candidate in plan.candidates.iter().filter(|c| !c.is_unchanged()) {
+    let mut breaking = Vec::new();
+    let mut provider_breaking = Vec::new();
+    for candidate in plan.changed() {
         let Some(current) = installed.get(&candidate.module_id) else {
             continue;
         };
@@ -1038,11 +1136,11 @@ fn classify_contract_changes(plan: &mut UpdatePlan, installed: &BTreeMap<String,
             let Some(candidate_contract) =
                 declared_contracts(&candidate.candidate_manifest).remove(&name)
             else {
-                plan.breaking.push(format!(
+                breaking.push(format!(
                     "{} no longer declares interface {name}; its consumers break",
                     candidate.module_id
                 ));
-                plan.provider_breaking.push(format!(
+                provider_breaking.push(format!(
                     "{} no longer declares interface {name}; its providers and consumers break",
                     candidate.module_id
                 ));
@@ -1052,7 +1150,7 @@ fn classify_contract_changes(plan: &mut UpdatePlan, installed: &BTreeMap<String,
             let provider_diff = diff_contracts(&candidate_contract, &locked_contract);
             if consumer_diff.class() == CompatibilityClass::Breaking {
                 for change in consumer_diff.breaking_changes() {
-                    plan.breaking.push(format!(
+                    breaking.push(format!(
                         "{} {name}: {} ({})",
                         candidate.module_id, change.detail, change.path
                     ));
@@ -1060,7 +1158,7 @@ fn classify_contract_changes(plan: &mut UpdatePlan, installed: &BTreeMap<String,
             }
             if provider_diff.class() == CompatibilityClass::Breaking {
                 for change in provider_diff.breaking_changes() {
-                    plan.provider_breaking.push(format!(
+                    provider_breaking.push(format!(
                         "{} {name}: {} ({})",
                         candidate.module_id, change.detail, change.path
                     ));
@@ -1068,6 +1166,8 @@ fn classify_contract_changes(plan: &mut UpdatePlan, installed: &BTreeMap<String,
             }
         }
     }
+    plan.breaking.extend(breaking);
+    plan.provider_breaking.extend(provider_breaking);
 }
 
 fn declared_contracts(
@@ -1102,7 +1202,8 @@ fn classify_capability_changes(
     approvals: &BTreeMap<String, Vec<String>>,
     base_catalog: &CapabilityCatalog,
 ) -> Result<(), String> {
-    for candidate in plan.candidates.iter().filter(|c| !c.is_unchanged()) {
+    let mut additions = Vec::new();
+    for candidate in plan.changed() {
         // A candidate may ship the interface whose permissions it requests.
         let catalog = mesh_core_module::package::candidate_catalog(
             base_catalog,
@@ -1139,15 +1240,15 @@ fn classify_capability_changes(
                 .map_err(|error| error.to_string())?;
             if required.contains(capability_id) && !approved.contains(capability_id) {
                 let capability = Capability::new(capability_id.clone());
-                plan.capability_additions
-                    .push((candidate.module_id.clone(), capability, level));
+                additions.push((candidate.module_id.clone(), capability, level));
             }
         }
     }
+    plan.capability_additions.extend(additions);
     Ok(())
 }
 
-/// Check the installed tree out at the candidate revision and refresh the lock.
+/// Install the reviewed candidate trees and refresh the lock.
 ///
 /// Source lands first, then the lock, then the caller asks the running shell to
 /// switch. A lock write failure fails the transaction: the lock is the rollback
@@ -1160,6 +1261,27 @@ pub fn commit_update(
     plan: &UpdatePlan,
     transaction: &mut PackageTransaction,
 ) -> Result<Vec<String>, String> {
+    if plan.is_refused() {
+        return Err("cannot commit a refused update".into());
+    }
+    // A fetch can take minutes. The package lock serializes package writers,
+    // but an editor can still save during planning.
+    for candidate in plan.changed() {
+        let id = &candidate.module_id;
+        let installed = root
+            .installed_module_path(modules_dir, id)
+            .map_err(|error| error.to_string())?;
+        if !plan.replaced.contains(id) && tree_changed(&installed, &candidate.locked)? {
+            return Err(format!(
+                "{id} has new local edits. Review them and retry the update"
+            ));
+        }
+    }
+    // A refusal before this point must leave no snapshot for recovery to
+    // restore over edits saved during planning.
+    transaction
+        .protect_package_state(root_path, modules_dir)
+        .map_err(|error| error.to_string())?;
     let mut updated = Vec::new();
     let mut root = root.clone();
     for (id, step) in &plan.additions {
@@ -1205,11 +1327,6 @@ pub fn commit_update(
         let installed_at = root
             .installed_module_path(modules_dir, &candidate.module_id)
             .map_err(|error| error.to_string())?;
-        if candidate.candidate_revision.is_none()
-            && !plan.bundle_trees.contains_key(&candidate.module_id)
-        {
-            continue;
-        }
         let staged = plan.staged_paths.get(&candidate.module_id).ok_or_else(|| {
             format!(
                 "update plan has no staged tree for candidate {}",
@@ -1310,9 +1427,12 @@ pub fn rollback(
     let mut target = MeshLock::from_path(&path).map_err(|error| error.to_string())?;
     let mut root = RootModuleGraphManifest::from_path(root_path)
         .map_err(|error| format!("failed to read root graph for rollback: {error}"))?;
-    if !root.read_only_roots.is_empty() {
+    if root.install_dir.is_some() || !root.read_only_roots.is_empty() {
         let graph = load_authoring_snapshot(root_path).map_err(|e| e.to_string())?;
         for id in target.modules.keys().chain(target.bundles.keys()) {
+            if root.install_dir.is_some() {
+                mesh_core_module::package::check_installable_module_id(id)?;
+            }
             graph
                 .check_writable_package(id)
                 .map_err(|e| e.to_string())?;
@@ -1503,7 +1623,8 @@ pub fn rollback(
     transaction
         .save_exact_lock(&target, &root, modules_dir)
         .map_err(|error| error.to_string())?;
-    if !target.bundles.is_empty() || !root.read_only_roots.is_empty() {
+    if !target.bundles.is_empty() || root.install_dir.is_some() || !root.read_only_roots.is_empty()
+    {
         let graph = load_authoring_snapshot(root_path)
             .map_err(|e| format!("restored graph validation failed: {e}"))?;
         for (name, bundle) in target.bundles.iter().chain(graph.read_only_bundles()) {
@@ -1976,7 +2097,9 @@ pub(crate) mod tests {
         fn transaction(&self, operation: PackageOperation) -> PackageTransaction {
             let mut tx =
                 PackageTransaction::begin(&self.config, PackageOwner::Cli, operation).unwrap();
-            tx.protect_package_state(&self.root, &self.modules).unwrap();
+            if operation != PackageOperation::Update {
+                tx.protect_package_state(&self.root, &self.modules).unwrap();
+            }
             tx
         }
 
@@ -2060,6 +2183,80 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn install_dir_stages_discovered_sources_and_checks_archived_package_ownership() {
+        let f = BundleFixture::installed(false);
+        let distribution = f.workspace.join("distribution");
+        let panel = distribution.join("frontend/shipped");
+        let local = f.modules.join("custom-folder");
+        let write = |path: &Path, id: &str| {
+            fs::create_dir_all(path).unwrap();
+            fs::write(
+                path.join("module.json"),
+                serde_json::json!({
+                    "name":id, "version":"1.0.0",
+                    "mesh":{"apiVersion":"0.1","kind":"library"}
+                })
+                .to_string(),
+            )
+            .unwrap();
+        };
+        write(&panel, "@mesh/panel");
+        write(&local, "@personal/notes");
+        let shipped = module_tree_digest(&distribution).unwrap();
+        let untracked = module_tree_digest(&local).unwrap();
+        let mut root = RootModuleGraphManifest::from_path(&f.root).unwrap();
+        root.modules_dir = "../distribution".into();
+        root.install_dir = Some("modules".into());
+        root.save(&f.root).unwrap();
+        let mut tx = f.transaction(PackageOperation::Update);
+        let error = f
+            .plan("@mesh/panel", EditPolicy::Replace, &mut tx)
+            .unwrap_err();
+        assert!(error.contains("read-only distribution"), "{error}");
+        tx.abort().unwrap();
+
+        f.revise("1.1.0", &["theme", "tools"]);
+        let mut tx = f.transaction(PackageOperation::Update);
+        let plan = f.plan("@me/studio", EditPolicy::Refuse, &mut tx).unwrap();
+        let diff = plan.graph_diff.as_ref().unwrap();
+        assert_eq!(
+            diff.updated_modules,
+            ["@me/studio-theme", "@me/studio-tools"]
+        );
+        assert!(
+            !tx.staging_dir()
+                .join("candidate-graph/modules/mesh/panel")
+                .exists()
+        );
+        assert!(
+            tx.staging_dir()
+                .join("candidate-graph/modules/custom-folder/module.json")
+                .exists()
+        );
+        f.apply(&plan, tx);
+        assert_eq!(f.lock().bundles["@me/studio"].version, "1.1.0");
+        assert!(!f.lock().modules.contains_key("@mesh/panel"));
+        assert!(!f.lock().modules.contains_key("@personal/notes"));
+        f.revise("1.0.0", &["theme", "tools"]);
+        let mut tx = f.transaction(PackageOperation::Rollback);
+        rollback(&f.root, &f.modules, &f.config, Some(1), &mut tx).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(f.lock().bundles["@me/studio"].version, "1.0.0");
+        assert_eq!(module_tree_digest(&distribution).unwrap(), shipped);
+        assert_eq!(module_tree_digest(&local).unwrap(), untracked);
+        let mut tx = f.transaction(PackageOperation::Uninstall);
+        tx.uninstall_package(&f.root, "@me/studio", false).unwrap();
+        tx.commit().unwrap();
+        write(&distribution.join("new"), "@me/studio-tools");
+        let mut tx = f.transaction(PackageOperation::Rollback);
+        let error = rollback(&f.root, &f.modules, &f.config, Some(1), &mut tx).unwrap_err();
+        assert!(error.contains("read-only distribution"), "{error}");
+        tx.abort().unwrap();
+        assert!(f.lock().modules.is_empty());
+        assert!(!f.member("@me/studio-tools").exists());
+    }
+
+    #[test]
     fn read_only_bundles_stay_external_and_constrain_updates() {
         let f = BundleFixture::installed(false);
         let external = f.workspace.join("external");
@@ -2109,6 +2306,300 @@ pub(crate) mod tests {
         );
         tx.abort().unwrap();
         assert_eq!(f.lock().bundles["@me/studio"].version, "1.1.0");
+    }
+
+    fn install_local_panel(f: &BundleFixture) -> PathBuf {
+        let source = f.workspace.join("panel#local");
+        fs::create_dir_all(&source).unwrap();
+        fs::write(source.join("module.json"), serde_json::json!({
+            "name":"@me/panel","version":"1.0.0",
+            "mesh":{"apiVersion":"0.1","kind":"ui","entry":"main.mesh","surface":{"anchor":"top"}}
+        }).to_string()).unwrap();
+        fs::write(source.join("main.mesh"), "<template><box/></template>").unwrap();
+        fs::write(source.join("asset"), "initial").unwrap();
+        let mut tx = f.transaction(PackageOperation::Install);
+        tx.install_package(
+            &f.root,
+            source.to_str().unwrap(),
+            None,
+            true,
+            InstallApproval::default(),
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        source
+    }
+
+    #[test]
+    fn path_rollback_can_reuse_an_exact_installed_copy_when_the_source_moves() {
+        let f = BundleFixture::installed(false);
+        let source = install_local_panel(&f);
+        let target = f.lock();
+        let mut tx = f.transaction(PackageOperation::Uninstall);
+        tx.uninstall_package(&f.root, "@me/studio", false).unwrap();
+        tx.commit().unwrap();
+        fs::rename(&source, f.workspace.join("moved")).unwrap();
+
+        let mut tx = f.transaction(PackageOperation::Rollback);
+        rollback(
+            &f.root,
+            &f.modules,
+            &f.config,
+            Some(target.generation),
+            &mut tx,
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        let installed = f.member("@me/panel");
+        assert_eq!(f.lock(), target);
+        assert_eq!(
+            fs::read_to_string(installed.join("asset")).unwrap(),
+            "initial"
+        );
+
+        fs::write(installed.join("asset"), "unpublished").unwrap();
+        let tx = f.transaction(PackageOperation::Rollback);
+        let error = tx
+            .stage_locked_module(
+                &target.modules["@me/panel"],
+                &installed,
+                &tx.staging_dir().join("mismatch"),
+            )
+            .unwrap_err();
+        assert!(error.to_string().contains("unavailable"), "{error}");
+        tx.abort().unwrap();
+    }
+
+    #[test]
+    fn path_updates_detect_file_changes_at_the_same_version_and_honor_edit_policy() {
+        let f = BundleFixture::installed(false);
+        let source = install_local_panel(&f);
+        let installed = f.member("@me/panel");
+        let mut initial = f.lock();
+        initial.modules.get_mut("@me/panel").unwrap().source = ModuleSource::Path {
+            path: "../panel#local".into(),
+        };
+        initial.save_exact(&f.config.join("mesh.lock")).unwrap();
+        let mut tx = f.transaction(PackageOperation::Update);
+        let plan = f.plan("@me/panel", EditPolicy::Refuse, &mut tx).unwrap();
+        assert_eq!(plan.changed().count(), 0);
+        tx.abort().unwrap();
+
+        let commit = |plan: &UpdatePlan, mut tx: PackageTransaction| {
+            assert!(!plan.is_refused(), "{plan:?}");
+            let changes = commit_update(
+                &f.root,
+                &RootModuleGraphManifest::from_path(&f.root).unwrap(),
+                &f.modules,
+                &mut f.lock(),
+                plan,
+                &mut tx,
+            )
+            .unwrap();
+            assert_eq!(changes.len(), 1);
+            tx.commit().unwrap();
+        };
+        fs::write(source.join("asset"), "reviewed").unwrap();
+        let mut tx = f.transaction(PackageOperation::Update);
+        let plan = f.plan("@me/panel", EditPolicy::Refuse, &mut tx).unwrap();
+        assert_eq!(plan.changed().count(), 1);
+        assert!(plan.staged_paths.contains_key("@me/panel"));
+        assert_eq!(
+            fs::read_to_string(installed.join("asset")).unwrap(),
+            "initial"
+        );
+        fs::write(source.join("asset"), "later").unwrap();
+        commit(&plan, tx);
+        assert_eq!(
+            fs::read_to_string(installed.join("asset")).unwrap(),
+            "reviewed"
+        );
+        assert_eq!(fs::read_to_string(source.join("asset")).unwrap(), "later");
+        let reviewed = f.lock();
+        assert_eq!(reviewed.modules["@me/panel"].version, "1.0.0");
+        assert_eq!(reviewed.modules["@me/panel"].revision, None);
+        assert_ne!(
+            initial.modules["@me/panel"].digest,
+            reviewed.modules["@me/panel"].digest
+        );
+        assert_eq!(
+            module_tree_digest(&installed).unwrap(),
+            reviewed.modules["@me/panel"].digest
+        );
+
+        fs::write(installed.join("asset"), "local edit").unwrap();
+        for policy in [EditPolicy::Refuse, EditPolicy::Keep] {
+            let mut tx = f.transaction(PackageOperation::Update);
+            let plan = f.plan("@me/panel", policy, &mut tx).unwrap();
+            assert_eq!(plan.is_refused(), policy == EditPolicy::Refuse);
+            assert_eq!(plan.kept.len(), usize::from(policy == EditPolicy::Keep));
+            assert_eq!(plan.changed().count(), 0);
+            tx.abort().unwrap();
+            assert_eq!(
+                fs::read_to_string(installed.join("asset")).unwrap(),
+                "local edit"
+            );
+            assert_eq!(f.lock(), reviewed);
+        }
+        for _ in 0..2 {
+            fs::write(installed.join("asset"), "local edit").unwrap();
+            let mut tx = f.transaction(PackageOperation::Update);
+            let plan = f.plan("@me/panel", EditPolicy::Replace, &mut tx).unwrap();
+            assert!(plan.replaced.contains("@me/panel"));
+            commit(&plan, tx);
+            assert_eq!(
+                fs::read_to_string(installed.join("asset")).unwrap(),
+                "later"
+            );
+        }
+    }
+
+    #[test]
+    fn local_edits_saved_during_update_planning_are_preserved_before_any_publication() {
+        let f = BundleFixture::installed(false);
+        let source = install_local_panel(&f);
+        let installed = f.member("@me/panel");
+        fs::write(source.join("asset"), "candidate").unwrap();
+        let mut tx = f.transaction(PackageOperation::Update);
+        let plan = f.plan("@me/panel", EditPolicy::Refuse, &mut tx).unwrap();
+        assert_eq!(plan.changed().count(), 1);
+        let before = f.lock();
+        fs::write(installed.join("asset"), "saved during review").unwrap();
+        let error = commit_update(
+            &f.root,
+            &RootModuleGraphManifest::from_path(&f.root).unwrap(),
+            &f.modules,
+            &mut f.lock(),
+            &plan,
+            &mut tx,
+        )
+        .unwrap_err();
+        assert!(error.contains("new local edits"), "{error}");
+        tx.abort().unwrap();
+        assert_eq!(f.lock(), before);
+        assert_eq!(
+            fs::read_to_string(installed.join("asset")).unwrap(),
+            "saved during review"
+        );
+    }
+
+    #[test]
+    fn standalone_path_updates_refuse_a_different_identity_package_or_missing_directory() {
+        let f = BundleFixture::installed(false);
+        let source = install_local_panel(&f);
+        let before = f.lock();
+        let reject = |message: &str| {
+            let mut tx = f.transaction(PackageOperation::Update);
+            let error = f
+                .plan("@me/panel", EditPolicy::Replace, &mut tx)
+                .unwrap_err();
+            assert!(error.contains(message), "{error}");
+            tx.abort().unwrap();
+            assert_eq!(f.lock(), before);
+            assert_eq!(
+                module_tree_digest(&f.member("@me/panel")).unwrap(),
+                before.modules["@me/panel"].digest
+            );
+        };
+        let manifest = fs::read_to_string(source.join("module.json")).unwrap();
+        fs::write(
+            source.join("module.json"),
+            manifest.replace("@me/panel", "@me/another"),
+        )
+        .unwrap();
+        reject("now declares @me/another");
+        fs::remove_file(source.join("module.json")).unwrap();
+        fs::create_dir_all(source.join("widget")).unwrap();
+        fs::write(source.join("widget/module.json"), manifest).unwrap();
+        fs::write(
+            source.join("bundle.json"),
+            r#"{"schemaVersion":1,"name":"@me/panel","version":"1.0.0","modules":["widget"]}"#,
+        )
+        .unwrap();
+        reject("now distributed as a bundle");
+        fs::rename(&source, f.workspace.join("missing")).unwrap();
+        reject("unavailable");
+    }
+
+    #[test]
+    fn prepared_sources_with_unchanged_versions_still_require_contract_and_capability_review() {
+        let locked = manifest("@me/audio", "1.0.0", &[], BASE_CONTRACT);
+        let removed = r#"{"state":{"percent":"float"},"methods":{},"events":{},"capabilities":{"required":["service.audio.read"]}}"#;
+        let mut changed = candidate(
+            "@me/audio",
+            "1.0.0",
+            manifest("@me/audio", "1.0.0", &["exec.command"], removed),
+        );
+        changed.locked.source = ModuleSource::Path {
+            path: "source".into(),
+        };
+        changed.locked.revision = None;
+        changed.candidate_revision = None;
+        let mut plan = UpdatePlan {
+            prepared_trees: BTreeMap::from([("@me/audio".into(), PathBuf::from("staged"))]),
+            candidates: vec![changed],
+            ..Default::default()
+        };
+        classify_contract_changes(&mut plan, &BTreeMap::from([("@me/audio".into(), locked)]));
+        classify_capability_changes(&mut plan, &BTreeMap::new(), &CapabilityCatalog::builtin())
+            .unwrap();
+        assert!(
+            plan.breaking
+                .iter()
+                .any(|message| message.contains("set_volume")),
+            "{plan:?}"
+        );
+        assert_eq!(plan.capability_additions.len(), 1);
+        assert_eq!(plan.capability_additions[0].2, PrivilegeLevel::High);
+    }
+
+    #[test]
+    fn a_package_change_after_rollback_preserves_the_newer_generation() {
+        let f = BundleFixture::installed(false);
+        let first = f.lock();
+        f.revise("1.1.0", &["theme", "tools"]);
+        let mut tx = f.transaction(PackageOperation::Update);
+        let plan = f.plan("@me/studio", EditPolicy::Refuse, &mut tx).unwrap();
+        f.apply(&plan, tx);
+        let updated = f.lock();
+        let store =
+            mesh_core_module::package::ModuleStore::new(f.config.join(".mesh-store")).unwrap();
+        let later_snapshot = store.active_snapshot().unwrap().unwrap();
+
+        let restore = |generation| {
+            let mut tx = f.transaction(PackageOperation::Rollback);
+            rollback(&f.root, &f.modules, &f.config, Some(generation), &mut tx).unwrap();
+            tx.commit().unwrap();
+        };
+        f.revise("1.0.0", &["theme", "tools"]);
+        restore(first.generation);
+        assert_eq!(f.lock(), first);
+        let mut tx = f.transaction(PackageOperation::Uninstall);
+        tx.uninstall_package(&f.root, "@me/studio", false).unwrap();
+        tx.commit().unwrap();
+        let removed = f.lock();
+        assert!(removed.modules.is_empty());
+        assert_eq!(removed.generation, updated.generation + 1);
+        assert_eq!(
+            store.active_snapshot().unwrap().unwrap().generation,
+            removed.generation
+        );
+        assert_eq!(
+            store.activation_snapshot(updated.generation).unwrap(),
+            later_snapshot
+        );
+
+        f.revise("1.1.0", &["theme", "tools"]);
+        restore(updated.generation);
+        assert_eq!(f.lock(), updated);
+        assert_eq!(store.active_snapshot().unwrap().unwrap(), later_snapshot);
+        assert!(
+            store
+                .activation_snapshot(removed.generation)
+                .unwrap()
+                .modules
+                .is_empty()
+        );
     }
 
     #[test]
@@ -2183,6 +2674,7 @@ pub(crate) mod tests {
             let mut tx = fixture.transaction(PackageOperation::Update);
             let plan = fixture.plan("@me/studio-tools", policy, &mut tx).unwrap();
             assert_eq!(plan.is_refused(), policy == EditPolicy::Refuse);
+            assert_eq!(plan.kept.len(), usize::from(policy == EditPolicy::Keep));
             assert_eq!(plan.changed().count(), 0);
             tx.abort().unwrap();
             assert_eq!(fixture.lock(), installed);
@@ -2539,7 +3031,21 @@ pub(crate) mod tests {
         entry.version = current_manifest.version.clone();
         entry.revision = Some(current_revision);
         entry.digest = module_tree_digest(&installed).unwrap();
+        // Keep the installed contract snapshot at the same revision as the
+        // lock. A reset of local edits must not also test a v1 → v2 upgrade.
+        let mut current =
+            PackageTransaction::begin(config, PackageOwner::Cli, PackageOperation::Update).unwrap();
+        current.save_lock(&mut lock, &root, &modules_dir).unwrap();
+        current.commit().unwrap();
         let installed_graph = load_authoring_snapshot(&root_path).unwrap();
+        assert_eq!(
+            installed_graph
+                .module("@me/audio")
+                .unwrap()
+                .manifest
+                .version,
+            current_manifest.version
+        );
         let installed_manifests = installed_graph
             .modules()
             .into_iter()
@@ -2570,7 +3076,7 @@ pub(crate) mod tests {
 
         assert_eq!(plan.replaced, BTreeSet::from(["@me/audio".to_string()]));
         assert_eq!(plan.changed().count(), 1);
-        assert!(!plan.is_refused());
+        assert!(!plan.is_refused(), "{plan:?}");
         commit_update(
             &root_path,
             &root,

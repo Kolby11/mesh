@@ -100,7 +100,7 @@ a generic container, so decoration is not announced.
 
 | Case | Behavior |
 | ---- | -------- |
-| Promoted popover or window | Published inside its owner's window, under the node that holds it; it never gets a window of its own. Focus inside it is the owner's focus |
+| Promoted popover or window | Published inside its owner's window, under the node that holds it. Focus inside it is the owner's focus. Popover bounds follow the content position the compositor configures, including flips and slides, excluding the shadow reserve |
 | Tooltip | Not a node: its text is its trigger's description |
 | Hidden surface | Has no window; showing it publishes it again |
 | Several outputs | Each per-output instance of a root is its own window |

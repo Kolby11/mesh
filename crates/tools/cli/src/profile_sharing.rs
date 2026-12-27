@@ -1,3 +1,4 @@
+use super::count;
 use mesh_core_module::package::{bundle_profile, export_portable_profile, import_portable_profile};
 use std::path::Path;
 
@@ -83,7 +84,7 @@ fn parse(args: &[String]) -> Result<Command<'_>, String> {
 
 fn explain_omissions() {
     println!(
-        "Some preferences stayed on this computer. Profile exchange excludes paths, display names, language and keyboard settings, component props, private data and unclassified fields."
+        "Some preferences stayed on this computer. Profile exchange excludes paths, monitor connectors, language and keyboard settings, component props, private data and unclassified fields."
     );
 }
 
@@ -93,11 +94,11 @@ pub(super) fn run(root: &Path, args: &[String]) -> Result<(), String> {
             let report =
                 export_portable_profile(root, id, file).map_err(|error| error.to_string())?;
             println!(
-                "Exported {} to {} ({} modules, {} bundles).",
+                "Exported {} to {} ({}, {}).",
                 report.id,
                 file.display(),
-                report.modules,
-                report.bundles
+                count("module", report.modules),
+                count("bundle", report.bundles)
             );
             if report.omitted_local_preferences {
                 explain_omissions();
@@ -111,10 +112,10 @@ pub(super) fn run(root: &Path, args: &[String]) -> Result<(), String> {
             let report =
                 bundle_profile(root, id, name, directory).map_err(|error| error.to_string())?;
             println!(
-                "Wrote local bundle {} to {} with {} direct requirements.",
+                "Wrote local bundle {} to {} with {}.",
                 report.id,
                 directory.display(),
-                report.modules
+                count("direct requirement", report.modules)
             );
             println!("The bundle stays on disk until you choose to install or share it.");
             println!(
@@ -128,8 +129,9 @@ pub(super) fn run(root: &Path, args: &[String]) -> Result<(), String> {
             let report = import_portable_profile(root, file, id, dry_run)
                 .map_err(|error| error.to_string())?;
             println!(
-                "Checked {} modules and {} bundles.",
-                report.modules, report.bundles
+                "Checked {} and {}.",
+                count("module", report.modules),
+                count("bundle", report.bundles)
             );
             if dry_run {
                 println!(
@@ -151,6 +153,13 @@ mod tests {
 
     fn args(line: &str) -> Vec<String> {
         line.split_whitespace().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn requirement_counts_read_naturally_for_empty_and_single_collections() {
+        assert_eq!(count("bundle", 0), "0 bundles");
+        assert_eq!(count("module", 1), "1 module");
+        assert_eq!(count("direct requirement", 2), "2 direct requirements");
     }
 
     #[test]

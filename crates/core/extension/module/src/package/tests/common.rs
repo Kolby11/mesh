@@ -166,6 +166,7 @@ pub(super) fn root_with_modules(
         schema_version: 1,
         host: None,
         read_only_roots: Vec::new(),
+        install_dir: None,
         modules_dir: "modules".into(),
         capability_approvals: Default::default(),
         trust_policy: Default::default(),

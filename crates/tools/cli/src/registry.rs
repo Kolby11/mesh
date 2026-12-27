@@ -30,10 +30,10 @@ pub fn describe_review(
                 .unwrap_or("unsigned");
             let _ = writeln!(
                 output,
-                "Bundle {} {} · {} modules · {}",
+                "Bundle {} {} · {} · {}",
                 bundle.name,
                 bundle.locked.version,
-                bundle.locked.members.len(),
+                super::count("module", bundle.locked.members.len()),
                 plain(signature)
             );
             let _ = writeln!(output, "  {}", bundle.locked.digest);
