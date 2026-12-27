@@ -1199,6 +1199,12 @@ and kind); the root file holds only what is genuinely the user's choice:
   supplies machine service defaults (§5.2). With no active profile, explicit
   root `mesh.providers` entries override those defaults. With a profile,
   the profile and its shell own provider overrides (§5.3).
+- Since runtime revision 7, optional `mesh.readOnlyRoots` lists absolute
+  directories supplied by another package manager. Its default is empty.
+  Each directory may be a module, a bundle or a collection of either.
+  [Distribution roots](02-installation.md#distribution-roots) join the
+  catalog before activation. Their modules use the same profile, trust,
+  compatibility and permission rules as local sources.
 - In a root without an active profile, a discovered module is enabled unless
   listed in `disabled`.
   Shipped UI modules, including the debug inspector, follow the same activation
@@ -1235,8 +1241,9 @@ and kind); the root file holds only what is genuinely the user's choice:
 - A sole enabled backend implementing an interface is **auto-selected**.
   An explicit `providers` entry can also request startup or select among
   several implementations.
-- An explicit `modules` map is honored for full manual control (skips
-  auto-discovery); the decisions-only form is preferred.
+- An explicit nonempty `modules` map replaces discovery within `modulesDir`.
+  Independently selected distribution roots still contribute their modules.
+  In a root without an active profile, `disabled` also applies to them.
 - The graph keeps all installed providers visible, validates the selection,
   surfaces failures through health ([02 §5](02-installation.md)), and
   preserves contract-level props across provider swaps.

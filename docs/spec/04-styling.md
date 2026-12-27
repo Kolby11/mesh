@@ -701,6 +701,12 @@ each response below 25 KiB. Invalid byte boundaries return `invalid_offset`.
 A changed document returns `stale_revision` and the current descriptor; restart
 from offset zero. No truncated token is presented as a complete value.
 
+The shared `@mesh/theme-catalog` reader checks each page against the
+requested revision, byte offset and total length. It discards partial data
+when the revision changes and reads the new document from byte zero. A
+switch back to the same theme starts a fresh request, so replies from the
+first visit cannot replace the current list or fire its completion handler.
+
 The shell reuses immutable serialized detail documents after checking their
 complete source values, including catalog, resource and settings facts. It
 retains at most the current snapshot and latest change, each capped at 8 MiB

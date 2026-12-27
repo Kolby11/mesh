@@ -307,6 +307,14 @@ fn mount_options(
 /// The table `h.mount` returns; its functions are called with `:`.
 fn surface_table(lua: &Lua) -> mlua::Result<Table> {
     let surface = lua.create_table()?;
+    for (action, visible) in [("show", true), ("hide", false)] {
+        surface.set(
+            action,
+            lua.create_function(move |_, _: Value| {
+                with_harness(|harness| harness.set_visible(visible))
+            })?,
+        )?;
+    }
     surface.set(
         "text",
         lua.create_function(|lua, _: Value| {

@@ -19,7 +19,7 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 
 ---
 
-- [ ] Rapid profile switches can leave two instances of the compositor settings provider writing the same storage revision. Reproduce in a two-output session and order the handoff.
+- [ ] Make session Caffeine visible on Island and verify the compositor's own idle deadlines while the selected desktop is running.
 - [ ] Check the desktop controls across profiles for consistent focus, placement, legibility, empty states and feedback. Cover the missing interaction cases with component tests.
 
 - [ ] Continue manual review outside the source sample in the [16-section audit](../.planning/codebase/audits/2026-12-26-whole-codebase/FINAL.md). Automated coverage alone cannot establish correctness.
@@ -161,7 +161,9 @@ models shared across shells, host presets.
 migration plan, §8 open questions for the owner).
 
 - [ ] Domain models (step 4, ecosystem lane 3): all 11 Luau domain models (audio, brightness, power, clock, Bluetooth, network, media, workspaces, system, weather, notifications) and `settings/prefs-page.mesh` are ported; only `media-pill` (TypeScript) still reads `mesh.media` directly because the models are Luau.
-- [ ] Add shared domain UI and regions (steps 5–7), profile sharing and read-only search roots (steps 12–13). A separate gallery repository (14) needs the owner's publication decision.
+- [ ] A write after rollback can collide with an immutable archived activation. Allocate the next free generation across history and active state.
+- [ ] Enable safe package writes in development checkouts with sibling modulesDir. Keep transaction targets inside their approved root.
+- [ ] Add shared domain UI and regions (steps 5–7). A separate gallery repository (14) needs the owner's publication decision.
 
 ## Authoring model
 
@@ -205,7 +207,7 @@ experiences, adds out-of-process native providers, and adds typed bulk channels.
 - [ ] Out-of-process native provider protocol and `mesh-provider` Rust SDK,
       proven on `backlight-brightness`; contract-generated Rust bindings exist, but no
       wire protocol, SDK runtime or native tier does.
-- [ ] Verify consent, cancellation, buffer negotiation and retirement with a real portal-selected window. Test both a DMA-BUF source and fallback to shared memory on an incompatible layout.
+- [ ] Confirm DMA-BUF negotiation and fallback to shared memory with a portal-selected window on an incompatible layout. Exercise picker cancellation and early exit in the same session.
 
 
 ## 2026-09-01 whole-codebase audit — new open tasks
@@ -515,7 +517,6 @@ of payoff.
 - [ ] The Material theme gives every `text` a fixed 22 px height and most themes extend it, so wrapping text is cut off unless its module sets `height: auto`. Change
       the theme default and re-check each shell's layout.
 - [ ] Cyanotype's drawing polls its size every 5 s because element metrics are not observed; make them, or the surface's logical size, reactive.
-- [ ] Expose a surface's visibility to scripts so tickers can stop while hidden (`zenith-dashboard`'s media page).
 - [ ] Observatory's lunar almanac keeps the date it was mounted with after midnight.
 - [ ] Type `mesh.insights` `usage` and `lyrics`; they are still JSON strings that `modern-bar`, Orbit's activity card and the lock screen decode themselves.
 - [ ] Owner decision: `@mesh/coinbase-quotes` is off by default, as quotes were under `modern-insights`, so Orbit's market card says quotes are off until `enabled` is set; Dark Modern enables it. Decide whether Orbit should too.
@@ -576,7 +577,6 @@ From source review only; nothing here was reproduced.
 - [ ] `:disabled` styles can stay painted after a button is enabled during startup (Vector picker, 3 of 4 headless starts at 1366x768; it now dims by class). Find the cause in core.
 - [ ] The Glass date panel's "Add World Clocks…" does nothing and "No Events" is hard-coded; `glass/date_panel.rs` asserts both.
 - [ ] `glass-dock`'s `rail` layout is unused and hard-codes the right edge; support both sides or remove it.
-- [ ] The component harness mounts its surface without an output, so the shell's safe-area pass clears the `safe_area` and `work_area` a test sets (output_placement.rs, harness/component.rs); `tapedeck-shelf`'s "a short output gets a second column" fails for it, though the rack does widen in a headless session. Place the harness root on its output.
 - [ ] Run a real screen reader against MESH: AT-SPI publication was tested with a D-Bus client on a private bus only, never with Orca and never on live Hyprland.
 - [ ] `accesskit_unix` is held at 0.22 (AccessKit 0.24): 0.24 needs zbus 5.19, which `mesh-core-scripting` pins at `~5.12.0`, and Rust 1.87. Raise them together. The release binary's size with the adapter is unmeasured.
 - [ ] Accessibility bounds inside a promoted popup sit at the trigger's anchor rectangle; carry the position `xdg_popup.configure` reports to the publisher.
@@ -588,17 +588,11 @@ From source review only; nothing here was reproduced.
 - [ ] `@mesh/debug-inspector` logged an `effect` handler failure in the `anserin` profile; reproduce it.
 - [ ] `mesh-shell doctor --accessibility` sees only the open Settings page; let it walk pages, as the module's tests do.
 - [ ] Try the shipped shells with a real screen reader, and walk the deeper popups of Forest, Minimal and Orbit by keyboard.
-- [ ] Owner decision: the semantic tree still holds a masked input's value (harness queries read it, the automation IPC withholds it itself); AT-SPI publication drops it at conversion. Decide whether to withhold it at the source.
 - [ ] The LSP parses any JSON file it does not recognise as a `.mesh` component and reports errors; ignore such files.
 - [ ] Run the rewritten `tools/check-performance` against real cargo: one shared build has only been tested with a stand-in, the 6 GB free-disk limit is an estimate, and all shell gates now run with the allocation counter, so baselines may need a second look.
 - [ ] `config/profiles/amber-crt.json` and `prompt.json` select another shell's theme (Liquid Glass, Tapedeck). Owner state; reset them or confirm.
-- [ ] Component tests cannot press keys in a surface whose root is `height: 100%` unless `h.mount` gets `width` and `output`: it measures 1 px tall, so an input clipped by `overflow: hidden` never gets `onkeydown`.
-- [ ] Draftboard `ruler-top`: with service stand-ins mounted, the day scale (`.dt-day`) is not found by queries, while it is found without services. Cause unknown (harness or core).
 - [ ] `@mesh/navigation-bar` needs a `locale.read` grant in `config/module.json` for its translated settings page (owner decision).
-- [ ] **Island gaps left:** consented window previews in Workspaces, screenshot/OCR flows, a shader reveal, one island per output, and a scripted file shelf using native file drag and drop.
-- [ ] A new component's effects run before props without a `<props>` declaration are applied, and do not rerun (`ensure_runtime_for_compiled`, `component/runtime.rs`), so other modules may open with default values.
-- [ ] Test harness: `class` queries miss elements in some swapped-in components, sometimes intermittently.
-- [ ] Add a short-output Dynamic Island test once the harness keeps `surface.work_area`; its panels scroll there, checked by hand on the Clock panel only.
+- [ ] **Island gaps left:** screenshot/OCR flows, a shader reveal, one island per output, and a scripted file shelf using native file drag and drop.
 - [ ] The island timer counts ticks, so it probably pauses during suspend (unverified).
 - [ ] Show `player_name` instead of the raw MPRIS player name in `zenith-dashboard`, `compact-controls` and `folio-spread`.
 - [ ] The compact island's equalizer draws about 63 frames a second while music plays; decide on a lower rate (owner decision).

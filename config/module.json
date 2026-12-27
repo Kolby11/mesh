@@ -61,7 +61,12 @@
         "service.wm.control",
         "service.clipboard.read",
         "service.clipboard.control",
-        "service.wm-keybinds.read"
+        "service.wm-keybinds.read",
+        "service.idle.read",
+        "service.idle.control",
+        "service.capture.read",
+        "service.capture.control",
+        "service.capture.stop"
       ],
       "@mesh/workbench-shelf": [
         "shell.surface",

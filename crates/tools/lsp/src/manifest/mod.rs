@@ -293,7 +293,12 @@ fn detect_flavor(source: &str) -> ManifestFlavor {
     let mesh = value.get("mesh");
     let has = |key: &str| mesh.and_then(|m| m.get(key)).is_some();
 
-    if has("schemaVersion") || has("modulesDir") || has("providers") || has("host") {
+    if has("schemaVersion")
+        || has("modulesDir")
+        || has("providers")
+        || has("host")
+        || has("readOnlyRoots")
+    {
         ManifestFlavor::RootConfig
     } else {
         ManifestFlavor::Module
@@ -608,6 +613,23 @@ mod tests {
         let src = r#"{ "name": "@x/y", "version": "1.0.0", "mesh": "nope" }"#;
         let d = diagnostics(&doc(src));
         assert!(d.iter().any(|d| d.message.contains("expected object")));
+    }
+
+    #[test]
+    fn distribution_roots_have_typed_paths_and_help() {
+        let root = r#"{"mesh":{"readOnlyRoots":["/usr/share/mesh"]}}"#;
+        assert_eq!(detect_flavor(root), ManifestFlavor::RootConfig);
+        let at = json::offset_to_position(root, root.find("readOnlyRoots").unwrap() + 1);
+        let help = hover(&doc(root), at).expect("distribution help");
+        assert!(hover_text(&help).contains("read-only"));
+        let keys = complete_at(r#"{"mesh":{| "modulesDir":"modules"}}"#);
+        assert!(keys.iter().any(|key| key == "readOnlyRoots"));
+        let invalid = doc(r#"{"mesh":{"schemaVersion":1,"readOnlyRoots":["relative"]}}"#);
+        assert!(
+            diagnostics(&invalid)
+                .iter()
+                .any(|d| d.message.contains("absolute"))
+        );
     }
 
     #[test]

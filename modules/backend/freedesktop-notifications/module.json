@@ -29,6 +29,7 @@
         "schema": {
           "group_by_app": {
             "type": "boolean",
+            "portable": true,
             "default": false,
             "description": "Keep notifications from the same application together, starting with the most recent application."
           },
@@ -46,6 +47,7 @@
           },
           "timeout_seconds": {
             "type": "number",
+            "portable": true,
             "default": 6,
             "description": "How long a notification stays popped up when the sender does not say."
           },
@@ -61,6 +63,7 @@
           },
           "max_popups": {
             "type": "number",
+            "portable": true,
             "default": 3,
             "description": "How many popups are shown at once; older ones are hidden first."
           },

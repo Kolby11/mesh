@@ -38,6 +38,51 @@ devtools UI are ordinary components using their APIs. Module-owned saved data
 are distinct; a temporary prop assignment does not save a preference. See
 [Platform Philosophy](../spec/00-philosophy.md#6-user-preferences-and-runtime-control).
 
+## Using packages supplied by another package manager
+
+With runtime revision 7 or later, add selected directories to the root
+`module.json`. Choose reviewed packages. When no profile is active,
+discovery enables modules unless you list their IDs in `disabled`.
+
+```json
+{
+  "mesh": {
+    "schemaVersion": 1,
+    "modulesDir": "modules",
+    "readOnlyRoots": ["/usr/share/mesh/packages"]
+  }
+}
+```
+
+Each directory can hold one module, one bundle or a collection. Choose
+existing directories whose packages use their own scope. The `@mesh`
+scope is reserved for the shipped catalog. MESH skips system-wide
+searches by default.
+Run `mesh-shell list` to see which modules came from each root. Resolve any
+duplicate IDs before loading the graph. Use the supplying package manager
+for upgrades. To edit an individual module, run
+`mesh-shell module fork @example/panel --as @local/panel`.
+
+On Nix, the flake exposes a helper that copies selected source trees into
+one output. Pass the resulting store directory directly to the graph.
+MESH rejects symlink farms and symlinks inside packages.
+
+```nix
+let
+  packages = inputs.mesh.lib.mkReadOnlyRoot {
+    inherit pkgs;
+    sources = [ ./reviewed-bundle ./standalone-module ];
+  };
+in {
+  mesh.readOnlyRoots = [ "${packages}/share/mesh" ];
+}
+```
+
+Keep the output referenced by your deployment and update the path in
+your writable graph when the store path changes. The helper does not
+install or activate a desktop. See the [discovery and permission
+checks](../spec/02-installation.md#distribution-roots).
+
 ## The settings file
 
 One document, keyed by namespace. `shell` holds core preferences; every other
@@ -211,6 +256,52 @@ quotes (`instrument` picks the Coinbase Exchange product, `BTC-USD` by default).
 switch; a rejected candidate leaves the current shell active. A composition's
 theme recommendation applies when no shared user theme is selected; pin a
 profile-specific theme in its `settings.shell.theme` when desired.
+
+## Sharing a desktop layout
+
+Save a profile outside the installed profiles and module directories, then
+send the resulting JSON file to another machine. Choose a new filename
+for each export.
+
+```sh
+mesh-shell profile export glass --out glass.profile.json
+```
+
+On the receiving machine, check that the required modules and bundles
+are installed. Review any missing packages with the usual installer before
+retrying. The file names dependencies by ID and version range. It cannot
+install code or grant permissions.
+
+```sh
+mesh-shell profile import glass.profile.json --as shared-glass --dry-run
+mesh-shell profile import glass.profile.json --as shared-glass
+mesh-shell profile show shared-glass
+```
+
+Import leaves the current desktop active and never replaces an existing
+profile. Select the new layout when ready with
+`mesh-shell profile use shared-glass`. Choose a local wallpaper and review
+monitor assignments and keyboard preferences. These stay on each
+computer. The [portable settings rules](../spec/08-settings.md#portable-preferences)
+describe what travels with the layout.
+
+### Creating a reusable shell
+
+To turn the layout into editable bundle source, choose an unused module ID
+and a new directory outside the installed module trees. Review it through
+the package installer without applying changes.
+
+```sh
+mesh-shell profile bundle glass --as @alice/studio --out ./studio
+mesh-shell install ./studio --dry-run
+```
+
+The command writes `studio/bundle.json` and `studio/shell/module.json`
+locally. Nothing is published or activated. The new shell extends the
+original composition and refers to its dependencies by ID. Dock and banner
+preferences become anchors. Theme selection names a theme module, leaving
+the variant, mode and token overrides to each user. For a profile with
+dependency forks or stale overrides, use the JSON exchange above.
 
 ## Frontend visual-effect settings
 

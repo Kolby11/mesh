@@ -55,8 +55,36 @@ pub fn fork_record(fork_dir: &Path) -> Result<Option<ForkRecord>, ModuleManifest
     }
 }
 
+impl super::InstalledModuleGraph {
+    /// Check that a source may become editable local code. A disabled
+    /// upstream can still be forked when its provenance is accepted.
+    pub fn check_fork_source(&self, id: &str) -> Result<(), ModuleManifestError> {
+        let module = self
+            .module(id)
+            .ok_or_else(|| invalid(format!("module {id} is not installed")))?;
+        if !module.trust_allowed {
+            return Err(invalid(format!(
+                "cannot fork {id} because its provenance was rejected"
+            )));
+        }
+        if self.runtime_hold(id).is_some() {
+            return Err(invalid(format!(
+                "update MESH before forking {id} from a newer runtime"
+            )));
+        }
+        if !self.trust_policy().allows(super::TrustTier::Local) {
+            return Err(invalid(format!(
+                "a fork of {id} has local provenance, below the configured {:?} trust minimum",
+                self.trust_policy().minimum
+            )));
+        }
+        Ok(())
+    }
+}
+
 /// Copy `upstream_dir` to `destination` as module `fork_id`, keeping a
-/// snapshot of the upstream tree for later diffs and rebases.
+/// snapshot of the upstream tree for later diffs and rebases. Callers must
+/// check [`super::InstalledModuleGraph::check_fork_source`] before copying.
 ///
 /// Interface modules are refused: a copy would declare a second contract
 /// under the same interface name.
@@ -227,11 +255,28 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), ModuleManifestError> {
             std::fs::create_dir_all(parent).map_err(|error| io_error(parent, error))?;
         }
         std::fs::copy(from.join(&path), &target).map_err(|error| io_error(&target, error))?;
+        #[cfg(unix)]
+        {
+            // A package manager can publish every file as 0444. Only the
+            // private copy needs to be writable by its new owner.
+            use std::os::unix::fs::PermissionsExt;
+            let mut permissions = target
+                .metadata()
+                .map_err(|error| io_error(&target, error))?
+                .permissions();
+            let mode = (permissions.mode() & 0o755) | 0o600;
+            if permissions.mode() & 0o7777 != mode {
+                permissions.set_mode(mode);
+                std::fs::set_permissions(&target, permissions)
+                    .map_err(|error| io_error(&target, error))?;
+            }
+        }
     }
     Ok(())
 }
 
-/// Regular files under `root`, relative to it, excluding the fork state.
+/// Regular files relative to `root`. The top-level detached signature
+/// attests to the upstream ID and must never be copied or merged into a fork.
 fn tree_files(root: &Path) -> Result<BTreeSet<PathBuf>, ModuleManifestError> {
     let mut files = BTreeSet::new();
     let mut pending = vec![PathBuf::new()];
@@ -240,7 +285,9 @@ fn tree_files(root: &Path) -> Result<BTreeSet<PathBuf>, ModuleManifestError> {
         for entry in std::fs::read_dir(&dir).map_err(|error| io_error(&dir, error))? {
             let entry = entry.map_err(|error| io_error(&dir, error))?;
             let name = entry.file_name();
-            if relative.as_os_str().is_empty() && name == FORK_STATE_DIR {
+            if relative.as_os_str().is_empty()
+                && (name == FORK_STATE_DIR || name == super::MODULE_SIGNATURE_FILE)
+            {
                 continue;
             }
             let path = relative.join(&name);

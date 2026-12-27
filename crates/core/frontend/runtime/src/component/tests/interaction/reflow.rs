@@ -667,6 +667,70 @@ function commit(value) seconds = math.floor(value) end
 }
 
 #[test]
+fn slider_release_reverts_rejected_bindings_and_retains_literal_input() {
+    for (binding, expected) in [("{accepted}", 20.0), ("20", 75.0)] {
+        let mut component = test_frontend_component(
+            &r#"
+<template><slider min="0" max="100" value="BINDING" onrelease={request} /></template>
+<script lang="luau">
+accepted = 20
+requested = 0
+function request(value) requested = value end
+</script>
+<style>slider { width: 360px; height: 24px; }</style>
+"#
+            .replace("BINDING", binding),
+        );
+        let theme = default_theme();
+        let mut pixels = PixelBuffer::new(360, 24);
+        let mut paint = |component: &mut FrontendSurfaceComponent| {
+            component
+                .paint_raster(&theme, SurfaceExtent::unpadded(360, 24), &mut pixels, 1.0)
+                .unwrap();
+            first_node_by_tag(component.last_tree.as_ref().unwrap(), "slider")
+                .unwrap()
+                .attributes
+                .text(Prop::Value)
+                .unwrap()
+                .parse::<f64>()
+                .unwrap()
+        };
+        assert_eq!(paint(&mut component), 20.0);
+        let press = |pressed| ComponentInput::PointerButton {
+            button: 0x110,
+            pressed,
+            x: 270.0,
+            y: 12.0,
+        };
+        component
+            .handle_input(&theme, 360, 24, press(true))
+            .unwrap();
+        assert_eq!(paint(&mut component), 75.0);
+        component
+            .handle_input(&theme, 360, 24, press(false))
+            .unwrap();
+        assert_eq!(paint(&mut component), expected, "{binding}");
+        assert_eq!(runtime_number(&component, "requested"), 75.0);
+        component
+            .handle_input(
+                &theme,
+                360,
+                24,
+                ComponentInput::KeyPressed {
+                    key: "Home".into(),
+                    modifiers: KeyModifiers::default(),
+                },
+            )
+            .unwrap();
+        assert_eq!(runtime_number(&component, "requested"), 0.0);
+        assert_eq!(
+            paint(&mut component),
+            if binding == "20" { 0.0 } else { 20.0 }
+        );
+    }
+}
+
+#[test]
 fn slider_change_handler_receives_number_on_pointer_move() {
     let mut component = test_frontend_component(
         r#"

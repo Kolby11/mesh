@@ -4,6 +4,7 @@
   "description": "Searchable, paged application grid.",
   "mesh": {
     "apiVersion": "0.1",
+    "minRuntime": 6,
     "kind": "ui",
     "uses": {
       "iconRequirements": {

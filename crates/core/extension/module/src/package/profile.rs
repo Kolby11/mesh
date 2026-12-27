@@ -8,8 +8,12 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+
+mod portable;
+pub use portable::{ProfileTransfer, bundle_profile, export_portable_profile, import_portable_profile};
 
 pub const PROFILE_SCHEMA_VERSION: u32 = 3;
 pub const DEFAULT_PROFILE_ID: &str = "default";
@@ -1204,7 +1208,11 @@ impl ProfilePaths {
             ))
         })?;
         Ok(Self {
-            config_dir: config_dir.to_path_buf(),
+            config_dir: if config_dir.as_os_str().is_empty() {
+                PathBuf::from(".")
+            } else {
+                config_dir.to_path_buf()
+            },
         })
     }
 
@@ -1554,11 +1562,12 @@ fn write_atomically(path: &Path, content: &[u8], replace: bool) -> Result<(), Mo
             ".{file_name}.tmp-{}-{sequence}",
             std::process::id()
         ));
-        let file = match OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(&temporary)
-        {
+        let mut options = OpenOptions::new();
+        options.create_new(true).write(true);
+        if !replace {
+            options.mode(0o600);
+        }
+        let file = match options.open(&temporary) {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(source) => {
@@ -1742,6 +1751,7 @@ mod tests {
         let mut root = RootModuleGraphManifest {
             schema_version: 1,
             host: None,
+            read_only_roots: Vec::new(),
             modules_dir: "modules".into(),
             capability_approvals: Default::default(),
             trust_policy: Default::default(),
@@ -1793,6 +1803,7 @@ mod tests {
         let mut root = RootModuleGraphManifest {
             schema_version: 1,
             host: None,
+            read_only_roots: Vec::new(),
             modules_dir: "../modules".into(),
             capability_approvals: Default::default(),
             trust_policy: Default::default(),

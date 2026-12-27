@@ -70,6 +70,31 @@ test("the wheel scrolls Settings inside the island", function(h)
     h.expect(selected_page(ui)).differs(first.name)
 end)
 
+test("the clock scrolls to the Start button on a short display", function(h)
+    local reserved = { top = 40, bottom = 180 }
+    local ui = h.mount({
+        output = { width = 1366, height = 600 },
+        safe_area = reserved,
+    })
+    h.advance(600)
+    ui:find({ name = "Show all panels" }):click()
+    h.advance(500)
+    ui:find({ class = "st-tab", name = "Clock" }):click()
+    h.advance(900)
+    local body = ui:find({ class = "is-body-short" }).rect
+    local start = ui:find({ class = "ck-action-main", name = "Start" }).rect
+    local bottom = body.y + body.height
+    h.expect(bottom <= 600 - reserved.top - reserved.bottom).truthy()
+    h.expect(start.y).above(bottom)
+    local x = start.x + start.width / 2
+    ui:wheel(x, body.y + body.height / 2, -2 * TURN)
+    h.advance(500)
+    ui:tap(x, bottom - start.height / 2)
+    h.advance(100)
+    h.expect(ui:find({ class = "ck-action-main" }).name).equals("Pause")
+    h.expect(ui:diagnostics()).count(0)
+end)
+
 test("the wheel still switches faces on the compact island", function(h)
     local ui = h.mount({ width = SIZE.width, output = SIZE })
     h.advance(600)

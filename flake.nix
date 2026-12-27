@@ -6,8 +6,35 @@
     flake-utils.url = "github:numtide/flake-utils";
   };
 
-  outputs = { self, nixpkgs, flake-utils }:
-    flake-utils.lib.eachDefaultSystem (system:
+  outputs = { self, nixpkgs, flake-utils }: {
+    # Use the store path directly in mesh.readOnlyRoots. A symlink farm
+    # would let a source escape its package root during discovery.
+    lib.mkReadOnlyRoot = { pkgs, sources, name ? "mesh-module-root" }:
+      assert builtins.isList sources && sources != [];
+      assert builtins.all (src: builtins.isPath src || pkgs.lib.isDerivation src) sources;
+      pkgs.runCommand name { inherit sources; } ''
+        set -eu
+        mkdir -p "$out/share/mesh"
+        index=0
+        for source in $sources; do
+          if [[ ! -f "$source/module.json" && ! -f "$source/bundle.json" ]]; then
+            echo "Missing module.json or bundle.json in $source" >&2
+            exit 1
+          fi
+          if [[ -f "$source/module.json" && -f "$source/bundle.json" ]]; then
+            echo "Both module.json and bundle.json present in $source" >&2
+            exit 1
+          fi
+          invalid=$(find "$source" ! -type d ! -type f -print -quit)
+          if [[ -n "$invalid" ]]; then
+            echo "Unsupported link or special file in MESH package: $invalid" >&2
+            exit 1
+          fi
+          cp -R -- "$source" "$out/share/mesh/$index"
+          index=$((index + 1))
+        done
+      '';
+  } // flake-utils.lib.eachDefaultSystem (system:
       let
         pkgs = import nixpkgs {
           inherit system;

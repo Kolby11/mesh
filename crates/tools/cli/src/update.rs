@@ -455,6 +455,16 @@ pub fn plan_update_from_staged_graph(
         .map_err(|error| format!("installed graph validation failed: {error}"))?;
     let root = RootModuleGraphManifest::from_path(root_path)
         .map_err(|error| format!("failed to read root graph for update planning: {error}"))?;
+    if let Some(id) = only {
+        installed_graph
+            .check_writable_package(id)
+            .map_err(|e| e.to_string())?;
+        if !lock.modules.contains_key(id) && !lock.bundles.contains_key(id) {
+            return Err(format!(
+                "{id} has no managed module or bundle entry in mesh.lock"
+            ));
+        }
+    }
     let mut plan = collect_update_candidates(&root, modules_dir, lock, only, policy, installed)?;
     stage_bundle_updates(
         &root,
@@ -466,17 +476,26 @@ pub fn plan_update_from_staged_graph(
         &mut plan,
     )?;
     let trust_policy = root.trust_policy.clone();
+    for id in plan.additions.keys() {
+        installed_graph
+            .check_writable_package(id)
+            .map_err(|e| e.to_string())?;
+    }
     let candidate_root = stage_candidate_graph(
         root_path,
         root,
         modules_dir,
-        installed,
+        &installed_graph,
         &mut plan,
         transaction,
     )?;
     let candidate_graph = load_authoring_snapshot(&candidate_root)
         .map_err(|error| format!("candidate graph validation failed: {error}"))?;
-    for (name, locked) in &lock.bundles {
+    for (name, locked) in lock
+        .bundles
+        .iter()
+        .chain(installed_graph.read_only_bundles())
+    {
         plan.bundles
             .get(name)
             .unwrap_or(locked)
@@ -788,7 +807,7 @@ fn stage_candidate_graph(
     root_path: &Path,
     current_root: RootModuleGraphManifest,
     modules_dir: &Path,
-    installed: &BTreeMap<String, ModuleManifest>,
+    installed: &InstalledModuleGraph,
     plan: &mut UpdatePlan,
     transaction: &PackageTransaction,
 ) -> Result<PathBuf, String> {
@@ -813,7 +832,12 @@ fn stage_candidate_graph(
         })
         .collect::<HashMap<_, _>>();
     let module_ids = if current_root.modules.is_empty() {
-        installed.keys().cloned().collect::<Vec<_>>()
+        installed
+            .modules()
+            .into_iter()
+            .filter(|m| installed.read_only_source(&m.id).is_none())
+            .map(|m| m.id.clone())
+            .collect::<Vec<_>>()
     } else {
         current_root.modules.keys().cloned().collect::<Vec<_>>()
     };
@@ -1286,6 +1310,14 @@ pub fn rollback(
     let mut target = MeshLock::from_path(&path).map_err(|error| error.to_string())?;
     let mut root = RootModuleGraphManifest::from_path(root_path)
         .map_err(|error| format!("failed to read root graph for rollback: {error}"))?;
+    if !root.read_only_roots.is_empty() {
+        let graph = load_authoring_snapshot(root_path).map_err(|e| e.to_string())?;
+        for id in target.modules.keys().chain(target.bundles.keys()) {
+            graph
+                .check_writable_package(id)
+                .map_err(|e| e.to_string())?;
+        }
+    }
     for (name, bundle) in &target.bundles {
         let member = bundle.members.keys().next().ok_or("empty bundle")?;
         bundle
@@ -1471,6 +1503,17 @@ pub fn rollback(
     transaction
         .save_exact_lock(&target, &root, modules_dir)
         .map_err(|error| error.to_string())?;
+    if !target.bundles.is_empty() || !root.read_only_roots.is_empty() {
+        let graph = load_authoring_snapshot(root_path)
+            .map_err(|e| format!("restored graph validation failed: {e}"))?;
+        for (name, bundle) in target.bundles.iter().chain(graph.read_only_bundles()) {
+            bundle
+                .check_requirements(name, |id| {
+                    graph.module(id).map(|m| m.manifest.version.as_str())
+                })
+                .map_err(|e| e.to_string())?;
+        }
+    }
     restored.push(format!("lock restored to generation {target_generation}"));
     Ok(restored)
 }
@@ -2014,6 +2057,58 @@ pub(crate) mod tests {
         fn drop(&mut self) {
             remove_test_workspace(&self.workspace);
         }
+    }
+
+    #[test]
+    fn read_only_bundles_stay_external_and_constrain_updates() {
+        let f = BundleFixture::installed(false);
+        let external = f.workspace.join("external");
+        fs::create_dir_all(external.join("ui")).unwrap();
+        fs::write(
+            external.join("ui/module.json"),
+            serde_json::json!({
+                "name":"@me/external-panel","version":"1.0.0",
+                "mesh":{"apiVersion":"0.1","kind":"library"}
+            })
+            .to_string(),
+        )
+        .unwrap();
+        fs::write(
+            external.join("bundle.json"),
+            serde_json::json!({
+                "schemaVersion":1, "name":"@me/external", "version":"1.0.0", "modules":["ui"],
+                "requires":{"@me/studio-tools":"^1"}
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let mut root = RootModuleGraphManifest::from_path(&f.root).unwrap();
+        root.read_only_roots = vec![external.clone()];
+        root.save(&f.root).unwrap();
+        for id in ["@me/external", "@me/external-panel"] {
+            let mut tx = f.transaction(PackageOperation::Update);
+            let error = f.plan(id, EditPolicy::Replace, &mut tx).unwrap_err();
+            assert!(error.contains("read-only root"), "{error}");
+            tx.abort().unwrap();
+        }
+        f.revise("1.1.0", &["theme", "tools"]);
+        let mut tx = f.transaction(PackageOperation::Update);
+        let plan = f.plan("@me/studio", EditPolicy::Refuse, &mut tx).unwrap();
+        f.apply(&plan, tx);
+        assert!(external.join("ui/module.json").exists());
+        assert!(!f.lock().modules.contains_key("@me/external-panel"));
+        assert!(!f.member("@me/external-panel").exists());
+        f.revise("2.0.0", &["theme", "tools"]);
+        let mut tx = f.transaction(PackageOperation::Update);
+        let error = f
+            .plan("@me/studio", EditPolicy::Replace, &mut tx)
+            .unwrap_err();
+        assert!(
+            error.contains("@me/external needs @me/studio-tools"),
+            "{error}"
+        );
+        tx.abort().unwrap();
+        assert_eq!(f.lock().bundles["@me/studio"].version, "1.1.0");
     }
 
     #[test]

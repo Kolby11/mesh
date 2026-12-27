@@ -1,5 +1,7 @@
 use mesh_core_elements::style::Display;
-use mesh_core_elements::{AccessibilityRole, AccessibilityTree, NodeId, Prop, WidgetNode};
+use mesh_core_elements::{
+    AccessibilityInfo, AccessibilityRole, AccessibilityTree, NodeId, Prop, WidgetNode,
+};
 use std::collections::HashMap;
 
 /// Which elements a test addresses. Every given field must match; an empty
@@ -12,7 +14,7 @@ pub struct ElementQuery {
     pub reference: Option<String>,
     /// Semantic role, e.g. `button`, `slider`, `text-input`.
     pub role: Option<String>,
-    /// Exact accessible name: the element's label, else its text.
+    /// Exact accessible name after resolving references and popup triggers.
     pub name: Option<String>,
     /// A substring of a `<text>` element's content.
     pub text: Option<String>,
@@ -39,8 +41,6 @@ pub struct Rect {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct ElementSnapshot {
-    #[serde(skip)]
-    pub(super) node: NodeId,
     pub key: String,
     pub tag: String,
     pub role: String,
@@ -94,28 +94,17 @@ impl ElementQuery {
 
 /// Every element under `root` that `query` matches, in document order.
 pub(super) fn query_all(root: &WidgetNode, query: &ElementQuery) -> Vec<ElementSnapshot> {
-    let mut found = Vec::new();
-    collect(root, query, true, &mut found);
-    if !found.is_empty() {
-        apply_published_expansion(root, &mut found);
-    }
-    found
-}
-
-/// A popover's trigger is expanded or collapsed only in the published
-/// semantic tree, which relates the two; the widget node does not carry it.
-fn apply_published_expansion(root: &WidgetNode, found: &mut [ElementSnapshot]) {
-    let published = AccessibilityTree::publish(root);
-    let expanded: HashMap<NodeId, bool> = published
+    // Widget-local labels do not resolve aria-labelledby or popover anchors.
+    // Match and report the same name the published tree exposes.
+    let tree = AccessibilityTree::publish(root);
+    let published = tree
         .nodes
         .iter()
-        .filter_map(|node| Some((node.id, node.info.state.expanded?)))
+        .map(|node| (node.id, &node.info))
         .collect();
-    for element in found {
-        if let Some(&open) = expanded.get(&element.node) {
-            element.expanded = Some(open);
-        }
-    }
+    let mut found = Vec::new();
+    collect(root, query, &published, true, &mut found);
+    found
 }
 
 fn promoted_surface_is_open(node: &WidgetNode) -> bool {
@@ -130,42 +119,52 @@ fn promoted_surface_is_open(node: &WidgetNode) -> bool {
         .any(|child| !child.is_promoted_popover() && promoted_surface_is_open(child))
 }
 
-fn collect(node: &WidgetNode, query: &ElementQuery, shown: bool, found: &mut Vec<ElementSnapshot>) {
-    if (node.is_promoted_popover() || node.is_promoted_window()) && promoted_surface_is_open(node) {
+fn collect(
+    node: &WidgetNode,
+    query: &ElementQuery,
+    published: &HashMap<NodeId, &AccessibilityInfo>,
+    shown: bool,
+    found: &mut Vec<ElementSnapshot>,
+) {
+    let mut surface_root;
+    let node = if (node.is_promoted_popover() || node.is_promoted_window())
+        && promoted_surface_is_open(node)
+    {
         // The parent surface marks this subtree hidden because it is
         // presented on a surface of its own; judge it as that surface does
         // while the child surface is open.
-        let mut surface_root = node.clone();
+        surface_root = node.clone();
         surface_root.attributes.remove(Prop::Hidden);
         mesh_core_elements::normalize_accessibility(&mut surface_root);
-        collect_node(&surface_root, query, shown, found);
-        return;
-    }
-    collect_node(node, query, shown, found);
-}
-
-fn collect_node(node: &WidgetNode, query: &ElementQuery, shown: bool, found: &mut Vec<ElementSnapshot>) {
+        &surface_root
+    } else {
+        node
+    };
     let shown = shown && node.computed_style.display != Display::None && !node.accessibility.hidden;
     if !shown && !query.hidden {
         return;
     }
-    let name = accessible_name(node);
-    if node.mesh_key().is_some() && query.matches(node, &name) {
-        found.push(snapshot(node, name, shown));
+    let info = published
+        .get(&node.id)
+        .copied()
+        .unwrap_or(&node.accessibility);
+    let name = info.label.as_deref().unwrap_or_default();
+    if node.mesh_key().is_some() && query.matches(node, name) {
+        found.push(snapshot(node, info, shown));
     }
     for child in node.children.iter() {
-        collect(child, query, shown, found);
+        collect(child, query, published, shown, found);
     }
 }
 
-fn snapshot(node: &WidgetNode, name: String, shown: bool) -> ElementSnapshot {
+fn snapshot(node: &WidgetNode, info: &AccessibilityInfo, shown: bool) -> ElementSnapshot {
     let accessibility = &node.accessibility;
+    let masked = node.is_masked_input();
     ElementSnapshot {
-        node: node.id,
         key: node.mesh_key().unwrap_or_default().to_string(),
         tag: node.tag.clone(),
         role: role_name(node),
-        name,
+        name: info.label.clone().unwrap_or_default(),
         text: visible_text(node).join(" "),
         classes: classes(node).map(str::to_string).collect(),
         reference: node.attributes.get(Prop::Ref).cloned(),
@@ -181,14 +180,22 @@ fn snapshot(node: &WidgetNode, name: String, shown: bool) -> ElementSnapshot {
         focused: accessibility.focused,
         disabled: accessibility.state.disabled,
         checked: accessibility.state.checked,
-        expanded: accessibility.state.expanded,
+        expanded: info.state.expanded.or(accessibility.state.expanded),
         selected: accessibility.state.selected,
         pressed: accessibility.state.pressed,
-        value: accessibility.state.value.clone(),
+        value: if masked {
+            None
+        } else {
+            accessibility.state.value.clone()
+        },
         attrs: node
             .attributes
             .iter()
-            .filter(|(key, _)| !key.as_str().starts_with('_'))
+            .filter(|(key, _)| {
+                let name = key.as_str();
+                !name.starts_with('_')
+                    && !(masked && matches!(name, "value" | "aria-valuenow" | "aria-valuetext"))
+            })
             .map(|(key, value)| (key.as_str().to_string(), value.clone()))
             .collect(),
     }
@@ -217,14 +224,6 @@ fn role_name(node: &WidgetNode) -> String {
     }
 }
 
-fn accessible_name(node: &WidgetNode) -> String {
-    node.accessibility
-        .label
-        .clone()
-        .filter(|label| !label.is_empty())
-        .unwrap_or_else(|| visible_text(node).join(" "))
-}
-
 /// The content of every displayed `<text>` element under `node`.
 pub(super) fn visible_text(node: &WidgetNode) -> Vec<String> {
     let mut texts = Vec::new();
@@ -250,6 +249,73 @@ fn push_text(node: &WidgetNode, texts: &mut Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn queries_resolve_label_and_trigger_references_without_reading_container_children() {
+        let mut root = WidgetNode::new("column");
+        let mut heading = WidgetNode::new("text");
+        heading.attributes.insert(Prop::Content, "Files".into());
+        heading.attributes.insert(Prop::Ref, "heading".into());
+        root.children.push(heading);
+        let mut trigger = WidgetNode::new("button");
+        trigger.attributes.insert(Prop::AriaLabel, "Tools".into());
+        trigger.attributes.insert(Prop::Ref, "tools".into());
+        root.children.push(trigger);
+        for (tag, name) in [("dialog", ""), ("menu", "Files"), ("popover", "Tools")] {
+            let mut parent = WidgetNode::new(tag);
+            parent.set_mesh_key(tag);
+            if tag == "menu" {
+                parent
+                    .attributes
+                    .insert(Prop::AriaLabelledby, "heading".into());
+            }
+            if tag == "popover" {
+                parent.attributes.insert(Prop::Open, "true".into());
+                parent.attributes.insert(Prop::AnchorRef, "tools".into());
+            }
+            let mut child = WidgetNode::new("text");
+            child
+                .attributes
+                .insert(Prop::Content, "Inner content".into());
+            parent.children.push(child);
+            root.children.push(parent);
+            mesh_core_elements::normalize_accessibility(&mut root);
+            let found = query_all(
+                &root,
+                &ElementQuery {
+                    tag: Some(tag.into()),
+                    name: Some(name.into()),
+                    ..ElementQuery::default()
+                },
+            );
+            assert_eq!(found.len(), 1, "{tag}");
+            assert_eq!(found[0].name, name);
+            assert_eq!(found[0].text, "Inner content");
+        }
+    }
+
+    #[test]
+    fn masked_fields_omit_both_semantic_and_raw_values() {
+        let mut node = WidgetNode::new("input");
+        node.set_mesh_key("root/0");
+        node.attributes.insert(Prop::Value, "sample".into());
+        node.attributes.insert(Prop::AriaValuenow, "42".into());
+        node.attributes
+            .insert(Prop::AriaLabel, "Access code".into());
+        node.accessibility.state.value = Some("sample".into());
+        let public = query_all(&node, &ElementQuery::default());
+        assert_eq!(public[0].value.as_deref(), Some("sample"));
+        assert_eq!(public[0].attrs["value"], "sample");
+        for (prop, value) in [(Prop::Type, "password"), (Prop::Masked, "true")] {
+            node.attributes.insert(prop, value.into());
+            let private = query_all(&node, &ElementQuery::default());
+            assert_eq!(private[0].value, None);
+            assert!(!private[0].attrs.contains_key("value"));
+            assert!(!private[0].attrs.contains_key("aria-valuenow"));
+            assert_eq!(private[0].attrs["aria-label"], "Access code");
+            node.attributes.remove(prop);
+        }
+    }
 
     #[test]
     fn a_node_the_style_resolver_never_visited_is_found_by_class() {

@@ -108,16 +108,15 @@ effect(function()
     visible_apps = items
 end)
 
-local pendingReset
-local function cancelReset()
-    if pendingReset then
-        task.cancel(pendingReset)
-        pendingReset = nil
+-- Leave the filtered grid intact until the compositor retires this presentation.
+effect(function()
+    if not surface.visible then
+        query = ""
+        page = 1
     end
-end
+end)
 
 function go(index)
-    cancelReset()
     page = index
 end
 function onNext() go(page % #pages + 1) end
@@ -127,7 +126,6 @@ function onScroll(event)
     if dy < 0 then onNext() elseif dy > 0 then onPrevious() end
 end
 function onSearch(value)
-    cancelReset()
     page = 1
     query = tostring(value or "")
 end
@@ -147,12 +145,6 @@ function onType(event)
 end
 function onClose()
     mesh.shell.hide_surface("@mesh/launchpad")
-    cancelReset()
-    -- Keep the filtered grid intact while the compositor captures the closing layer.
-    pendingReset = task.delay(220, function()
-        pendingReset = nil
-        onSearch("")
-    end)
 end
 function onLaunch(id)
     apps.activate(id)

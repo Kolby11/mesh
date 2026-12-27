@@ -635,6 +635,22 @@ pub(super) fn annotate_slider_node(
         .attributes
         .authored_text(Prop::Value)
         .and_then(|value| value.parse::<f32>().ok());
+    // A provider can reject an edit without publishing another value. On
+    // release, the binding is authoritative even when it did not change.
+    if context.active_slider_id != Some(node_id)
+        && context.slider_values.contains_key(&node_id)
+        && script_value.is_some()
+        && node.event_handlers.contains_key("release")
+        && node.template_bindings().is_some_and(|bindings| {
+            bindings
+                .attributes
+                .iter()
+                .any(|(target, _)| target.prop() == Some(Prop::Value))
+        })
+    {
+        context.slider_values.remove(&node_id);
+        context.slider_script_values.remove(&node_id);
+    }
     let value = resolved_slider_value(node_id, script_value, context);
     {
         use std::fmt::Write as _;

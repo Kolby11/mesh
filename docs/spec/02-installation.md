@@ -54,6 +54,9 @@ mesh sign <module-or-bundle-dir> --key-id <id> --key <private.der>
 mesh uninstall <module-id>       # refuses while something still requires it
 mesh profile create <profile> [composition]  # an empty profile, or one started
                                  # from an installed composition
+mesh profile export <profile> --out <file>  # write a new portable document
+mesh profile import <file> [--as <id>] [--dry-run]  # validate or create inactive
+mesh profile bundle <profile> --as <@scope/name> --out <directory>  # local source
 mesh profile add <profile> <module-id>     # add a root or provider choice
 mesh profile remove <profile> <module#instance>  # delete an added root, reset an
                                  # override, or disable an inherited root
@@ -100,6 +103,58 @@ Semantics:
 - **Capability review.** Install prints the module's requested capabilities
   grouped by privilege level; `elevated` requires confirmation, `high`
   requires explicit opt-in ([01 §7](01-module-system.md)).
+
+### Sharing a profile
+
+**Shipped in runtime revision 7.** A portable JSON file has `format`
+`mesh.profile`, `version` 1, an `id`, a sparse `profile` and `requires`.
+The profile keeps its composition reference, root overrides, provider and
+resource choices, slot order and [portable preferences](08-settings.md#portable-preferences).
+The receiving machine supplies the host. Module code, package sources,
+signatures, trust decisions and capability approvals stay on their original
+machine.
+
+`requires.modules` maps module IDs to compatible semantic version ranges.
+An explicit composition version pin requires that exact version. Export
+follows required dependencies, including the packs and interface contracts
+used by the layout. If a local lock or a read-only distribution names
+bundles containing those modules, `requires.bundles` also lists their IDs
+and compatible ranges. The external modules required by each bundle are
+included in turn. The shipped catalog works without a lock.
+
+Import checks this list, verifies that it covers the profile's direct
+references and resolves the candidate against the local catalog before
+saving. Review and install any missing requirements through the
+ordinary installer, then retry. Import never fetches a source, grants a
+permission or switches profiles. `--dry-run` performs the same checks
+without writing. A successful import starts at revision one with the
+document ID or the name supplied by `--as`. A name already selected by the
+active pointer is reserved even if its file is missing.
+
+Both operations require a fresh destination and refuse symlinks. The
+exchange document must be a regular file no larger than 2 MiB. Keep
+exports outside `profiles/`, the installed module trees and the package
+store. MESH creates the files with owner-only permissions.
+
+#### Creating local bundle source
+
+`profile bundle` writes `bundle.json` and `shell/module.json` into a new
+directory outside the module trees. The bundle and its single composition
+use the supplied scoped ID and start at version `0.1.0`. The composition
+declares the current runtime revision. It extends the source profile's
+`from.module` when present. Direct external module requirements appear in
+both the bundle and the composition. A hand-built profile contributes its
+roots directly. The command performs no installation, registry publication
+or network access.
+
+The same portability filters apply. Since a composition reserves the user's
+theme and layout settings, dock and banner positions become explicit anchors
+only where they move a root. A theme pin selects a theme module in
+`compose.resources.theme`. Its exact variant, mode, policy and token overrides
+stay with the user. Public theme context becomes `compose.context`. Existing
+composition context wins on a conflict. Dependency forks and orphaned
+overrides cannot be represented faithfully and block creation. Use
+`profile export` to preserve them. A shell bundle requires an active root.
 
 ### 1.0 Distributing a set of modules
 
@@ -153,6 +208,36 @@ all references from outside the group first. A failed operation restores all
 members. Rollback checks the locked member paths, revisions, digests and
 signatures. A changed local source cannot reproduce an old release unless
 the exact locked content is still available.
+
+### Distribution roots
+
+**Shipped in runtime revision 7.** A user may opt into externally packaged
+modules through [`mesh.readOnlyRoots`](01-module-system.md#5-providers-and-the-root-graph). MESH searches
+only the directories the user names. Roots must be existing absolute
+directories below `/`, with no parent traversal, symbolic links or overlap
+with each other, the writable module tree or package state.
+
+Discovery stops at the first package in each branch. A `module.json`
+identifies one standalone module. A `bundle.json` selects its exact
+member set and hides any other modules within the package. Bundle path,
+identity, version and dependency checks match those on install. Every
+requirement must resolve in the combined catalog. A duplicate module ID or
+bundle name fails graph loading, including collisions with disabled modules,
+other distribution roots and writable lock entries. Search order gives no
+source priority. An external standalone module requiring a newer runtime
+reserves its ID even when inactive.
+
+Distribution packages cannot claim the core `@mesh` scope. Unsigned modules
+have local provenance. Bundle and member trust are checked independently.
+No grant is added by discovery. `mesh-shell list` shows each external
+module's root and its bundle name and version when applicable.
+
+The external package manager owns replacements and removals. MESH resolves
+files from the installed graph, keeps external sources out of its lock and
+content store, and refuses operations that would replace or remove them.
+For local changes, [create a tracked fork](#41-tracked-forks) in the writable
+module tree. A distribution module can be the upstream of a fork. The
+editable copy must have a separate, unclaimed ID.
 
 ### 1.1 Activation after installation
 
@@ -394,6 +479,13 @@ authored dependency and installed sources remain unchanged. Upstream stays
 installed as the fallback; without an active profile nothing is rewired.
 Interface modules cannot be forked, since the copy would declare a second
 contract under the same interface name.
+
+Forking a package from a read-only store creates an owner-writable copy
+while preserving executable bits. A detached `module.sig` authenticates the
+upstream ID. It stays with the original package and is excluded from fork
+snapshots, diffs and rebases. The copy has local provenance. Fork creation
+and rebase require an accepted upstream, a compatible runtime and a trust
+policy that allows local code.
 
 `mesh-shell module diff <fork-id> [--stat]` shows upstream's changes (snapshot
 → current upstream) and the fork's own (snapshot → fork) as unified diffs.

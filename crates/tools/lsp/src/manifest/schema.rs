@@ -2055,7 +2055,15 @@ fn root_config_root() -> Node {
                         field(
                             "modulesDir",
                             false,
-                            scalar("Relative path to the modules directory.", "path"),
+                            scalar("Relative path to the writable modules directory.", "path"),
+                        ),
+                        field(
+                            "readOnlyRoots",
+                            false,
+                            string_array(
+                                "Explicit read-only roots containing modules or bundles. Duplicate IDs and symlinks are rejected.",
+                                "Absolute distribution directory.",
+                            ),
                         ),
                         field(
                             "modules",

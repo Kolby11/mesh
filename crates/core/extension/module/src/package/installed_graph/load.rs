@@ -86,7 +86,7 @@ fn retained_manifest(
 
 /// The version of `module_id` that `previous` loaded, to keep in place of an
 /// update this binary cannot run.
-fn held_module_version(
+pub(in crate::package) fn held_module_version(
     previous: Option<&InstalledModuleGraph>,
     module_id: &str,
 ) -> Option<LoadedModuleManifest> {
@@ -98,6 +98,13 @@ fn held_module_version(
         diagnostics: Vec::new(),
         source_digest: None,
     })
+}
+
+fn declared_name(directory: &Path) -> Option<String> {
+    let path = directory.join("module.json");
+    super::super::validate_regular_file(&path, "module manifest").ok()?;
+    let document: serde_json::Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    document.get("name")?.as_str().map(str::to_owned)
 }
 
 fn load_installed_module_graph_with(
@@ -116,6 +123,13 @@ fn load_installed_module_graph_with(
     let lock = MeshLock::load_or_default(&root_dir.join("mesh.lock"))?;
     let modules_dir = root_dir.join(&root.modules_dir);
     let active_store = load_active_store(root_dir)?;
+    let mut owned_ids = std::collections::BTreeSet::new();
+    if !root.read_only_roots.is_empty() {
+        owned_ids.extend(root.modules.keys().cloned());
+        if let Some((_, snapshot)) = &active_store {
+            owned_ids.extend(snapshot.modules.keys().cloned());
+        }
+    }
     let mut modules = Vec::new();
     // Modules left out because their directory or manifest could not be
     // read. One bad module never aborts the graph; it becomes a diagnostic.
@@ -144,21 +158,8 @@ fn load_installed_module_graph_with(
                     ModuleId::parse(id)
                         .is_ok_and(|id| directory == modules_dir.join(id.relative_path()))
                 });
-                let manifest_path = directory.join("module.json");
-                let managed_name =
-                    super::super::validate_regular_file(&manifest_path, "module manifest")
-                        .ok()
-                        .and_then(|_| std::fs::read(&manifest_path).ok())
-                        .and_then(|content| {
-                            serde_json::from_slice::<serde_json::Value>(&content).ok()
-                        })
-                        .and_then(|document| {
-                            document
-                                .get("name")
-                                .and_then(serde_json::Value::as_str)
-                                .map(str::to_string)
-                        })
-                        .is_some_and(|name| snapshot.modules.contains_key(&name));
+                let managed_name = declared_name(&directory)
+                    .is_some_and(|name| snapshot.modules.contains_key(&name));
                 if !managed_path && !managed_name {
                     directories.push(directory);
                 }
@@ -177,7 +178,10 @@ fn load_installed_module_graph_with(
                     required,
                     ..
                 }) => {
-                    let held = held_module_version(previous, &module_id);
+                    let held = held_module_version(
+                        previous.filter(|old| old.read_only_source(&module_id).is_none()),
+                        &module_id,
+                    );
                     runtime_incompatibilities.push(RuntimeIncompatibility {
                         module_id,
                         manifest_path: path,
@@ -206,6 +210,11 @@ fn load_installed_module_graph_with(
                         retained
                     }
                     None => {
+                        // A broken writable module is still owned locally.
+                        // A distribution must never silently take its ID.
+                        if !root.read_only_roots.is_empty() {
+                            owned_ids.extend(declared_name(&module_dir));
+                        }
                         isolated.push(isolated_module_diagnostic(
                             display_relative(&module_dir, &modules_dir),
                             "module_manifest_invalid",
@@ -279,7 +288,10 @@ fn load_installed_module_graph_with(
                     continue;
                 }
                 Err(ModuleManifestError::RuntimeTooOld { path, required, .. }) => {
-                    let held = held_module_version(previous, &module_id);
+                    let held = held_module_version(
+                        previous.filter(|old| old.read_only_source(&module_id).is_none()),
+                        &module_id,
+                    );
                     runtime_incompatibilities.push(RuntimeIncompatibility {
                         module_id: module_id.clone(),
                         manifest_path: path,
@@ -335,6 +347,16 @@ fn load_installed_module_graph_with(
         }
     }
 
+    let distributions = super::super::distribution::ReadOnlyInventory::load(
+        &mut root,
+        owned_ids,
+        &lock,
+        previous,
+        &mut modules,
+        &mut runtime_incompatibilities,
+        &load_manifests,
+    )?;
+
     // Profiles are opt-in: without an `active-profile` file the root graph's
     // decisions stay authoritative. Once selected, the profile owns composition
     // and the installed directory becomes availability only. Dependencies and
@@ -364,6 +386,11 @@ fn load_installed_module_graph_with(
         let mut effective_profile = resolved.to_profile();
         effective_profile.dependency_forks = profile.dependency_forks.clone();
         for (upstream, fork) in &profile.dependency_forks {
+            if distributions.sources.contains_key(fork) {
+                return Err(ModuleManifestError::Validation(format!(
+                    "read-only module {fork} cannot be the editable fork of {upstream}"
+                )));
+            }
             let target = modules
                 .iter()
                 .find(|module| &module.manifest.name == fork)
@@ -404,7 +431,8 @@ fn load_installed_module_graph_with(
         )?;
     }
 
-    let rejected_members = lock.bundle_trust_failures(&root.trust_policy);
+    let mut rejected_members = lock.bundle_trust_failures(&root.trust_policy);
+    distributions.check_bundles(&root.trust_policy, &mut rejected_members);
     let provenance_by_module = modules
         .iter()
         .map(|loaded| {
@@ -445,6 +473,7 @@ fn load_installed_module_graph_with(
         provenance_by_module,
         activation.as_ref(),
     )?
+    .with_distributions(distributions)
     .with_isolated_modules(isolated)
     .with_runtime_incompatibilities(runtime_incompatibilities))
 }
@@ -595,11 +624,21 @@ pub(in crate::package) struct DiscoveredModuleDirs {
 pub(in crate::package) fn discover_module_dirs_reporting(
     modules_dir: &Path,
 ) -> DiscoveredModuleDirs {
+    discover_sources(modules_dir, false)
+}
+
+pub(in crate::package) fn discover_distribution_dirs(directory: &Path) -> DiscoveredModuleDirs {
+    discover_sources(directory, true)
+}
+
+fn discover_sources(modules_dir: &Path, bundles: bool) -> DiscoveredModuleDirs {
     let mut discovered = DiscoveredModuleDirs::default();
     let metadata = match std::fs::symlink_metadata(modules_dir) {
         Ok(metadata) => metadata,
-        // No modules directory yet is an empty installation, not a failure.
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return discovered,
+        // Only the writable modules directory may be absent on first use.
+        Err(error) if !bundles && error.kind() == std::io::ErrorKind::NotFound => {
+            return discovered;
+        }
         Err(error) => {
             discovered
                 .skipped
@@ -614,7 +653,7 @@ pub(in crate::package) fn discover_module_dirs_reporting(
         ));
         return discovered;
     }
-    discover_module_dirs_into(modules_dir, &mut discovered);
+    discover_module_dirs_into(modules_dir, &mut discovered, bundles);
     discovered.dirs.sort();
     discovered.skipped.sort();
     discovered
@@ -622,7 +661,7 @@ pub(in crate::package) fn discover_module_dirs_reporting(
 
 /// Links are refused before anything descends through them, so the walk stays
 /// under `modulesDir` and meets each directory once.
-fn discover_module_dirs_into(dir: &Path, discovered: &mut DiscoveredModuleDirs) {
+fn discover_module_dirs_into(dir: &Path, discovered: &mut DiscoveredModuleDirs, bundles: bool) {
     let mut skip = |reason: String| discovered.skipped.push((dir.to_path_buf(), reason));
     let metadata = match std::fs::symlink_metadata(dir) {
         Ok(metadata) => metadata,
@@ -633,6 +672,19 @@ fn discover_module_dirs_into(dir: &Path, discovered: &mut DiscoveredModuleDirs) 
     }
     if !metadata.is_dir() {
         return;
+    }
+    if bundles {
+        match std::fs::symlink_metadata(dir.join("bundle.json")) {
+            Ok(metadata) if metadata.is_file() => {
+                // A bundle selects its own members. Recursion could expose
+                // examples or fixtures that the publisher left private.
+                discovered.dirs.push(dir.to_path_buf());
+                return;
+            }
+            Ok(_) => return skip("bundle.json is not a regular file".into()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return skip(format!("bundle.json could not be read: {error}")),
+        }
     }
     let module_json = dir.join("module.json");
     match std::fs::symlink_metadata(&module_json) {
@@ -666,7 +718,7 @@ fn discover_module_dirs_into(dir: &Path, discovered: &mut DiscoveredModuleDirs) 
         let path = entry.path();
         match entry.file_type() {
             Ok(file_type) if file_type.is_dir() || file_type.is_symlink() => {
-                discover_module_dirs_into(&path, discovered);
+                discover_module_dirs_into(&path, discovered, bundles);
             }
             Ok(_) => {}
             Err(error) => discovered.skipped.push((path, error.to_string())),

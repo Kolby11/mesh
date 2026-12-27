@@ -63,6 +63,12 @@ The provider's command grants are optional. Without the matching `sh`
 grants, managed timers stay off and native Caffeine remains usable. Without
 native support or the exact fallback command, Caffeine is unavailable.
 
+On Island, the cup in the status row toggles the same session request as
+Settings → Power → Caffeine. The accent fill means it is enabled. Run
+`mesh-shell action @mesh/dynamic-island caffeine-on` or `caffeine-off` to
+set the state explicitly, or `caffeine` to toggle. Manual suspend and
+critical battery actions remain independent.
+
 ## Observing processes
 
 Declare an exact executable basename such as `process.observe:wf-recorder`.
@@ -496,6 +502,12 @@ Declare `service.capture.read`, `service.capture.control` and
 `service.capture.stop`. Call `start()` from a button handler and observe
 the phase for completion, cancellation or failure. Keep the image on
 the same root and expose a stop button during selection as well as playback.
+
+Island's Workspaces panel uses these three optional permissions. Choose
+**Preview window**, then select one window in the system picker. The panel
+shrinks so the picker stays usable. **Stop preview**, leaving Workspaces,
+closing the panel or ending the stream restores the grid. A second user
+action and picker choice are required for another preview.
 
 ```mesh
 <template>

@@ -25,6 +25,8 @@ local function mount(h, options)
         theme = TAPEDECK,
         props = options.props,
         settings = options.settings,
+        output = options.output,
+        safe_area = options.safe_area,
         services = { ["mesh.places"] = options.state or { can_open = true, places = standard() } },
     })
 end
@@ -81,15 +83,15 @@ test("the surface grows with the rack and the status strip", function(h)
 end)
 
 test("a short output gets a second column instead of tapes under the deck", function(h)
-    local ui = h.mount({
-        theme = TAPEDECK,
-        output = { width = 1280, height = 480 },
-        safe_area = { top = 0, right = 0, bottom = 0, left = 0 },
-        services = { ["mesh.places"] = { can_open = true, places = standard() } },
-    })
-    h.advance(100)
-    h.expect(ui:find({ class = "shelf-rack" }).rect.width).equals(276)
-    h.expect(ui:find({ class = "shelf" }).rect.height).below(480)
+    for _, height in { 480, 720 } do
+        local ui = mount(h, {
+            output = { width = 1280, height = height },
+            safe_area = { bottom = height - 480 },
+        })
+        h.advance(100)
+        h.expect(ui:find({ class = "shelf-rack" }).rect.width).equals(276)
+        h.expect(ui:find({ class = "shelf" }).rect.height).below(480)
+    end
 end)
 
 test("props choose the home tape, the extra folders and the rack width", function(h)

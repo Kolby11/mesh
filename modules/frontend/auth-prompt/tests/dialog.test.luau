@@ -42,8 +42,11 @@ test("it names the program, the command, the action and the user", function(h)
     end
     h.expect(ui:query({ role = "radiogroup" })).missing()
     h.expect(ui:find({ role = "dialog", name = "Administrator access" }).visible).equals(true)
-    h.expect(ui:find({ ref = "field" }).focused).equals(true)
-    h.expect(ui:find({ ref = "field" }).name).equals("Password for Ada Lovelace (ada)")
+    local password = ui:find({ ref = "field" })
+    h.expect(password.focused).equals(true)
+    h.expect(password.name).equals("Password for Ada Lovelace (ada)")
+    h.expect(password.value == nil).truthy()
+    h.expect(password.attrs.value == nil).truthy()
     h.expect(ui:find({ ref = "confirm" }).disabled).equals(true)
 end)
 

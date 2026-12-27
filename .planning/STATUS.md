@@ -6,7 +6,7 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 
 ## Now
 - Desktop integration is in an isolated worktree. All 47 profile graphs match the earlier provider selections under a shared host preset. A private Hyprland session with GPU rendering covers title bars, the calendar, same-app window selection and output hot-plug during session lock. Grouped package review, update and rollback cover local sources and Git.
-- **Runtime revisions 5 and 6** are under integration. Native idle inhibition, keyboard and accessibility controls, new network, Bluetooth and audio settings, shortcut editing, notification privacy, shared controls and placement-aware panels are being exercised before deployment. The live GPU shell runs revision 4.
+- **Runtime revisions 5 through 7** are under integration. Native idle inhibition, keyboard and accessibility controls, new network, Bluetooth and audio settings, shortcut editing, notification privacy, shared controls and placement-aware panels are being exercised before deployment. The live GPU shell runs revision 4.
 - **Module library:** on `main`; the public site waits for the owner to enable Pages.
 - **Verification** in a private nested Hyprland session covered layout and style rollback, shortcuts, text and file drops, presentation feedback and a local package registry. The real desktop, profile and grants were left alone.
 - **Window previews** can use a renderer-owned GPU image with implicit or explicit synchronization. A private PipeWire server covered shared memory and hardware tests exercised GPU replay on an RX 6800.
@@ -21,9 +21,9 @@ Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurem
 - Verify the physical mixer after the private PipeWire routing test.
 - Verify display profiles and multi-output Island in the private session. Physical multi-output layout and password verification require suitable devices and the owner.
 - Verify translated subtree damage and release timings on a quiet machine. Broad display-list collection still touches descendants.
-- Verify the picker, active stream, fallback and retirement together on a consenting portal-selected window.
+- Confirm DMA-BUF and shared-memory negotiation separately after the private portal-selected stream test.
 - Continue manual review beyond the [16-section sample](codebase/audits/2026-12-26-whole-codebase/FINAL.md).
-- Complete read-only distribution checks and portable profile exchange. Keep gallery shells in tree until publication is authorized.
+- Verify the read-only distribution and profile exchange CLI with release binaries. Keep gallery shells in tree until publication is authorized.
 
 ## Blocked / known baselines
 - D1 compound-table write tracking remains deferred pending supported runtime observation.

@@ -3,49 +3,60 @@
         <row class="ws-head">
             <text class="ws-heading" role="heading" aria-level="2">{t("panel.workspaces")}</text>
             <text class="ws-window">{window_title}</text>
+            <button class="ws-preview-toggle" onclick={onpreview} title={t("workspaces.preview.about")}>
+                <text>{t(preview_phase == "grid" and "workspaces.preview.choose" or preview_phase == "streaming" and "workspaces.preview.stop" or preview_phase == "selecting" and "workspaces.preview.cancel" or "workspaces.preview.back")}</text>
+            </button>
         </row>
-        <scroll class="ws-scroll" aria-label={t("panel.workspaces")}>
-            <row class="ws-grid">
-                {#for card in cards key={card.id}}
-                    <column class={card.class}>
-                        <button class="ws-card-head" onclick={focus(card.id)} aria-label={card.label} aria-pressed={card.active}>
-                            <text class="ws-card-number" font-features="tnum" aria-hidden="true">{card.name}</text>
-                            <text class="ws-card-detail" aria-hidden="true">{card.detail}</text>
-                        </button>
-                        <box class="ws-stage" role="presentation" onclick={focus(card.id)}>
-                            {#for win in card.wins key={win.id}}
-                                <button class={win.class} style:left={win.left} style:top={win.top} style:width={win.width} style:height={win.height} onclick={focusWindow(win.id)} aria-label={win.label} title={win.name}>
-                                    {#if win.small}
-                                        <icon class="ws-win-icon ws-win-icon-small" name={win.icon} size="14" />
-                                    {:else}
-                                        <icon class="ws-win-icon" name={win.icon} size="24" />
-                                    {/if}
-                                    {#if win.titled}
-                                        <text class="ws-win-title" aria-hidden="true">{win.name}</text>
-                                    {/if}
-                                </button>
-                            {/for}
-                            {#if #card.chips > 0}
-                                <row class="ws-chips">
-                                    {#for chip in card.chips key={chip.id}}
-                                        <button class={chip.class} onclick={focusWindow(chip.id)} aria-label={chip.label} title={chip.name}>
-                                            <icon class="ws-win-icon" name={chip.icon} size="24" />
-                                        </button>
-                                    {/for}
-                                </row>
-                            {/if}
-                            {#if #card.dots > 0}
-                                <row class="ws-dots">
-                                    {#for dot in card.dots key={dot}}
-                                        <box class="ws-dot" />
-                                    {/for}
-                                </row>
-                            {/if}
-                        </box>
-                    </column>
-                {/for}
-            </row>
-        </scroll>
+        {#if preview_phase == "streaming"}
+            <image class="ws-preview-frame" src={preview_frame} alt={t("workspaces.preview.live")} />
+        {:else if preview_phase ~= "grid"}
+            <column class="ws-preview-info" role="status" aria-live="polite">
+                <text class="ws-preview-message">{t("workspaces.preview." .. preview_phase)}</text>
+            </column>
+        {:else}
+            <scroll class="ws-scroll" aria-label={t("panel.workspaces")}>
+                <row class="ws-grid">
+                    {#for card in cards key={card.id}}
+                        <column class={card.class}>
+                            <button class="ws-card-head" onclick={focus(card.id)} aria-label={card.label} aria-pressed={card.active}>
+                                <text class="ws-card-number" font-features="tnum" aria-hidden="true">{card.name}</text>
+                                <text class="ws-card-detail" aria-hidden="true">{card.detail}</text>
+                            </button>
+                            <box class="ws-stage" role="presentation" onclick={focus(card.id)}>
+                                {#for win in card.wins key={win.id}}
+                                    <button class={win.class} style:left={win.left} style:top={win.top} style:width={win.width} style:height={win.height} onclick={focusWindow(win.id)} aria-label={win.label} title={win.name}>
+                                        {#if win.small}
+                                            <icon class="ws-win-icon ws-win-icon-small" name={win.icon} size="14" />
+                                        {:else}
+                                            <icon class="ws-win-icon" name={win.icon} size="24" />
+                                        {/if}
+                                        {#if win.titled}
+                                            <text class="ws-win-title" aria-hidden="true">{win.name}</text>
+                                        {/if}
+                                    </button>
+                                {/for}
+                                {#if #card.chips > 0}
+                                    <row class="ws-chips">
+                                        {#for chip in card.chips key={chip.id}}
+                                            <button class={chip.class} onclick={focusWindow(chip.id)} aria-label={chip.label} title={chip.name}>
+                                                <icon class="ws-win-icon" name={chip.icon} size="24" />
+                                            </button>
+                                        {/for}
+                                    </row>
+                                {/if}
+                                {#if #card.dots > 0}
+                                    <row class="ws-dots">
+                                        {#for dot in card.dots key={dot}}
+                                            <box class="ws-dot" />
+                                        {/for}
+                                    </row>
+                                {/if}
+                            </box>
+                        </column>
+                    {/for}
+                </row>
+            </scroll>
+        {/if}
     </column>
 </template>
 
@@ -58,6 +69,9 @@ local ok_display, display = pcall(require, "mesh.display")
 
 onclose = nil
 onresize = nil
+onpreview = nil
+preview_phase = "grid"
+preview_frame = ""
 window_title = ""
 cards = {}
 
@@ -292,7 +306,29 @@ end
     .ws-workspaces { width: 100%; height: 100%; gap: 12px; padding: 4px; }
     .ws-head { height: 34px; flex-shrink: 0; gap: 14px; align-items: center; justify-content: space-between; }
     .ws-heading { height: auto; font-size: 18px; font-weight: 700; color: var(--island-text); }
-    .ws-window { flex-shrink: 1; min-width: 0; font-size: 13px; white-space: nowrap; text-overflow: ellipsis; color: var(--island-text-muted); }
+    .ws-preview-toggle {
+        height: 32px;
+        padding: 0 12px;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        border-radius: var(--island-tile-radius);
+        background: var(--island-tile);
+        color: var(--island-text);
+        font-weight: 600;
+    }
+    .ws-preview-toggle:hover { background: var(--island-tile-hover); }
+    .ws-preview-info, .ws-preview-frame {
+        width: 100%;
+        flex-grow: 1;
+        min-height: 0;
+        border-radius: var(--island-tile-radius);
+        background: var(--island-tile);
+    }
+    .ws-preview-frame { object-fit: contain; }
+    .ws-preview-info { align-items: center; justify-content: center; padding: 16px; }
+    .ws-preview-message { width: 100%; height: auto; text-align: center; font-size: 15px; color: var(--island-text); }
+    .ws-window { flex-grow: 1; flex-shrink: 1; min-width: 0; font-size: 13px; white-space: nowrap; text-overflow: ellipsis; color: var(--island-text-muted); }
     .ws-scroll { flex-grow: 1; min-height: 0; width: 100%; }
     .ws-grid { width: 100%; gap: 10px; flex-wrap: wrap; }
 

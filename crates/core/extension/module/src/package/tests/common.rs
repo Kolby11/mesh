@@ -165,6 +165,7 @@ pub(super) fn root_with_modules(
     RootModuleGraphManifest {
         schema_version: 1,
         host: None,
+        read_only_roots: Vec::new(),
         modules_dir: "modules".into(),
         capability_approvals: Default::default(),
         trust_policy: Default::default(),

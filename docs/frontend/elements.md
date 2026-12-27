@@ -241,7 +241,12 @@ Numeric slider bindings treat an unchanged numeric value as a no-op even when
 its spelling differs, such as `0` and `0.0`. Text-input bindings retain their
 text comparison semantics. A slider's `onchange` runs as its value changes;
 `onrelease` runs when a pointer drag ends and after each keyboard step, so it
-can commit changes without writing on every pointer movement. The fill and
+can commit changes without writing on every pointer movement. After release,
+a slider with an `onrelease` handler returns to its bound value even when
+a write was rejected and the provider kept its original value. A continuous
+`onchange` slider keeps the local edit until the binding changes, so a
+keyboard step can continue from the last drag while a reply is in flight.
+A literal value initializes a slider that keeps the user's edit. The fill and
 thumb glide to a value a press, key or binding sets and follow a drag exactly
 ([control parts](../spec/04-styling.md#62-control-parts-hostpart)).
 Use `slider:focus-visible` or `slider:focus-visible::thumb` for the keyboard

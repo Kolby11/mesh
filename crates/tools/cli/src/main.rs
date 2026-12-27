@@ -1,3 +1,4 @@
+mod profile_sharing;
 mod registry;
 mod update;
 
@@ -155,15 +156,25 @@ fn cmd_list() {
         let manifest = (*module.manifest).clone().into_runtime_manifest();
         let id = &module.id;
         let kind = manifest.package.module_type;
+        let origin = graph.read_only_source(id).map_or_else(String::new, |source| {
+            let root = source.root.display();
+            match source.bundle.as_ref() {
+                Some(bundle) => {
+                    let version = &graph.read_only_bundles()[bundle].version;
+                    format!(" [read-only bundle {bundle} {version} from {root}]")
+                }
+                None => format!(" [read-only from {root}]"),
+            }
+        });
         match (&kind, manifest.primary_service()) {
             (ModuleType::Backend, Some(svc)) => {
                 println!(
-                    "{id}  ({kind}, provides: {}, backend: {}, manifest: {})",
+                    "{id}  ({kind}, provides: {}, backend: {}, manifest: {}){origin}",
                     svc.provides, svc.backend_name, module.manifest_source
                 );
             }
             _ => {
-                println!("{id}  ({kind}, manifest: {})", module.manifest_source);
+                println!("{id}  ({kind}, manifest: {}){origin}", module.manifest_source);
             }
         }
         count += 1;
@@ -1330,6 +1341,8 @@ fn exit_error(message: impl std::fmt::Display) -> ! {
 fn cmd_profile(args: &[String]) {
     let paths = profile_paths();
     match args.first().map(String::as_str) {
+        Some("export" | "import" | "bundle") => profile_sharing::run(&root_module_graph_path(), args)
+            .unwrap_or_else(|error| exit_error(error)),
         Some("list") | None => {
             let active = paths
                 .active_profile_id()
@@ -1605,7 +1618,7 @@ fn cmd_profile(args: &[String]) {
                 .unwrap_or_else(|error| exit_error(error));
         }
         Some(other) => exit_error(format!(
-            "unknown profile subcommand: {other}\nsubcommands: list, create, use, show, add, enable, disable, remove, set, unset, prune"
+            "unknown profile subcommand: {other}\nsubcommands: list, create, export, import, bundle, use, show, add, enable, disable, remove, set, unset, prune"
         )),
     }
 }
@@ -1822,6 +1835,12 @@ fn tracked_fork(
     std::path::PathBuf,
     String,
 ) {
+    if let Some(source) = graph.read_only_source(fork_id) {
+        exit_error(format!(
+            "{fork_id} belongs to the read-only root {}. Create a local fork to edit it",
+            source.root.display()
+        ));
+    }
     let fork = graph
         .module(fork_id)
         .unwrap_or_else(|| exit_error(format!("module {fork_id} is not installed")));
@@ -1858,10 +1877,13 @@ fn cmd_module_fork(args: &[String]) {
     mesh_core_module::package::check_installable_module_id(&fork_id)
         .unwrap_or_else(|reason| exit_error(reason));
     let graph = installed_graph();
+    graph
+        .check_fork_source(upstream_id)
+        .unwrap_or_else(|error| exit_error(error));
     let upstream = graph
         .module(upstream_id)
         .unwrap_or_else(|| exit_error(format!("module {upstream_id} is not installed")));
-    if graph.module(&fork_id).is_some() {
+    if graph.module(&fork_id).is_some() || graph.read_only_source(&fork_id).is_some() {
         exit_error(format!("module {fork_id} is already installed"));
     }
     let (root_path, _, modules_dir) = lock_paths();
@@ -2006,6 +2028,9 @@ fn cmd_module_rebase(args: &[String]) {
     let fork_id = required_arg(args, 0, "mesh-shell module rebase <fork-id>");
     let graph = installed_graph();
     let (fork_dir, record, upstream_dir, version) = tracked_fork(&graph, fork_id);
+    graph
+        .check_fork_source(&record.upstream)
+        .unwrap_or_else(|error| exit_error(error));
     let outcome = mesh_core_module::package::rebase_fork(&fork_dir, &upstream_dir, &version)
         .unwrap_or_else(|error| exit_error(error));
     println!(
@@ -2032,6 +2057,9 @@ fn cmd_module_forks() {
     let graph = installed_graph();
     let mut count = 0;
     for node in graph.modules() {
+        if graph.read_only_source(&node.id).is_some() {
+            continue;
+        }
         let Ok(Some(record)) = mesh_core_module::package::fork_record(&module_dir(node)) else {
             continue;
         };
@@ -3536,6 +3564,11 @@ fn cmd_help() {
     println!("            list                 list profiles (* is active)");
     println!("            create <profile> [composition]");
     println!("                                 create a profile, empty or from a composition");
+    println!("            export <profile> --out <file>   save a portable profile to a new file");
+    println!("            import <file> [--as <profile>] [--dry-run]");
+    println!("                                 check local requirements and create an inactive profile");
+    println!("            bundle <profile> --as <@scope/name> --out <directory>");
+    println!("                                 create a local shell bundle without installing or publishing it");
     println!("            use <profile>        select the active profile");
     println!("            next                 switch the running shell to the next profile");
     println!("            show [profile]       print a profile");

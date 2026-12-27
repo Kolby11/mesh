@@ -4,6 +4,7 @@
   "description": "A dynamic island at the top of the screen: a black pill with a status face, faces for media and notifications, live activities for volume, brightness, workspaces, tracks, notifications and recording, and one surface that morphs into Home, media, notifications, controls, clock, calendar, weather, search, apps, resources, workspaces, wallpapers, recording, notes, clipboard history, shortcuts, Settings and power panels.",
   "mesh": {
     "apiVersion": "0.1",
+    "minRuntime": 6,
     "kind": "ui",
     "entry": "src/main.mesh",
     "uses": {
@@ -13,8 +14,10 @@
         "mesh.audio-devices": ">=1.0",
         "mesh.bluetooth": ">=1.0",
         "mesh.brightness": ">=1.0",
+        "mesh.capture": ">=1.0",
         "mesh.clipboard": ">=1.0",
         "mesh.display": ">=1.0",
+        "mesh.idle": ">=1.2",
         "mesh.media": ">=1.0",
         "mesh.network": ">=1.0",
         "mesh.notifications": ">=1.0",
@@ -60,6 +63,7 @@
           "go-previous",
           "go-up",
           "input-keyboard",
+          "keep-awake",
           "list-add",
           "media-record",
           "media-skip-backward",
@@ -120,6 +124,13 @@
         "service.clipboard.read",
         "service.clipboard.control",
         "service.wm-keybinds.read"
+      ],
+      "optionalCapabilities": [
+        "service.idle.read",
+        "service.idle.control",
+        "service.capture.read",
+        "service.capture.control",
+        "service.capture.stop"
       ]
     },
     "surface": {
@@ -196,6 +207,18 @@
         }
       ],
       "actions": {
+        "caffeine": {
+          "label": { "t": "controls.caffeine", "fallback": "Caffeine" },
+          "handler": "toggleCaffeine"
+        },
+        "caffeine-on": {
+          "label": { "t": "controls.caffeine_on", "fallback": "Keep awake" },
+          "handler": "enableCaffeine"
+        },
+        "caffeine-off": {
+          "label": { "t": "controls.caffeine_off", "fallback": "Allow idle sleep" },
+          "handler": "disableCaffeine"
+        },
         "notes": {
           "label": {
             "t": "panel.notes",

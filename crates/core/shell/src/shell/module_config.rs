@@ -161,11 +161,24 @@ pub(super) fn write_module_enabled(
             path: path.to_path_buf(),
         })?;
 
-    let uses_explicit_inventory = mesh
-        .get("modules")
-        .and_then(Value::as_object)
-        .is_some_and(|modules| !modules.is_empty());
-    if uses_explicit_inventory {
+    let inventory = mesh.get("modules").and_then(Value::as_object);
+    let uses_explicit_inventory = inventory.is_some_and(|modules| !modules.is_empty());
+    // An explicit inventory describes only writable sources. Distribution
+    // modules still use the user's disabled list, just like auto-discovery.
+    let external = if uses_explicit_inventory
+        && inventory.is_some_and(|modules| !modules.contains_key(module_id))
+        && mesh
+            .get("readOnlyRoots")
+            .and_then(Value::as_array)
+            .is_some_and(|roots| !roots.is_empty())
+    {
+        let graph = mesh_core_module::package::load_authoring_snapshot(path)
+            .map_err(ModuleConfigWriteError::InvalidGraph)?;
+        graph.read_only_source(module_id).is_some() && graph.module(module_id).is_some()
+    } else {
+        false
+    };
+    if uses_explicit_inventory && !external {
         let modules = mesh
             .get_mut("modules")
             .and_then(Value::as_object_mut)
@@ -477,6 +490,47 @@ mod tests {
         write_module_enabled(&path, "@mesh/panel", false).unwrap();
         let updated: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(updated["mesh"]["modules"]["@mesh/panel"]["enabled"], false);
+    }
+
+    #[test]
+    fn distribution_activation_uses_root_decisions_without_changing_the_external_source() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("module.json");
+        let external = directory.path().join("distribution");
+        let local = directory.path().join("modules/panel");
+        for (dir, id) in [(&external, "@demo/desk"), (&local, "@me/panel")] {
+            fs::create_dir_all(dir).unwrap();
+            fs::write(
+                dir.join("module.json"),
+                serde_json::json!({"name":id,"version":"1.0.0","mesh":{
+                    "apiVersion":"0.1","kind":"composition","compose":{}
+                }})
+                .to_string(),
+            )
+            .unwrap();
+        }
+        fs::write(
+            &path,
+            serde_json::json!({"mesh":{
+                "modulesDir":"modules", "readOnlyRoots":[external],
+                "modules":{"@me/panel":{"kind":"composition","path":"panel"}}
+            }})
+            .to_string(),
+        )
+        .unwrap();
+        let before = fs::read(external.join("module.json")).unwrap();
+        let rollback = write_module_enabled(&path, "@demo/desk", false).unwrap();
+        let saved = RootModuleGraphManifest::from_path(&path).unwrap();
+        assert_eq!(saved.disabled, ["@demo/desk"]);
+        assert_eq!(saved.modules.len(), 1);
+        assert_eq!(fs::read(external.join("module.json")).unwrap(), before);
+        rollback.restore().unwrap();
+        assert!(
+            RootModuleGraphManifest::from_path(&path)
+                .unwrap()
+                .disabled
+                .is_empty()
+        );
     }
 
     #[test]

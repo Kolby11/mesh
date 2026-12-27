@@ -37,13 +37,8 @@ local function mount(h, services, tab, options)
     return ui
 end
 
--- Groups are found by their label: a group's computed name also gathers the
--- text of every row inside it.
 local function group(ui, label)
-    for _, el in ui:all({ role = "group" }) do
-        if el.attrs["aria-label"] == label then return el end
-    end
-    return nil
+    return ui:query({ role = "group", name = label })
 end
 
 local function focused(ui)

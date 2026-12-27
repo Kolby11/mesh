@@ -179,6 +179,34 @@ as the user can read it.
 `mesh.settings.namespaces` publishes only namespaces that have a registered
 schema, because without one the host cannot tell which values are secret.
 
+### Portable preferences
+
+**Shipped in runtime revision 7.** [Profile exchange](02-installation.md#sharing-a-profile)
+includes only settings explicitly classified for sharing. A module can mark
+a top-level field in its own `mesh.provides.settings.schema` as portable.
+For example, the notification provider declares the grouping preference
+this way.
+
+```json
+{ "group_by_app": { "type": "boolean", "default": false, "portable": true } }
+```
+
+The field must be in the module's own namespace and pass the installed
+schema on both machines. Supported fields are booleans, numbers, integers
+and enumerated strings made of simple identifiers. Secret fields are always
+local. Free text, nested objects, component props, slot props and settings
+from unknown namespaces stay local.
+
+The platform includes dock and banner positions, font size and scale,
+installed theme pins, light or dark mode and manual or follow-system
+policy. Theme overrides are restricted to standard tokens with a numeric,
+boolean or hexadecimal color value. Context keys and values must come from
+the public vocabulary. Per-root placement includes edge, layer, visibility,
+blur, centering, resizability, decorations and generic output choices
+(`follow`, `primary`, `every`). Connector names, keyboard and locale choices,
+file paths, stylesheets and personal data such as muted applications are
+omitted. Import rejects a file that would require filtering again.
+
 ### 1.1 Profile scope
 
 **Status: shipped.**

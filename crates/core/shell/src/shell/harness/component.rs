@@ -545,6 +545,16 @@ impl ComponentHarness {
         self.stand_ins().surface_requests().to_vec()
     }
 
+    /// Request a normal show or hide of the mounted surface, retaining the
+    /// component, its services and clock. Advance time to finish transitions.
+    pub fn set_visible(&mut self, visible: bool) -> Result<(), HarnessError> {
+        let mut requests = self
+            .shell
+            .set_surface_visibility(self.surface_id.clone(), visible)?;
+        self.shell.drain_requests(&mut requests)?;
+        self.settle()
+    }
+
     fn stand_ins(&mut self) -> &mut ServiceStandIns {
         self.shell
             .service_stand_ins
@@ -1149,6 +1159,9 @@ fn replace_in(
     // content paints in the child surface; with the content in place, the
     // path to it is not hidden.
     if replacement.is_none() {
+        if node.is_promoted_popover() || node.is_promoted_window() {
+            node.attributes.remove(mesh_core_elements::Prop::Hidden);
+        }
         node.accessibility.hidden = false;
         node.accessibility.visible = true;
     }
@@ -1409,6 +1422,37 @@ impl Drop for EnvOverride {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_promoted_popup_can_take_its_name_from_the_trigger_in_the_parent_surface() {
+        use mesh_core_elements::{Prop, WidgetNode};
+
+        let mut tree = WidgetNode::new("column");
+        let mut trigger = WidgetNode::new("button");
+        trigger.attributes.insert(Prop::Ref, "tools".into());
+        trigger.attributes.insert(Prop::AriaLabel, "Tools".into());
+        tree.children.push(trigger);
+        let mut wrapper = WidgetNode::new("box");
+        wrapper.mark_promoted_popover();
+        wrapper.attributes.insert(Prop::Hidden, "true".into());
+        let mut popup = WidgetNode::new("popover");
+        popup.set_mesh_key("root/1/0");
+        popup.attributes.insert(Prop::Open, "true".into());
+        popup.attributes.insert(Prop::AnchorRef, "tools".into());
+        wrapper.children.push(popup.clone());
+        tree.children.push(wrapper);
+        mesh_core_elements::normalize_accessibility(&mut tree);
+        assert!(replace_subtree(&mut tree, "root/1/0", popup));
+        let found = query::query_all(
+            &tree,
+            &ElementQuery {
+                name: Some("Tools".into()),
+                tag: Some("popover".into()),
+                ..ElementQuery::default()
+            },
+        );
+        assert_eq!(found.len(), 1);
+    }
 
     #[test]
     fn component_fixture_uses_only_module_local_mesh_files() {

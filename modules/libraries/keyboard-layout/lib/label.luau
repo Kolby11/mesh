@@ -11,7 +11,6 @@ local LANGUAGE_CODES = {
 
 local label = {}
 
--- "English (US)" -> "en"; "" for an unknown layout.
 function label.short(name)
     if type(name) ~= "string" then return "" end
     local language = string.match(name, "^(.-)%s*%(") or name

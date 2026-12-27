@@ -29,6 +29,12 @@
                         <text class="st-status-text">{weather_label}</text>
                     </button>
                 {/if}
+                {#if show_caffeine}
+                    <button class="st-glyph-button st-awake" class:st-awake-on={awake} onclick={ontoggleawake}
+                        aria-label={t("controls.caffeine")} aria-pressed={awake} title={t(awake and "controls.caffeine_active" or "controls.caffeine_on")}>
+                        <icon class="st-glyph" name="keep-awake" size="20" />
+                    </button>
+                {/if}
                 <button class="st-glyph-button" onclick={openWifi} aria-label={network_label} title={network_label}>
                     <icon class="st-glyph" name={network_icon} size="20" />
                 </button>
@@ -71,6 +77,9 @@ local weather = require("@mesh/weather/model")
 
 onopen = nil
 ontabs = nil
+ontoggleawake = nil
+show_caffeine = false
+awake = false
 tabs = {}
 tabs_open = false
 -- An open panel covers this face; nothing in it needs to move meanwhile.
@@ -242,6 +251,7 @@ end
         background: var(--island-tile);
     }
 
+    .st-awake.st-awake-on { color: var(--island-on-accent); background: var(--island-accent); }
     .st-glyph { width: 21px; height: 21px; color: inherit; }
     .st-glyph-dim { color: var(--island-text-muted); }
 

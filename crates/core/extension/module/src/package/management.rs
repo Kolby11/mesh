@@ -206,6 +206,19 @@ pub struct UninstallPlan {
     pub active_profile_changed: bool,
 }
 
+impl InstalledModuleGraph {
+    /// Reject changes to a module or bundle owned by an external distribution.
+    pub fn check_writable_package(&self, id: &str) -> Result<(), ModuleManifestError> {
+        if let Some(source) = self.read_only_source(id) {
+            return Err(ModuleManifestError::Validation(format!(
+                "{id} belongs to the read-only root {}. Change it with the package manager that supplies it",
+                source.root.display()
+            )));
+        }
+        Ok(())
+    }
+}
+
 impl UninstallPlan {
     pub fn prepare(
         mut root: RootModuleGraphManifest,
@@ -218,6 +231,7 @@ impl UninstallPlan {
     ) -> Result<Self, ModuleManifestError> {
         ModuleId::parse(module_id)?;
         let fail = |message: String| ModuleManifestError::Validation(message);
+        graph.check_writable_package(module_id)?;
         let removed = match lock.bundle_for(module_id) {
             Some((name, _)) if name != module_id => {
                 return Err(fail(format!(
@@ -254,6 +268,7 @@ impl UninstallPlan {
             if let Some((consumer, _)) = lock
                 .bundles
                 .iter()
+                .chain(graph.read_only_bundles())
                 .find(|(_, bundle)| bundle.requires.contains_key(module_id))
             {
                 return Err(fail(format!(
@@ -879,6 +894,54 @@ mod tests {
     }
 
     #[test]
+    fn read_only_bundles_protect_member_ids_and_external_dependencies_on_force() {
+        let fixture = Fixture::new();
+        let root_path = fixture.0.join("module.json");
+        fixture.module("base", serde_json::json!({"kind":"library"}));
+        let source = bundle_source(&fixture, false);
+        let descriptor = source.join("bundle.json");
+        let mut contents: serde_json::Value =
+            serde_json::from_slice(&fs::read(&descriptor).unwrap()).unwrap();
+        contents["requires"] = serde_json::json!({"@me/base":"*"});
+        fs::write(&descriptor, contents.to_string()).unwrap();
+        let mut root = RootModuleGraphManifest::from_path(&root_path).unwrap();
+        root.read_only_roots = vec![source.clone()];
+        root.save(&root_path).unwrap();
+
+        let tx =
+            PackageTransaction::begin(&fixture.0, PackageOwner::Cli, PackageOperation::Install)
+                .unwrap();
+        let staged = tx.stage_package_source(source.to_str().unwrap()).unwrap();
+        let message = tx
+            .preview_install(&root_path, &staged)
+            .unwrap_err()
+            .to_string();
+        assert!(message.contains("read-only root"), "{message}");
+        tx.abort().unwrap();
+        for (id, expected) in [
+            ("@me/studio", "read-only root"),
+            ("@me/studio-tools", "read-only root"),
+            ("@me/base", "required by bundle @me/studio"),
+        ] {
+            let mut tx = PackageTransaction::begin(
+                &fixture.0,
+                PackageOwner::Cli,
+                PackageOperation::Uninstall,
+            )
+            .unwrap();
+            let message = tx
+                .uninstall_package(&root_path, id, true)
+                .err()
+                .unwrap()
+                .to_string();
+            assert!(message.contains(expected), "{message}");
+            tx.abort().unwrap();
+            assert!(!fixture.0.join("mesh.lock").exists());
+            assert!(descriptor.exists());
+        }
+    }
+
+    #[test]
     fn bundle_install_review_and_removal_are_single_profile_and_lock_changes() {
         let fixture = Fixture::new();
         let paths = fixture.paths();
@@ -1324,6 +1387,10 @@ impl PackageTransaction {
         let mut catalog = graph.capability_catalog().clone();
         for staged in staged {
             let manifest = ModuleManifest::from_path(&staged.path().join("module.json"))?;
+            graph.check_writable_package(&manifest.name)?;
+            if let Some(bundle) = staged.bundle() {
+                graph.check_writable_package(&bundle.name)?;
+            }
             catalog = candidate_catalog(&catalog, &manifest);
             let destination = root.installed_module_path(&modules_dir, &manifest.name)?;
             if destination.exists() {

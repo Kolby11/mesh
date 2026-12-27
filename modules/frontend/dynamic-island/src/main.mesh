@@ -1,7 +1,7 @@
 <template>
     <column class="stage" keybind="previous_panel" onkeybind={previousPanel}>
         <box class="edge" keybind="back" onkeybind={goBack} style:width={COMPACT_W .. "px"} onmouseenter={onEdgeEnter} onmouseleave={onEdgeLeave} aria-hidden="true" />
-        <box class={island_class} style:width={size_w .. "px"} style:height={size_h .. "px"} keybind="close" onkeybind={goBack} light-dismiss={expanded and not edge_opened} ondismiss={closePanel} onpresswithin={onIslandPress} aria-label={t("island.label")}>
+        <box class={island_class} style:width={(preview_phase == "selecting" and COMPACT_W or size_w) .. "px"} style:height={(preview_phase == "selecting" and 42 or size_h) .. "px"} keybind="close" onkeybind={goBack} light-dismiss={expanded and not edge_opened and preview_phase ~= "selecting"} ondismiss={closePanel} onpresswithin={onIslandPress} aria-label={t("island.label")}>
             <box class={face_layer_class} style:left={face_left .. "px"} onscroll={onIslandScroll} keybind="next_panel" onkeybind={nextPanel}>
                 {#for slot in face_slots key={slot.key}}
                     <box class={slot.class} inert={expanded or slot.class == "face face-out"}>
@@ -14,13 +14,20 @@
                         {:else if slot.face == "clock"}
                             <ClockFace tools={tools} onopen={openPanel} ontoggle={toggleTool} />
                         {:else}
-                            <StatusFace covered={expanded} tabs={quick_tabs} tabs_open={tabs_open} onopen={openPanel} ontabs={toggleTabs} />
+                            <StatusFace show_caffeine={idle_ready} awake={caffeinated} ontoggleawake={toggleCaffeine} covered={expanded} tabs={quick_tabs} tabs_open={tabs_open} onopen={openPanel} ontabs={toggleTabs} />
                         {/if}
                     </box>
                 {/for}
             </box>
+            {#if preview_phase == "selecting"}
+                <row class="is-selecting" aria-live="polite">
+                    <text class="is-nav-label">{t("workspaces.preview.selecting")}</text>
+                    <button class="is-picker-cancel" onclick={toggleWindowPreview}><text>{t("workspaces.preview.cancel")}</text></button>
+                    <button class="is-nav-key" onclick={closePanel} aria-label={t("keybind.close")}><icon class="is-nav-glyph" name="window-close" size="18" /></button>
+                </row>
+            {/if}
             {#for view in panel_views key={view.key}}
-                <column class={view.class} style:left={view.left .. "px"} style:width={(view.w - 2) .. "px"} style:height={(view.h - 2) .. "px"}>
+                <column hidden={preview_phase == "selecting"} class={view.class} style:left={view.left .. "px"} style:width={(view.w - 2) .. "px"} style:height={(view.h - 2) .. "px"}>
                     <row class="is-nav">
                         {#if expanded and view.panel == panel}<PrivacyIndicator />{/if}
                         {#if view.panel ~= "home"}
@@ -60,7 +67,8 @@
                         {:else if view.panel == "resources"}
                             <ResourcesPanel />
                         {:else if view.panel == "workspaces"}
-                            <WorkspacesPanel onresize={resizePanel} onclose={closePanel} />
+                            <WorkspacesPanel onresize={resizePanel} onclose={closePanel} onpreview={toggleWindowPreview}
+                                preview_phase={preview_phase} preview_frame={preview_frame} />
                         {:else if view.panel == "wallpaper"}
                             <WallpaperPanel />
                         {:else if view.panel == "capture"}
@@ -91,6 +99,27 @@ local notifications = require("@mesh/notifications/model")
 local workspaces = require("@mesh/workspaces/model")
 local ok_recorder, recorder = pcall(require, "mesh.recorder")
 local ok_theme, theme = pcall(require, "mesh.theme")
+local ok_idle, idle = pcall(require, "mesh.idle@>=1.2")
+
+idle_ready = false
+caffeinated = false
+
+effect(function()
+    idle_ready = ok_idle and idle.inhibit_available == true and mesh.service.has_capability("service.idle.control")
+    caffeinated = idle_ready and idle.inhibited == true
+end)
+
+function enableCaffeine()
+    if idle_ready and not caffeinated then idle.set_inhibited(true) end
+end
+
+function disableCaffeine()
+    if idle_ready and caffeinated then idle.set_inhibited(false) end
+end
+
+function toggleCaffeine()
+    if caffeinated then disableCaffeine() else enableCaffeine() end
+end
 
 local StatusFace = require("./faces/status.mesh")
 local PrivacyIndicator = require("@mesh/privacy-indicator")
@@ -342,11 +371,87 @@ local function is_leaving(view)
     return string.find(view.class, "panel-leave", 1, true) ~= nil
 end
 
+-- The root owns the request across panel swaps. A leaving view can remain
+-- mounted for its exit animation after the user has left Workspaces.
+local capture
+if mesh.service.has_capability("service.capture.read")
+    and mesh.service.has_capability("service.capture.control")
+    and mesh.service.has_capability("service.capture.stop") then
+    local ok, service = pcall(require, "mesh.capture@>=1.0")
+    if ok then capture = service end
+end
+local preview_request
+preview_phase = "grid"
+preview_frame = ""
+
+local function endPreview()
+    local request = preview_request
+    preview_request = nil
+    preview_phase, preview_frame = "grid", ""
+    if request and request.accepted and capture.active and capture.owner == "@mesh/dynamic-island" then
+        capture.stop()
+    end
+end
+
+local function previewFailure(reason)
+    preview_request = nil
+    preview_frame = ""
+    if reason == "cancelled" then preview_phase = "cancelled"
+    elseif reason == "capture_busy" then preview_phase = "busy"
+    elseif reason == "user_gesture_required" then preview_phase = "gesture"
+    elseif reason == "windows_unavailable" or reason == "portal_unavailable" then preview_phase = "unavailable"
+    else preview_phase = "failed" end
+end
+
+local function receivePreview()
+    if not capture then return end
+    local active, owner, phase, frame, reason = capture.active, capture.owner, capture.phase, capture.frame, capture.error
+    if not preview_request or not preview_request.accepted then return end
+    if active and owner == "@mesh/dynamic-island" then
+        preview_request.observed = true
+        if phase == "streaming" and frame then
+            preview_phase, preview_frame = "streaming", frame
+        end
+    elseif phase == "failed" then
+        previewFailure(reason)
+    elseif preview_request.observed then
+        endPreview()
+    end
+end
+effect(receivePreview)
+
+function toggleWindowPreview()
+    if not expanded or panel ~= "workspaces" then return end
+    if preview_phase ~= "grid" then endPreview() return end
+    if not capture then preview_phase = "permission" return end
+    if capture.active then preview_phase = "busy" return end
+    local call = capture.start()
+    if not call or call.ok == false then previewFailure(call and call.error) return end
+    local request = {}
+    preview_request = request
+    preview_phase = "selecting"
+    task.spawn(function()
+        local ok, reply = pcall(function() return call:await() end)
+        local result = ok and reply and reply.result
+        request.accepted = result and result.ok == true
+        if preview_request ~= request then
+            if request.accepted and not preview_request and capture.active and capture.owner == "@mesh/dynamic-island" then
+                capture.stop()
+            end
+        elseif not request.accepted then
+            previewFailure(result and result.error)
+        else
+            receivePreview()
+        end
+    end)
+end
+
 function openPanel(name, page, returning)
     if not PANELS[name] then return end
     edge_opened = false
     if name == "controls" then controls_page = page or "main" end
     if expanded and panel == name then return end
+    if panel == "workspaces" then endPreview() end
     if name == "home" then
         history = {}
     elseif expanded and not returning then
@@ -419,6 +524,7 @@ end
 function closePanel()
     history = {}
     if not expanded then return end
+    if panel == "workspaces" then endPreview() end
     expanded = false
     swapping = false
     local views = {}
@@ -952,6 +1058,9 @@ refresh()
         100% { opacity: 1; }
     }
 
+    .is-selecting { width: 100%; height: 40px; padding: 0 6px; align-items: center; gap: 8px; }
+    .is-picker-cancel { height: 30px; padding: 0 12px; align-items: center; justify-content: center; border-radius: 15px; background: var(--island-tile); color: var(--island-text); }
+    .is-picker-cancel:hover { background: var(--island-tile-hover); }
     .is-nav { height: 38px; width: 100%; flex-shrink: 0; align-items: center; gap: 6px; padding-bottom: 6px; }
     .is-nav-label { flex-grow: 1; padding-inline: 8px; font-size: 14px; font-weight: 650; }
     .is-nav-notice { flex-shrink: 0; height: 28px; gap: 6px; padding: 0 12px 0 8px; align-items: center; border-radius: 14px; background: var(--island-accent); color: var(--island-on-accent); }

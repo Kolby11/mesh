@@ -13,6 +13,9 @@ pub struct RootModuleGraphManifest {
     pub schema_version: u32,
     #[serde(default = "default_modules_dir")]
     pub modules_dir: String,
+    /// Explicit package-manager roots outside the writable module inventory.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub read_only_roots: Vec<PathBuf>,
     #[serde(default)]
     pub modules: HashMap<String, InstalledModuleEntry>,
     /// Modules to keep disabled when the installed set is auto-discovered from
@@ -69,6 +72,10 @@ impl RootModuleGraphManifest {
             })?;
         let manifest = parsed.into_manifest()?;
         manifest.validate()?;
+        super::distribution::validate_locations(
+            &manifest,
+            path.parent().unwrap_or_else(|| Path::new(".")),
+        )?;
         Ok(manifest)
     }
 
@@ -80,6 +87,7 @@ impl RootModuleGraphManifest {
             )));
         }
         validate_modules_dir(&self.modules_dir)?;
+        super::distribution::validate_roots(&self.read_only_roots)?;
         for (module_id, entry) in &self.modules {
             validate_module_id(module_id)?;
             entry.validate(module_id)?;
@@ -187,6 +195,10 @@ impl RootModuleGraphManifest {
         _lock: &super::profile::ControlPlaneLock,
     ) -> Result<(), ModuleManifestError> {
         self.validate()?;
+        super::distribution::validate_locations(
+            self,
+            path.parent().unwrap_or_else(|| Path::new(".")),
+        )?;
         if path.exists() {
             super::validate_regular_file(path, "root module graph")?;
         }
@@ -244,6 +256,7 @@ impl RootModuleGraphJson {
         Ok(RootModuleGraphManifest {
             schema_version: mesh.schema_version,
             modules_dir: mesh.modules_dir,
+            read_only_roots: mesh.read_only_roots,
             modules: mesh.modules,
             disabled: mesh.disabled,
             host: mesh.host,
@@ -263,6 +276,8 @@ pub(super) struct RootMeshSection {
     schema_version: u32,
     #[serde(default = "default_modules_dir")]
     modules_dir: String,
+    #[serde(default)]
+    read_only_roots: Vec<PathBuf>,
     #[serde(default)]
     modules: HashMap<String, InstalledModuleEntry>,
     #[serde(default)]

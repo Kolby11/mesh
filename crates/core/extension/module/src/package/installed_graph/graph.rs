@@ -1,3 +1,4 @@
+use super::super::distribution::{ReadOnlyInventory, ReadOnlySource};
 use super::super::trust::TrustAssessment;
 use super::super::{
     InterfaceRelationship, ModuleKind, ModuleManifest, ModuleManifestDiagnostic,
@@ -351,6 +352,7 @@ pub struct InstalledModuleGraph {
     /// has a `module_runtime_*` entry in `diagnostics`.
     runtime_incompatibilities: Arc<Vec<RuntimeIncompatibility>>,
     inventory: Arc<InstalledInventory>,
+    distributions: Arc<ReadOnlyInventory>,
 }
 
 #[derive(Debug)]
@@ -491,6 +493,35 @@ fn select_resource_chain(
 }
 
 impl InstalledModuleGraph {
+    /// External ownership for a module, bundle, or bundle member. A module
+    /// held out by the runtime gate still reserves its external ID.
+    pub fn read_only_source(&self, id: &str) -> Option<&ReadOnlySource> {
+        self.distributions.sources.get(id)
+    }
+
+    /// Bundle requirements resolved from the explicit distribution roots.
+    pub fn read_only_bundles(&self) -> &BTreeMap<String, super::super::LockedBundle> {
+        &self.distributions.bundles
+    }
+
+    fn read_only_bundle(&self, id: &str) -> Option<&super::super::LockedBundle> {
+        let bundle = self.read_only_source(id)?.bundle.as_deref()?;
+        self.read_only_bundles().get(bundle)
+    }
+
+    pub(super) fn with_distributions(mut self, inventory: ReadOnlyInventory) -> Self {
+        if !inventory.sources.is_empty() {
+            let mut hasher = Sha256::new();
+            hasher.update(self.revision.to_be_bytes());
+            hasher
+                .update(serde_json::to_vec(&inventory).expect("distribution inventory serializes"));
+            let digest = hasher.finalize();
+            self.revision = u64::from_be_bytes(digest[..8].try_into().unwrap()).max(1);
+            self.distributions = Arc::new(inventory);
+        }
+        self
+    }
+
     /// Host selected by the machine, before any shell-specific fallback.
     pub fn machine_host(&self) -> Option<&str> {
         self.inventory.machine_host.as_deref()
@@ -651,8 +682,22 @@ impl InstalledModuleGraph {
             let node = InstalledModuleNode {
                 id: module_id.clone(),
                 kind: entry.kind,
-                path: entry.path.clone(),
+                path: if root
+                    .read_only_roots
+                    .iter()
+                    .any(|dir| loaded.path.starts_with(dir))
+                {
+                    loaded
+                        .path
+                        .parent()
+                        .unwrap_or(&loaded.path)
+                        .to_string_lossy()
+                        .into_owned()
+                } else {
+                    entry.path.clone()
+                },
                 enabled: entry.enabled && trust_allowed,
+                trust_allowed,
                 trust: assessment.tier,
                 manifest_path: loaded.path.clone(),
                 manifest_source: loaded.source,
@@ -1351,6 +1396,7 @@ impl InstalledModuleGraph {
             revision,
             diagnostics: Arc::new(diagnostics),
             runtime_incompatibilities: Arc::default(),
+            distributions: Arc::default(),
             inventory: Arc::new(InstalledInventory {
                 machine_host: root.host,
                 capability_approvals: root.capability_approvals,
@@ -1601,8 +1647,13 @@ impl InstalledModuleGraph {
             let after = &next.inventory.modules[module_id];
             if before.kind != after.kind
                 || before.path != after.path
+                || self.read_only_source(module_id) != next.read_only_source(module_id)
+                || (self.read_only_source(module_id).is_some()
+                    && (before.source_digest != after.source_digest
+                        || self.read_only_bundle(module_id) != next.read_only_bundle(module_id)))
                 || before.manifest.version != after.manifest.version
                 || before.trust != after.trust
+                || before.trust_allowed != after.trust_allowed
                 || ModuleManifest::identity(&before.manifest_path, &before.manifest)
                     != ModuleManifest::identity(&after.manifest_path, &after.manifest)
             {
@@ -2376,9 +2427,12 @@ fn catalog_source(
 pub struct InstalledModuleNode {
     pub id: String,
     pub kind: ModuleKind,
+    /// Relative to the writable modules directory, or absolute for an
+    /// external distribution. Resolve source files from `manifest_path`.
     pub path: String,
     pub enabled: bool,
     pub trust: TrustTier,
+    pub(crate) trust_allowed: bool,
     pub manifest_path: PathBuf,
     pub manifest_source: ModuleManifestSource,
     /// Boxed behind a shared pointer so graph tables hold small nodes and
