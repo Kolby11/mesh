@@ -326,6 +326,10 @@ pub(crate) fn fixed_child_count(nodes: &[TemplateNode]) -> usize {
         .count()
 }
 
+/// Prefix of the identity of a component emitted by an `{#if}` branch,
+/// followed by its position and its name.
+const BRANCH_IDENTITY: &str = "branch:";
+
 /// Build a template node as zero or more layout children. Control-flow nodes
 /// are fragments: their active children join the surrounding parent instead of
 /// introducing an author-invisible flex container.
@@ -361,6 +365,7 @@ pub(crate) fn append_widget_nodes(
                 &if_node.else_children
             };
             for child in children {
+                let position = output.len();
                 append_widget_nodes(
                     output,
                     child,
@@ -373,6 +378,17 @@ pub(crate) fn append_widget_nodes(
                     composition,
                     None,
                 );
+                // Branches share positions. Without the name, a component
+                // would take over the typed text, scroll offsets and
+                // transitions of the one the other branch showed there.
+                if let TemplateNode::Component(component) = child
+                    && let Some(node) = output.get_mut(position)
+                {
+                    node.set_loop_identity(format!(
+                        "{BRANCH_IDENTITY}{position}:{}",
+                        component.name
+                    ));
+                }
             }
         }
         TemplateNode::For(for_node) => {
@@ -913,10 +929,18 @@ fn append_for_children(
                 if let Some(identity) = item_store.loop_identity() {
                     // Sibling loops under one parent may yield equal keys; the
                     // block's source offset keeps their node identities apart.
-                    let identity = format!(
+                    let mut identity = format!(
                         "{}:{identity}/{child_index}/{fragment_index}",
                         for_node.span.start
                     );
+                    if let Some((_, name)) = child
+                        .loop_identity()
+                        .and_then(|own| own.strip_prefix(BRANCH_IDENTITY))
+                        .and_then(|own| own.split_once(':'))
+                    {
+                        identity.push('/');
+                        identity.push_str(name);
+                    }
                     if seen_keyed_identities.insert(identity.clone()) {
                         child.set_loop_identity(identity);
                     } else {
@@ -1396,15 +1420,21 @@ fn build_unwrapped_element_node(
         );
         // A fragment can change the number of rendered siblings on each
         // keystroke. Use the same stable key path as keyed rows, with a
-        // distinct prefix for the input's fixed position in the template.
-        if matches!(child, TemplateNode::If(_) | TemplateNode::For(_)) {
-            follows_fragment = true;
-        } else if follows_fragment
-            && matches!(child, TemplateNode::Element(element) if element.tag == "input")
-            && let Some(input) = children.get_mut(start)
-            && input.loop_identity().is_none()
+        // distinct prefix for the node's fixed position in the template.
+        let kind = match child {
+            TemplateNode::If(_) | TemplateNode::For(_) => {
+                follows_fragment = true;
+                continue;
+            }
+            TemplateNode::Element(element) if element.tag == "input" => "input",
+            TemplateNode::Component(_) => "component",
+            _ => continue,
+        };
+        if follows_fragment
+            && let Some(node) = children.get_mut(start)
+            && node.loop_identity().is_none()
         {
-            input.set_loop_identity(format!("input:{index}"));
+            node.set_loop_identity(format!("{kind}:{index}"));
         }
     }
     children.extend(mesh_core_elements::control_part_nodes(tag));

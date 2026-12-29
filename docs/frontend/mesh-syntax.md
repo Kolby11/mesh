@@ -455,8 +455,14 @@ removed, so each row keeps its identity and state. The loop variable
 shadows a script local or global of the same name inside the loop body, as in
 Lua.
 
-Siblings that follow an `{#if}` keep their identity, and so their focus and typed
-text, when the block switches branch or changes how many nodes it emits.
+An `<input>` or a component that follows an `{#if}` or `{#for}` under the same
+parent element keeps its identity, and so its focus and typed text, when the block
+switches branch or changes how many nodes it emits.
+
+Branches of an `{#if}` share their position. A different component in the other
+branch starts with its own state; the same component, or a native element, takes
+over the focus, typed text, scroll offset and transitions of the one it replaces.
+To keep those apart, give each its own wrapper element with an `{#if}` inside.
 
 ```xml
 {#if devices and #devices > 0}

@@ -622,6 +622,104 @@ items = { { id = "first" }, { id = "second" } }
     assert!(rebuilt_first.mesh_key().unwrap().contains(":\"first\"%2F0"));
 }
 
+fn set_parent_member(
+    component: &mut FrontendSurfaceComponent,
+    name: &str,
+    value: serde_json::Value,
+) {
+    component
+        .runtimes
+        .lock()
+        .unwrap()
+        .get_mut(PARENT_ID)
+        .unwrap()
+        .script_ctx
+        .set_member_state(name, value)
+        .unwrap();
+}
+
+const TWO_FIELDS: &[(&str, &str)] = &[
+    (
+        "First",
+        r#"<template><row><input aria-label="first" /></row></template>"#,
+    ),
+    (
+        "Second",
+        r#"<template><row><input aria-label="second" /></row></template>"#,
+    ),
+];
+
+fn input_value(component: &FrontendSurfaceComponent, label: &str) -> Option<String> {
+    first_node_with_attr(component.last_tree.as_ref().unwrap(), "aria-label", label)
+        .unwrap_or_else(|| panic!("no {label} input"))
+        .attributes
+        .get(Prop::Value)
+        .cloned()
+}
+
+fn type_into(component: &mut FrontendSurfaceComponent, label: &str, text: &str) {
+    let input = first_node_with_attr(component.last_tree.as_ref().unwrap(), "aria-label", label)
+        .unwrap()
+        .id;
+    component.input_values.insert(input, text.into());
+    rebuild(component, 240, 60);
+    assert_eq!(input_value(component, label).as_deref(), Some(text));
+}
+
+#[test]
+fn a_component_swapped_in_by_a_branch_starts_without_its_predecessors_state() {
+    for markup in [
+        "{#if first}<First />{:else}<Second />{/if}",
+        "{#for id in ids key={id}}{#if first}<First />{:else}<Second />{/if}{/for}",
+        "{#for id in ids}{#if first}<First />{:else}<Second />{/if}{/for}",
+    ] {
+        let mut component = memo_surface(
+            &format!(
+                r#"
+<template><column>{markup}</column></template>
+<script lang="luau">
+local First = require("./components/first.mesh")
+local Second = require("./components/second.mesh")
+first = true
+ids = {{ "only" }}
+</script>
+"#
+            ),
+            TWO_FIELDS,
+        );
+        rebuild(&mut component, 240, 60);
+        type_into(&mut component, "first", "typed");
+        set_parent_member(&mut component, "first", false.into());
+        rebuild(&mut component, 240, 60);
+        assert_ne!(
+            input_value(&component, "second").as_deref(),
+            Some("typed"),
+            "{markup}"
+        );
+    }
+}
+
+#[test]
+fn a_component_after_a_branch_does_not_take_over_the_removed_components_state() {
+    let mut component = memo_surface(
+        r#"
+<template><column>{#if first}<First />{/if}<Second /></column></template>
+<script lang="luau">
+local First = require("./components/first.mesh")
+local Second = require("./components/second.mesh")
+first = true
+</script>
+"#,
+        TWO_FIELDS,
+    );
+    rebuild(&mut component, 240, 60);
+    type_into(&mut component, "first", "typed");
+    type_into(&mut component, "second", "kept");
+    set_parent_member(&mut component, "first", false.into());
+    rebuild(&mut component, 240, 60);
+    assert_eq!(input_value(&component, "second").as_deref(), Some("kept"));
+}
+
 #[test]
 fn sibling_keyed_loops_with_overlapping_keys_get_distinct_node_ids() {
     let mut component = memo_surface(

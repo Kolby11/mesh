@@ -201,8 +201,10 @@ use logical surface coordinates and retain the pressed target through release,
 including outside its bounds. Target removal ends capture. The
 [syntax guide](../frontend/mesh-syntax.md#keyboard-focus-and-traversal) describes
 focused keyboard input for the same controls.
-A text input following an `{#if}` or `{#for}` in the same container keeps
-its focus and edit state when that block changes the number of siblings.
+A text input or component following an `{#if}` or `{#for}` in the same container
+keeps its focus and edit state when that block changes the number of siblings. A
+component that replaces a different one in another `{#if}` branch does not inherit
+its predecessor's focus, edit state, scroll offset or transitions.
 Slider `onchange` receives value changes during pointer interaction and keyboard
 steps. `onrelease` receives the final pointer value and each keyboard step's
 value, allowing a handler to commit without persisting every drag movement.
