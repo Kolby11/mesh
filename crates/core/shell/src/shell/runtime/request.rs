@@ -1737,8 +1737,11 @@ impl Shell {
         event: CoreEvent,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
         let mut requests = VecDeque::new();
+        // A quarantined component still learns whether its surface is shown, or
+        // it would recover hidden behind a visible surface.
+        let reaches_quarantined = matches!(event, CoreEvent::SurfaceVisibilityChanged { .. });
         for component_index in 0..self.components.len() {
-            if self.component_is_quarantined(component_index) {
+            if !reaches_quarantined && self.component_is_quarantined(component_index) {
                 continue;
             }
             let runtime = &mut self.components[component_index];

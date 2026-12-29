@@ -1297,8 +1297,36 @@ impl Shell {
         component: &mut dyn ShellComponent,
         seeded: &HashMap<String, SeededServiceState>,
     ) -> Result<Vec<CoreRequest>, ComponentError> {
+        Self::seed_service_states(&self.latest_service_state, component, seeded)
+    }
+
+    /// Seeds the component at `index` after its source was recompiled. While
+    /// it was quarantined no update reached it, and the new source may read
+    /// services the old one did not.
+    pub(in crate::shell) fn reseed_component_services(&mut self, index: usize) {
+        self.service_delivery_index.mark_dirty();
+        let runtime = &mut self.components[index];
+        match Self::seed_service_states(
+            &self.latest_service_state,
+            runtime.component.as_mut(),
+            &HashMap::new(),
+        ) {
+            Ok(requests) => {
+                let origin = runtime.effect_origin();
+                self.enqueue_effects(origin.attribute(requests));
+            }
+            Err(error) => self.contain_component_failure(index, "service_event_delivery", error),
+        }
+        self.hidden_effects_pending = true;
+    }
+
+    fn seed_service_states(
+        states: &HashMap<String, LatestServiceState>,
+        component: &mut dyn ShellComponent,
+        seeded: &HashMap<String, SeededServiceState>,
+    ) -> Result<Vec<CoreRequest>, ComponentError> {
         let mut requests = Vec::new();
-        for (interface, state) in &self.latest_service_state {
+        for (interface, state) in states {
             if seeded
                 .get(interface)
                 .is_some_and(|seeded| std::sync::Arc::ptr_eq(seeded, &state.state))

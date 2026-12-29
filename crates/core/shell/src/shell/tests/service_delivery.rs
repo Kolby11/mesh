@@ -929,6 +929,45 @@ fn one_component_service_handler_failure_does_not_stop_delivery_to_others() {
     );
 }
 
+#[test]
+fn a_component_that_recovers_by_a_reload_receives_the_updates_it_missed() {
+    let summary = Arc::new(Mutex::new(Some(ServiceObservationSummary {
+        update_services: vec!["audio".to_string()],
+        ..Default::default()
+    })));
+    let state = Arc::new(Mutex::new(IndexedRecordingState::default()));
+    let mut shell = Shell::new();
+    shell.register_component(Box::new(IndexedRecordingComponent::new(
+        "@test/recovering",
+        summary,
+        Arc::clone(&state),
+    )));
+    for _ in 0..crate::shell::types::COMPONENT_FAILURES_BEFORE_QUARANTINE {
+        shell.contain_component_failure(0, "tick", "injected failure");
+    }
+    let payload = serde_json::json!({ "available": true, "percent": 11.0 });
+    shell
+        .broadcast_service_event(service_update(
+            "mesh.audio",
+            "@mesh/pipewire-audio",
+            payload.clone(),
+        ))
+        .unwrap();
+    assert!(state.lock().unwrap().handled.is_empty());
+
+    let source = tempfile::NamedTempFile::new().unwrap();
+    shell.components[0].source_paths = vec![(source.path().to_path_buf(), None)];
+    shell.next_frontend_reload_check = std::time::Instant::now();
+    shell.reload_frontend_components_if_changed().unwrap();
+
+    assert!(!shell.components[0].quarantined);
+    assert!(state.lock().unwrap().handled.iter().any(|event| matches!(
+        event,
+        ServiceEvent::Updated { service, payload: seen, .. }
+            if service == "mesh.audio" && *seen == payload
+    )));
+}
+
 fn demand_component(
     shell: &mut Shell,
     id: &str,

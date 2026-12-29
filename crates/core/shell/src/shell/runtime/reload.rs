@@ -53,6 +53,7 @@ impl Shell {
                         self.retire_capture_for(&root);
                         self.clear_component_failure(component_index);
                         self.sync_frontend_catalog_components();
+                        self.reseed_component_services(component_index);
                     }
                 }
                 Err(error) => self.reject_component_reload(component_index, &error.to_string()),

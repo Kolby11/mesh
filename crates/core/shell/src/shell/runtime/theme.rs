@@ -1008,9 +1008,7 @@ impl Shell {
         let snapshot = Arc::clone(self.theme.active_snapshot());
         self.refresh_backend_ambient_context();
         for component_index in 0..self.components.len() {
-            if self.component_is_quarantined(component_index)
-                || self.components[component_index].pinned_theme.is_some()
-            {
+            if self.components[component_index].pinned_theme.is_some() {
                 continue;
             }
             match self.components[component_index].component.theme_changed() {
@@ -2013,12 +2011,14 @@ impl Shell {
     /// Hand the reloaded store to every component.
     ///
     /// One file holds every namespace, so a single reload here serves every
-    /// component: they all adopt the snapshot the shell just read.
+    /// component: they all adopt the snapshot the shell just read. That runs
+    /// no script, so a quarantined component adopts it too and recovers with
+    /// the current placement and props; the theme and locale do the same.
     pub(in crate::shell) fn apply_settings_to_components(&mut self) -> Result<(), ShellRunError> {
         let store = self.settings_store.clone();
         let mut role_changes = Vec::new();
         for component_index in 0..self.components.len() {
-            if !self.components[component_index].receives_updates() {
+            if self.components[component_index].pinned_theme.is_some() {
                 continue;
             }
             let result = self.components[component_index]
@@ -2062,9 +2062,7 @@ impl Shell {
             // A retiring surface leaves in the language it was mounted with:
             // the new catalog may lack its module's strings, and a rebuild
             // would be thrown away with it.
-            if self.component_is_quarantined(component_index)
-                || self.components[component_index].pinned_theme.is_some()
-            {
+            if self.components[component_index].pinned_theme.is_some() {
                 continue;
             }
             match self.components[component_index]

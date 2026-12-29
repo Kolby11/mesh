@@ -1728,6 +1728,77 @@ fn a_quarantined_component_recovers_its_root_surface_styles_on_reload() {
 }
 
 #[test]
+fn a_recovered_component_catches_up_on_what_changed_while_it_was_quarantined() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    composition_switch_fixture(dir.path());
+    let main = dir.path().join("modules/first/main.mesh");
+    let source = |marker: &str| {
+        format!(
+            r#"<template><box><text>{marker} {{seen_label}} {{seen_visible}}</text></box></template>
+<props>{{ label = {{ type = "string", default = "default" }} }}</props>
+<script lang="luau">
+seen_label = ""
+seen_visible = "hidden"
+function init(self)
+    seen_label = props.label
+    seen_visible = if surface.visible then "shown" else "hidden"
+end
+</script>"#
+        )
+    };
+    fs::write(&main, source("healthy")).unwrap();
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    shell.load_frontend_components().unwrap();
+    let mut requests = shell.mount_components().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    let surface_id = show_first_root(&mut shell);
+    let mut requests = shell
+        .apply_request(CoreRequest::HideSurface {
+            surface_id: surface_id.clone(),
+        })
+        .unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    for _ in 0..crate::shell::types::COMPONENT_FAILURES_BEFORE_QUARANTINE {
+        shell.contain_component_failure(0, "tick", "injected failure");
+    }
+    assert!(shell.component_is_quarantined(0));
+
+    let mut settings = (*shell.settings_store).clone();
+    settings.set_namespace(
+        &surface_id,
+        serde_json::json!({
+            "surface": { "anchor": "bottom" },
+            "props": { "global": { "label": "changed" } }
+        }),
+    );
+    shell.settings_store = Arc::new(settings);
+    shell.apply_settings_to_components().unwrap();
+    show_first_root(&mut shell);
+
+    std::thread::sleep(Duration::from_millis(20));
+    fs::write(&main, source("recovered")).unwrap();
+    shell.next_frontend_reload_check = Instant::now();
+    shell.reload_frontend_components_if_changed().unwrap();
+    assert!(!shell.component_is_quarantined(0));
+    settle_frames(&mut shell, &surface_id);
+
+    assert_eq!(
+        configured_layer(&shell, &surface_id).edge,
+        Some(mesh_core_wayland::Edge::Bottom)
+    );
+    let tree = shell.components[0].component.last_widget_tree().unwrap();
+    assert!(
+        format!("{tree:?}").contains("recovered changed shown"),
+        "{tree:?}"
+    );
+}
+
+#[test]
 fn source_that_does_not_compile_leaves_the_running_component_alone() {
     let dir = tempfile::tempdir().unwrap();
     let _settings = isolated_settings_file(dir.path());

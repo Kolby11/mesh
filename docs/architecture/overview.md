@@ -365,6 +365,9 @@ replaced. Host icon, font and data directories are not watched.
 A reload recompiles the changed modules a host imports before checking the host
 against their props. Source that does not compile is reported once and retried;
 the last good component keeps running and is not quarantined for it.
+A quarantined component runs no script, but it still takes theme, locale and
+settings changes and its surface's visibility. The reload that recovers it
+delivers the current service states again; service events are not replayed.
 A component whose `module.json` changed with its source leaves the recompile
 to the graph reconcile, which mounts a replacement with the new manifest.
 A module whose manifest asks for a newer runtime revision than this process

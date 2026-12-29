@@ -682,6 +682,10 @@ impl super::types::ShellComponent for IndexedRecordingComponent {
         self.state.lock().unwrap().cached.push(event.clone());
     }
 
+    fn reload_source(&mut self) -> Result<bool, super::types::ComponentError> {
+        Ok(true)
+    }
+
     fn settle_effects_offscreen(
         &mut self,
     ) -> Result<Vec<super::types::CoreRequest>, super::types::ComponentError> {

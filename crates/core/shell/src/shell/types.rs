@@ -549,9 +549,9 @@ impl ComponentRuntime {
         }
     }
 
-    /// Whether settings and service state still reach this component. A
-    /// surface waiting to retire keeps what it shows: rebuilding it would
-    /// delay the surfaces that replace it.
+    /// Whether service state still reaches this component. A surface waiting
+    /// to retire keeps what it shows: rebuilding it would delay the surfaces
+    /// that replace it. A quarantined one is seeded again when it recovers.
     pub(super) fn receives_updates(&self) -> bool {
         !self.quarantined && self.pinned_theme.is_none()
     }
