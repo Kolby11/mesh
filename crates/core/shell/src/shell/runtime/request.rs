@@ -1009,6 +1009,9 @@ impl Shell {
         if let ProfileWriteOperation::Composition { profile_id, ack } = operation {
             return self.finish_composition_write(profile_id, ack, result);
         }
+        if matches!(operation, ProfileWriteOperation::ActiveProfile) {
+            return self.finish_profile_pointer_write(result);
+        }
         let result = match result {
             Ok(result) => result,
             Err(error) => {
@@ -1034,7 +1037,9 @@ impl Shell {
             }
         };
         match operation {
-            ProfileWriteOperation::Composition { .. } | ProfileWriteOperation::Package => {
+            ProfileWriteOperation::ActiveProfile
+            | ProfileWriteOperation::Composition { .. }
+            | ProfileWriteOperation::Package => {
                 unreachable!("transactional writes need activation")
             }
             ProfileWriteOperation::NodeSlot {

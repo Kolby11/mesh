@@ -509,12 +509,16 @@ own; it can only select among what its member modules already declare.
 
 Live switching is transactional: validate and prepare a candidate graph,
 preserve identical service instances, initialize new surfaces, commit the
-visible switch, and only then remove orphaned runtime objects. New providers
-and the candidate's wallpaper decode start when the switch is requested, in
+visible switch, and only then remove orphaned runtime objects. A worker reads
+the candidate's graph, settings, locale and theme; a read that raced a graph or
+settings commit is repeated. New providers
+and the candidate's wallpaper decode start as soon as it is read, in
 parallel with resource preparation and surface mounting. The commit waits for
 them at most 250 ms after they start; a provider still starting is adopted and
 serves contract defaults until its first snapshot, as described in
-[01 §5.3](../spec/01-module-system.md#53-shell-profiles-and-live-switching). A root whose
+[01 §5.3](../spec/01-module-system.md#53-shell-profiles-and-live-switching).
+The active-profile pointer is synced to disk on a worker right before the
+commit, as a durable write that later settings writes wait for. A root whose
 module fails to compile is left out with a diagnostic rather than rejecting
 the switch. A provider is
 identical when its module, authored settings and grants match; running ones

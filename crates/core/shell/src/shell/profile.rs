@@ -581,6 +581,7 @@ pub(super) struct PendingProfileSwitch {
     seeded_services: HashMap<String, super::runtime::SeededServiceState>,
     persist_active_profile: bool,
     initial_active_profile: Option<String>,
+    pointer: PointerWrite,
     profile_authoring: Option<serde_json::Value>,
     rollback: Option<crate::shell::module_config::ModuleConfigRollback>,
     /// A package mutation stays journaled until this prepared runtime is
@@ -588,6 +589,37 @@ pub(super) struct PendingProfileSwitch {
     pub(in crate::shell) package_transaction: Option<PackageTransaction>,
     pub(in crate::shell) package_rollback: Option<PackageRuntimeRollback>,
     profile_switch_ack: Option<super::types::IpcProfileSwitchResponseSender>,
+}
+
+/// Progress of the durable active-profile pointer that precedes a commit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PointerWrite {
+    Unsaved,
+    /// A worker is writing it; see `Shell::start_profile_pointer_write`.
+    Writing,
+    Saved,
+}
+
+/// The pointer as it was before a switch wrote it. Set on a write in flight
+/// whose switch was aborted, so the pointer returns to the running profile.
+pub(in crate::shell) struct PointerRestore {
+    paths: ProfilePaths,
+    candidate: String,
+    previous: Option<String>,
+}
+
+impl PointerRestore {
+    pub(in crate::shell) fn restore(self) {
+        if let Err(error) = Shell::restore_active_profile_if_current(
+            &self.paths,
+            &self.candidate,
+            self.previous.as_deref(),
+        ) {
+            tracing::error!(
+                "failed to restore the active-profile pointer after an aborted switch: {error}"
+            );
+        }
+    }
 }
 
 const REJECTED_RECONCILIATION_DELAY: std::time::Duration = std::time::Duration::from_secs(10);
@@ -618,6 +650,122 @@ pub(super) struct PendingGraphLoad {
     pub(super) epoch: u64,
     pub(super) force: bool,
     pub(super) rerun: bool,
+}
+
+/// What a requested profile activation carries until its candidate commits.
+struct ActivationRequest {
+    profile_id: String,
+    initial_active_profile: Option<String>,
+    profile_authoring: Option<serde_json::Value>,
+    rollback: Option<crate::shell::module_config::ModuleConfigRollback>,
+    package_transaction: Option<PackageTransaction>,
+    package_rollback: Option<PackageRuntimeRollback>,
+    ack: Option<super::types::IpcProfileSwitchResponseSender>,
+}
+
+impl ActivationRequest {
+    /// Undo what was staged for this activation and answer its caller.
+    fn reject(mut self, shell: &mut Shell, message: String) -> VecDeque<SourcedRequest> {
+        self.roll_back(shell);
+        shell.reject_profile_switch_with_ack(&self.profile_id, message, self.ack.take());
+        VecDeque::new()
+    }
+
+    fn roll_back(&mut self, shell: &mut Shell) {
+        abort_package_transaction(
+            self.package_transaction.take(),
+            self.package_rollback.take(),
+            shell,
+        );
+        restore_module_config_if_present(self.rollback.take());
+    }
+}
+
+/// A profile candidate being read on a worker. `epoch` and `revision` are the
+/// graph and settings it is read against; a read that raced either is redone.
+pub(super) struct PendingProfileLoad {
+    ticket: u64,
+    epoch: u64,
+    revision: DurableControlPlaneRevision,
+    /// The authored profile, kept to repeat the read.
+    profile: ShellProfile,
+    request: ActivationRequest,
+}
+
+/// Everything [`Self::load`] reads, detached from the shell so it can run on
+/// a worker.
+struct ProfileCandidateInputs {
+    graph_path: PathBuf,
+    settings_path: PathBuf,
+    profile: ShellProfile,
+    committed: Option<InstalledModuleGraph>,
+    locale: LocaleEngine,
+}
+
+/// A candidate graph with the settings, locale and theme it resolves to.
+#[derive(Debug)]
+pub(super) struct LoadedProfileCandidate {
+    profile: ShellProfile,
+    graph: InstalledModuleGraph,
+    settings: Arc<SettingsStore>,
+    locale: LocaleEngine,
+    prepared_theme: PreparedThemeState,
+}
+
+impl ProfileCandidateInputs {
+    fn load(self) -> Result<LoadedProfileCandidate, String> {
+        let graph = load_profile_graph(&self.graph_path, &self.profile, self.committed.as_ref())
+            .map_err(|error| error.to_string())?;
+        let profile = super::discovery::resolve_profile(&self.profile, &graph)
+            .map_err(|error| error.to_string())?;
+        let shared =
+            SettingsStore::load_from(&self.settings_path).map_err(|error| error.to_string())?;
+        let mut settings = super::discovery::effective_profile_settings(shared, Some(&profile))
+            .map_err(|error| error.to_string())?;
+        super::discovery::register_graph_settings_schemas(&mut settings, &graph)
+            .map_err(|error| error.to_string())?;
+        let locale =
+            super::discovery::prepare_locale_for_settings(&self.locale, settings.shell(), &graph)
+                .map_err(|error| error.to_string())?;
+        let prepared_theme = prepare_candidate_theme(&settings, &graph)?;
+        Ok(LoadedProfileCandidate {
+            profile,
+            graph,
+            settings: Arc::new(settings),
+            locale,
+            prepared_theme,
+        })
+    }
+}
+
+/// Theme state is part of every activation candidate, not only when a
+/// settings field changed. A graph can replace a descriptor's source, modes,
+/// label, or catalog while the selected id stays the same.
+fn prepare_candidate_theme(
+    settings: &SettingsStore,
+    graph: &InstalledModuleGraph,
+) -> Result<PreparedThemeState, String> {
+    prepare_theme_state_for_graph(settings.shell(), graph)
+        .map_err(|error| format!("candidate theme is invalid: {error}"))
+}
+
+/// Resolve the installed graph against a candidate profile. Like every reload
+/// of a running shell it is read against the committed graph, so a module
+/// whose update needs a newer runtime keeps its loaded version in the
+/// candidate too.
+fn load_profile_graph(
+    graph_path: &Path,
+    profile: &ShellProfile,
+    committed: Option<&InstalledModuleGraph>,
+) -> Result<InstalledModuleGraph, mesh_core_module::package::ModuleManifestError> {
+    match committed {
+        Some(committed) => mesh_core_module::package::load_authoring_snapshot_retaining(
+            graph_path,
+            Some(profile),
+            committed,
+        ),
+        None => load_authoring_snapshot_for_profile(graph_path, profile),
+    }
 }
 
 pub(super) struct PendingResourcePreparation {
@@ -977,23 +1125,12 @@ impl Shell {
         }
     }
 
-    /// Resolve the installed graph against a candidate profile. Like every
-    /// reload of a running shell it is read against the committed graph, so a
-    /// module whose update needs a newer runtime keeps its loaded version in
-    /// the candidate too.
     fn load_profile_graph_candidate(
         &self,
         graph_path: &Path,
         profile: &ShellProfile,
     ) -> Result<InstalledModuleGraph, mesh_core_module::package::ModuleManifestError> {
-        match self.installed_module_graph.as_ref() {
-            Some(committed) => mesh_core_module::package::load_authoring_snapshot_retaining(
-                graph_path,
-                Some(profile),
-                committed,
-            ),
-            None => load_authoring_snapshot_for_profile(graph_path, profile),
-        }
+        load_profile_graph(graph_path, profile, self.installed_module_graph.as_ref())
     }
 
     /// Re-read the installed graph and activate it only when a change reaches
@@ -1258,7 +1395,12 @@ impl Shell {
             .start_resource_preparation_job(&graph, &settings)
             .unwrap();
         let launch = self
-            .launch_profile_candidates(LEGACY_ACTIVATION_ID, &graph, &settings)
+            .launch_profile_candidates(
+                LEGACY_ACTIVATION_ID,
+                &graph,
+                &settings,
+                prepare_candidate_theme(&settings, &graph).unwrap(),
+            )
             .unwrap();
         self.pending_resource_preparation = Some(PendingResourcePreparation {
             profile_id: LEGACY_ACTIVATION_ID.to_string(),
@@ -1292,14 +1434,22 @@ impl Shell {
             super::discovery::effective_profile_settings(shared, Some(&profile)).unwrap();
         super::discovery::register_graph_settings_schemas(&mut settings, &graph).unwrap();
         let settings = Arc::new(settings);
-        let locale = self
-            .prepare_locale_for_settings(settings.shell(), &graph)
-            .unwrap();
+        let locale = super::discovery::prepare_locale_for_settings(
+            &self.locale,
+            settings.shell(),
+            &graph,
+        )
+        .unwrap();
         let resource_job = self
             .start_resource_preparation_job(&graph, &settings)
             .unwrap();
         let launch = self
-            .launch_profile_candidates(profile_id, &graph, &settings)
+            .launch_profile_candidates(
+                profile_id,
+                &graph,
+                &settings,
+                prepare_candidate_theme(&settings, &graph).unwrap(),
+            )
             .unwrap();
         self.pending_resource_preparation = Some(PendingResourcePreparation {
             profile_id: profile_id.to_string(),
@@ -1379,7 +1529,9 @@ impl Shell {
                 return VecDeque::new();
             }
         };
-        let launch = match self.launch_profile_candidates(LEGACY_ACTIVATION_ID, &graph, &settings) {
+        let launch = match prepare_candidate_theme(&settings, &graph).and_then(|theme| {
+            self.launch_profile_candidates(LEGACY_ACTIVATION_ID, &graph, &settings, theme)
+        }) {
             Ok(launch) => launch,
             Err(error) => {
                 resource_job.cancel();
@@ -1440,182 +1592,138 @@ impl Shell {
         rollback: Option<crate::shell::module_config::ModuleConfigRollback>,
         package_transaction: Option<PackageTransaction>,
         package_rollback: Option<PackageRuntimeRollback>,
-        mut profile_switch_ack: Option<super::types::IpcProfileSwitchResponseSender>,
+        ack: Option<super::types::IpcProfileSwitchResponseSender>,
     ) -> VecDeque<SourcedRequest> {
+        let mut request = ActivationRequest {
+            profile_id: profile_id.to_string(),
+            initial_active_profile: None,
+            profile_authoring: None,
+            rollback,
+            package_transaction,
+            package_rollback,
+            ack,
+        };
         if let Some(reason) = self.activation_blocker() {
-            abort_package_transaction(package_transaction, package_rollback, self);
-            if let Some(rollback) = rollback {
-                restore_module_config(rollback);
-            }
-            self.reject_profile_switch_with_ack(
-                profile_id,
-                reason.into(),
-                profile_switch_ack.take(),
-            );
-            return VecDeque::new();
+            return request.reject(self, reason.into());
         }
-        let graph_path = self.installed_module_graph_path();
-        let paths = match ProfilePaths::from_root_graph(&graph_path) {
-            Ok(paths) => paths,
-            Err(error) => {
-                abort_package_transaction(package_transaction, package_rollback, self);
-                if let Some(rollback) = rollback {
-                    restore_module_config(rollback);
-                }
-                self.reject_profile_switch_with_ack(
-                    profile_id,
-                    error.to_string(),
-                    profile_switch_ack.take(),
-                );
-                return VecDeque::new();
-            }
-        };
-        let initial_active_profile = match paths.active_profile_id() {
-            Ok(profile) => profile,
-            Err(error) => {
-                abort_package_transaction(package_transaction, package_rollback, self);
-                if let Some(rollback) = rollback {
-                    restore_module_config(rollback);
-                }
-                self.reject_profile_switch_with_ack(
-                    profile_id,
-                    error.to_string(),
-                    profile_switch_ack.take(),
-                );
-                return VecDeque::new();
-            }
-        };
-        let profile = match paths.load(profile_id) {
-            Ok(profile) => profile,
-            Err(error) => {
-                abort_package_transaction(package_transaction, package_rollback, self);
-                if let Some(rollback) = rollback {
-                    restore_module_config(rollback);
-                }
-                self.reject_profile_switch_with_ack(
-                    profile_id,
-                    error.to_string(),
-                    profile_switch_ack.take(),
-                );
-                return VecDeque::new();
-            }
+        let stored = ProfilePaths::from_root_graph(&self.installed_module_graph_path())
+            .and_then(|paths| Ok((paths.active_profile_id()?, paths.load(profile_id)?)));
+        let (initial_active_profile, profile) = match stored {
+            Ok(stored) => stored,
+            Err(error) => return request.reject(self, error.to_string()),
         };
         let profile = self.composition_editor.candidate(profile_id).unwrap_or(profile);
-        let profile_authoring = serde_json::to_value(&profile).ok();
-        let (graph, profile) = match self
-            .load_profile_graph_candidate(&graph_path, &profile)
-            .and_then(|graph| {
-                let profile = super::discovery::resolve_profile(&profile, &graph)?;
-                Ok((graph, profile))
-            }) {
-            Ok(candidate) => candidate,
-            Err(error) => {
-                abort_package_transaction(package_transaction, package_rollback, self);
-                if let Some(rollback) = rollback {
-                    restore_module_config(rollback);
-                }
-                self.reject_profile_switch_with_ack(
-                    profile_id,
-                    error.to_string(),
-                    profile_switch_ack.take(),
-                );
-                return VecDeque::new();
-            }
+        request.initial_active_profile = initial_active_profile;
+        request.profile_authoring = serde_json::to_value(&profile).ok();
+        self.load_profile_candidate(profile, request)
+    }
+
+    /// Reads the candidate on a worker, since graph, settings, locale and
+    /// theme take tens of milliseconds on the shipped library. Without the
+    /// message channel (tests, headless tools) the read stays synchronous.
+    fn load_profile_candidate(
+        &mut self,
+        profile: ShellProfile,
+        request: ActivationRequest,
+    ) -> VecDeque<SourcedRequest> {
+        let inputs = ProfileCandidateInputs {
+            graph_path: self.installed_module_graph_path(),
+            settings_path: mesh_core_config::default_settings_path(),
+            profile: profile.clone(),
+            committed: self.installed_module_graph.clone(),
+            locale: self.locale.clone(),
         };
-        self.mark_switch("candidate graph loaded");
-        let shared = match SettingsStore::load() {
-            Ok(settings) => settings,
-            Err(error) => {
-                abort_package_transaction(package_transaction, package_rollback, self);
-                if let Some(rollback) = rollback {
-                    restore_module_config(rollback);
-                }
-                self.reject_profile_switch_with_ack(
-                    profile_id,
-                    error.to_string(),
-                    profile_switch_ack.take(),
-                );
-                return VecDeque::new();
-            }
+        let Some(tx) = self.file_watcher_tx.clone() else {
+            return match inputs.load() {
+                Ok(candidate) => self.stage_profile_candidate(request, candidate),
+                Err(error) => request.reject(self, error),
+            };
         };
-        let settings = match super::discovery::effective_profile_settings(shared, Some(&profile)) {
-            Ok(mut settings) => {
-                if let Err(error) =
-                    super::discovery::register_graph_settings_schemas(&mut settings, &graph)
-                {
-                    abort_package_transaction(package_transaction, package_rollback, self);
-                    if let Some(rollback) = rollback {
-                        restore_module_config(rollback);
-                    }
-                    self.reject_profile_switch_with_ack(
-                        profile_id,
-                        error.to_string(),
-                        profile_switch_ack.take(),
-                    );
-                    return VecDeque::new();
-                }
-                Arc::new(settings)
+        self.graph_load_ticket += 1;
+        let ticket = self.graph_load_ticket;
+        self.pending_profile_load = Some(PendingProfileLoad {
+            ticket,
+            epoch: self.graph_epoch,
+            revision: self.control_plane_revision,
+            profile,
+            request,
+        });
+        let wake = self.wake_handle.clone();
+        std::thread::spawn(move || {
+            let result =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| inputs.load().map(Box::new)))
+                    .unwrap_or_else(|_| Err("profile candidate worker panicked".into()));
+            let _ = tx.send(ShellMessage::ProfileCandidateLoaded { ticket, result });
+            if let Some(wake) = wake {
+                wake.wake();
             }
-            Err(error) => {
-                abort_package_transaction(package_transaction, package_rollback, self);
-                if let Some(rollback) = rollback {
-                    restore_module_config(rollback);
-                }
-                self.reject_profile_switch_with_ack(
-                    profile_id,
-                    error.to_string(),
-                    profile_switch_ack.take(),
-                );
-                return VecDeque::new();
-            }
+        });
+        VecDeque::new()
+    }
+
+    pub(in crate::shell) fn finish_profile_candidate_load(
+        &mut self,
+        ticket: u64,
+        result: Result<Box<LoadedProfileCandidate>, String>,
+    ) -> VecDeque<SourcedRequest> {
+        let Some(pending) = self
+            .pending_profile_load
+            .take_if(|pending| pending.ticket == ticket)
+        else {
+            return VecDeque::new();
         };
-        let locale = match self.prepare_locale_for_settings(settings.shell(), &graph) {
-            Ok(locale) => locale,
-            Err(error) => {
-                abort_package_transaction(package_transaction, package_rollback, self);
-                if let Some(rollback) = rollback {
-                    restore_module_config(rollback);
-                }
-                self.reject_profile_switch_with_ack(
-                    profile_id,
-                    error.to_string(),
-                    profile_switch_ack.take(),
-                );
-                return VecDeque::new();
-            }
-        };
-        self.mark_switch("settings and locale prepared");
+        if pending.epoch != self.graph_epoch || pending.revision != self.control_plane_revision {
+            return self.load_profile_candidate(pending.profile, pending.request);
+        }
+        match result {
+            Ok(candidate) => self.stage_profile_candidate(pending.request, *candidate),
+            Err(error) => pending.request.reject(self, error),
+        }
+    }
+
+    /// Starts resource preparation and the candidate's providers.
+    fn stage_profile_candidate(
+        &mut self,
+        request: ActivationRequest,
+        candidate: LoadedProfileCandidate,
+    ) -> VecDeque<SourcedRequest> {
+        let LoadedProfileCandidate {
+            profile,
+            graph,
+            settings,
+            locale,
+            prepared_theme,
+        } = candidate;
+        self.mark_switch("candidate loaded");
         let resource_job = match self.start_resource_preparation_job(&graph, &settings) {
             Ok(job) => job,
-            Err(error) => {
-                abort_package_transaction(package_transaction, package_rollback, self);
-                if let Some(rollback) = rollback {
-                    restore_module_config(rollback);
-                }
-                self.reject_profile_switch_with_ack(
-                    profile_id,
-                    error.to_string(),
-                    profile_switch_ack.take(),
-                );
-                return VecDeque::new();
-            }
+            Err(error) => return request.reject(self, error.to_string()),
         };
         self.start_candidate_backdrop(&settings);
-        let launch = match self.launch_profile_candidates(profile_id, &graph, &settings) {
+        let launch = match self.launch_profile_candidates(
+            &request.profile_id,
+            &graph,
+            &settings,
+            prepared_theme,
+        ) {
             Ok(launch) => launch,
             Err(error) => {
                 resource_job.cancel();
                 self.candidate_backdrop = None;
-                abort_package_transaction(package_transaction, package_rollback, self);
-                if let Some(rollback) = rollback {
-                    restore_module_config(rollback);
-                }
-                self.reject_profile_switch_with_ack(profile_id, error, profile_switch_ack.take());
-                return VecDeque::new();
+                return request.reject(self, error);
             }
         };
+        let ActivationRequest {
+            profile_id,
+            initial_active_profile,
+            profile_authoring,
+            rollback,
+            package_transaction,
+            package_rollback,
+            ack,
+        } = request;
         self.pending_resource_preparation = Some(PendingResourcePreparation {
-            profile_id: profile_id.to_string(),
+            profile_id,
             profile,
             graph,
             locale,
@@ -1628,12 +1736,22 @@ impl Shell {
             rollback,
             package_transaction,
             package_rollback,
-            profile_switch_ack,
+            profile_switch_ack: ack,
         });
         self.poll_pending_resource_preparation()
     }
 
-    /// Resolves the candidate's providers, grants and theme, and starts every
+    /// Drops a candidate read in flight, returning the id it was for and its
+    /// unanswered caller.
+    pub(in crate::shell) fn cancel_profile_candidate_load(
+        &mut self,
+    ) -> Option<(String, Option<super::types::IpcProfileSwitchResponseSender>)> {
+        let mut request = self.pending_profile_load.take()?.request;
+        request.roll_back(self);
+        Some((request.profile_id, request.ack))
+    }
+
+    /// Resolves the candidate's providers and grants, and starts every
     /// provider that is not kept from the running profile, so they initialize
     /// while the candidate's resources, catalog and surfaces are prepared.
     fn launch_profile_candidates(
@@ -1641,6 +1759,7 @@ impl Shell {
         profile_id: &str,
         graph: &InstalledModuleGraph,
         settings: &SettingsStore,
+        prepared_theme: PreparedThemeState,
     ) -> Result<CandidateLaunch, String> {
         let interface_catalog = Arc::new(
             interface_catalog_for_graph(&self.builtin_interface_catalog, graph)
@@ -1666,11 +1785,6 @@ impl Shell {
         }) {
             return Err(status.message.clone());
         }
-        // Theme state is part of every activation candidate, not only when a
-        // settings field changed. A graph can replace a descriptor's source,
-        // modes, label, or catalog while the selected id stays the same.
-        let prepared_theme = prepare_theme_state_for_graph(settings.shell(), graph)
-            .map_err(|error| format!("candidate theme is invalid: {error}"))?;
         let current_configs = self
             .installed_module_graph
             .as_ref()
@@ -1802,7 +1916,9 @@ impl Shell {
     }
 
     pub(in crate::shell) fn profile_transition_pending(&self) -> bool {
-        self.pending_resource_preparation.is_some() || self.pending_profile_switch.is_some()
+        self.pending_profile_load.is_some()
+            || self.pending_resource_preparation.is_some()
+            || self.pending_profile_switch.is_some()
     }
 
     pub(in crate::shell) fn profile_candidate_is_pending_at_identity(
@@ -2422,7 +2538,9 @@ impl Shell {
             });
             return VecDeque::new();
         }
-        if let Some(pending) = self.pending_resource_preparation.take() {
+        if let Some((pending, ack)) = self.cancel_profile_candidate_load() {
+            self.supersede_profile_switch(&pending, profile_id, ack);
+        } else if let Some(pending) = self.pending_resource_preparation.take() {
             pending.resource_job.cancel();
             self.retire_profile_candidates();
             restore_module_config_if_present(pending.rollback);
@@ -2444,8 +2562,9 @@ impl Shell {
 
     /// A switch cannot start while a durable control-plane write, a prepared
     /// profile candidate or a provider switch is in flight; it waits for them
-    /// in `queued_profile_switch`. Resource preparation is cancelled instead,
-    /// stopping the candidate providers started with it.
+    /// in `queued_profile_switch`. Reading the candidate and preparing its
+    /// resources are cancelled instead, stopping the candidate providers
+    /// started with them.
     pub(in crate::shell) fn profile_switch_must_wait(&self) -> bool {
         self.pending_profile_write.is_some()
             || self.pending_control_plane_commit.is_some()
@@ -2812,6 +2931,7 @@ impl Shell {
             seeded_services,
             persist_active_profile,
             initial_active_profile,
+            pointer: PointerWrite::Unsaved,
             profile_authoring,
             rollback: rollback.take(),
             package_transaction: package_transaction.take(),
@@ -2987,11 +3107,85 @@ impl Shell {
     /// When a prepared switch stops waiting for its candidate providers.
     pub(in crate::shell) fn profile_candidate_deadline(&self) -> Option<std::time::Instant> {
         self.pending_profile_switch.as_ref()?;
+        if self.durable_write_pending() {
+            return None;
+        }
         let backends = self.profile_candidates.as_ref()?;
         (!backends.waiting.is_empty()).then(|| backends.started_at + CANDIDATE_READY_WAIT)
     }
 
+    /// Whether the commit must wait for the active-profile pointer, starting
+    /// its write if needed. The write syncs the file and its directory, which
+    /// takes over a second on a busy disk, so a live shell does it on a
+    /// worker and commits from [`Self::finish_profile_pointer_write`].
+    /// Settings writes wait behind it like behind any durable write. Package
+    /// activations write the pointer through their own journal instead.
+    fn profile_pointer_write_pending(&mut self) -> bool {
+        let Some(pending) = self.pending_profile_switch.as_ref() else {
+            return false;
+        };
+        if !pending.persist_active_profile
+            || pending.pointer == PointerWrite::Saved
+            || pending.package_transaction.is_some()
+            || pending.initial_active_profile.as_deref() == Some(&pending.plan.profile_id)
+            || self.file_watcher_tx.is_none()
+        {
+            return false;
+        }
+        if self.durable_write_pending() {
+            return true;
+        }
+        let expected = pending.initial_active_profile.clone();
+        let profile_id = pending.plan.profile_id.clone();
+        let Ok(paths) = ProfilePaths::from_root_graph(&self.installed_module_graph_path()) else {
+            return false;
+        };
+        let started = self.start_profile_write(ProfileWriteOperation::ActiveProfile, move || {
+            paths
+                .set_active_if_current(expected.as_deref(), &profile_id)
+                .map(DurableProfileWriteResult::ActiveProfile)
+                .map_err(|error| error.to_string())
+        });
+        if started.is_ok()
+            && let Some(pending) = self.pending_profile_switch.as_mut()
+        {
+            pending.pointer = PointerWrite::Writing;
+        }
+        started.is_ok()
+    }
+
+    /// Commits the switch whose pointer is now durable, or aborts it when the
+    /// pointer could not be written or another writer changed it.
+    pub(in crate::shell) fn finish_profile_pointer_write(
+        &mut self,
+        result: Result<DurableProfileWriteResult, String>,
+    ) -> VecDeque<SourcedRequest> {
+        let Some(mut pending) = self
+            .pending_profile_switch
+            .take_if(|pending| pending.pointer == PointerWrite::Writing)
+        else {
+            return VecDeque::new();
+        };
+        let failure = match result {
+            Ok(DurableProfileWriteResult::ActiveProfile(true)) => {
+                pending.pointer = PointerWrite::Saved;
+                self.pending_profile_switch = Some(pending);
+                return self.commit_pending_profile_switch();
+            }
+            Ok(_) => {
+                self.pending_graph_reconciliation = true;
+                "active profile changed while preparing candidate".into()
+            }
+            Err(error) => error,
+        };
+        self.abort_profile_candidate(pending, failure);
+        VecDeque::new()
+    }
+
     fn commit_pending_profile_switch(&mut self) -> VecDeque<SourcedRequest> {
+        if self.profile_pointer_write_pending() {
+            return VecDeque::new();
+        }
         let Some(mut pending) = self.pending_profile_switch.take() else {
             return VecDeque::new();
         };
@@ -3014,14 +3208,20 @@ impl Shell {
         // Capture and update the durable active-profile pointer only for a
         // profile activation. Legacy graph activation uses this same commit
         // boundary but has no profile pointer to mutate.
-        let previous_active = match paths.active_profile_id() {
-            Ok(previous) => previous,
+        let current_active = match paths.active_profile_id() {
+            Ok(current) => current,
             Err(error) => {
                 self.abort_profile_candidate(pending, error.to_string());
                 return VecDeque::new();
             }
         };
-        if previous_active != pending.initial_active_profile {
+        let previous_active = pending.initial_active_profile.clone();
+        let expected_active = if pending.pointer == PointerWrite::Saved {
+            Some(&plan.profile_id)
+        } else {
+            previous_active.as_ref()
+        };
+        if current_active.as_ref() != expected_active {
             self.pending_graph_reconciliation = true;
             self.abort_profile_candidate(
                 pending,
@@ -3029,7 +3229,7 @@ impl Shell {
             );
             return VecDeque::new();
         }
-        if pending.persist_active_profile && previous_active.as_deref() != Some(&plan.profile_id) {
+        if pending.persist_active_profile && current_active.as_deref() != Some(&plan.profile_id) {
             let result = match pending.package_transaction.as_mut() {
                 Some(transaction) => transaction.set_active_profile_if_current(
                     &paths,
@@ -3264,6 +3464,7 @@ impl Shell {
             || old_locale.fallback_locale != settings.i18n.fallback_locale
             || old_locale.policy != settings.i18n.policy
             || old_locale_catalog_revision != plan.locale.catalog_snapshot().revision();
+        let superseded_settings = self.control_plane_revision.shared > plan.settings.revision();
         let control_plane = super::runtime::ControlPlaneSettingsCommit {
             store: (*plan.settings).clone(),
             revision: DurableControlPlaneRevision::new(
@@ -3311,6 +3512,13 @@ impl Shell {
                     ),
                 );
             }
+        }
+
+        // A settings write that landed after this candidate was read is on
+        // disk but not in the snapshot just committed.
+        if superseded_settings {
+            self.settings_watch.modified_at = None;
+            self.next_shell_settings_reload_check = std::time::Instant::now();
         }
 
         // Reconcile the active watch inputs after the graph and mounted
@@ -3523,9 +3731,11 @@ impl Shell {
     }
 
     /// Aborts the transition in flight, prepared or still preparing resources.
-    fn abort_profile_transition(&mut self, message: String) {
+    pub(in crate::shell) fn abort_profile_transition(&mut self, message: String) {
         if let Some(pending) = self.pending_profile_switch.take() {
             self.abort_profile_candidate(pending, message);
+        } else if let Some((profile_id, ack)) = self.cancel_profile_candidate_load() {
+            self.reject_profile_switch_with_ack(&profile_id, message, ack);
         } else if let Some(pending) = self.pending_resource_preparation.take() {
             pending.resource_job.cancel();
             self.retire_profile_candidates();
@@ -3556,6 +3766,16 @@ impl Shell {
     ) {
         let profile_id = pending.plan.profile_id.clone();
         let response = pending.profile_switch_ack;
+        if pending.pointer == PointerWrite::Writing
+            && let Ok(paths) = ProfilePaths::from_root_graph(&self.installed_module_graph_path())
+            && let Some(write) = self.pending_profile_write.as_mut()
+        {
+            write.restore_pointer = Some(PointerRestore {
+                paths,
+                candidate: profile_id.clone(),
+                previous: pending.initial_active_profile,
+            });
+        }
         self.clear_candidate_preview(pending.plan.generation);
         if let Some(lease) = pending.plan.resources.resource_lease.as_ref() {
             lease.retire();

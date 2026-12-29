@@ -49,6 +49,8 @@ pub(in crate::shell) struct PendingProfileWrite {
     pub(in crate::shell) worker: std::thread::JoinHandle<()>,
     /// Core service calls answered when this write lands.
     pub(in crate::shell) call_ids: Vec<u64>,
+    /// Set when the switch this pointer write belongs to was aborted.
+    pub(in crate::shell) restore_pointer: Option<super::profile::PointerRestore>,
 }
 
 const MAX_SHELL_MESSAGE_DRAIN_PER_FRAME: usize = 256;
@@ -276,6 +278,7 @@ impl Shell {
         self.pending_profile_write = Some(PendingProfileWrite {
             worker,
             call_ids: Vec::new(),
+            restore_pointer: None,
         });
         Ok(())
     }
@@ -975,6 +978,7 @@ impl Shell {
         self.process_effects();
         self.shutdown_effects_allowed = false;
 
+        self.cancel_profile_candidate_load();
         if let Some(mut pending) = self.pending_resource_preparation.take() {
             self.retire_profile_candidates();
             pending.resource_job.cancel();
@@ -1034,6 +1038,9 @@ impl Shell {
                 first_error.get_or_insert_with(|| {
                     ShellRunError::Package("profile write worker panicked during shutdown".into())
                 });
+            }
+            if let Some(restore) = pending.restore_pointer {
+                restore.restore();
             }
         }
         self.automation = Default::default();
@@ -1169,6 +1176,7 @@ impl Shell {
             }
             ShellMessage::PackageQueryFinished { .. } => "package_query_finished",
             ShellMessage::ProfileWriteFinished { .. } => "profile_write_finished",
+            ShellMessage::ProfileCandidateLoaded { .. } => "profile_candidate_loaded",
             ShellMessage::GraphCandidateLoaded { .. } => "graph_candidate_loaded",
             ShellMessage::DependencyProbeFinished { .. } => "dependency_probe_finished",
         };
@@ -1601,6 +1609,9 @@ impl Shell {
             ShellMessage::GraphCandidateLoaded { ticket, result } => {
                 pending.extend(self.finish_graph_candidate_load(ticket, result));
             }
+            ShellMessage::ProfileCandidateLoaded { ticket, result } => {
+                pending.extend(self.finish_profile_candidate_load(ticket, result));
+            }
             ShellMessage::DependencyProbeFinished { ticket, results } => {
                 self.finish_dependency_probe(ticket, results);
             }
@@ -1657,7 +1668,11 @@ impl Shell {
                     return Ok(());
                 };
                 let call_ids = pending_write.call_ids;
-                let outcome = if pending_write.worker.join().is_err() {
+                let worker = pending_write.worker.join();
+                if let Some(restore) = pending_write.restore_pointer {
+                    restore.restore();
+                }
+                let outcome = if worker.is_err() {
                     let message = "profile write worker panicked before acknowledgement";
                     self.diagnostics.record_lifecycle_error(
                         "@mesh/settings",

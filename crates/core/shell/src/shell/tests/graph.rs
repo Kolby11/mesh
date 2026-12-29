@@ -1872,6 +1872,9 @@ fn live_reconcile_reads_the_graph_on_a_worker_and_activates_the_result() {
     assert!(shell.pending_graph_load.is_none());
     let deadline = Instant::now() + Duration::from_secs(10);
     while shell.active_profile_id.as_deref() != Some("second") {
+        if let Ok(message) = rx.try_recv() {
+            shell.handle_shell_message(&mut requests, message).unwrap();
+        }
         requests.extend(shell.poll_pending_resource_preparation());
         requests.extend(shell.retry_pending_graph_reconciliation());
         shell.drain_requests(&mut requests).unwrap();
@@ -2168,6 +2171,7 @@ fn package_changes_are_refused_while_an_activation_is_prepared() {
     shell.pending_profile_write = Some(crate::shell::runtime::PendingProfileWrite {
         worker: std::thread::spawn(|| {}),
         call_ids: Vec::new(),
+        restore_pointer: None,
     });
     assert!(shell.apply_uninstall_module("@test/first", true).is_err());
 }
@@ -2904,6 +2908,7 @@ fn a_switch_requested_during_another_transition_waits_and_the_latest_wins() {
     shell.pending_profile_write = Some(crate::shell::runtime::PendingProfileWrite {
         worker: std::thread::spawn(|| {}),
         call_ids: Vec::new(),
+        restore_pointer: None,
     });
 
     let (superseded_sender, mut superseded) = tokio::sync::oneshot::channel();
@@ -3001,6 +3006,140 @@ fn live_switch_uses_candidate_approvals_and_keeps_the_desktop_on_denial() {
         .any(|id| id == "locale.read"));
 }
 
+/// Runs loop turns of a shell with its message channel until `done`.
+fn pump_live_switch(
+    shell: &mut Shell,
+    rx: &mut tokio::sync::mpsc::UnboundedReceiver<crate::shell::ShellMessage>,
+    done: impl Fn(&Shell) -> bool,
+) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut requests = VecDeque::new();
+    while !done(shell) {
+        if let Ok(message) = rx.try_recv() {
+            shell.handle_shell_message(&mut requests, message).unwrap();
+        }
+        requests.extend(shell.commit_profile_switch_when_ready());
+        requests.extend(shell.poll_pending_resource_preparation());
+        shell.drain_requests(&mut requests).unwrap();
+        assert!(Instant::now() < deadline, "the live switch did not progress");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+fn live_composition_shell(
+    dir: &Path,
+) -> (
+    Shell,
+    tokio::sync::mpsc::UnboundedReceiver<crate::shell::ShellMessage>,
+) {
+    let mut shell = mounted_composition_shell(dir);
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    shell.file_watcher_tx = Some(tx);
+    (shell, rx)
+}
+
+fn stored_pointer(dir: &Path) -> String {
+    fs::read_to_string(dir.join("active-profile")).unwrap().trim().to_owned()
+}
+
+#[test]
+fn a_live_switch_reads_its_candidate_and_saves_its_pointer_on_workers() {
+    use super::super::types::IpcProfileSwitchResponse;
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let (mut shell, mut rx) = live_composition_shell(dir.path());
+
+    let (first, mut superseded) = tokio::sync::oneshot::channel();
+    assert!(shell.apply_switch_profile_with_ack("second", Some(first)).is_empty());
+    assert!(shell.pending_profile_load.is_some(), "the read is in flight");
+    assert!(shell.pending_resource_preparation.is_none());
+    let (second, mut outcome) = tokio::sync::oneshot::channel();
+    shell.apply_switch_profile_with_ack("second", Some(second));
+    assert!(matches!(
+        superseded.try_recv().unwrap(),
+        IpcProfileSwitchResponse::Superseded { .. }
+    ));
+
+    pump_live_switch(&mut shell, &mut rx, |shell| shell.pending_profile_write.is_some());
+    assert!(shell.pending_profile_switch.is_some());
+    assert!(shell.durable_write_pending(), "settings writes wait for the pointer");
+    assert_eq!(shell.active_profile_id.as_deref(), Some("first"));
+    assert!(outcome.try_recv().is_err());
+
+    pump_live_switch(&mut shell, &mut rx, |shell| !shell.profile_transition_pending());
+    assert!(matches!(
+        outcome.try_recv().unwrap(),
+        IpcProfileSwitchResponse::Committed { .. }
+    ));
+    assert_eq!(shell.active_profile_id.as_deref(), Some("second"));
+    assert_eq!(stored_pointer(dir.path()), "second");
+}
+
+#[test]
+fn a_switch_aborted_while_its_pointer_is_written_restores_the_pointer() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let (mut shell, mut rx) = live_composition_shell(dir.path());
+
+    shell.apply_switch_profile("second");
+    pump_live_switch(&mut shell, &mut rx, |shell| shell.pending_profile_write.is_some());
+    shell.abort_profile_transition("a candidate provider failed".into());
+    assert!(!shell.profile_transition_pending());
+    assert!(shell.profile_switch_must_wait(), "the write still owns the pointer");
+    pump_live_switch(&mut shell, &mut rx, |shell| shell.pending_profile_write.is_none());
+
+    assert_eq!(stored_pointer(dir.path()), "first");
+    assert_eq!(shell.active_profile_id.as_deref(), Some("first"));
+}
+
+#[test]
+fn a_live_switch_yields_to_a_pointer_written_while_it_was_prepared() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let (mut shell, mut rx) = live_composition_shell(dir.path());
+    fs::copy(
+        dir.path().join("profiles/second.json"),
+        dir.path().join("profiles/third.json"),
+    )
+    .unwrap();
+
+    shell.apply_switch_profile("second");
+    fs::write(dir.path().join("active-profile"), "third\n").unwrap();
+    pump_live_switch(&mut shell, &mut rx, |shell| !shell.profile_transition_pending());
+
+    assert_eq!(stored_pointer(dir.path()), "third");
+    assert_eq!(shell.active_profile_id.as_deref(), Some("first"));
+    assert!(shell.pending_graph_reconciliation);
+}
+
+#[test]
+fn a_settings_write_that_lands_during_a_switch_survives_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let (mut shell, mut rx) = live_composition_shell(dir.path());
+
+    shell.apply_switch_profile("second");
+    pump_live_switch(&mut shell, &mut rx, |shell| {
+        shell.pending_resource_preparation.is_some()
+    });
+    fs::write(
+        dir.path().join("settings.json"),
+        r#"{"revision":7,"shell":{"fonts":{"base_size":19}}}"#,
+    )
+    .unwrap();
+    shell.next_shell_settings_reload_check = Instant::now();
+    let mut requests = shell.reload_locale_if_settings_changed().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    assert_eq!(shell.settings.fonts.base_size, Some(19));
+
+    pump_live_switch(&mut shell, &mut rx, |shell| !shell.profile_transition_pending());
+    assert_eq!(shell.active_profile_id.as_deref(), Some("second"));
+    let mut requests = shell.reload_locale_if_settings_changed().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    assert_eq!(shell.settings.fonts.base_size, Some(19));
+    assert_eq!(shell.settings.fonts.ui_family.as_deref(), Some("second"));
+}
+
 fn run_edit(shell: &mut Shell, action: &str, edits: serde_json::Value) {
     let payload = serde_json::json!({
         "action": action, "profile_id":"first", "edits": edits,
@@ -3014,18 +3153,11 @@ fn run_edit(shell: &mut Shell, action: &str, edits: serde_json::Value) {
     } else {
         assert!(shell.pending_profile_write.is_some());
         let message = rx.blocking_recv().unwrap();
-        shell.file_watcher_tx = None;
         shell.handle_shell_message(&mut requests, message).unwrap();
     }
-    shell.file_watcher_tx = None;
     shell.drain_requests(&mut requests).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while shell.profile_transition_pending() {
-        requests.extend(shell.poll_pending_resource_preparation());
-        shell.drain_requests(&mut requests).unwrap();
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    pump_live_switch(shell, &mut rx, |shell| !shell.profile_transition_pending());
+    shell.file_watcher_tx = None;
     let mut handoff = shell.finish_profile_handoff();
     shell.drain_requests(&mut handoff).unwrap();
 }

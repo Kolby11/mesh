@@ -912,6 +912,10 @@ pub(super) enum ShellMessage {
             mesh_core_module::package::ModuleManifestError,
         >,
     },
+    ProfileCandidateLoaded {
+        ticket: u64,
+        result: Result<Box<super::profile::LoadedProfileCandidate>, String>,
+    },
     PackageQueryFinished {
         call_id: u64,
         result: Result<serde_json::Value, String>,
@@ -924,6 +928,8 @@ pub(super) enum ShellMessage {
 
 #[derive(Debug)]
 pub(super) enum ProfileWriteOperation {
+    /// The active-profile pointer of the prepared profile switch.
+    ActiveProfile,
     Package,
     Composition {
         profile_id: String,
@@ -949,6 +955,8 @@ pub(super) enum ProfileWriteOperation {
 
 #[derive(Debug)]
 pub(super) enum DurableProfileWriteResult {
+    /// Whether the pointer still named the expected profile and was replaced.
+    ActiveProfile(bool),
     Composition(Box<super::profile::editor::PreparedEdit>),
     Package(Box<super::package::PreparedPackage>),
     Complete,

@@ -227,6 +227,7 @@ fn durable_writes_wait_for_the_pending_write_and_the_latest_wins() {
     shell.pending_profile_write = Some(crate::shell::runtime::PendingProfileWrite {
         worker: std::thread::spawn(|| {}),
         call_ids: Vec::new(),
+        restore_pointer: None,
     });
     let mut requests = VecDeque::from([set_prop_call(1, 1), set_prop_call(2, 2)]);
 
@@ -261,6 +262,7 @@ fn first_day_hour_cycle_and_language_writes_do_not_supersede_each_other() {
     shell.pending_profile_write = Some(crate::shell::runtime::PendingProfileWrite {
         worker: std::thread::spawn(|| {}),
         call_ids: Vec::new(),
+        restore_pointer: None,
     });
     let mut requests = VecDeque::from([
         CoreRequest::SetFirstDay {

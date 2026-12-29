@@ -58,6 +58,51 @@ pub(in crate::shell) fn load_installed_module_graph_candidate(
     }
 }
 
+pub(in crate::shell) fn prepare_locale_for_settings(
+    current: &LocaleEngine,
+    settings: &ShellSettings,
+    graph: &InstalledModuleGraph,
+) -> Result<LocaleEngine, ShellRunError> {
+    let mut candidate = prepare_locale_selection(current, settings)?;
+    let (sources, defaults) =
+        graph_i18n_catalog_sources(graph).map_err(ShellRunError::LocaleCatalog)?;
+    let prepared = candidate
+        .prepare_catalog_snapshot_off_thread(sources, defaults)
+        .map_err(|error| ShellRunError::LocaleCatalog(error.to_string()))?;
+    log_locale_catalog_diagnostics(prepared.diagnostics());
+    candidate.replace_catalog_snapshot(prepared.snapshot());
+    Ok(candidate)
+}
+
+fn prepare_locale_selection(
+    current: &LocaleEngine,
+    settings: &ShellSettings,
+) -> Result<LocaleEngine, ShellRunError> {
+    let settings = mesh_core_config::resolve_shell_locale_settings(settings);
+    let requested = mesh_core_locale::LocaleSelection::try_new(
+        settings.i18n.locale,
+        settings.i18n.fallback_locale,
+        1,
+    )
+    .map_err(|error| ShellRunError::LocaleCatalog(error.to_string()))?;
+    let revision = if requested.active() == current.current()
+        && requested.fallback() == current.fallback_locale()
+    {
+        current.revision()
+    } else {
+        current.revision().saturating_add(1)
+    };
+    let selection = mesh_core_locale::LocaleSelection::try_new(
+        requested.active(),
+        requested.fallback(),
+        revision,
+    )
+    .map_err(|error| ShellRunError::LocaleCatalog(error.to_string()))?;
+    let mut candidate = current.clone();
+    candidate.replace_selection(&selection);
+    Ok(candidate)
+}
+
 #[cfg(test)]
 thread_local! {
     pub(in crate::shell) static AUTHORING_GRAPH_LOADS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -1981,6 +2026,7 @@ impl Shell {
             idle_inhibitors: Default::default(),
             backend_ingress: Default::default(),
             pending_backend_runtimes: HashMap::new(),
+            pending_profile_load: None,
             pending_resource_preparation: None,
             pending_profile_switch: None,
             profile_candidates: None,
@@ -2222,49 +2268,11 @@ impl Shell {
         Ok(candidate)
     }
 
-    pub(in crate::shell) fn prepare_locale_for_settings(
-        &self,
-        settings: &ShellSettings,
-        graph: &InstalledModuleGraph,
-    ) -> Result<LocaleEngine, ShellRunError> {
-        let mut candidate = self.prepare_locale_selection_for_settings(settings)?;
-        let (sources, defaults) =
-            graph_i18n_catalog_sources(graph).map_err(ShellRunError::LocaleCatalog)?;
-        let prepared = candidate
-            .prepare_catalog_snapshot_off_thread(sources, defaults)
-            .map_err(|error| ShellRunError::LocaleCatalog(error.to_string()))?;
-        log_locale_catalog_diagnostics(prepared.diagnostics());
-        candidate.replace_catalog_snapshot(prepared.snapshot());
-        Ok(candidate)
-    }
-
     pub(in crate::shell) fn prepare_locale_selection_for_settings(
         &self,
         settings: &ShellSettings,
     ) -> Result<LocaleEngine, ShellRunError> {
-        let settings = mesh_core_config::resolve_shell_locale_settings(settings);
-        let requested = mesh_core_locale::LocaleSelection::try_new(
-            settings.i18n.locale,
-            settings.i18n.fallback_locale,
-            1,
-        )
-        .map_err(|error| ShellRunError::LocaleCatalog(error.to_string()))?;
-        let revision = if requested.active() == self.locale.current()
-            && requested.fallback() == self.locale.fallback_locale()
-        {
-            self.locale.revision()
-        } else {
-            self.locale.revision().saturating_add(1)
-        };
-        let selection = mesh_core_locale::LocaleSelection::try_new(
-            requested.active(),
-            requested.fallback(),
-            revision,
-        )
-        .map_err(|error| ShellRunError::LocaleCatalog(error.to_string()))?;
-        let mut candidate = self.locale.clone();
-        candidate.replace_selection(&selection);
-        Ok(candidate)
+        prepare_locale_selection(&self.locale, settings)
     }
 
     /// Commit a graph, its locale catalog, and its graph-authorized theme

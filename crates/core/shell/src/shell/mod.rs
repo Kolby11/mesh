@@ -869,6 +869,7 @@ pub struct Shell {
     idle_inhibitors: idle_inhibit::IdleInhibitors,
     backend_ingress: backend::ingress::BackendIngress,
     pending_backend_runtimes: HashMap<String, PendingBackendRuntime>,
+    pending_profile_load: Option<profile::PendingProfileLoad>,
     pending_resource_preparation: Option<profile::PendingResourcePreparation>,
     pending_profile_switch: Option<profile::PendingProfileSwitch>,
     /// Providers started for the transition in flight, in either stage.

@@ -1574,7 +1574,7 @@ Live profile switching is transactional: validate the candidate, diff it
 against the active graph, retain identical service instances, initialize new
 services and hidden surfaces, reveal the new roots, then remove orphaned
 objects. Failure before commit leaves the active profile untouched. A
-switch starts its new service providers when it is requested, alongside
+switch starts its new service providers once its candidate is read, alongside
 resource and surface preparation. It commits once every candidate provider
 is ready, or 250 ms after they started if some are still starting. A provider
 adopted while starting serves its interface's contract defaults until its first
@@ -1585,6 +1585,13 @@ started. Changes to
 the authored graph or active profile observed during preparation are reconciled
 after the candidate commits or aborts. Cooperating profile pointer writers use
 a control-plane lock to reject a pointer changed during preparation.
+
+The shell keeps running the current desktop while a worker reads the
+candidate and while another saves the pointer, the last step before the
+commit. Settings writes requested during that save wait for it. If the switch
+aborts during the save, the previous pointer is restored. A shared settings
+write that lands while a candidate is being prepared stays in effect after
+the switch.
 
 When a provider replaces another generation of the same module, its
 `start(self)` sees the active provider’s in-memory `self.storage`, including
@@ -1603,8 +1610,9 @@ waiting for a Wayland configure cannot trigger retirement. The 800 ms
 fallback starts when synchronous activation work has finished. Reduced
 motion retires the outgoing surfaces at that boundary without an exit fade.
 
-Switch requests coalesce, latest first. A request that arrives while resources
-are still being prepared for an earlier one cancels that preparation. One that
+Switch requests coalesce, latest first. A request that arrives while an
+earlier candidate is still being read or its resources prepared cancels that
+preparation. One that
 arrives while a candidate's services are starting, a provider switch (including
 startup's) is being prepared, or a durable control-plane write is pending waits
 and starts once that work commits or aborts. A later request replaces a waiting
