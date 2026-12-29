@@ -47,7 +47,8 @@ use smithay_client_toolkit::{
         Capability as SeatCapability, SeatHandler, SeatState,
         keyboard::{KeyEvent, KeyboardHandler, Keymap, Keysym, Modifiers, RepeatInfo},
         pointer::{
-            CursorIcon, PointerEvent, PointerEventKind, PointerHandler, ThemeSpec, ThemedPointer,
+            AxisScroll, CursorIcon, PointerEvent, PointerEventKind, PointerHandler, ThemeSpec,
+            ThemedPointer,
         },
         touch::TouchHandler,
     },

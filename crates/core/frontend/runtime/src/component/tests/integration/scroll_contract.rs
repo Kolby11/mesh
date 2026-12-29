@@ -668,6 +668,43 @@ fn a_row_keeps_its_node_identity_after_leaving_and_re_entering_the_window() {
     assert_eq!(identity(&component), before);
 }
 
+/// A `wl_pointer` wheel detent is 15 axis units; touchpad motion is already in
+/// logical pixels.
+#[test]
+fn a_wheel_notch_moves_28_px_and_touchpad_motion_maps_one_to_one() {
+    let theme = Theme::new("empty", "Empty");
+    let source = list_source(90, "", "row", "");
+    let notch = mesh_core_wayland::WHEEL_AXIS_UNITS_PER_DETENT;
+    let wheel = |dy| move |x, y| ComponentInput::Scroll { x, y, dx: 0.0, dy };
+    let finger = |dy| move |x, y| ComponentInput::TwoFingerScroll { x, y, dx: 0.0, dy };
+    let scrolled = |inputs: &[&dyn Fn(f32, f32) -> ComponentInput]| {
+        let mut component = test_frontend_component(&source);
+        Arc::make_mut(&mut component.settings)
+            .set_namespace("shell", serde_json::json!({"motion":{"reduced":true}}));
+        let mut pixels = PixelBuffer::new(200, 140);
+        paint_frames(&mut component, &theme, &mut pixels, 4);
+        let viewport = first_node_by_tag(component.last_tree.as_ref().unwrap(), "scroll").unwrap();
+        let (x, y) = (viewport.layout.x + 10.0, viewport.layout.y + 10.0);
+        for input in inputs {
+            component
+                .handle_input(&theme, 200, 140, input(x, y))
+                .unwrap();
+        }
+        paint_frames(&mut component, &theme, &mut pixels, 1);
+        first_node_by_tag(component.last_tree.as_ref().unwrap(), "scroll")
+            .unwrap()
+            .resolved_scroll_metrics()
+            .y
+    };
+    assert_eq!(scrolled(&[&wheel(-notch)]), 28.0);
+    assert_eq!(scrolled(&[&wheel(-3.0 * notch)]), 84.0);
+    let quarter = wheel(-notch / 4.0);
+    assert_eq!(scrolled(&[&quarter]), 7.0);
+    assert_eq!(scrolled(&[&quarter, &quarter, &quarter, &quarter]), 28.0);
+    assert_eq!(scrolled(&[&wheel(-3.0 * notch), &wheel(notch)]), 56.0);
+    assert_eq!(scrolled(&[&finger(-15.0)]), 15.0);
+}
+
 /// Debug-profile comparison; run with
 /// `cargo test -p mesh-core-frontend-runtime --lib windowed_list_profile -- --ignored --nocapture`.
 #[test]

@@ -642,48 +642,43 @@ impl PointerHandler for State {
                     source,
                     ..
                 } => {
-                    let (x, y) = (event.position.0 as f32, event.position.1 as f32);
-                    let dx = normalized_axis_delta(horizontal.absolute, horizontal.discrete);
-                    let dy = normalized_axis_delta(vertical.absolute, vertical.discrete);
                     self.move_pointer_focus(&seat_id, &surface_id);
-                    if dx.abs() > f32::EPSILON || dy.abs() > f32::EPSILON {
-                        tracing::debug!(
-                            surface_id = surface_id.as_ref(),
-                            ?source,
-                            x,
-                            y,
-                            dx,
-                            dy,
-                            "Wayland pointer axis input"
-                        );
-                        if source == Some(wl_pointer::AxisSource::Finger) {
-                            self.queue_event(
-                                &seat_id,
-                                DevWindowEvent::TwoFingerScroll {
-                                    surface_id,
-                                    x,
-                                    y,
-                                    dx,
-                                    dy,
-                                },
-                            );
-                        } else {
-                            self.queue_event(
-                                &seat_id,
-                                DevWindowEvent::Scroll {
-                                    surface_id,
-                                    x,
-                                    y,
-                                    dx,
-                                    dy,
-                                },
-                            );
-                        }
+                    if let Some(event) =
+                        axis_event(surface_id, event.position, &horizontal, &vertical, source)
+                    {
+                        tracing::debug!(?source, ?event, "Wayland pointer axis input");
+                        self.queue_event(&seat_id, event);
                     }
                 }
             }
         }
     }
+}
+
+/// The scroll event for one `wl_pointer` axis frame, or `None` for a frame
+/// without motion such as a lone `axis_stop`.
+///
+/// Only the `finger` source is a touchpad pan in logical pixels. Every other
+/// source, and a compositor that names none, is wheel motion in axis units.
+/// Natural scrolling arrives already inverted.
+fn axis_event(
+    surface_id: Arc<str>,
+    position: (f64, f64),
+    horizontal: &AxisScroll,
+    vertical: &AxisScroll,
+    source: Option<wl_pointer::AxisSource>,
+) -> Option<DevWindowEvent> {
+    let (x, y) = (position.0 as f32, position.1 as f32);
+    let dx = normalized_axis_delta(horizontal.absolute, horizontal.discrete);
+    let dy = normalized_axis_delta(vertical.absolute, vertical.discrete);
+    if dx.abs() <= f32::EPSILON && dy.abs() <= f32::EPSILON {
+        return None;
+    }
+    Some(if source == Some(wl_pointer::AxisSource::Finger) {
+        DevWindowEvent::TwoFingerScroll { surface_id, x, y, dx, dy }
+    } else {
+        DevWindowEvent::Scroll { surface_id, x, y, dx, dy }
+    })
 }
 
 /// Convert SCTK's axis payload into MESH's direction convention (positive is
@@ -1952,6 +1947,37 @@ mod tests {
     fn axis_delta_converts_step_only_frames_to_continuous_units() {
         assert_eq!(normalized_axis_delta(0.0, 1), -15.0);
         assert_eq!(normalized_axis_delta(0.0, -2), 30.0);
+    }
+
+    /// SCTK binds `wl_seat` up to version 7, so a wheel reports whole steps in
+    /// `axis_discrete` beside the continuous value; `axis_value120` never
+    /// arrives and a high-resolution wheel shows as a fractional value.
+    #[test]
+    fn axis_frames_keep_wheel_and_touchpad_motion_apart() {
+        use super::{AxisScroll, DevWindowEvent, axis_event};
+        use wayland_client::protocol::wl_pointer::AxisSource;
+
+        let frame = |absolute, discrete, source| {
+            let axis = |absolute, discrete| AxisScroll { absolute, discrete, stop: false };
+            axis_event("list".into(), (3.0, 4.0), &axis(0.0, 0), &axis(absolute, discrete), source)
+        };
+        let wheel = |event| match event {
+            Some(DevWindowEvent::Scroll { x: 3.0, y: 4.0, dx, dy, .. }) if dx == 0.0 => dy,
+            other => panic!("expected a wheel event, got {other:?}"),
+        };
+        let finger = |event| match event {
+            Some(DevWindowEvent::TwoFingerScroll { x: 3.0, y: 4.0, dx, dy, .. }) if dx == 0.0 => dy,
+            other => panic!("expected a touchpad event, got {other:?}"),
+        };
+
+        assert_eq!(wheel(frame(15.0, 1, Some(AxisSource::Wheel))), -15.0);
+        assert_eq!(wheel(frame(-15.0, -1, Some(AxisSource::Wheel))), 15.0);
+        assert_eq!(wheel(frame(3.75, 0, Some(AxisSource::Wheel))), -3.75);
+        assert_eq!(wheel(frame(0.0, 2, Some(AxisSource::Wheel))), -30.0);
+        assert_eq!(wheel(frame(15.0, 1, None)), -15.0);
+        assert_eq!(finger(frame(2.5, 0, Some(AxisSource::Finger))), -2.5);
+        assert_eq!(finger(frame(-2.5, 0, Some(AxisSource::Finger))), 2.5);
+        assert!(frame(0.0, 0, Some(AxisSource::Finger)).is_none());
     }
 
     #[test]
