@@ -41,7 +41,8 @@ Usage: ./tools/headless-shell <command> [args]
   up [profile] [WxH] [scale]  start sway and MESH (default: active profile, 1920x1080, 1)
                               and wait until the shell is idle
   down                        stop MESH and sway
-  restart [profile]           restart MESH only, keeping sway
+  restart [profile]           restart MESH only, keeping sway; after down, start sway
+                              again at the last output size and scale
   refresh                     re-copy config/ into the sandbox (new profiles, graph edits)
   status                      session state and staleness of the sandbox and binary
   profile <id>                switch the running test shell to a profile
@@ -234,6 +235,26 @@ session_env() {
   fi
 }
 
+# Whether process $1 runs; one that exited but was not reaped does not.
+process_alive() {
+  local stat
+  stat="$(cat "/proc/$1/stat" 2>/dev/null)" || return 1
+  stat="${stat##*) }"
+  [[ "$stat" != [ZX]* ]]
+}
+
+# Prints the pid in file $1 while that process runs and belongs to this session.
+# A process that died without `down` leaves its file, and the pid can be reused.
+session_process() {
+  local pid
+  pid="$(cat "$1" 2>/dev/null)" || return 1
+  [[ -n "$pid" ]] && process_alive "$pid" || return 1
+  if [[ -r "/proc/$pid/environ" ]]; then
+    grep -zqFx "XDG_RUNTIME_DIR=$RUNTIME" "/proc/$pid/environ" 2>/dev/null || return 1
+  fi
+  echo "$pid"
+}
+
 write_guards() {
   local dir="$BASE/guards" search program real
   search="$(cat "$BASE/path")"
@@ -354,14 +375,22 @@ render_node() {
   echo "$fallback"
 }
 
+# start_sway [WxH] [scale]: without arguments, the output of the last start.
 start_sway() {
-  local size="${1:-1920x1080}" scale="${2:-1}" path
+  local size="${1:-}" scale="${2:-}" last_size="" last_scale="" path
+  read -r last_size last_scale 2>/dev/null <"$BASE/output" || true
+  size="${size:-${last_size:-1920x1080}}"
+  scale="${scale:-${last_scale:-1}}"
   path="$(tool_path)"
   echo "$path" >"$BASE/path"
   session_env
   if [[ -n "$SWAYSOCK" ]] && swaymsg -t get_version >/dev/null 2>&1; then
     return
   fi
+  # A killed compositor leaves its sockets behind, and the wait below would take
+  # them for the new one's.
+  session_process "$BASE/sway.pid" >/dev/null || rm -f "$RUNTIME"/wayland-* "$RUNTIME"/sway-ipc.*.sock
+  echo "$size $scale" >"$BASE/output"
   # X display numbers and their sockets in /tmp/.X11-unix are shared with the
   # real desktop, whatever XDG_RUNTIME_DIR says.
   cat >"$BASE/sway.conf" <<EOF
@@ -424,16 +453,15 @@ start_anchor() {
 }
 
 stop_anchor() {
-  if [[ -f "$BASE/anchor.pid" ]]; then
-    kill "$(cat "$BASE/anchor.pid")" 2>/dev/null || true
-    rm -f "$BASE/anchor.pid"
+  local pid
+  if pid="$(session_process "$BASE/anchor.pid")"; then
+    kill "$pid" 2>/dev/null || true
   fi
+  rm -f "$BASE/anchor.pid"
 }
 
 mesh_pid() {
-  local pid
-  pid="$(cat "$BASE/mesh.pid" 2>/dev/null)" || return 1
-  [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null && echo "$pid"
+  session_process "$BASE/mesh.pid"
 }
 
 start_mesh() {
@@ -469,27 +497,27 @@ start_mesh() {
 }
 
 stop_mesh() {
+  local pid
   session_env
-  if [[ -f "$BASE/mesh.pid" ]]; then
-    local pid
-    pid="$(cat "$BASE/mesh.pid")"
+  if pid="$(mesh_pid)"; then
     timeout 5 "$BINARY" ipc shell:shutdown >/dev/null 2>&1 || true
     for _ in $(seq 50); do
-      kill -0 "$pid" 2>/dev/null || break
+      process_alive "$pid" || break
       sleep 0.1
     done
     kill "$pid" 2>/dev/null || true
     for _ in $(seq 50); do
-      kill -0 "$pid" 2>/dev/null || break
+      process_alive "$pid" || break
       sleep 0.1
     done
     kill -KILL "$pid" 2>/dev/null || true
-    rm -f "$BASE/mesh.pid" "$MESH_IPC_SOCKET"
   fi
+  rm -f "$BASE/mesh.pid" "$MESH_IPC_SOCKET"
 }
 
 cpu_ticks() {
   local stat
+  process_alive "$1" || return 1
   stat="$(cat "/proc/$1/stat" 2>/dev/null)" || return 1
   stat="${stat##*) }"
   read -ra fields <<<"$stat"
@@ -675,15 +703,14 @@ session_down() {
     xargs -r kill <"$BASE/dbus.pids" 2>/dev/null || true
     rm -f "$BASE/dbus.pids" "$RUNTIME/bus" "$RUNTIME/system_bus"
   fi
-  if [[ -f "$BASE/sway.pid" ]]; then
-    pid="$(cat "$BASE/sway.pid")"
+  if pid="$(session_process "$BASE/sway.pid")"; then
     kill "$pid" 2>/dev/null || true
     for _ in $(seq 30); do
-      kill -0 "$pid" 2>/dev/null || break
+      process_alive "$pid" || break
       sleep 0.1
     done
-    rm -f "$BASE/sway.pid"
   fi
+  rm -f "$BASE/sway.pid"
 }
 
 pointer_to() {
@@ -721,6 +748,7 @@ case "$cmd" in
   restart)
     stop_mesh
     prepare_sandbox
+    start_sway
     start_mesh "${1:-}"
     ;;
   status)
@@ -832,7 +860,7 @@ case "$cmd" in
     done
     ;;
   pid)
-    cat "$BASE/mesh.pid"
+    mesh_pid || die "MESH is not running"
     ;;
   log)
     tail -n "${1:-60}" "$LOG/mesh.log"

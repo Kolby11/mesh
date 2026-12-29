@@ -37,11 +37,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
-      - name: Test module index and headless dock helpers
+      - name: Test module index and headless helpers
         run: |
           python3 tools/test-module-index.py
           python3 tools/test-headless-dock-side.py
           python3 tools/test-headless-click-text.py
+          python3 tools/test-headless-shell.py
       - name: Check D9 workload budgets
         run: nix develop -c ./tools/check-performance --workloads-only
 

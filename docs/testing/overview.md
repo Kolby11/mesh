@@ -136,7 +136,10 @@ paint past the backoff, active again with the fault recorded.
 
 `up` returns once the shell is idle (its own CPU time settles, so a loaded
 host only makes it slower), and `wait-idle` waits the same way after any
-action. `status` reports whether the session is running and whether its
+action. It fails when the session has no running shell. `restart` keeps the
+compositor; after `down` it starts one again at the last output size and scale.
+`tools/test-headless-shell.py` covers how the tool recognizes its own shell.
+`status` reports whether the session is running and whether its
 sandbox and binary are current:
 
 - **Sandbox freshness.** The copy records a fingerprint of `config/` and every
