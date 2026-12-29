@@ -3,7 +3,8 @@
 -- The kernel notifies watchers of the backlight's `actual_brightness`
 -- attribute on every change, so with `fs.watch` the provider reads the level
 -- only when it moves and keeps a slow safety poll. Without the capability it
--- polls brightnessctl.
+-- polls brightnessctl. Without a backlight only the slow poll runs, which
+-- picks up a device that appears later.
 
 state = {
     available = false,
@@ -13,6 +14,8 @@ state = {
 local last_level = nil
 local last_available = nil
 local watch_program = nil
+-- The last backlight seen, whether or not its watch started.
+local known_device = nil
 
 local FALLBACK_POLL_MS = 2000
 local SAFETY_POLL_MS = 60000
@@ -21,7 +24,6 @@ local SAFETY_POLL_MS = 60000
 -- the watch alone would leave the optimistic value standing until the
 -- safety poll.
 local VERIFY_POLL_MS = 1500
-local verify_pending = false
 
 local function log_info(message)
     mesh.log.info("[backlight-brightness] " .. message)
@@ -39,7 +41,8 @@ local function clamp_percent(value, fallback)
     return math.max(0, math.min(100, number))
 end
 
--- Returns the level percent and, for a backlight-class device, its name.
+-- Returns the level percent and the device name of the backlight. Without one,
+-- brightnessctl answers with some other device, often a keyboard LED.
 local function read_level()
     local result = mesh.exec("brightnessctl", { "-m" })
     if not result.success then
@@ -48,9 +51,8 @@ local function read_level()
 
     -- brightnessctl -m: device,class,current,percent%,maximum
     local stdout = result.stdout or ""
-    local device, class = stdout:match("^([^,\n]+),([^,\n]+),")
-    local percent = stdout:match(",([%d%.]+)%%,")
-    return clamp_percent(percent, nil), class == "backlight" and device or nil
+    local device, percent = stdout:match("^([^,\n]+),backlight,[^,\n]*,([%d%.]+)%%,")
+    return clamp_percent(percent, nil), device
 end
 
 local function publish_level(self, level)
@@ -80,7 +82,21 @@ end
 local function refresh_state(self)
     local level, device = read_level()
     publish_level(self, level)
-    return device
+    if device and not watch_program and device ~= known_device then
+        known_device = device
+        -- The grant is scoped to a path pattern, so only the watch itself can
+        -- say whether this device's attribute is covered.
+        local started = mesh.watch_path("/sys/class/backlight/" .. device .. "/actual_brightness")
+        if started then
+            watch_program = started.program
+            log_info("watching backlight " .. device)
+        end
+    end
+end
+
+local function schedule_poll()
+    local unwatched = known_device and not watch_program
+    mesh.service.set_poll_interval(unwatched and FALLBACK_POLL_MS or SAFETY_POLL_MS)
 end
 
 local function command_amount(default_amount)
@@ -89,12 +105,14 @@ local function command_amount(default_amount)
 end
 
 local function apply(self, argument, next_level)
+    if not state.available then
+        return { ok = false, error = "no display backlight" }
+    end
     local result = mesh.exec("brightnessctl", { "set", argument })
     if result.success then
         -- Publish the requested value optimistically; the attribute watch (or
         -- the poll without one) corrects rounding or clamping.
         publish_level(self, next_level)
-        verify_pending = true
         mesh.service.set_poll_interval(VERIFY_POLL_MS)
     else
         refresh_state(self)
@@ -104,26 +122,13 @@ local function apply(self, argument, next_level)
 end
 
 function start(self)
-    mesh.service.set_poll_interval(FALLBACK_POLL_MS)
-    local device = refresh_state(self)
-    if device then
-        -- The grant is scoped to a path pattern, so only the watch itself can
-        -- say whether this device's attribute is covered.
-        local started = mesh.watch_path("/sys/class/backlight/" .. device .. "/actual_brightness")
-        if started then
-            watch_program = started.program
-            mesh.service.set_poll_interval(SAFETY_POLL_MS)
-            log_info("watching backlight " .. device)
-        end
-    end
+    refresh_state(self)
+    schedule_poll()
 end
 
 function on_poll(self)
     refresh_state(self)
-    if verify_pending then
-        verify_pending = false
-        mesh.service.set_poll_interval(watch_program and SAFETY_POLL_MS or FALLBACK_POLL_MS)
-    end
+    schedule_poll()
 end
 
 function on_stream_batch(self, program, _lines)
@@ -136,7 +141,7 @@ function on_stream_closed(self, program, _success)
     if program == watch_program then
         log_warn("backlight watch ended; falling back to polling")
         watch_program = nil
-        mesh.service.set_poll_interval(FALLBACK_POLL_MS)
+        schedule_poll()
     end
 end
 

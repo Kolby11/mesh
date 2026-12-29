@@ -1,5 +1,25 @@
 # MESH Performance Log
 
+## 2026-12-29 — No brightness polling without a backlight
+
+area: `@mesh/backlight-brightness`
+
+**Problem.** On a machine without a display backlight, `brightnessctl -m` answers with
+another device, here a keyboard LED. The provider reported that as the screen
+brightness, let the slider switch the LED, and started `brightnessctl` every 2 s for as
+long as something read `mesh.brightness`: 33 of the 45 or so commands the shell ran in 65 s
+at rest.
+
+**Change.** Only a `backlight` device counts. Without one the provider reports
+unavailable, refuses writes and looks again once a minute. A backlight that appears
+later is watched from then on; the 2 s poll remains for a backlight whose watch
+is not granted.
+
+**Workload.** Headless Island at rest for 60 s, `profiling` build, 2 runs each: child processes
+430–440 ms CPU before, 150 ms after; the shell itself 70–80 ms before, 60 ms after. The
+child figures include the test session's own `bash` guard around `brightnessctl`, so
+a real session saves less.
+
 ## 2026-12-29 — Script contexts stop recompiling a host helper
 
 area: `mesh-core-scripting` host API

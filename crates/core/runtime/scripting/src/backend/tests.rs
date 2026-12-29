@@ -2950,6 +2950,57 @@ end
 }
 
 #[test]
+fn bundled_brightness_provider_ignores_devices_that_are_not_a_backlight() {
+    let script =
+        bundled_backend_script("../../../../modules/backend/backlight-brightness/src/main.luau");
+    let mut ctx = BackendScriptContext::new("@mesh/backlight-brightness");
+    ctx.load_script(&script).unwrap();
+    ctx.ensure_lua()
+        .unwrap()
+        .load(
+            r#"
+device = "input19::kana,leds,0,0%,1\n"
+writes, polls, watched = 0, {}, {}
+mesh.exec = function(_, args)
+    if args[1] ~= "-m" then writes += 1 end
+    return { success = true, stdout = device, stderr = "", code = 0 }
+end
+mesh.service.set_poll_interval = function(ms) polls[#polls + 1] = ms end
+mesh.watch_path = function(path)
+    watched[#watched + 1] = path
+    return { program = path }
+end
+"#,
+        )
+        .exec()
+        .unwrap();
+
+    let initial = ctx.call_init().unwrap().unwrap();
+    assert_eq!(initial["available"], false);
+    let outcome = ctx
+        .run_command_finished("set", &serde_json::json!({ "level": 50 }))
+        .unwrap();
+    assert_eq!(outcome.result["ok"], false);
+
+    let globals = ctx.ensure_lua().unwrap().globals();
+    assert_eq!(globals.get::<u32>("writes").unwrap(), 0, "the LED is left alone");
+    assert_eq!(globals.get::<Vec<u32>>("polls").unwrap(), [60_000]);
+
+    globals
+        .set("device", "ddcci5,backlight,40,40%,100\n")
+        .unwrap();
+    let appeared = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(appeared["available"], true);
+    assert_eq!(appeared["level"].as_f64(), Some(40.0));
+    let globals = ctx.ensure_lua().unwrap().globals();
+    assert_eq!(
+        globals.get::<Vec<String>>("watched").unwrap(),
+        ["/sys/class/backlight/ddcci5/actual_brightness"]
+    );
+    assert_eq!(globals.get::<Vec<u32>>("polls").unwrap(), [60_000, 60_000]);
+}
+
+#[test]
 fn stream_hooks_that_return_false_skip_the_state_snapshot() {
     let mut ctx = BackendScriptContext::new("@test/stream-unchanged");
     ctx.load_script(
