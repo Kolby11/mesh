@@ -208,3 +208,63 @@ fn modules_sharing_a_class_keep_their_own_rules_and_props() {
         assert_eq!(width(&component, "Volume"), 40.0, "settings hover stays on settings");
     }
 }
+
+#[test]
+fn text_without_a_colour_follows_the_theme_text_colour() {
+    let mut component = test_frontend_component(
+        r#"
+<template><box><text class="plain" content="a" /><text class="own" content="b" /></box></template>
+<style>.own { color: #010203; }</style>
+"#,
+    );
+    let mut buffer = PixelBuffer::new(120, 40);
+    let mut colour_under = |component: &mut FrontendSurfaceComponent, on_surface: &str| {
+        let mut theme = default_theme();
+        theme.tokens_mut().insert(
+            "color.on-surface".into(),
+            mesh_core_theme::TokenValue::String(on_surface.into()),
+        );
+        component
+            .paint_raster(&theme, SurfaceExtent::unpadded(120, 40), &mut buffer, 1.0)
+            .unwrap();
+        let tree = component.last_tree.as_ref().unwrap();
+        ["plain", "own"].map(|class| first_node_by_class(tree, class).unwrap().computed_style.color)
+    };
+    let colour = |r, g, b| mesh_core_elements::style::Color { r, g, b, a: 255 };
+    assert_eq!(colour_under(&mut component, "#102030"), [colour(16, 32, 48), colour(1, 2, 3)]);
+    component.theme_changed().unwrap();
+    assert_eq!(colour_under(&mut component, "#405060"), [colour(64, 80, 96), colour(1, 2, 3)]);
+}
+
+/// Themes whose `node` rule turns off the transition Material gives every
+/// element keep it off once composed as the shell composes them.
+#[test]
+fn a_theme_node_rule_removes_the_inherited_default_transition() {
+    use mesh_core_elements::{NodeState, StyleContext, StyleResolver};
+    let animates = |local_id: &str, file: &str| {
+        let pack = crate::component::testing::shipped_theme_file(local_id, file);
+        let theme = mesh_core_theme::Theme::compose_layers(
+            &default_theme(),
+            &pack,
+            local_id,
+            "dark",
+            Vec::new(),
+            &Default::default(),
+        )
+        .unwrap();
+        StyleResolver::new(&theme)
+            .resolve_node_style(&[], "text", &[], None, StyleContext::default(), NodeState::default())
+            .transitions
+            .iter()
+            .any(|transition| transition.duration_ms > 0)
+    };
+    assert!(animates("material", "dark.css"));
+    for (local_id, file) in [
+        ("prompt", "dark.css"),
+        ("prompt", "light.css"),
+        ("amber-crt", "theme.css"),
+        ("graphite", "theme.css"),
+    ] {
+        assert!(!animates(local_id, file), "{local_id} {file}");
+    }
+}

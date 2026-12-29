@@ -1,6 +1,6 @@
 use mesh_core_component::style::{Selector, StyleRule};
 use mesh_core_elements::style::{
-    AlignSelf, FlexDirection, JustifyContent, StyleNodeAttrs, StylePropertyMask,
+    AlignSelf, FlexDirection, JustifyContent, StyleNodeAttrs, StylePropertyMask, StyleResolver,
     selector_matches_attrs,
 };
 use mesh_core_elements::{ComputedStyle, Dimension, NodeState, StyleContext};
@@ -386,6 +386,7 @@ fn ui_font_family(theme: &Theme) -> String {
 pub fn surface_style(theme: &Theme, width: u32, height: u32) -> ComputedStyle {
     let mut style = ComputedStyle::default();
     style.font_family = ui_font_family(theme).into();
+    style.color = StyleResolver::new(theme).root_color();
     style.direction = FlexDirection::Column;
     style.width = mesh_core_elements::Dimension::Px(width as f32);
     style.height = mesh_core_elements::Dimension::Px(height as f32);
@@ -405,6 +406,7 @@ pub(crate) fn synthetic_wrapper_style() -> ComputedStyle {
 pub(crate) fn embedded_root_style(theme: &Theme) -> ComputedStyle {
     let mut style = ComputedStyle::default();
     style.font_family = ui_font_family(theme).into();
+    style.color = StyleResolver::new(theme).root_color();
     style.direction = FlexDirection::Column;
     style.align_self = AlignSelf::Stretch;
     style.justify_content = JustifyContent::Center;

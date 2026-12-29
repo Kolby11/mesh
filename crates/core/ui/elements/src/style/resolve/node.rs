@@ -263,6 +263,14 @@ impl<'a> StyleResolver<'a> {
         )
     }
 
+    /// The colour inheritance starts from: the theme's `node` rule over the
+    /// core default.
+    pub fn root_color(&self) -> Color {
+        self.cached_theme_component_defaults_no_diagnostics("node", None)
+            .style
+            .color
+    }
+
     pub(super) fn cached_theme_component_defaults_no_diagnostics(
         &self,
         tag: &str,

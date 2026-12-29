@@ -36,6 +36,8 @@ model the renderer uses.
 4. **`node` is the inheritance root.** Every element starts from
    the core defaults for its native element, inherits the theme's `node` rule, then its
    tag rule (`button`), then module-scoped defaults, then local styles.
+   A surface's root takes its `color`, so text that sets none is drawn in
+   the theme's text colour.
 5. **Module theme contributions are scoped.** A UI module's tokens/defaults
    apply only inside its own rendered subtree; a token family's tokens apply
    inside the subtrees of the modules that use it.
