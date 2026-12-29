@@ -11,7 +11,7 @@ use mesh_core_scripting::backend::IdleInhibition;
 pub use mesh_core_scripting::backend::{BackendStorage, BackendStorageSession};
 pub use observe::ServiceInbox;
 use serde_json::Value as JsonValue;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -415,7 +415,7 @@ pub async fn spawn_backend_service(
         script_source,
         None,
         BackendEventSender::Unbounded(tx),
-        CommandReceiver::Unbounded(cmd_rx),
+        CommandSource::Unbounded(cmd_rx).into(),
         None,
         None,
         0,
@@ -482,7 +482,7 @@ pub async fn spawn_backend_service_bounded_with_events(
         script_source,
         None,
         BackendEventSender::Unbounded(tx),
-        CommandReceiver::Bounded(cmd_rx),
+        CommandSource::Bounded(cmd_rx).into(),
         command_registry,
         event_registry,
         generation,
@@ -618,7 +618,7 @@ pub async fn spawn_backend_service_with_demand(
         script_source,
         script_name,
         BackendEventSender::Bounded(tx),
-        CommandReceiver::Bounded(cmd_rx),
+        CommandSource::Bounded(cmd_rx).into(),
         command_registry,
         event_registry,
         generation,
@@ -632,23 +632,59 @@ pub async fn spawn_backend_service_with_demand(
     .await;
 }
 
-enum CommandReceiver {
+struct CommandReceiver {
+    source: CommandSource,
+    /// Commands received while `start(self)` was suspended.
+    queued: VecDeque<BackendServiceCommand>,
+}
+
+enum CommandSource {
     Bounded(mpsc::Receiver<BackendServiceCommand>),
     Unbounded(mpsc::UnboundedReceiver<BackendServiceCommand>),
 }
 
+impl From<CommandSource> for CommandReceiver {
+    fn from(source: CommandSource) -> Self {
+        Self {
+            source,
+            queued: VecDeque::new(),
+        }
+    }
+}
+
 impl CommandReceiver {
+    async fn recv(&mut self) -> Option<BackendServiceCommand> {
+        if let Some(command) = self.queued.pop_front() {
+            return Some(command);
+        }
+        self.source.recv().await
+    }
+
+    fn try_recv(&mut self) -> Option<BackendServiceCommand> {
+        self.queued.pop_front().or_else(|| match &mut self.source {
+            CommandSource::Bounded(receiver) => receiver.try_recv().ok(),
+            CommandSource::Unbounded(receiver) => receiver.try_recv().ok(),
+        })
+    }
+
+    /// Resolves once the shell has retired this runtime, keeping the commands
+    /// that arrive until then in order.
+    async fn closed(&mut self) {
+        while self.queued.len() < BACKEND_COMMAND_QUEUE_CAPACITY {
+            match self.source.recv().await {
+                Some(command) => self.queued.push_back(command),
+                None => return,
+            }
+        }
+        std::future::pending().await
+    }
+}
+
+impl CommandSource {
     async fn recv(&mut self) -> Option<BackendServiceCommand> {
         match self {
             Self::Bounded(receiver) => receiver.recv().await,
             Self::Unbounded(receiver) => receiver.recv().await,
-        }
-    }
-
-    fn try_recv(&mut self) -> Option<BackendServiceCommand> {
-        match self {
-            Self::Bounded(receiver) => receiver.try_recv().ok(),
-            Self::Unbounded(receiver) => receiver.try_recv().ok(),
         }
     }
 }
@@ -855,9 +891,13 @@ async fn run_backend_service(
     };
 
     // A `start(self)` that suspended on a host operation finishes before the
-    // provider is ready; commands stay queued until then.
+    // provider is ready; commands stay queued until then. A provider retired
+    // meanwhile stops without waiting for that operation.
     while ctx.start_pending() {
-        task_ready(&task_wakeup, ctx.next_task_deadline()).await;
+        tokio::select! {
+            _ = task_ready(&task_wakeup, ctx.next_task_deadline()) => {}
+            _ = cmd_rx.closed() => return,
+        }
         let run = ctx.run_due_tasks(std::time::Instant::now());
         for error in run.errors {
             if !send_task_failure(&tx, &service_name, &module_id, error, &identity_handle).await {
@@ -2365,7 +2405,7 @@ mod tests {
             source.into(),
             None,
             BackendEventSender::Unbounded(events),
-            CommandReceiver::Unbounded(command_rx),
+            CommandSource::Unbounded(command_rx).into(),
             None,
             None,
             0,
@@ -3973,6 +4013,23 @@ end
     }
 
     #[tokio::test]
+    async fn a_provider_retired_during_a_suspended_start_stops_at_once() {
+        let (root, mut event_rx, cmd_tx, task) = waiting_provider("async-start-retired");
+        let (_, queued) = command("quick", serde_json::json!({}));
+        cmd_tx.send(queued).unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        drop(cmd_tx);
+        tokio::time::timeout(Duration::from_secs(1), task)
+            .await
+            .expect("a retired provider does not wait for its start")
+            .unwrap();
+        while let Some(event) = event_rx.recv().await {
+            assert!(!matches!(event, BackendServiceEvent::Started { .. }));
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
     async fn suspended_command_replies_after_later_commands() {
         let (root, mut event_rx, cmd_tx, task) = waiting_provider("async-command");
         std::fs::write(root.join("start"), "").unwrap();
@@ -4200,7 +4257,7 @@ mod demand_tests {
             source,
             None,
             BackendEventSender::Unbounded(events_tx),
-            CommandReceiver::Unbounded(command_rx),
+            CommandSource::Unbounded(command_rx).into(),
             None,
             None,
             0,
@@ -4295,7 +4352,7 @@ mod demand_tests {
                  function on_command_note(self) self.storage.note = 'kept-note' return { ok = true } end"
                     .into(),
                 BackendEventSender::Unbounded(events_tx),
-                CommandReceiver::Unbounded(command_rx),
+                CommandSource::Unbounded(command_rx).into(),
                 settings,
                 0,
                 Arc::new(std::sync::RwLock::new(BackendIdentity::default())),
