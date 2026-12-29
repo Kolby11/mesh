@@ -757,6 +757,29 @@ impl PresentationEngine {
         }
     }
 
+    /// Fails when the dev window was selected and no display server can show
+    /// it. The window opens with its first frame, so without this check the
+    /// failure would come only after the shell has started its services.
+    pub fn require_display(&self) -> Result<(), PresentationError> {
+        self.require_display_for(
+            std::env::var_os("DISPLAY").is_some(),
+            wayland_client::Connection::connect_to_env,
+        )
+    }
+
+    fn require_display_for<C, E: std::fmt::Display>(
+        &self,
+        x11: bool,
+        connect_wayland: impl FnOnce() -> Result<C, E>,
+    ) -> Result<(), PresentationError> {
+        if x11 || !matches!(self.backend, Backend::DevWindow(_)) {
+            return Ok(());
+        }
+        connect_wayland()
+            .map(drop)
+            .map_err(|error| PresentationError::WaylandConnect(error.to_string()))
+    }
+
     /// The platform that publishes accessibility trees for this engine's
     /// surfaces, or `None` when it presents nothing assistive technology
     /// could reach (the dev window and the in-memory testing backend) or
@@ -3688,6 +3711,22 @@ mod tests {
         engine.destroy_surface("panel");
         engine.destroy_surface("panel");
         assert_eq!(engine.testing_destroyed_surfaces(), ["panel"]);
+    }
+
+    #[test]
+    fn only_a_dev_window_without_any_display_is_refused() {
+        let dev = PresentationEngine {
+            backend: Backend::DevWindow(DevWindowBackend::new()),
+        };
+        let refused = || Err::<(), _>("no socket");
+        assert!(matches!(
+            dev.require_display_for(false, refused),
+            Err(PresentationError::WaylandConnect(_))
+        ));
+        assert!(dev.require_display_for(true, refused).is_ok());
+        assert!(dev.require_display_for(false, || Ok::<_, &str>(())).is_ok());
+        let memory = PresentationEngine::testing_with_popup_support(true);
+        assert!(memory.require_display_for(false, refused).is_ok());
     }
 
     #[test]

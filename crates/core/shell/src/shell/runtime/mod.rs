@@ -645,6 +645,9 @@ impl Shell {
         if self.shutdown_complete {
             return Ok(());
         }
+        self.presentation_engine
+            .require_display()
+            .map_err(ShellRunError::Presentation)?;
         let timeline = self
             .startup_timeline
             .get_or_insert_with(|| super::timeline::PhaseTimeline::held_since_exec("startup"));
