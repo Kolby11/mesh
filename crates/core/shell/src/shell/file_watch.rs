@@ -129,32 +129,31 @@ pub(super) fn spawn_file_watcher(
 }
 
 /// Which entries of a watched directory can change a logical input.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum WatchInterest {
-    /// The directory holds inputs, or is one: any entry counts. A replacement
-    /// may arrive under a temporary name.
-    Any,
-    /// The directory only stands in for missing inputs further down, so only
-    /// the entries that lead to them count. It can be `$HOME` or `/usr`,
-    /// where unrelated programs write all the time.
-    Leading(HashSet<std::ffi::OsString>),
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct WatchInterest {
+    /// The directory holds inputs, or is one: any entry counts, since a
+    /// replacement may arrive under a temporary name. Otherwise the directory
+    /// only stands in for missing inputs further down. It can then be `$HOME`
+    /// or `/usr`, where unrelated programs write all the time.
+    any: bool,
+    /// Entries that lead to an input that does not exist yet. When one
+    /// appears, the watches have to move closer to that input.
+    awaited: HashSet<std::ffi::OsString>,
 }
 
 impl WatchInterest {
     fn merge(&mut self, other: Self) {
-        match (&mut *self, other) {
-            (Self::Any, _) => {}
-            (_, Self::Any) => *self = Self::Any,
-            (Self::Leading(names), Self::Leading(more)) => names.extend(more),
-        }
+        self.any |= other.any;
+        self.awaited.extend(other.awaited);
+    }
+
+    fn awaits(&self, name: Option<&std::ffi::OsStr>) -> bool {
+        name.is_some_and(|name| self.awaited.contains(name))
     }
 
     /// Events without a name are about the directory itself.
     fn includes(&self, name: Option<&std::ffi::OsStr>) -> bool {
-        match (self, name) {
-            (Self::Any, _) | (_, None) => true,
-            (Self::Leading(names), Some(name)) => names.contains(name),
-        }
+        self.any || name.is_none() || self.awaits(name)
     }
 }
 
@@ -181,22 +180,25 @@ fn watch_dirs(paths: &[PathBuf]) -> Vec<(PathBuf, WatchInterest)> {
 /// yet, or its parent may be created by a later module/profile install.
 fn existing_watch_dir(path: &Path) -> Option<(PathBuf, WatchInterest)> {
     if path.is_dir() {
-        return Some((path.to_path_buf(), WatchInterest::Any));
-    }
-    let mut missing = path;
-    let mut interest = WatchInterest::Any;
-    loop {
-        let dir = missing.parent()?;
-        if dir.is_dir() {
-            return Some((dir.to_path_buf(), interest));
-        }
-        // `..` has no name to wait for.
-        interest = match dir.file_name() {
-            Some(name) => WatchInterest::Leading(HashSet::from([name.to_owned()])),
-            None => WatchInterest::Any,
+        let interest = WatchInterest {
+            any: true,
+            ..WatchInterest::default()
         };
-        missing = dir;
+        return Some((path.to_path_buf(), interest));
     }
+    let mut missing = (!path.exists()).then_some(path);
+    let mut dir = path.parent()?;
+    while !dir.is_dir() {
+        missing = Some(dir);
+        dir = dir.parent()?;
+    }
+    let name = missing.map(Path::file_name);
+    let interest = WatchInterest {
+        // `..` has no name to wait for.
+        any: Some(dir) == path.parent() || name == Some(None),
+        awaited: name.flatten().map(ToOwned::to_owned).into_iter().collect(),
+    };
+    Some((dir.to_path_buf(), interest))
 }
 
 #[cfg(target_os = "linux")]
@@ -303,11 +305,16 @@ fn watch_thread(
                     .file_name()
                     .map(|name| std::ffi::OsStr::from_bytes(name.to_bytes()));
                 let watched = directories.get(&event.wd());
+                // Left from an earlier step of binding. A queue overflow has a
+                // negative descriptor and may hide any change.
+                if watched.is_none() && event.wd() >= 0 {
+                    continue;
+                }
                 if let Some((_, interest)) = watched {
                     if !interest.includes(name) {
                         continue;
                     }
-                    rebind = matches!(interest, WatchInterest::Leading(_))
+                    rebind = interest.awaits(name)
                         || event
                             .events()
                             .intersects(ReadFlags::IGNORED | ReadFlags::MOVE_SELF);
@@ -386,25 +393,32 @@ fn open_reader<'a>(
 
     let inotify = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)
         .map_err(|error| format!("inotify init failed: {error}"))?;
-    let mut watched = 0usize;
     let mut directories = HashMap::<i32, (PathBuf, WatchInterest)>::new();
-    for (dir, interest) in watch_dirs(&watch_set.paths) {
-        match inotify::add_watch(&inotify, &dir, flags) {
-            Ok(descriptor) => {
-                // Two spellings of one directory share a descriptor.
-                match directories.entry(descriptor) {
-                    std::collections::hash_map::Entry::Occupied(mut entry) => {
-                        entry.get_mut().1.merge(interest);
-                    }
-                    std::collections::hash_map::Entry::Vacant(entry) => {
-                        entry.insert((dir, interest));
-                    }
+    let mut dirs = watch_dirs(&watch_set.paths);
+    let watched = loop {
+        let mut watched = 0usize;
+        directories.clear();
+        for (dir, interest) in &dirs {
+            match inotify::add_watch(&inotify, dir, flags) {
+                Ok(descriptor) => {
+                    // Two spellings of one directory share a descriptor.
+                    directories
+                        .entry(descriptor)
+                        .or_insert_with(|| (dir.clone(), WatchInterest::default()))
+                        .1
+                        .merge(interest.clone());
+                    watched += 1;
                 }
-                watched += 1;
+                Err(error) => tracing::warn!("failed to watch {}: {error}", dir.display()),
             }
-            Err(error) => tracing::warn!("failed to watch {}: {error}", dir.display()),
         }
-    }
+        // An input created before its ancestor was watched sent no event.
+        let current = watch_dirs(&watch_set.paths);
+        if current == dirs {
+            break watched;
+        }
+        dirs = current;
+    };
     if watched == 0 {
         tracing::warn!(
             generation = watch_set.generation,
@@ -487,14 +501,17 @@ mod tests {
     fn watch_dirs_falls_back_to_an_existing_ancestor() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("profiles").join("active.json");
-        let leading = |name: &str| WatchInterest::Leading(HashSet::from([name.into()]));
+        let interest = |any, awaited: &[&str]| WatchInterest {
+            any,
+            awaited: awaited.iter().map(Into::into).collect(),
+        };
         assert_eq!(
             watch_dirs(&[path.clone()]),
-            vec![(root.path().to_path_buf(), leading("profiles"))]
+            vec![(root.path().to_path_buf(), interest(false, &["profiles"]))]
         );
         assert_eq!(
             watch_dirs(&[path, root.path().join("module.json")]),
-            vec![(root.path().to_path_buf(), WatchInterest::Any)],
+            vec![(root.path().to_path_buf(), interest(true, &["profiles", "module.json"]))],
             "a direct input keeps every entry relevant"
         );
     }
@@ -522,14 +539,24 @@ mod tests {
                 if paths == vec![root.path().join(".mesh")]
         ));
 
-        // The watch moves to the input once it exists.
-        while !is_status(&receive(&mut rx)) {}
+        // The watch moves to the input once it exists. It can take a step for
+        // each directory, and a step reports what it may have missed.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
         let module = modules.join("alpha");
-        std::fs::create_dir(&module).unwrap();
         loop {
-            if let ShellMessage::FilesystemChanged { paths: Some(paths), .. } = receive(&mut rx)
-                && paths == vec![module.clone()]
-            {
+            assert!(std::time::Instant::now() < deadline, "the input is not watched");
+            let _ = std::fs::remove_dir(&module);
+            std::fs::create_dir(&module).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            let mut seen = false;
+            while let Ok(message) = rx.try_recv() {
+                seen |= matches!(
+                    message,
+                    ShellMessage::FilesystemChanged { paths: Some(paths), .. }
+                        if paths == vec![module.clone()]
+                );
+            }
+            if seen {
                 break;
             }
         }
@@ -553,12 +580,21 @@ mod tests {
         std::fs::rename(&source, root.path().join("old")).unwrap();
         std::fs::create_dir(&source).unwrap();
         std::fs::remove_dir(root.path().join("old")).unwrap();
-        while !matches!(receive(&mut rx), ShellMessage::FileWatcherStatus { active: true, .. }) {}
-        std::fs::write(source.join("main.mesh"), "<template/>").unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let input = source.join("main.mesh");
         loop {
-            if let ShellMessage::FilesystemChanged { paths: Some(paths), .. } = receive(&mut rx)
-                && paths == vec![source.join("main.mesh")]
-            {
+            assert!(std::time::Instant::now() < deadline, "the new directory is not watched");
+            std::fs::write(&input, "<template/>").unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            let mut seen = false;
+            while let Ok(message) = rx.try_recv() {
+                seen |= matches!(
+                    message,
+                    ShellMessage::FilesystemChanged { paths: Some(paths), .. }
+                        if paths == vec![input.clone()]
+                );
+            }
+            if seen {
                 break;
             }
         }
