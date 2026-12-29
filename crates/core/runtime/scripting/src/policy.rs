@@ -333,7 +333,7 @@ impl ResourceBudget {
     pub(crate) fn begin_callback(&self) -> ExecutionGuard {
         let previous_depth = self.enter_callback_window();
         let realm_id = self.identity();
-        let frame_id = push_active_frame(realm_id, self.clone(), previous_depth, None);
+        let frame_id = push_active_frame(realm_id, self.clone(), None, previous_depth, None);
         ExecutionGuard {
             frame_id,
             realm_id,
@@ -359,7 +359,13 @@ impl ResourceBudget {
         }
         let previous_depth = self.enter_callback_window();
         let realm_id = realm_backstop.identity();
-        let frame_id = push_active_frame(realm_id, self.clone(), previous_depth, Some(now_mem));
+        let frame_id = push_active_frame(
+            realm_id,
+            self.clone(),
+            separate_backstop.then(|| realm_backstop.clone()),
+            previous_depth,
+            Some(now_mem),
+        );
         ExecutionGuard {
             frame_id,
             realm_id,
@@ -445,21 +451,14 @@ impl ResourceBudget {
     /// loop back-edges and calls never exhaust the instruction budget can
     /// still hold the frame far longer than one frame's CPU time, since each
     /// checkpoint may do arbitrarily expensive work between interrupts.
-    pub(crate) fn checkpoint(&self) -> Result<(), ResourceLimit> {
+    /// Charge `count` interpreter checkpoints and check the time limit.
+    /// Returns how many more the callback may make.
+    pub(crate) fn checkpoint(&self, count: u64) -> Result<u64, ResourceLimit> {
         if self.counters.callback_depth.load(Ordering::Acquire) == 0 {
-            return Ok(());
+            return Ok(u64::MAX);
         }
-        self.counters
-            .instructions_executed
-            .fetch_add(1, Ordering::Relaxed);
-        let previous = self
-            .counters
-            .remaining_instructions
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |remaining| {
-                Some(remaining.saturating_sub(1))
-            })
-            .unwrap_or(0);
-        if previous == 0 {
+        let previous = self.charge_instructions(count);
+        if previous < count {
             return Err(ResourceLimit {
                 kind: ResourceKind::Instruction,
                 limit: self.config.instruction_budget,
@@ -477,7 +476,20 @@ impl ResourceBudget {
             }
             self.schedule_frame_check(elapsed_us);
         }
-        Ok(())
+        Ok(previous - count)
+    }
+
+    /// Returns the instructions that remained before the charge.
+    fn charge_instructions(&self, count: u64) -> u64 {
+        self.counters
+            .instructions_executed
+            .fetch_add(count, Ordering::Relaxed);
+        self.counters
+            .remaining_instructions
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |remaining| {
+                Some(remaining.saturating_sub(count))
+            })
+            .unwrap_or(0)
     }
 
     pub(crate) fn reserve_output(&self, bytes: usize) -> Result<(), ResourceLimit> {
@@ -668,6 +680,7 @@ struct ActiveBudgetFrame {
     id: u64,
     realm_id: usize,
     budget: ResourceBudget,
+    realm_backstop: Option<ResourceBudget>,
     heap_cursor: Option<usize>,
     cpu_cursor: Option<u64>,
 }
@@ -689,7 +702,72 @@ impl ActiveBudgetFrame {
     }
 }
 
+/// Interpreter checkpoints between two full checks. The interpreter makes one
+/// on every call and loop back-edge, and a full check costs tens of times
+/// more than such a step, so scripts would mostly run the check.
+const MAX_CHECKPOINT_STRIDE: u64 = 16;
+
+/// Checkpoints on this thread that are not charged yet.
+#[derive(Clone, Copy)]
+struct CheckpointStride {
+    size: u32,
+    /// Checkpoints until the next full check, that one included.
+    left: u32,
+}
+
+impl CheckpointStride {
+    const CHECK_NEXT: Self = Self { size: 1, left: 1 };
+
+    /// Never longer than the budget, so a limit is hit at its exact count.
+    fn up_to(remaining: u64) -> Self {
+        let size = remaining.clamp(1, MAX_CHECKPOINT_STRIDE) as u32;
+        Self { size, left: size }
+    }
+}
+
+/// mlua's own hook, called on every full check.
+static FULL_CHECKPOINT: std::sync::OnceLock<
+    unsafe extern "C-unwind" fn(*mut mlua::ffi::lua_State, std::ffi::c_int),
+> = std::sync::OnceLock::new();
+
+unsafe extern "C-unwind" fn stride_checkpoint(
+    state: *mut mlua::ffi::lua_State,
+    gc: std::ffi::c_int,
+) {
+    // Collector steps are not checkpoints.
+    if gc >= 0 {
+        return;
+    }
+    let mut stride = CHECKPOINT_STRIDE.get();
+    if stride.left > 1 {
+        stride.left -= 1;
+        CHECKPOINT_STRIDE.set(stride);
+        return;
+    }
+    if let Some(full) = FULL_CHECKPOINT.get() {
+        // SAFETY: the interpreter's arguments are passed on unchanged.
+        unsafe { full(state, gc) };
+    }
+}
+
+/// Charge the checkpoints of an unfinished stride to the callback that made
+/// them, before another callback starts or this one ends.
+fn settle_checkpoints(stack: &[ActiveBudgetFrame]) {
+    let stride = CHECKPOINT_STRIDE.replace(CheckpointStride::CHECK_NEXT);
+    let made = u64::from(stride.size - stride.left);
+    if made > 0
+        && let Some(frame) = stack.last()
+    {
+        frame.budget.charge_instructions(made);
+        if let Some(realm) = &frame.realm_backstop {
+            realm.charge_instructions(made);
+        }
+    }
+}
+
 thread_local! {
+    static CHECKPOINT_STRIDE: Cell<CheckpointStride> =
+        const { Cell::new(CheckpointStride::CHECK_NEXT) };
     static ACTIVE_BUDGET_STACK: RefCell<Vec<ActiveBudgetFrame>> = const { RefCell::new(Vec::new()) };
     static NEXT_FRAME_ID: Cell<u64> = const { Cell::new(1) };
 }
@@ -705,12 +783,14 @@ fn next_frame_id() -> u64 {
 fn push_active_frame(
     realm_id: usize,
     budget: ResourceBudget,
+    realm_backstop: Option<ResourceBudget>,
     previous_depth: u32,
     now_mem: Option<usize>,
 ) -> u64 {
     let id = next_frame_id();
     ACTIVE_BUDGET_STACK.with(|stack| {
         let mut stack = stack.borrow_mut();
+        settle_checkpoints(&stack);
         if let Some(prev) = stack
             .iter_mut()
             .rev()
@@ -736,6 +816,7 @@ fn push_active_frame(
             id,
             realm_id,
             budget,
+            realm_backstop,
             heap_cursor: now_mem,
             cpu_cursor: None,
         };
@@ -748,6 +829,7 @@ fn push_active_frame(
 fn pop_active_frame(id: u64, realm_id: usize, now_mem: Option<usize>) {
     ACTIVE_BUDGET_STACK.with(|stack| {
         let mut stack = stack.borrow_mut();
+        settle_checkpoints(&stack);
         let removed = if stack.last().is_some_and(|frame| frame.id == id) {
             stack.pop()
         } else {
@@ -797,6 +879,20 @@ fn pop_active_frame(id: u64, realm_id: usize, now_mem: Option<usize>) {
 }
 
 fn checkpoint_realm(realm_budget: &ResourceBudget, lua: &Lua) -> Result<(), ResourceLimit> {
+    // A script can catch the error, so the next checkpoint has to check again.
+    let made = CHECKPOINT_STRIDE.replace(CheckpointStride::CHECK_NEXT).size;
+    let remaining = checkpoint_active(realm_budget, lua, u64::from(made))?;
+    CHECKPOINT_STRIDE.set(CheckpointStride::up_to(remaining));
+    Ok(())
+}
+
+/// Charge `made` checkpoints to the running callback and to its realm.
+/// Returns how many more both allow.
+fn checkpoint_active(
+    realm_budget: &ResourceBudget,
+    lua: &Lua,
+    made: u64,
+) -> Result<u64, ResourceLimit> {
     let realm_id = realm_budget.identity();
     let active = ACTIVE_BUDGET_STACK.with(|stack| -> Result<_, ResourceLimit> {
         let mut stack = stack.borrow_mut();
@@ -807,7 +903,7 @@ fn checkpoint_realm(realm_budget: &ResourceBudget, lua: &Lua) -> Result<(), Reso
         else {
             return Ok(None);
         };
-        top.budget.checkpoint()?;
+        let remaining = top.budget.checkpoint(made)?;
         if let Some(prev_mem) = top.heap_cursor {
             let now_mem = lua.used_memory();
             if now_mem != prev_mem {
@@ -818,20 +914,22 @@ fn checkpoint_realm(realm_budget: &ResourceBudget, lua: &Lua) -> Result<(), Reso
             if top.budget.check_heap_limit().is_err() {
                 return Ok(Some((
                     top.budget.same_counters(realm_budget),
+                    remaining,
                     Some(top.budget.clone()),
                 )));
             }
         }
-        Ok(Some((top.budget.same_counters(realm_budget), None)))
+        Ok(Some((top.budget.same_counters(realm_budget), remaining, None)))
     })?;
     // Collecting can run host destructors, so the stack must not be borrowed.
-    if let Some((_, Some(budget))) = &active {
+    if let Some((_, _, Some(budget))) = &active {
         budget.check_live_heap_limit(lua)?;
     }
-    if !active.is_some_and(|(is_realm, _)| is_realm) {
-        realm_budget.checkpoint()?;
+    match active {
+        Some((true, remaining, _)) => Ok(remaining),
+        Some((false, remaining, _)) => Ok(remaining.min(realm_budget.checkpoint(made)?)),
+        None => realm_budget.checkpoint(made),
     }
-    Ok(())
 }
 
 /// An execution window. Nested host calls share the outer window, so one
@@ -937,7 +1035,17 @@ impl RuntimePolicy {
                 .map(|_| VmState::Continue)
                 .map_err(mlua::Error::external)
         });
-        Ok(())
+        // SAFETY: only the hook pointer is exchanged, for one with the same
+        // signature that forwards to it. The Lua stack is not touched.
+        unsafe {
+            lua.exec_raw::<()>((), |state| {
+                let callbacks = mlua::ffi::lua_callbacks(state);
+                if let Some(full) = (*callbacks).interrupt {
+                    FULL_CHECKPOINT.get_or_init(|| full);
+                    (*callbacks).interrupt = Some(stride_checkpoint);
+                }
+            })
+        }
     }
 
     pub(crate) fn budget(&self) -> ResourceBudget {
@@ -1229,6 +1337,123 @@ mod tests {
             .exec()
             .expect_err("a loop past the budget still aborts");
         assert!(error.to_string().contains("instruction"));
+    }
+
+    #[test]
+    fn the_instruction_limit_is_hit_at_its_exact_count() {
+        let iterations = |instruction_budget| {
+            let mut config = SandboxConfig::default();
+            config.instruction_budget = instruction_budget;
+            config.frame_budget_us = 1_000_000;
+            let policy = RuntimePolicy::new(config);
+            let lua = Lua::new();
+            policy.install(&lua).unwrap();
+            let run = lua
+                .load(
+                    "local n = 0
+                     local ok = pcall(function() while true do n += 1 end end)
+                     local again = pcall(function() while true do n += 1 end end)
+                     return ok or again, n",
+                )
+                .into_function()
+                .unwrap();
+            // The outer chunk cannot make another checkpoint once the budget is
+            // spent, so the counts are read after the window closed.
+            let counter = lua
+                .load("n = 0 return function() while true do n += 1 end end")
+                .eval::<mlua::Function>()
+                .unwrap();
+            let guard = policy.begin_callback();
+            assert!(run.call::<(bool, u64)>(()).is_err(), "the limit cannot be caught away");
+            drop(guard);
+            let guard = policy.begin_callback();
+            assert!(counter.call::<()>(()).is_err());
+            drop(guard);
+            lua.globals().get::<u64>("n").unwrap()
+        };
+        for budget in 1_000..=1_020 {
+            // The body runs once more before the refused back-edge.
+            assert_eq!(iterations(budget), budget + 1);
+        }
+    }
+
+    #[test]
+    fn an_unfinished_stride_is_charged_to_the_context_that_ran_it() {
+        let policy = RuntimePolicy::default();
+        let lua = Lua::new();
+        policy.install(&lua).unwrap();
+        let (outer, inner) = (policy.new_context_budget(), policy.new_context_budget());
+        let run = |budget: &ResourceBudget, count: u32| {
+            let before = budget.instructions_executed();
+            let guard = budget.begin_context_callback(&policy.budget(), &lua);
+            lua.load("for _ = 1, ... do end").call::<()>(count).unwrap();
+            drop(guard);
+            budget.instructions_executed() - before
+        };
+        let base = run(&outer, 100);
+        assert_eq!(run(&outer, 103), base + 3);
+        assert_eq!(run(&outer, 117), base + 17);
+
+        // A nested callback of another context interrupts the outer stride.
+        let before = (outer.instructions_executed(), inner.instructions_executed());
+        let guard = outer.begin_context_callback(&policy.budget(), &lua);
+        lua.load("for _ = 1, 100 do end").exec().unwrap();
+        let nested = run(&inner, 200);
+        lua.load("for _ = 1, 100 do end").exec().unwrap();
+        drop(guard);
+        assert_eq!(nested, base + 100);
+        assert_eq!(inner.instructions_executed() - before.1, nested);
+        assert_eq!(outer.instructions_executed() - before.0, base * 2);
+        assert_eq!(
+            policy.budget().instructions_executed(),
+            outer.instructions_executed() + inner.instructions_executed()
+        );
+    }
+
+    #[test]
+    #[ignore = "release-only interpreter checkpoint cost"]
+    fn interpreter_checkpoint_profile() {
+        assert!(!cfg!(debug_assertions), "run with --release");
+        let mut config = SandboxConfig::default();
+        config.instruction_budget = u64::MAX;
+        config.frame_budget_us = 60_000_000;
+        let policy = RuntimePolicy::new(config);
+        let lua = Lua::new();
+        policy.install(&lua).unwrap();
+        let context = policy.new_context_budget();
+        for (name, source) in [
+            ("empty loop", "for _ = 1, 2000000 do end"),
+            (
+                "calls",
+                "local function step(n) return n + 1 end
+                 local n = 0 for _ = 1, 1000000 do n = step(n) end",
+            ),
+            (
+                "table scan",
+                "local t = {} for i = 1, 1000 do t[i] = {id = i} end
+                 local n = 0 for _ = 1, 1000 do for _, v in t do n += v.id end end",
+            ),
+            (
+                "gmatch",
+                "local text = string.rep('name=value;', 20000)
+                 local n = 0 for k, v in string.gmatch(text, '(%w+)=(%w+)') do n += #k + #v end",
+            ),
+        ] {
+            let function = lua.load(source).into_function().unwrap();
+            let mut samples = Vec::new();
+            for _ in 0..7 {
+                let guard = context.begin_context_callback(&policy.budget(), &lua);
+                let start = std::time::Instant::now();
+                function.call::<()>(()).unwrap();
+                samples.push(start.elapsed().as_secs_f64() * 1e3);
+                drop(guard);
+            }
+            samples.sort_by(f64::total_cmp);
+            eprintln!(
+                "{name}: median {:.2} ms, range {:.2}-{:.2} ms",
+                samples[3], samples[0], samples[6]
+            );
+        }
     }
 
     #[test]

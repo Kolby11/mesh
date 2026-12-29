@@ -1,5 +1,32 @@
 # MESH Performance Log
 
+## 2026-12-29 — Script loops and calls check their budget once per 16 steps
+
+area: `mesh-core-scripting` sandbox policy
+
+**Problem.** Luau calls the sandbox hook on every call and loop back-edge, and
+each time it charged two atomic budgets, searched the callback stack, read the heap
+size and the coarse clock: about 38 ns, tens of times the step itself. In a
+startup profile the hook had about 3.5% of all samples, the interpreter's main loop 0.5%.
+
+**Change.** A small hook counts steps on the thread and calls the full check once
+per 16, or sooner when less budget is left. Limits trip at the same count
+as before. A partial stride is charged to its context when a callback starts or ends.
+The time and heap limits can be noticed up to 15 steps later.
+
+**Workload.** `interpreter_checkpoint_profile` (ignored; `--release`), 7 runs each,
+one context in a shared realm:
+
+| script | before | after |
+| --- | --- | --- |
+| empty loop, 2 M iterations | 74.9–76.5 ms | 12.5–12.6 ms |
+| 1 M function calls in a loop | 131.2–133.1 ms | 35.2–35.5 ms |
+| 1 M table items read | 45.7–45.9 ms | 14.9–15.0 ms |
+| `gmatch` over 20 k pairs | 11.4–11.6 ms | 5.5–5.8 ms |
+
+Whole-shell startup did not change measurably: 1410–1490 ms of process CPU before
+and 1430–1470 ms after (`island`, headless, 3 interleaved rounds).
+
 ## 2026-12-29 — Unrelated file writes no longer reload the module graph
 
 area: file watching, graph reconcile, worker pool

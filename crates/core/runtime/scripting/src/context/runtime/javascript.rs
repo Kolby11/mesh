@@ -667,7 +667,7 @@ impl ScriptContext {
         runtime.set_memory_limit(budget.config().memory_limit as usize);
         runtime.set_max_stack_size(512 * 1024);
         let interrupts = budget.clone();
-        runtime.set_interrupt_handler(Some(Box::new(move || interrupts.checkpoint().is_err())));
+        runtime.set_interrupt_handler(Some(Box::new(move || interrupts.checkpoint(1).is_err())));
         let context =
             Context::full(&runtime).map_err(|error| ScriptError::InitFailed(error.to_string()))?;
         context

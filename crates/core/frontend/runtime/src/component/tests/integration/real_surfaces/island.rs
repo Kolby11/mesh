@@ -382,14 +382,23 @@ fn run_action(component: &mut FrontendSurfaceComponent, action: &str) -> bool {
 }
 
 /// Every panel the island can show is a declared action, so a compositor bind
-/// reaches it without the pointer.
+/// reaches it without the pointer. The Caffeine actions switch a service and
+/// leave the panels alone.
 #[test]
 fn dynamic_island_actions_toggle_their_panels() {
     let catalog = GlassCatalog::with_extra_modules(&["dynamic-island"]);
     let mut component = catalog.mount("dynamic-island");
     paint(&mut component);
 
-    let actions = component.module_actions();
+    let (switches, actions): (Vec<_>, Vec<_>) = component
+        .module_actions()
+        .into_iter()
+        .partition(|action| action.starts_with("caffeine"));
+    assert_eq!(switches.len(), 3);
+    for action in &switches {
+        assert!(!run_action(&mut component, action), "{action} leaves the keyboard");
+        assert_eq!(island(&component).0, "island", "{action}");
+    }
     for action in actions.iter().filter(|action| *action != "close") {
         assert!(run_action(&mut component, action), "{action} takes the keyboard");
         assert_eq!(
