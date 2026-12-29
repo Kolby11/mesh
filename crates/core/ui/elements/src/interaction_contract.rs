@@ -5,6 +5,7 @@
 //! quietly growing different interpretations of the same node.
 
 use crate::layout::LayoutRect;
+use crate::prop::Prop;
 use crate::ShapeGeometry;
 use crate::style::{CornerShape, CornerShapes, Corners, Display, Transform2D, Visibility};
 use crate::tree::{NodeState, WidgetNode};
@@ -100,11 +101,20 @@ impl AffineTransform {
         (self.m11 * x + self.m21 * y, self.m12 * x + self.m22 * y)
     }
 
+    fn determinant(self) -> f32 {
+        self.m11 * self.m22 - self.m21 * self.m12
+    }
+
+    fn is_invertible(self) -> bool {
+        let determinant = self.determinant();
+        determinant.is_finite() && determinant.abs() > f32::EPSILON
+    }
+
     pub fn inverse(self) -> Option<Self> {
-        let determinant = self.m11 * self.m22 - self.m21 * self.m12;
-        if !determinant.is_finite() || determinant.abs() <= f32::EPSILON {
+        if !self.is_invertible() {
             return None;
         }
+        let determinant = self.determinant();
         let inverse = 1.0 / determinant;
         Some(Self {
             m11: self.m22 * inverse,
@@ -670,6 +680,9 @@ fn open_motion_effect(
 
 fn node_transform_effect(node: &WidgetNode, rect: LayoutRect) -> AffineTransform {
     let transform = node.computed_style.transform;
+    if transform.is_translation_only() {
+        return AffineTransform::translation(transform.translate_x, transform.translate_y);
+    }
     let (origin_x, origin_y) = used_transform_origin(node, rect.width, rect.height);
     let geometric = AffineTransform::translation(origin_x, origin_y)
         .then(AffineTransform::rotation(transform.rotation))
@@ -749,16 +762,17 @@ fn child_transform_for(
     scroll_x: f32,
     scroll_y: f32,
 ) -> AffineTransform {
-    let parent = AffineTransform::translation(rect.x, rect.y)
-        .then(effect)
-        .inverse()
-        .map(|inverse| node_world.then(inverse))
-        .unwrap_or_default();
-    parent
-        .then(AffineTransform::translation(rect.x, rect.y))
-        .then(effect)
-        .then(AffineTransform::translation(-rect.x, -rect.y))
-        .then(AffineTransform::translation(-scroll_x, -scroll_y))
+    // `node_world` already holds the box position and the effect. A collapsed
+    // effect cannot be undone, so its children are placed from the surface origin.
+    let content = if effect.is_invertible() {
+        node_world
+    } else {
+        AffineTransform::translation(rect.x, rect.y).then(effect)
+    };
+    content.then(AffineTransform::translation(
+        -rect.x - scroll_x,
+        -rect.y - scroll_y,
+    ))
 }
 
 fn local_box(rect: LayoutRect) -> LayoutRect {
@@ -851,8 +865,7 @@ pub fn transformed_layout_for(
 /// Every display-list, damage, accessibility, and hit-test walk asks for a
 /// node's eligibility, so these were seven binary searches per call, each a
 /// chain of string compares — the top `memcmp` source in a scroll profile.
-/// One pass over the sorted attribute list reads all five; a string `match`
-/// rejects most keys on length alone.
+/// One pass over the attribute list reads all five.
 #[derive(Default)]
 struct LocalStateAttributes {
     aria_disabled: bool,
@@ -866,15 +879,12 @@ impl LocalStateAttributes {
     fn read(node: &WidgetNode) -> Self {
         let mut attributes = Self::default();
         for (key, value) in node.attributes.iter_values() {
-            let key = key.as_str();
-            let slot = match key {
-                "aria-disabled" => &mut attributes.aria_disabled,
-                "aria-hidden" => &mut attributes.aria_hidden,
-                "disabled" => &mut attributes.disabled,
-                "hidden" => &mut attributes.hidden,
-                "inert" => &mut attributes.inert,
-                // Keys are sorted; nothing after "inert" is read here.
-                _ if key > "inert" => break,
+            let slot = match key.prop() {
+                Some(Prop::AriaDisabled) => &mut attributes.aria_disabled,
+                Some(Prop::AriaHidden) => &mut attributes.aria_hidden,
+                Some(Prop::Disabled) => &mut attributes.disabled,
+                Some(Prop::Hidden) => &mut attributes.hidden,
+                Some(Prop::Inert) => &mut attributes.inert,
                 _ => continue,
             };
             *slot = value.legacy_bool();
@@ -1035,6 +1045,84 @@ mod tests {
         let (local_x, local_y) = world.inverse().unwrap().transform_point(bottom_x, 40.0);
         assert!(local_x.abs() < 0.001);
         assert!((local_y - 40.0).abs() < 0.001);
+    }
+
+    /// Children of a transformed box are placed by undoing the box's own
+    /// position and effect, applying them again and removing the box origin.
+    #[test]
+    fn child_transform_equals_the_undone_and_reapplied_box() {
+        let rect = LayoutRect { x: 40.0, y: 25.0, width: 120.0, height: 60.0 };
+        let position = AffineTransform::translation(rect.x, rect.y);
+        let world = AffineTransform::translation(7.0, -3.0).then(AffineTransform::scale(1.5, 1.5));
+        for effect in [
+            AffineTransform::IDENTITY,
+            AffineTransform::translation(12.5, -8.0),
+            AffineTransform::rotation(0.4).then(AffineTransform::scale(0.5, 2.0)),
+            AffineTransform::skew(0.2, 0.1),
+            AffineTransform::scale(0.0, 1.0),
+        ] {
+            let node_world = world.then(position).then(effect);
+            let undone = position
+                .then(effect)
+                .inverse()
+                .map(|inverse| node_world.then(inverse))
+                .unwrap_or_default();
+            let expected = undone
+                .then(position)
+                .then(effect)
+                .then(AffineTransform::translation(-rect.x, -rect.y))
+                .then(AffineTransform::translation(-4.0, -90.0));
+            let actual = child_transform_for(node_world, rect, effect, 4.0, 90.0);
+            for (a, b) in [
+                (actual.m11, expected.m11),
+                (actual.m12, expected.m12),
+                (actual.m21, expected.m21),
+                (actual.m22, expected.m22),
+                (actual.tx, expected.tx),
+                (actual.ty, expected.ty),
+            ] {
+                assert!((a - b).abs() < 1e-3, "{effect:?}: {actual:?} != {expected:?}");
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "release-only per-node walk cost"]
+    fn node_walk_profile() {
+        assert!(!cfg!(debug_assertions), "run with --release");
+        let nodes: Vec<WidgetNode> = (0..2_000)
+            .map(|index| {
+                let mut node = WidgetNode::new(["box", "text", "button"][index % 3]);
+                node.layout = LayoutRect { x: index as f32, y: 4.0, width: 80.0, height: 20.0 };
+                for name in ["class", "aria-label", "role", "data-row", "text", "name"] {
+                    attr(&mut node, name, "value");
+                }
+                if index % 5 == 0 {
+                    attr(&mut node, "disabled", "true");
+                }
+                node
+            })
+            .collect();
+        let time = |name: &str, step: &dyn Fn(&WidgetNode)| {
+            let mut samples: Vec<f64> = (0..15)
+                .map(|_| {
+                    let start = std::time::Instant::now();
+                    for _ in 0..200 {
+                        nodes.iter().for_each(step);
+                    }
+                    start.elapsed().as_nanos() as f64 / (200.0 * nodes.len() as f64)
+                })
+                .collect();
+            samples.sort_by(f64::total_cmp);
+            eprintln!("{name}: median {:.1} ns, range {:.1}-{:.1} ns", samples[7], samples[0], samples[14]);
+        };
+        time("eligibility", &|node| {
+            std::hint::black_box(NodeEligibility::local(std::hint::black_box(node)));
+        });
+        time("transforms", &|node| {
+            let world = paint_node_transform(AffineTransform::translation(3.0, 5.0), std::hint::black_box(node));
+            std::hint::black_box(paint_child_transform(world, node, 0.0, 12.0));
+        });
     }
 
     #[test]

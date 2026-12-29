@@ -1,5 +1,35 @@
 # MESH Performance Log
 
+## 2026-12-29 — Cheaper per-node transforms and eligibility
+
+area: `mesh-core-elements` interaction contract
+
+**Problem.** Paint, damage, hit testing and semantics resolve each node's
+transform and eligibility while walking the tree. In a profile of switching and
+scrolling Settings pages, eligibility had 5.3% of shell-thread samples and the
+transform helpers about 2.5%.
+
+**Change.** A node that is only translated skips the origin, rotation, skew and scale
+matrices. The child transform no longer undoes the box's position and effect just to
+apply them again; a collapsed effect is still handled apart. Eligibility matches
+attribute keys by property instead of by string, and `is_closed_container` looks
+for `open` first.
+
+**Workload.** `node_walk_profile` (ignored; `--release`), 2,000 nodes with 6–7
+attributes, 15 samples, per node:
+
+| step | before | after |
+| --- | --- | --- |
+| eligibility | 47.6–54.7 ns | 32.3–32.6 ns |
+| own and child paint transform | 68.8–69.5 ns | 17.7–17.9 ns |
+
+Headless Desk, `profiling` build, 18 Settings page clicks with three pointer moves
+and scrolls each, 4 interleaved rounds: shell thread 2160–2220 ms before, 2080–2110 ms
+after; whole process 2910–2970 ms before, 2810–2880 ms after.
+
+**Tried and dropped.** Reading `render-target` and `open` in the same attribute pass
+gave 28.7–31.1 ns, too little for the extra state.
+
 ## 2026-12-29 — Script loops and calls check their budget once per 16 steps
 
 area: `mesh-core-scripting` sandbox policy

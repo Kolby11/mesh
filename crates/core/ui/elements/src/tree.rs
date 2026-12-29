@@ -809,21 +809,23 @@ impl WidgetNode {
     /// Explicitly closed disclosure containers take no space and expose no targets.
     /// An omitted `open` preserves always-visible structural containers.
     pub fn is_closed_container(&self) -> bool {
+        // Few nodes carry `open`, so it settles most calls.
+        let Some(open) = self.attributes.get(Prop::Open) else {
+            return false;
+        };
         let source = self
             .attributes
             .get(Prop::DataMeshElement)
             .map(String::as_str)
             .unwrap_or(self.tag.as_str());
+        let open = open.trim();
         matches!(
             source,
             "dialog" | "sheet" | "menu" | "details" | "accordion"
-        ) && self.attributes.get(Prop::Open).is_some_and(|value| {
-                let value = value.trim();
-                value.is_empty()
-                    || value == "0"
-                    || value.eq_ignore_ascii_case("false")
-                    || value.eq_ignore_ascii_case("none")
-            })
+        ) && (open.is_empty()
+            || open == "0"
+            || open.eq_ignore_ascii_case("false")
+            || open.eq_ignore_ascii_case("none"))
     }
 
     pub fn new(tag: impl Into<String>) -> Self {

@@ -1,13 +1,14 @@
 # Status
 
-**Updated:** 2026-12-27
+**Updated:** 2026-12-29
 
 Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurements live in [`log/`](log/README.md).
 
 ## Now
 - Desktop integration continues in an isolated worktree. All 47 profile graphs match the earlier provider selections under a shared host preset. A private Hyprland session with GPU rendering covers title bars, the calendar, same-app window selection and output hot-plug during session lock. Grouped package review, update and rollback cover local sources and Git.
-- **Runtime revision 8** is running on the live Island desktop. Native idle inhibition is active. The new keyboard, accessibility, network, Bluetooth, audio routing, notification, shortcut, preview and shared panel controls are installed with the approved grants.
-- Idle requests restore within the compositor session. Two independent 15 minute checks with hypridle and three dual-output restart runs passed. Revision 9 adds a shared first weekday, keyboard calendars, scrolled pointer and accessibility bounds, and a mixer that reveals the output choices. The release build is in progress.
+- **Runtime revision 9** is built and installed in the main checkout, but the live Island shell started on 2026-12-27 still runs revision 4. The owner has to restart it; until then it keeps reloading the module graph on unrelated file writes ([log](log/performance-log.md)).
+- **Performance work** continues in a worktree: file watching, the worker pool and script budget checks landed 2026-12-29. Settings page switches are being profiled next.
+- Idle requests restore within the compositor session. Two independent 15 minute checks with hypridle and three dual-output restart runs passed. Revision 9 adds a shared first weekday, keyboard calendars, scrolled pointer and accessibility bounds, and a mixer that reveals the output choices.
 - **Module library:** on `main`; the public site waits for the owner to enable Pages.
 - **Verification** in a private nested Hyprland session covered layout and style rollback, shortcuts, text and file drops, presentation feedback and a local package registry.
 - **Window previews** can use a renderer-owned GPU image with implicit or explicit synchronization. A private PipeWire server covered shared memory and hardware tests exercised GPU replay on an RX 6800.
