@@ -563,6 +563,96 @@ fn settings_page_switch_profile() {
     }
 }
 
+/// Thread CPU of switching through the Settings pages, frames included until
+/// the surface settles. The first two walks open each page for the first time
+/// and warm the caches; `builds` and `instances` count template and component
+/// builds in one further walk. `MESH_BENCH_ROUNDS` raises the number of walks.
+#[test]
+#[ignore = "release-only Settings page walk CPU profile"]
+fn settings_page_walk_cpu_profile() {
+    use super::super::component_memo::cpu_ns;
+    use mesh_core_debug::ProfilingStage;
+
+    let clock = mesh_core_scripting::clock::ManualClock::hold();
+    let theme = default_theme();
+    let mut settings = real_frontend_module_component("@mesh/settings", audio_network_catalog());
+    let mut buffer = PixelBuffer::new(1100, 900);
+    let extent = SurfaceExtent::unpadded(1100, 900);
+    settings.paint_raster(&theme, extent, &mut buffer, 1.0).unwrap();
+    let pages = [
+        "bluetooth", "audio", "display", "keyboard", "pointer", "power", "appearance",
+        "notifications", "language", "accessibility", "apps", "defaults", "startup", "privacy",
+        "shell", "users", "device", "advanced", "diagnostics", "wifi",
+    ];
+    let rounds: u32 = std::env::var("MESH_BENCH_ROUNDS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(6);
+    let mut walk = |settings: &mut FrontendSurfaceComponent, report: &mut dyn FnMut(&str, u64, u64, u32, Vec<_>)| {
+        for page in pages {
+            let start = cpu_ns();
+            settings
+                .call_namespaced_handler(
+                    "__mesh_embed__::@mesh/settings::showPage",
+                    &[serde_json::json!(page)],
+                )
+                .unwrap();
+            settings.paint_raster(&theme, extent, &mut buffer, 1.0).unwrap();
+            let first = cpu_ns() - start;
+            let mut frames = 1;
+            while settings.wants_render() && frames < 40 {
+                clock.advance(std::time::Duration::from_millis(16));
+                settings.paint_raster(&theme, extent, &mut buffer, 1.0).unwrap();
+                frames += 1;
+            }
+            report(page, first, cpu_ns() - start, frames, settings.take_profiling_records());
+        }
+    };
+    for _ in 0..2 {
+        walk(&mut settings, &mut |_, _, _, _, _| {});
+    }
+    let (mut first_frames, mut totals) = (Vec::new(), Vec::new());
+    for _ in 0..rounds {
+        let (mut first_sum, mut total_sum) = (0, 0);
+        walk(&mut settings, &mut |_, first, total, _, _| {
+            first_sum += first;
+            total_sum += total;
+        });
+        first_frames.push(first_sum);
+        totals.push(total_sum);
+    }
+    first_frames.sort_unstable();
+    totals.sort_unstable();
+    settings.set_profiling_enabled(true);
+    let mut counts = Vec::new();
+    walk(&mut settings, &mut |page, _, _, frames, records| {
+        let records: Vec<mesh_core_frontend_shell_adapter::ComponentProfilingRecord> = records;
+        let count = |wanted: &dyn Fn(&str) -> bool| {
+            records
+                .iter()
+                .filter(|record| {
+                    record.stage == ProfilingStage::TreeBuild
+                        && record.trigger_kind.as_deref().is_some_and(wanted)
+                })
+                .count()
+        };
+        counts.push(format!(
+            "{page}:frames={frames},builds={},instances={}",
+            count(&|kind| kind == "rebuild"),
+            count(&|kind| kind.starts_with("attribution:component_instance")),
+        ));
+    });
+    let ms = |ns: u64| ns as f64 / 1e6 / pages.len() as f64;
+    eprintln!(
+        "MESH_PERF metric=settings_page_walk rounds={rounds} per_page_ms first_frame min={:.3} median={:.3} settled min={:.3} median={:.3}",
+        ms(first_frames[0]),
+        ms(first_frames[first_frames.len() / 2]),
+        ms(totals[0]),
+        ms(totals[totals.len() / 2]),
+    );
+    eprintln!("MESH_PERF settings_page_walk {}", counts.join(" "));
+}
+
 /// The selected item's rim and shadow reach into the gap below it; it paints
 /// above the next item so that item cannot cover them.
 #[test]

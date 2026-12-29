@@ -128,15 +128,15 @@
                         </row>
                         {#for row in section.rows key={row.id}}
                             {#if row.kind == "nav"}
-                                <SettingsRow nav={true} icon={row.icon} title={row.title} description={row.copy_text} value={row.value_text} first={row.first} disabled={row.disabled} hidden={row.advanced and not section.open} onactivate={onNav(row.id)} />
+                                <SettingsRow nav={true} icon={row.icon} title={row.title} description={row.copy_text} value={row.value_text} first={row.first} disabled={row.disabled} onactivate={onNav(row.id)} />
                             {:else if row.kind == "command"}
-                                <SettingsRow command={true} icon={row.icon} title={row.title} description={row.copy_text} first={row.first} disabled={row.disabled} danger={row.danger} hidden={row.advanced and not section.open} onactivate={onAction(row.id)} />
+                                <SettingsRow command={true} icon={row.icon} title={row.title} description={row.copy_text} first={row.first} disabled={row.disabled} danger={row.danger} onactivate={onAction(row.id)} />
                             {:else if row.kind == "choice"}
-                                <SettingsRow stacked={true} icon={row.icon} title={row.title} description={row.copy_text} first={row.first} disabled={row.disabled} hidden={row.advanced and not section.open}>
+                                <SettingsRow stacked={true} icon={row.icon} title={row.title} description={row.copy_text} first={row.first} disabled={row.disabled}>
                                     <SettingsChoices label={row.title} choices={row.options} disabled={row.disabled} onpick={onChoicePick} />
                                 </SettingsRow>
                             {:else}
-                                <SettingsRow icon={row.icon} title={row.title} description={row.copy_text} value={row.kind == "info" and row.value_text or ""} first={row.first} disabled={row.disabled and row.kind ~= "info"} danger={row.danger} hidden={row.advanced and not section.open}>
+                                <SettingsRow icon={row.icon} title={row.title} description={row.copy_text} value={row.kind == "info" and row.value_text or ""} first={row.first} disabled={row.disabled and row.kind ~= "info"} danger={row.danger}>
                                     {#if row.kind == "switch"}
                                         <button class="pref-switch" class:pref-switch-on={row.on} role="switch" aria-checked={row.on} aria-label={row.title} disabled={row.disabled} onclick={onToggle(row.id)}>
                                             <box class="pref-switch-thumb" class:pref-switch-thumb-on={row.on} />
@@ -177,7 +177,9 @@
                                 </SettingsRow>
                             {/if}
                         {/for}
-                        <SettingsRow command={true} title={section.more_label} expanded={section.open} hidden={section.folded == 0} onactivate={onToggleSection(section.id)} />
+                        {#if section.folded > 0}
+                            <SettingsRow command={true} title={section.more_label} expanded={section.open} onactivate={onToggleSection(section.id)} />
+                        {/if}
                     </SettingsGroup>
                 {/if}
             {/for}
@@ -2353,19 +2355,23 @@ local function build_view(page)
     end
     for _, section in ipairs(source) do
         local rows = {}
+        local folded = 0
+        local open = open_sections[section.id] == true
         for _, def in ipairs(section.rows) do
             local row = row_model(def)
-            row.first = #rows == 0
-            rows[#rows + 1] = row
+            -- Only a plain group has the row that unfolds the others.
+            local folds = row.advanced and section.kind == nil
+            if folds then folded += 1 end
+            if open or not folds then
+                row.first = #rows == 0
+                rows[#rows + 1] = row
+            end
         end
         local actions = {}
         for _, def in ipairs(section.actions or {}) do actions[#actions + 1] = row_model(def) end
-        local folded = 0
-        for _, row in ipairs(rows) do if row.advanced then folded += 1 end end
-        local open = folded > 0 and open_sections[section.id] == true
         if section.kind == "ipv4" or section.kind == "device_alias" or section.kind == "hostname" then
             sections[#sections + 1] = section
-        elseif #rows > 0 or section.kind == "hero" or section.kind == "mixer" then
+        elseif #rows > 0 or folded > 0 or section.kind == "hero" or section.kind == "mixer" then
             sections[#sections + 1] = {
                 id = section.id, title = section.title, title_text = section.title_text or "", copy_text = tc(section.copy), rows = rows,
                 kind = section.kind or "group", icon = section.icon or "", status = section.status or "", on = section.on ~= false, actions = actions,
