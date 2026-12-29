@@ -212,6 +212,8 @@ impl FrontendSurfaceComponent {
         let payload = serde_json::json!(value);
         let args = std::slice::from_ref(&payload);
         let mut requests = self.call_node_handler(tree, input_key, "input", args)?;
+        // `onchange` may already reset what `oninput` stored.
+        self.record_accepted_input_value(tree, input_key, value);
         requests.extend(self.call_node_handler(tree, input_key, "change", args)?);
         self.record_accepted_input_value(tree, input_key, value);
         Ok(requests)

@@ -646,6 +646,32 @@ end
 }
 
 #[test]
+fn a_change_handler_that_resets_what_the_input_handler_stored_clears_the_field() {
+    let mut component = host(
+        r#"<input ref="code" class="item" aria-label="Code" value={code}
+    oninput={store} onchange={submitWhenComplete}/>"#,
+        r#"
+code = ""
+submitted = ""
+function store(value) code = value end
+function submitWhenComplete(value)
+    if #value == 4 then
+        submitted = value
+        code = ""
+    end
+end
+"#,
+    );
+    focus(&mut component, "code");
+    input(&mut component, ComponentInput::TextInput { text: "1234".into() });
+    assert_eq!(
+        runtime_value(&component, "submitted"),
+        Some(serde_json::json!("1234"))
+    );
+    assert_eq!(input_value(&component, "code"), "");
+}
+
+#[test]
 fn typed_text_the_script_does_not_store_is_kept() {
     let mut component = host(
         r#"<input ref="bound" class="item" aria-label="Bound" value={name}
