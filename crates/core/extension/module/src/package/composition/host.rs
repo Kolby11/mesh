@@ -8,8 +8,10 @@ pub(super) fn defaults(
     host: &str,
     compositions: &HashMap<&str, &ModuleManifest>,
 ) -> Result<CompositionSpec, ModuleManifestError> {
-    let chain = composition_chain(host, compositions).map_err(|error| {
-        ModuleManifestError::Validation(format!("invalid host preset {host}: {error}"))
+    let chain = composition_chain(host, compositions).map_err(|error| match error {
+        // The graph loader explains why the composition is absent.
+        ModuleManifestError::MissingComposition { .. } => error,
+        error => ModuleManifestError::Validation(format!("invalid host preset {host}: {error}")),
     })?;
     let mut defaults = CompositionSpec::default();
     for id in chain.iter().rev() {

@@ -3,7 +3,9 @@ mod registry;
 mod update;
 
 use mesh_core_module::ModuleType;
-use mesh_core_shell::{Shell, configure_allocator, default_ipc_socket_path, restrict_egl_vendor};
+use mesh_core_shell::{
+    Shell, configure_allocator, configure_worker_pool, default_ipc_socket_path, restrict_egl_vendor,
+};
 use serde::Deserialize;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -40,6 +42,7 @@ fn main() {
         Some("start") | None => {
             // SAFETY: no thread has been started yet.
             unsafe { restrict_egl_vendor() };
+            configure_worker_pool();
             cmd_start()
         }
         Some("list") => cmd_list(),

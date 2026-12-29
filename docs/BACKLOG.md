@@ -335,7 +335,8 @@ at the top of this file; prefer it over further single-pass scoping.
 - [ ] Settings scroll frames cost ~2 ms on the shell thread but present at most every vblank only while the GPU keeps up; display latency is 11–14 ms on the glass Settings surface. Measure GPU raster time per scene and what the glass backdrop costs while content scrolls.
 - [ ] The parallax wallpaper picker misses a 120 Hz vblank on about a quarter of its scroll frames (`live_parallax_scroll_load`) while the shell thread needs 3.6–3.9 ms; measure GPU raster of the skewed panoramas.
 - [ ] `child_surface_reuses_buffer_for_unchanged_authoritative_generation` fails in about half of the full parallel shell test runs and never
-      with one test thread; find the process-wide state another test changes.
+      with one test thread; find the process-wide state another test changes. `a_lone_painting_surface_rasterizes_in_place` does it more rarely;
+      the process-wide resource revision, which repaints every surface, is the likely one.
 - [ ] The build that merged the December 22 sweep keeps about 14 MB more RssAnon after six profile switches than the one before it, and returns
       about 40 MB of freed heap later. Find both causes (2026-12-25 performance log).
 - [ ] Profile round trips keep about 65 MB RssAnon after the first Glass visit (Desk 98 → 163 MiB, 2026-12-14 performance log). Live heap grows only ~21 MB once and does not leak per trip; the rest is glibc retention from Glass allocations interleaved with long-lived ones. Try building the replacement profile's components after the old ones are dropped, or a separate allocator region for the shared Luau realm.

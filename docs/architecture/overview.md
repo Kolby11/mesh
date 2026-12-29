@@ -358,6 +358,10 @@ Notifications retain their changed paths. Known settings writes bypass graph
 loading when the configured profile matches the committed document; profile
 notifications wait for pending durable writes before checking that identity.
 Unknown paths, directory changes and watcher overflow keep broad reconciliation.
+An input that does not exist yet is watched through its nearest existing
+ancestor, where only the name leading to it counts: that ancestor can be `$HOME`.
+The watcher binds again when such a name appears or a watched directory is
+replaced. Host icon, font and data directories are not watched.
 A reload recompiles the changed modules a host imports before checking the host
 against their props. Source that does not compile is reported once and retried;
 the last good component keeps running and is not quarantined for it.
@@ -373,7 +377,9 @@ binary on disk or updating MESH fixes it; see
 [01 §3.5](../spec/01-module-system.md#35-runtime-compatibility-meshminruntime).
 A watcher-triggered graph reconcile reads and parses the on-disk graph on a
 worker; requests that arrive during the read coalesce into one rerun, and a read
-that raced a commit is discarded. Graph changes observed during activation are coalesced and reconciled from the
+that raced a commit is discarded. A candidate that was rejected is not activated
+again until its graph, module files or profile change, or a delay that grows from
+ten seconds to ten minutes has passed. Graph changes observed during activation are coalesced and reconciled from the
 latest filesystem state after the pending candidate commits or aborts. Profile
 pointer and authored content changes also trigger reconciliation when the module
 graph is unchanged; retired watcher events remain hints to reread current state.

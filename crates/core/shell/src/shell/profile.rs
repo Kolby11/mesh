@@ -590,6 +590,25 @@ pub(super) struct PendingProfileSwitch {
     profile_switch_ack: Option<super::types::IpcProfileSwitchResponseSender>,
 }
 
+const REJECTED_RECONCILIATION_DELAY: std::time::Duration = std::time::Duration::from_secs(10);
+const REJECTED_RECONCILIATION_MAX_DELAY: std::time::Duration =
+    std::time::Duration::from_secs(600);
+
+/// See [`Shell::reconciliation_was_just_rejected`].
+#[derive(Debug)]
+pub(super) struct AttemptedReconciliation {
+    identity: u64,
+    delay: std::time::Duration,
+    retry_at: std::time::Instant,
+}
+
+#[cfg(test)]
+impl AttemptedReconciliation {
+    pub(super) fn expire_for_test(&mut self) {
+        self.retry_at = std::time::Instant::now();
+    }
+}
+
 /// A graph read in flight on a worker. `rerun` records a reconcile request
 /// that arrived meanwhile; the finished read is then discarded and redone.
 pub(super) struct PendingGraphLoad {
@@ -1106,6 +1125,9 @@ impl Shell {
             }
             return VecDeque::new();
         }
+        if !force && self.reconciliation_was_just_rejected(&candidate) {
+            return VecDeque::new();
+        }
         if let Some(active) = self.installed_module_graph.as_ref() {
             let diff = active.diff(&candidate);
             tracing::info!(
@@ -1122,6 +1144,43 @@ impl Shell {
             );
         }
         self.activate_graph_candidate(candidate)
+    }
+
+    /// Whether this candidate was refused a moment ago. Activation prepares
+    /// resources and may start providers, and a rejected candidate still
+    /// differs from the committed graph, so without this every later file
+    /// event would repeat all of it. The refusal can have a passing cause,
+    /// such as a provider that failed to start, so it is tried again after a
+    /// growing delay.
+    fn reconciliation_was_just_rejected(&mut self, candidate: &InstalledModuleGraph) -> bool {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        candidate.content_fingerprint().hash(&mut hasher);
+        self.graph_epoch.hash(&mut hasher);
+        if let Ok(Some((id, profile))) =
+            super::discovery::load_configured_profile(&self.installed_module_graph_path())
+        {
+            id.hash(&mut hasher);
+            if let Ok(profile) = serde_json::to_vec(&profile) {
+                profile.hash(&mut hasher);
+            }
+        }
+        let identity = hasher.finish();
+        let now = std::time::Instant::now();
+        let delay = match &self.attempted_reconciliation {
+            Some(last) if last.identity == identity => {
+                if now < last.retry_at {
+                    return true;
+                }
+                (last.delay * 2).min(REJECTED_RECONCILIATION_MAX_DELAY)
+            }
+            _ => REJECTED_RECONCILIATION_DELAY,
+        };
+        self.attempted_reconciliation = Some(AttemptedReconciliation {
+            identity,
+            delay,
+            retry_at: now + delay,
+        });
+        false
     }
 
     pub(in crate::shell) fn retry_pending_graph_reconciliation(

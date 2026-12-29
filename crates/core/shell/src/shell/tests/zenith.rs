@@ -90,7 +90,8 @@ fn zenith_profile_resolves_its_composition_and_mounts_every_root() {
         let settings = &shell.settings_store;
         for edge in ["top", "right", "bottom"] {
             let namespace = settings.namespace(&format!("@mesh/zenith-frame#{edge}"));
-            assert_eq!(namespace["props"]["global"]["edge"], edge, "{namespace}");
+            assert_eq!(namespace["surface"]["anchor"], edge, "{namespace}");
+            assert_eq!(namespace["props"]["global"]["strip"], true, "{namespace}");
         }
     });
 }

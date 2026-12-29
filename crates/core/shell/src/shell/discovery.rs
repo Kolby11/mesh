@@ -2007,6 +2007,7 @@ impl Shell {
             pending_graph_load: None,
             graph_epoch: 0,
             graph_load_ticket: 0,
+            attempted_reconciliation: None,
             pending_control_plane_commit: None,
             pending_profile_write: None,
             parked_durable_writes: Vec::new(),

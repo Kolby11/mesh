@@ -555,6 +555,8 @@ mod tests {
         for key in WRITABLE_SHELL_KEYS {
             let value = if key.ends_with("size") || key.ends_with("scale") {
                 json!(14)
+            } else if *key == "i18n.first_day" {
+                json!("monday")
             } else {
                 json!("x")
             };

@@ -84,6 +84,26 @@ fn retained_manifest(
     })
 }
 
+/// A composition this binary is too old for was left out above. Name the
+/// runtime requirement, since installing the module again would not help.
+fn explain_missing_composition(
+    error: ModuleManifestError,
+    incompatibilities: &[RuntimeIncompatibility],
+) -> ModuleManifestError {
+    let ModuleManifestError::MissingComposition { module_id } = &error else {
+        return error;
+    };
+    match incompatibilities.iter().find(|entry| &entry.module_id == module_id) {
+        Some(entry) => ModuleManifestError::RuntimeTooOld {
+            module_id: entry.module_id.clone(),
+            path: entry.manifest_path.clone(),
+            required: entry.required_revision,
+            available: super::super::RUNTIME_REVISION,
+        },
+        None => error,
+    }
+}
+
 /// The version of `module_id` that `previous` loaded, to keep in place of an
 /// update this binary cannot run.
 pub(in crate::package) fn held_module_version(
@@ -427,7 +447,8 @@ fn load_installed_module_graph_with(
             profile,
             root.host.as_deref(),
             manifests.iter().copied(),
-        )?;
+        )
+        .map_err(|error| explain_missing_composition(error, &runtime_incompatibilities))?;
         let mut effective_profile = resolved.to_profile();
         effective_profile.dependency_forks = profile.dependency_forks.clone();
         for (upstream, fork) in &profile.dependency_forks {

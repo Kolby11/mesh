@@ -431,9 +431,9 @@ pub(crate) fn composition_chain(
     let mut current = module_id.to_string();
     loop {
         let manifest = compositions.get(current.as_str()).ok_or_else(|| {
-            ModuleManifestError::Validation(format!(
-                "composition {current} is not an installed composition module"
-            ))
+            ModuleManifestError::MissingComposition {
+                module_id: current.clone(),
+            }
         })?;
         if !seen.insert(current.clone()) {
             chain.push(current.clone());

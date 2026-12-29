@@ -543,6 +543,10 @@ required revision and what the graph did):
 | A held module must compile or start something this process never ran | Refused: the catalog reports a `compatibility` diagnostic for that component, and a provider candidate fails with `runtime_held`, which rejects a profile switch that needs it. |
 | `mesh install` / `mesh update` / `mesh.packages.install` of such a module | Refused by a binary below the requirement; nothing is written. |
 
+A profile whose composition is left out this way has nothing to start: the
+shell enters recovery and the error names the runtime revision the composition
+needs.
+
 For a module installed through the content store, the held version's files
 are still on disk under their own digest and are what the graph points at.
 For a module edited in place the earlier source is gone, which is why a held

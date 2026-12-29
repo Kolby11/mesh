@@ -75,6 +75,11 @@ pub enum ModuleManifestError {
     #[error("invalid module manifest: {0}")]
     Validation(String),
 
+    /// A profile, host or `extends` chain names a composition the graph does
+    /// not hold.
+    #[error("composition {module_id} is not an installed composition module")]
+    MissingComposition { module_id: String },
+
     #[error("legacy manifest error for {path}: {message}")]
     LegacyManifest { path: PathBuf, message: String },
 

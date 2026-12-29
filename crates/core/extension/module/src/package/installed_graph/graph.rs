@@ -1539,6 +1539,19 @@ impl InstalledModuleGraph {
         self.revision
     }
 
+    /// Digest of the graph and of every module's files. [`Self::revision`]
+    /// leaves the files out, so an edited script changes only this one.
+    pub fn content_fingerprint(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.revision.hash(&mut hasher);
+        for module in self.modules() {
+            module.id.hash(&mut hasher);
+            module.source_digest.hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
     /// Resolve an authored dependency ID within this graph generation.
     pub fn resolve_dependency<'a>(&'a self, id: &'a str) -> &'a str {
         self.inventory

@@ -128,15 +128,49 @@ pub(super) fn spawn_file_watcher(
     None
 }
 
-fn watch_dirs(paths: &[PathBuf]) -> Vec<PathBuf> {
-    let mut seen = HashSet::new();
-    let mut dirs = Vec::new();
+/// Which entries of a watched directory can change a logical input.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum WatchInterest {
+    /// The directory holds inputs, or is one: any entry counts. A replacement
+    /// may arrive under a temporary name.
+    Any,
+    /// The directory only stands in for missing inputs further down, so only
+    /// the entries that lead to them count. It can be `$HOME` or `/usr`,
+    /// where unrelated programs write all the time.
+    Leading(HashSet<std::ffi::OsString>),
+}
+
+impl WatchInterest {
+    fn merge(&mut self, other: Self) {
+        match (&mut *self, other) {
+            (Self::Any, _) => {}
+            (_, Self::Any) => *self = Self::Any,
+            (Self::Leading(names), Self::Leading(more)) => names.extend(more),
+        }
+    }
+
+    /// Events without a name are about the directory itself.
+    fn includes(&self, name: Option<&std::ffi::OsStr>) -> bool {
+        match (self, name) {
+            (Self::Any, _) | (_, None) => true,
+            (Self::Leading(names), Some(name)) => names.contains(name),
+        }
+    }
+}
+
+fn watch_dirs(paths: &[PathBuf]) -> Vec<(PathBuf, WatchInterest)> {
+    let mut seen = HashMap::<PathBuf, usize>::new();
+    let mut dirs: Vec<(PathBuf, WatchInterest)> = Vec::new();
     for path in paths {
-        let Some(dir) = existing_watch_dir(path) else {
+        let Some((dir, interest)) = existing_watch_dir(path) else {
             continue;
         };
-        if seen.insert(dir.clone()) {
-            dirs.push(dir);
+        match seen.get(&dir) {
+            Some(index) => dirs[*index].1.merge(interest),
+            None => {
+                seen.insert(dir.clone(), dirs.len());
+                dirs.push((dir, interest));
+            }
         }
     }
     dirs
@@ -145,19 +179,23 @@ fn watch_dirs(paths: &[PathBuf]) -> Vec<PathBuf> {
 /// Return the nearest existing directory for a logical input. Watching the
 /// ancestor is important for atomic replacement: the final file may not exist
 /// yet, or its parent may be created by a later module/profile install.
-fn existing_watch_dir(path: &Path) -> Option<PathBuf> {
-    let mut current = if path.is_dir() {
-        path.to_path_buf()
-    } else {
-        path.parent().map(Path::to_path_buf)?
-    };
+fn existing_watch_dir(path: &Path) -> Option<(PathBuf, WatchInterest)> {
+    if path.is_dir() {
+        return Some((path.to_path_buf(), WatchInterest::Any));
+    }
+    let mut missing = path;
+    let mut interest = WatchInterest::Any;
     loop {
-        if current.is_dir() {
-            return Some(current);
+        let dir = missing.parent()?;
+        if dir.is_dir() {
+            return Some((dir.to_path_buf(), interest));
         }
-        if !current.pop() {
-            return None;
-        }
+        // `..` has no name to wait for.
+        interest = match dir.file_name() {
+            Some(name) => WatchInterest::Leading(HashSet::from([name.to_owned()])),
+            None => WatchInterest::Any,
+        };
+        missing = dir;
     }
 }
 
@@ -182,8 +220,13 @@ fn watch_thread(
         | WatchFlags::MOVE_SELF
         | WatchFlags::DELETE_SELF;
     let mut buf = [MaybeUninit::<u8>::uninit(); 4096];
-    let mut current_generation = initial_watch_set.generation;
-    let mut reader = match open_reader(&initial_watch_set, flags, &mut buf) {
+    let mut watch_set = initial_watch_set;
+    let mut current_generation = watch_set.generation;
+    // A watched directory was replaced, or a missing one appeared: the inputs
+    // may now live in directories without a watch.
+    let mut rebind = false;
+    let mut replaced = false;
+    let mut reader = match open_reader(&watch_set, flags, &mut buf) {
         Ok((reader, watched_paths)) => {
             if !notify_watcher_status(&tx, &wake, current_generation, watched_paths) {
                 return;
@@ -206,22 +249,10 @@ fn watch_thread(
         let _ = rustix::io::read(&control, &mut notification);
         loop {
             match command_rx.try_recv() {
-                Ok(WatchCommand::Replace(watch_set)) => {
+                Ok(WatchCommand::Replace(replacement)) => {
+                    watch_set = replacement;
                     current_generation = watch_set.generation;
-                    reader = match open_reader(&watch_set, flags, &mut buf) {
-                        Ok((reader, watched_paths)) => {
-                            if !notify_watcher_status(&tx, &wake, current_generation, watched_paths)
-                            {
-                                return;
-                            }
-                            reader
-                        }
-                        Err(error) => {
-                            tracing::warn!("file watcher stopped while rebinding: {error}");
-                            notify_watcher_stopped(&tx, &wake, current_generation);
-                            return;
-                        }
-                    };
+                    replaced = true;
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => return,
@@ -230,6 +261,30 @@ fn watch_thread(
 
         if stop.load(Ordering::Acquire) {
             return;
+        }
+        let moved = std::mem::take(&mut rebind);
+        if std::mem::take(&mut replaced) || moved {
+            reader = match open_reader(&watch_set, flags, &mut buf) {
+                Ok((reader, watched_paths)) => {
+                    if !notify_watcher_status(&tx, &wake, current_generation, watched_paths) {
+                        return;
+                    }
+                    if moved {
+                        // Changes made before the new watches existed.
+                        let _ = tx.send(ShellMessage::FilesystemChanged {
+                            generation: current_generation,
+                            paths: None,
+                        });
+                        wake.wake();
+                    }
+                    reader
+                }
+                Err(error) => {
+                    tracing::warn!("file watcher stopped while rebinding: {error}");
+                    notify_watcher_stopped(&tx, &wake, current_generation);
+                    return;
+                }
+            };
         }
         let Some((reader, readiness, directories)) = reader.as_mut() else {
             if let Err(error) = wait_for_watch_event(&control, None) {
@@ -242,12 +297,23 @@ fn watch_thread(
 
         match reader.next() {
             Ok(event) => {
+                use rustix::fs::inotify::ReadFlags;
                 use std::os::unix::ffi::OsStrExt;
-                let paths = directories.get(&event.wd()).and_then(|directory| {
-                    event.file_name().map(|name| {
-                        vec![directory.join(std::ffi::OsStr::from_bytes(name.to_bytes()))]
-                    })
-                });
+                let name = event
+                    .file_name()
+                    .map(|name| std::ffi::OsStr::from_bytes(name.to_bytes()));
+                let watched = directories.get(&event.wd());
+                if let Some((_, interest)) = watched {
+                    if !interest.includes(name) {
+                        continue;
+                    }
+                    rebind = matches!(interest, WatchInterest::Leading(_))
+                        || event
+                            .events()
+                            .intersects(ReadFlags::IGNORED | ReadFlags::MOVE_SELF);
+                }
+                let paths = watched
+                    .and_then(|(directory, _)| name.map(|name| vec![directory.join(name)]));
                 if tx
                     .send(ShellMessage::FilesystemChanged {
                         generation: current_generation,
@@ -310,7 +376,7 @@ fn open_reader<'a>(
         Option<(
             rustix::fs::inotify::Reader<'a, rustix::fd::OwnedFd>,
             rustix::fd::OwnedFd,
-            HashMap<i32, PathBuf>,
+            HashMap<i32, (PathBuf, WatchInterest)>,
         )>,
         usize,
     ),
@@ -321,11 +387,19 @@ fn open_reader<'a>(
     let inotify = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)
         .map_err(|error| format!("inotify init failed: {error}"))?;
     let mut watched = 0usize;
-    let mut directories = HashMap::new();
-    for dir in watch_dirs(&watch_set.paths) {
+    let mut directories = HashMap::<i32, (PathBuf, WatchInterest)>::new();
+    for (dir, interest) in watch_dirs(&watch_set.paths) {
         match inotify::add_watch(&inotify, &dir, flags) {
             Ok(descriptor) => {
-                directories.insert(descriptor, dir);
+                // Two spellings of one directory share a descriptor.
+                match directories.entry(descriptor) {
+                    std::collections::hash_map::Entry::Occupied(mut entry) => {
+                        entry.get_mut().1.merge(interest);
+                    }
+                    std::collections::hash_map::Entry::Vacant(entry) => {
+                        entry.insert((dir, interest));
+                    }
+                }
                 watched += 1;
             }
             Err(error) => tracing::warn!("failed to watch {}: {error}", dir.display()),
@@ -413,8 +487,84 @@ mod tests {
     fn watch_dirs_falls_back_to_an_existing_ancestor() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("profiles").join("active.json");
-        assert_eq!(watch_dirs(&[path]), vec![root.path().to_path_buf()]);
+        let leading = |name: &str| WatchInterest::Leading(HashSet::from([name.into()]));
+        assert_eq!(
+            watch_dirs(&[path.clone()]),
+            vec![(root.path().to_path_buf(), leading("profiles"))]
+        );
+        assert_eq!(
+            watch_dirs(&[path, root.path().join("module.json")]),
+            vec![(root.path().to_path_buf(), WatchInterest::Any)],
+            "a direct input keeps every entry relevant"
+        );
     }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_ancestor_watch_reports_only_the_way_to_its_missing_input() {
+        use rustix::event::{EventfdFlags, eventfd};
+        let root = tempfile::tempdir().unwrap();
+        let modules = root.path().join(".mesh/modules");
+        let fd = eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK).unwrap();
+        let wake = WakeHandle::from_fd(&fd).unwrap();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let watcher =
+            spawn_file_watcher(WatchSet::new(1, vec![modules.clone()]), tx, wake).unwrap();
+        let is_status =
+            |message: &ShellMessage| matches!(message, ShellMessage::FileWatcherStatus { .. });
+        assert!(is_status(&receive(&mut rx)));
+
+        std::fs::write(root.path().join(".history"), "unrelated").unwrap();
+        std::fs::create_dir_all(&modules).unwrap();
+        assert!(matches!(
+            receive(&mut rx),
+            ShellMessage::FilesystemChanged { paths: Some(paths), .. }
+                if paths == vec![root.path().join(".mesh")]
+        ));
+
+        // The watch moves to the input once it exists.
+        while !is_status(&receive(&mut rx)) {}
+        let module = modules.join("alpha");
+        std::fs::create_dir(&module).unwrap();
+        loop {
+            if let ShellMessage::FilesystemChanged { paths: Some(paths), .. } = receive(&mut rx)
+                && paths == vec![module.clone()]
+            {
+                break;
+            }
+        }
+        watcher.stop_and_join();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_replaced_directory_is_watched_again() {
+        use rustix::event::{EventfdFlags, eventfd};
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("src");
+        std::fs::create_dir(&source).unwrap();
+        let fd = eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK).unwrap();
+        let wake = WakeHandle::from_fd(&fd).unwrap();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let watcher =
+            spawn_file_watcher(WatchSet::new(1, vec![source.join("main.mesh")]), tx, wake).unwrap();
+        receive(&mut rx);
+
+        std::fs::rename(&source, root.path().join("old")).unwrap();
+        std::fs::create_dir(&source).unwrap();
+        std::fs::remove_dir(root.path().join("old")).unwrap();
+        while !matches!(receive(&mut rx), ShellMessage::FileWatcherStatus { active: true, .. }) {}
+        std::fs::write(source.join("main.mesh"), "<template/>").unwrap();
+        loop {
+            if let ShellMessage::FilesystemChanged { paths: Some(paths), .. } = receive(&mut rx)
+                && paths == vec![source.join("main.mesh")]
+            {
+                break;
+            }
+        }
+        watcher.stop_and_join();
+    }
+
     #[cfg(target_os = "linux")]
     fn receive(rx: &mut mpsc::UnboundedReceiver<ShellMessage>) -> ShellMessage {
         let until = std::time::Instant::now() + std::time::Duration::from_secs(3);

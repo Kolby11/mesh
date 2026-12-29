@@ -437,6 +437,41 @@ fn an_explicit_module_update_for_a_newer_runtime_is_held_or_left_out() {
 }
 
 #[test]
+fn a_profile_whose_composition_needs_a_newer_runtime_names_the_requirement() {
+    let root = temp_dir("runtime-composition");
+    let desk = root.join("modules/desk");
+    fs::create_dir_all(&desk).unwrap();
+    fs::create_dir_all(root.join("profiles")).unwrap();
+    fs::write(
+        root.join("module.json"),
+        r#"{"name":"@me/config","version":"0.1.0",
+            "mesh":{"schemaVersion":1,"modulesDir":"modules","modules":{}}}"#,
+    )
+    .unwrap();
+    fs::write(root.join("active-profile"), "desk\n").unwrap();
+    fs::write(
+        root.join("profiles/desk.json"),
+        r#"{"schemaVersion":3,"from":{"module":"@me/desk"}}"#,
+    )
+    .unwrap();
+    let graph_path = root.join("module.json");
+
+    assert!(matches!(
+        load_installed_module_graph(&graph_path),
+        Err(ModuleManifestError::MissingComposition { module_id }) if module_id == "@me/desk"
+    ));
+
+    let needed = write_update_for_a_newer_runtime(&root.join("modules"), "desk", "@me/desk");
+    assert!(matches!(
+        load_installed_module_graph(&graph_path),
+        Err(ModuleManifestError::RuntimeTooOld { module_id, required, .. })
+            if module_id == "@me/desk" && required == needed
+    ));
+
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn a_manifest_states_the_runtime_revision_it_needs() {
     let manifest = |min_runtime: u32| {
         format!(

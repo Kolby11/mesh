@@ -1824,16 +1824,9 @@ impl Shell {
             }
         }
 
-        for path in self
-            .resource_snapshot
-            .host_catalog
-            .data_dirs
-            .iter()
-            .chain(self.resource_snapshot.host_catalog.icon_dirs.iter())
-            .chain(self.resource_snapshot.host_catalog.font_dirs.iter())
-        {
-            push_path(path.clone());
-        }
+        // Host icon, font and data directories are left out: no reload path
+        // reads them, icon lookups compare their modification times, and every
+        // program that writes to `~/.local/share` would reload the graph.
         for asset in self
             .resource_snapshot
             .icon_assets

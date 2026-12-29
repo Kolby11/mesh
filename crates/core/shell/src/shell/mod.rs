@@ -901,6 +901,9 @@ pub struct Shell {
     /// disk against an older commit is discarded rather than activated.
     graph_epoch: u64,
     graph_load_ticket: u64,
+    /// The last candidate a reconcile tried to activate. Still differing from
+    /// the committed graph means it was rejected.
+    attempted_reconciliation: Option<profile::AttemptedReconciliation>,
     pending_profile_file_reconciliation: bool,
     composition_editor: profile::editor::Editor,
     active_profile_authoring: Option<(String, serde_json::Value)>,
@@ -1209,6 +1212,24 @@ pub fn configure_allocator() {
         libc::mallopt(libc::M_ARENA_MAX, 2);
         libc::mallopt(libc::M_MMAP_THRESHOLD, 256 * 1024);
         libc::mallopt(libc::M_TRIM_THRESHOLD, 128 * 1024);
+    }
+}
+
+const MAX_POOL_THREADS: usize = 8;
+
+/// Size the shared worker pool. Graph loads and catalog compiles split into
+/// hundreds of short jobs that allocate from the two arenas above; past eight
+/// threads the pool spends its time waking and waiting for the arena locks. On
+/// 24 threads that cost a quarter of the CPU time of a start and saved no wall
+/// time. `RAYON_NUM_THREADS` still decides when it is set.
+pub fn configure_worker_pool() {
+    if std::env::var_os("RAYON_NUM_THREADS").is_some() {
+        return;
+    }
+    let threads = std::thread::available_parallelism()
+        .map_or(MAX_POOL_THREADS, |count| count.get().min(MAX_POOL_THREADS));
+    if let Err(error) = rayon::ThreadPoolBuilder::new().num_threads(threads).build_global() {
+        tracing::debug!("worker pool keeps its size: {error}");
     }
 }
 

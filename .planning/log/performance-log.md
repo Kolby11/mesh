@@ -1,5 +1,43 @@
 # MESH Performance Log
 
+## 2026-12-29 — Unrelated file writes no longer reload the module graph
+
+area: file watching, graph reconcile, worker pool
+
+**Problem.** The owner's live shell (revision 4 binary) used 41 s of CPU in its
+first seven minutes, about 32 s of it spread evenly over 24 pool threads. Its
+missing `~/.mesh/modules` was watched through `$HOME`, so every program writing a
+file there made the shell read the whole module graph again. After a `git pull` the
+graph on disk no longer matched the running binary, so each read also started an
+activation that was always rejected: 47 times in 20 minutes.
+
+**Change.** A watch that stands in for a missing input reports only the name
+leading to it. Host icon, font and data directories, whose events nothing used,
+are not watched. A rejected candidate is remembered by its content and retried
+after 10 s, doubling to 10 min, or when it changes. The pool has at most 8 threads.
+
+**Workload.** `profiling` builds, headless sway 1920x1080 scale 1, `island`,
+Ryzen with 24 threads. 100 writes at 10 Hz to one unrelated file in the ancestor
+directory; 3 interleaved rounds:
+
+| | before | after |
+| --- | --- | --- |
+| process CPU for the 100 writes | 10,850–10,970 ms | 10–20 ms |
+| process CPU over 10 s at idle | 30–50 ms | 40–50 ms |
+
+Pool size alone, same build, `RAYON_NUM_THREADS`; startup 2–3 runs, switches
+averaged over 6 (`glass`, `desk`, `island` twice), 1 run each:
+
+| | 24 threads | 8 | 4 |
+| --- | --- | --- | --- |
+| process CPU at first idle | 1830–2040 ms | 1420–1470 ms | 1300–1320 ms |
+| visible surfaces painted | 558–600 ms | 526–553 ms | 543–560 ms |
+| process CPU per switch | 1243 ms | 1036 ms | 973 ms |
+| Glass painted | 290–399 ms | 303–366 ms | 305–376 ms |
+
+Eight was kept over four because CPU raster of several surfaces also uses the
+pool. No gate covers these.
+
 ## 2026-12-26 — A profile switch no longer rebuilds surfaces for a placement change
 
 `module-library` · area: output placement, script globals, service and settings delivery
