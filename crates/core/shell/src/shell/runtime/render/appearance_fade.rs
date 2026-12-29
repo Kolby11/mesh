@@ -75,7 +75,7 @@ fn captured(target: &mut SurfaceTarget) -> Option<AppearanceFade> {
 }
 
 fn snapshot_offset(
-    surface: Option<&StubSurface>,
+    surface: Option<&SurfaceIntent>,
     popup: Option<&PopupConfig>,
     old: (u32, u32),
     new: (u32, u32),
@@ -228,7 +228,7 @@ mod tests {
     #[test]
     fn size_changes_keep_the_pinned_edge_or_popup_trigger_stationary() {
         use mesh_core_wayland::Edge;
-        let mut layer = StubSurface {
+        let mut layer = SurfaceIntent {
             edge: Some(Edge::Bottom),
             height: 38,
             ..Default::default()

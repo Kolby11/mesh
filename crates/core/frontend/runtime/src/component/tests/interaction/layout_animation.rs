@@ -671,7 +671,7 @@ fn thread_cpu_ns() -> u64 {
 #[test]
 fn content_measured_layer_surface_envelope_animates_without_clipping_or_reconfig_churn() {
     use mesh_core_frontend_shell_adapter::{PaintOverflow, ShellComponent};
-    use mesh_core_wayland::StubSurface;
+    use mesh_core_wayland::SurfaceIntent;
 
     let source = r#"
 <template>
@@ -691,12 +691,12 @@ function toggle() tall = not tall end
 "#;
     let theme = default_theme();
     let mut component = test_frontend_component(source);
-    let mut stub = StubSurface::default();
+    let mut stub = SurfaceIntent::default();
     let mut current_content = (120u32, 60u32);
     let mut current_overflow = PaintOverflow::default();
 
     let paint_step = |component: &mut FrontendSurfaceComponent,
-                      stub: &mut StubSurface,
+                      stub: &mut SurfaceIntent,
                       current_content: &mut (u32, u32),
                       current_overflow: &mut PaintOverflow|
      -> (bool, u32, u32, i32) {

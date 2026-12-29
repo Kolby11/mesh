@@ -2566,7 +2566,7 @@ impl ShellComponent for FrontendSurfaceComponent {
     fn content_input_size(&self) -> Option<(u32, u32)> {
         // `last_surface_size` is the logical content size (from the component's own
         // `requested_layout_size`), NOT the tooltip-inflated surface size the shell's
-        // StubSurface reports. Confining pointer input to this rect keeps clicks over
+        // SurfaceIntent reports. Confining pointer input to this rect keeps clicks over
         // the tooltip padding falling through to the windows beneath.
         self.last_surface_size
     }

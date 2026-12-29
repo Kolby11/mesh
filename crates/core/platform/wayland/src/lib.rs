@@ -286,8 +286,10 @@ impl ClipboardWriter for WaylandClipboard {
     }
 }
 
+/// What a component last asked its surface to be. The shell keeps one record
+/// per surface and derives placement, reserved space and presentation from it.
 #[derive(Debug)]
-pub struct StubSurface {
+pub struct SurfaceIntent {
     pub visible: bool,
     pub width: u32,
     pub height: u32,
@@ -305,7 +307,7 @@ pub struct StubSurface {
     pub window: WindowOptions,
 }
 
-impl Default for StubSurface {
+impl Default for SurfaceIntent {
     fn default() -> Self {
         Self {
             visible: true,
@@ -327,7 +329,7 @@ impl Default for StubSurface {
     }
 }
 
-impl ShellSurface for StubSurface {
+impl ShellSurface for SurfaceIntent {
     fn anchor(&mut self, edge: Edge) {
         self.edge = Some(edge);
     }

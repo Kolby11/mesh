@@ -135,7 +135,7 @@ pub(super) struct Placement {
 }
 
 impl Placement {
-    fn on_output(surface: &StubSurface, active_output: Option<u32>) -> Self {
+    fn on_output(surface: &SurfaceIntent, active_output: Option<u32>) -> Self {
         Self {
             active_output,
             visible: surface.visible,
@@ -354,10 +354,10 @@ impl Shell {
     pub(in crate::shell) fn layer_origin(
         &self,
         surface_id: &str,
-        surface: &StubSurface,
+        surface: &SurfaceIntent,
         output: (f32, f32),
     ) -> (f32, f32) {
-        let placement = |id: &str, surface: &StubSurface| {
+        let placement = |id: &str, surface: &SurfaceIntent| {
             Placement::on_output(surface, self.presentation_engine.active_output_id(id))
         };
         let others = self

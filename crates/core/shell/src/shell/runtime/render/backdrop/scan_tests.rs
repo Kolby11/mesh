@@ -5,7 +5,7 @@ use mesh_core_backend::BackendIdentity;
 use mesh_core_elements::WidgetNode;
 use mesh_core_elements::style::Color;
 use mesh_core_render::{DisplayPaintCommand, RetainedDisplayList};
-use mesh_core_wayland::{Edge, Layer, StubSurface};
+use mesh_core_wayland::{Edge, Layer, SurfaceIntent};
 
 use crate::shell::types::{
     ComponentContext, ComponentError, CoreEvent, CoreRequest, ServiceEvent, ShellComponent,
@@ -195,7 +195,7 @@ struct GlassDesk {
 
 struct Layered {
     id: &'static str,
-    surface: StubSurface,
+    surface: SurfaceIntent,
     layer: &'static str,
     bounds: (i32, i32, i32, i32),
     lists: Vec<Vec<DisplayPaintCommand>>,
@@ -232,7 +232,7 @@ impl GlassDesk {
                 observer: None,
             },
         );
-        let anchored = |edge, layer, size: (u32, u32), zone, margins: (i32, i32)| StubSurface {
+        let anchored = |edge, layer, size: (u32, u32), zone, margins: (i32, i32)| SurfaceIntent {
             visible: true,
             width: size.0,
             height: size.1,
@@ -243,7 +243,7 @@ impl GlassDesk {
             margin_bottom: margins.1,
             ..Default::default()
         };
-        let hidden = |surface: StubSurface| StubSurface {
+        let hidden = |surface: SurfaceIntent| SurfaceIntent {
             visible: false,
             ..surface
         };

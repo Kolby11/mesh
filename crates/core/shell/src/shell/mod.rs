@@ -21,7 +21,7 @@ use mesh_core_service::{
     canonical_interface_name_owned,
 };
 use mesh_core_theme::ThemeEngine;
-use mesh_core_wayland::{BackgroundClipboard, ClipboardWriter, Layer, StubSurface, WaylandClipboard};
+use mesh_core_wayland::{BackgroundClipboard, ClipboardWriter, Layer, SurfaceIntent, WaylandClipboard};
 
 use std::collections::{HashMap, VecDeque};
 use std::env;
@@ -792,7 +792,7 @@ pub struct Shell {
     render_stalled: bool,
     component_by_surface: HashMap<SurfaceId, usize>,
     service_delivery_index: ServiceDeliveryIndex,
-    surfaces: HashMap<SurfaceId, StubSurface>,
+    surfaces: HashMap<SurfaceId, SurfaceIntent>,
     clipboard: Box<dyn ClipboardWriter>,
     presentation_engine: PresentationEngine,
     ipc_server: Option<ipc::IpcServerHandle>,

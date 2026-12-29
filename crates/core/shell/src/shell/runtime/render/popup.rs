@@ -21,7 +21,7 @@ use mesh_core_frontend_shell_adapter::PaintOverflow;
 /// [`paint_reserve`] for how anchors and margins bound it.
 pub(super) fn surface_geometry_with_overlay_reserve(
     surface_id: &str,
-    surface: &StubSurface,
+    surface: &SurfaceIntent,
     (width, height): (u32, u32),
     overflow: PaintOverflow,
     floating_window: bool,
@@ -72,7 +72,7 @@ pub(super) fn surface_geometry_with_overlay_reserve(
 
 /// Which edges of the output a surface is pinned to, as (left, top, right,
 /// bottom), mirroring the presentation layer's layer-shell anchor mapping.
-pub(super) fn surface_anchors(surface: &StubSurface) -> (bool, bool, bool, bool) {
+pub(super) fn surface_anchors(surface: &SurfaceIntent) -> (bool, bool, bool, bool) {
     use mesh_core_wayland::Edge;
     let spans_height = surface.height == 0;
     match surface.edge {
@@ -103,7 +103,7 @@ pub(super) fn surface_anchors(surface: &StubSurface) -> (bool, bool, bool, bool)
 ///   so every side is free. A maximized, fullscreen or tiled window gets no
 ///   reserve; it abuts the output or its neighbours.
 pub(super) fn paint_reserve(
-    surface: &StubSurface,
+    surface: &SurfaceIntent,
     overflow: PaintOverflow,
     floating_window: bool,
 ) -> SurfacePadding {
@@ -168,7 +168,7 @@ pub(super) fn paint_reserve(
 /// outputs. The exclusive zone grows by what the anchored edge's margin gave
 /// up, so the reserved strip of the output stays the same.
 pub(super) fn margins_after_reserve(
-    surface: &StubSurface,
+    surface: &SurfaceIntent,
     padding: SurfacePadding,
 ) -> ([i32; 4], i32) {
     let mut margins = [
@@ -349,10 +349,10 @@ pub(super) fn compute_opaque_rect_for_root(
 #[cfg(test)]
 mod overlay_reserve_tests {
     use super::*;
-    use mesh_core_wayland::{Edge, KeyboardMode, StubSurface, WindowOptions};
+    use mesh_core_wayland::{Edge, KeyboardMode, SurfaceIntent, WindowOptions};
 
-    fn surface(role: SurfaceRole, edge: Option<Edge>, size: (u32, u32)) -> StubSurface {
-        StubSurface {
+    fn surface(role: SurfaceRole, edge: Option<Edge>, size: (u32, u32)) -> SurfaceIntent {
+        SurfaceIntent {
             visible: true,
             width: size.0,
             height: size.1,

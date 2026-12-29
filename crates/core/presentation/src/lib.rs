@@ -2715,10 +2715,6 @@ pub fn coalesce_input_events(events: Vec<WindowEvent>) -> Vec<WindowEvent> {
     output
 }
 
-pub fn coalesce_pointer_moves(events: Vec<WindowEvent>) -> Vec<WindowEvent> {
-    coalesce_input_events(events)
-}
-
 #[derive(Debug)]
 enum PendingInputEvent {
     PointerMove {

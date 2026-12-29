@@ -2553,7 +2553,7 @@ pub trait ShellComponent: Send {
     /// The margin-left currently stored in the surface layout (set by the most
     /// recent `apply_position` call). Used to derive the `xdg_popup` anchor
     /// rect's x-offset at `ActivatePopover` time, before the next render frame
-    /// updates the `StubSurface` via `render_layout`.
+    /// updates the `SurfaceIntent` via `render_layout`.
     fn popover_margin_left(&self) -> i32 {
         0
     }

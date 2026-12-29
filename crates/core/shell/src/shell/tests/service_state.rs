@@ -544,7 +544,7 @@ fn compositor_geometry_matches_the_live_provider_output_process_and_layer_namesp
         .testing_set_output_logical_size(17, (800, 600));
     shell.surfaces.insert(
         id.into(),
-        mesh_core_wayland::StubSurface {
+        mesh_core_wayland::SurfaceIntent {
             layer: Some(mesh_core_wayland::Layer::Background),
             edge: Some(mesh_core_wayland::Edge::Top),
             ..Default::default()
@@ -665,7 +665,7 @@ impl super::types::ShellComponent for SourceSheet {
 #[test]
 fn a_reserved_layer_samples_the_wallpaper_only_when_geometry_proves_it_is_beneath() {
     let _lock = settings_env_lock();
-    use mesh_core_wayland::{Edge, Layer, StubSurface};
+    use mesh_core_wayland::{Edge, Layer, SurfaceIntent};
     let runtime = Runtime::new().unwrap();
     let mut shell = Shell::new();
     shell.presentation_engine =
@@ -727,7 +727,7 @@ fn a_reserved_layer_samples_the_wallpaper_only_when_geometry_proves_it_is_beneat
         .testing_set_output_logical_size(17, (800, 600));
     shell.surfaces.insert(
         wall.into(),
-        StubSurface {
+        SurfaceIntent {
             visible: true,
             layer: Some(Layer::Background),
             edge: Some(Edge::Top),
@@ -735,7 +735,7 @@ fn a_reserved_layer_samples_the_wallpaper_only_when_geometry_proves_it_is_beneat
             ..Default::default()
         },
     );
-    let reserving = |edge, exclusive_zone| StubSurface {
+    let reserving = |edge, exclusive_zone| SurfaceIntent {
         visible: true,
         layer: Some(Layer::Top),
         edge,
@@ -815,7 +815,7 @@ fn a_reserved_layer_samples_the_wallpaper_only_when_geometry_proves_it_is_beneat
 
     shell.surfaces.insert(
         bar.into(),
-        StubSurface {
+        SurfaceIntent {
             layer: Some(Layer::Bottom),
             ..reserving(Some(Edge::Top), 0)
         },
