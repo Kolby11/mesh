@@ -1,5 +1,21 @@
 # MESH Performance Log
 
+## 2026-12-29 — Script contexts stop recompiling a host helper
+
+area: `mesh-core-scripting` host API
+
+**Problem.** Every component instance gets its own `mesh` table, and the helper that
+makes unknown members an error was compiled from source for each one. It was the only
+compile left while mounting a component.
+
+**Change.** It loads the bytecode compiled once per process, like the other host
+helpers. The wrapper for suspending backend host operations does the same.
+
+**Workload.** `frontend_host_setup_workload` (ignored; `--release`), 1,000 contexts,
+7 samples, 3 interleaved runs: 157.4–185.0 ms (medians 164.0–167.5) before,
+124.9–153.4 ms (medians 128.3–134.5) after. The benchmark's cleanup failed because
+contexts that store nothing no longer create a directory; that is fixed.
+
 ## 2026-12-29 — Cheaper per-node transforms and eligibility
 
 area: `mesh-core-elements` interaction contract

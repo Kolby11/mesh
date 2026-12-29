@@ -237,7 +237,8 @@ pub(super) fn yielding_host_function(
     start: Function,
 ) -> mlua::Result<Function> {
     let await_fn = realm_await_function(lua)?;
-    lua.load(
+    crate::policy::load_cached(
+        lua,
         r#"
 local blocking, start, await = ...
 return function(...)

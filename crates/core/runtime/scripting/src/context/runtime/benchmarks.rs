@@ -330,12 +330,13 @@ fn frontend_host_setup_workload() {
         std::hint::black_box(&contexts);
         drop(contexts);
         crate::pool::thread_vm().gc_collect().unwrap();
-        std::fs::remove_dir_all(sample_root).unwrap();
+        // Contexts that never write leave no directory behind.
+        let _ = std::fs::remove_dir_all(sample_root);
     }
     samples.sort_by(f64::total_cmp);
     println!(
         "frontend host setup 1000 contexts: median={:.3}ms range={:.3}–{:.3}ms",
         samples[3], samples[0], samples[6]
     );
-    std::fs::remove_dir_all(root).unwrap();
+    let _ = std::fs::remove_dir_all(root);
 }

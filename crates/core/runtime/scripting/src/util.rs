@@ -108,9 +108,9 @@ pub(crate) fn make_host_table_strict(
     table: &mlua::Table,
     label: &str,
 ) -> mlua::Result<()> {
-    let install: mlua::Function = lua
-        .load(
-            r#"
+    let install: mlua::Function = crate::policy::load_cached(
+        lua,
+        r#"
 local host, label = ...
 return setmetatable(host, {
     __index = function(_, key)
@@ -125,9 +125,9 @@ return setmetatable(host, {
     end,
 })
 "#,
-        )
-        .set_name("=mesh-strict-host-table")
-        .into_function()?;
+    )
+    .set_name("=mesh-strict-host-table")
+    .into_function()?;
     install.call::<mlua::Value>((table.clone(), label))?;
     Ok(())
 }
