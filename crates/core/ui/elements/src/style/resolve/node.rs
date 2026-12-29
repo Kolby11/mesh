@@ -201,15 +201,10 @@ impl<'a> StyleResolver<'a> {
         self.resolve_node_style_with_attrs_indexed(rules, index, &attrs, context)
     }
 
-    /// Resolve a live widget node through an existing rule index while reusing
-    /// the node's cached class tokens.
-    ///
-    /// Runtime diagnostic passes run immediately after the ordinary restyle,
-    /// which has already refreshed this cache. Taking the node directly avoids
-    /// rebuilding an owned `Vec<String>` from its `class` attribute for every
-    /// node in the tree. The finalized custom properties preserve inherited
-    /// variables when the diagnostic pass resolves this node in isolation.
-    pub fn resolve_node_style_with_diagnostics_for_node_indexed(
+    /// Resolve a live node in isolation, from the custom properties, context
+    /// and ancestry its last restyle left on it.
+    #[cfg(test)]
+    pub(crate) fn resolve_node_style_with_diagnostics_for_node_indexed(
         &self,
         rules: &[StyleRule],
         index: &StyleRuleIndex,
@@ -290,8 +285,23 @@ impl<'a> StyleResolver<'a> {
 
         let mut style = initial_element_style(tag);
         let mut variables = HashMap::default();
-        self.apply_theme_component_defaults(&mut style, tag, module_id, None, &mut variables);
-        let cached = Rc::new(ThemeComponentDefaults::new(style, variables));
+        let mut diagnostics = Vec::new();
+        self.apply_theme_component_defaults(
+            &mut style,
+            tag,
+            module_id,
+            Some(&mut diagnostics),
+            &mut variables,
+        );
+        let mut defaults = ThemeComponentDefaults::new(style, variables);
+        defaults.animation_diagnostics = diagnostics
+            .into_iter()
+            .filter(|diagnostic| {
+                super::is_animation_diagnostic(&diagnostic.property, &diagnostic.message)
+            })
+            .map(|diagnostic| diagnostic.message)
+            .collect();
+        let cached = Rc::new(defaults);
         remember_shared_theme_defaults(
             self.theme,
             self.props_fingerprint,
@@ -396,6 +406,9 @@ impl<'a> StyleResolver<'a> {
             } else {
                 self.cached_theme_component_defaults_no_diagnostics(attrs.tag, attrs.module_id())
             };
+            for message in &defaults.animation_diagnostics {
+                self.note_animation_message(message);
+            }
             if !defaults.variables.is_empty() && variables_scope.variables().is_empty() {
                 variables_scope = VariableScope::new(defaults.variables.clone());
             } else if !defaults.variables.is_empty()
@@ -445,14 +458,16 @@ impl<'a> StyleResolver<'a> {
                 }
             });
             let inline_declarations = attrs.inline_style.map(cached_inline_style);
-            if let Some(CachedInlineStyle::Error(error)) = &inline_declarations
-                && let Some(diagnostics) = diagnostics.as_mut()
-            {
-                diagnostics.push(StyleDiagnostic {
-                    property: "style".into(),
-                    selector: Some("@inline".into()),
-                    message: error.to_string(),
-                });
+            if let Some(CachedInlineStyle::Error(error)) = &inline_declarations {
+                let message = error.to_string();
+                self.note_animation_diagnostic("style", &message);
+                if let Some(diagnostics) = diagnostics.as_mut() {
+                    diagnostics.push(StyleDiagnostic {
+                        property: "style".into(),
+                        selector: Some("@inline".into()),
+                        message,
+                    });
+                }
             }
 
             for pass in [

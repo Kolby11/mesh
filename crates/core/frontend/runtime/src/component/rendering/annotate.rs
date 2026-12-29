@@ -19,60 +19,6 @@ pub(super) fn collect_hover_changed_ids(
     );
 }
 
-pub(super) fn runtime_style_diagnostic_inputs_changed(
-    previous: &mut Option<RuntimeStyleDiagnosticFingerprint>,
-    current: RuntimeStyleDiagnosticFingerprint,
-) -> bool {
-    if *previous == Some(current) {
-        return false;
-    }
-    *previous = Some(current);
-    true
-}
-
-pub(super) const DIAGNOSTIC_FNV_OFFSET: u64 = 0xcbf29ce484222325;
-
-pub(super) const DIAGNOSTIC_FNV_PRIME: u64 = 0x100000001b3;
-
-pub(super) fn diagnostic_hash_bytes(hash: &mut u64, bytes: &[u8]) {
-    for byte in bytes {
-        *hash ^= u64::from(*byte);
-        *hash = hash.wrapping_mul(DIAGNOSTIC_FNV_PRIME);
-    }
-    // Separate adjacent fields, including absent and empty strings.
-    *hash ^= 0xff;
-    *hash = hash.wrapping_mul(DIAGNOSTIC_FNV_PRIME);
-}
-
-pub(super) fn runtime_style_diagnostic_props_fingerprint(props: &SurfaceCssProps) -> u64 {
-    use mesh_core_component::style::StyleValue;
-
-    // Hash entries independently and combine commutatively: SurfaceCssProps is
-    // rebuilt as a randomized HashMap each paint, so iteration order is not a
-    // stable input and sorting would allocate on every diagnostic check.
-    let mut combined = (props.len() as u64).wrapping_mul(DIAGNOSTIC_FNV_PRIME);
-    for (name, value) in props {
-        let mut entry = DIAGNOSTIC_FNV_OFFSET;
-        diagnostic_hash_bytes(&mut entry, name.as_bytes());
-        match value {
-            StyleValue::Literal(value) => {
-                diagnostic_hash_bytes(&mut entry, &[0]);
-                diagnostic_hash_bytes(&mut entry, value.as_bytes());
-            }
-            StyleValue::Var(value) => {
-                diagnostic_hash_bytes(&mut entry, &[1]);
-                diagnostic_hash_bytes(&mut entry, value.as_bytes());
-            }
-            StyleValue::Prop(value) => {
-                diagnostic_hash_bytes(&mut entry, &[2]);
-                diagnostic_hash_bytes(&mut entry, value.as_bytes());
-            }
-        }
-        combined ^= entry.rotate_left((entry & 63) as u32);
-    }
-    combined
-}
-
 pub(super) fn apply_runtime_attribute_state(node: &mut WidgetNode) {
     apply_runtime_node_state(node);
     for child in &mut node.children {

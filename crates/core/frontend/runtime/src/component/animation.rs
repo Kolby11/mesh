@@ -151,6 +151,9 @@ fn animation_child_container(node: &WidgetNode) -> (f32, f32) {
     )
 }
 
+/// An inline style can name a different missing token on every frame.
+const REPORTED_ANIMATION_DIAGNOSTICS_LIMIT: usize = 256;
+
 impl FrontendSurfaceComponent {
     /// Whether this frame must sample style animations. A live transition or
     /// keyframe animation always needs sampling. Otherwise the pass exists to
@@ -1131,6 +1134,19 @@ impl FrontendSurfaceComponent {
         RenderKeyframeRule {
             name: animation_key.to_string(),
             stops,
+        }
+    }
+
+    /// Record the animation errors a restyle met that this rule set and
+    /// theme have not reported yet.
+    pub(super) fn report_animation_diagnostics(&mut self, messages: Vec<String>) {
+        for message in messages {
+            if self.reported_animation_diagnostics.len() >= REPORTED_ANIMATION_DIAGNOSTICS_LIMIT {
+                self.reported_animation_diagnostics.clear();
+            }
+            if self.reported_animation_diagnostics.insert(message.clone()) {
+                self.record_runtime_animation_diagnostic(message);
+            }
         }
     }
 

@@ -79,7 +79,7 @@ impl FrontendSurfaceComponent {
             self.cached_restyle_rules = None;
             self.cached_style_rule_index = None;
         }
-        self.runtime_style_diagnostic_fingerprint = None;
+        self.reported_animation_diagnostics.clear();
         self.intrinsic_layout_cache = IntrinsicLayoutCache::default();
         self.layout_state = PerSurfaceLayoutState::default();
         self.layout_animator.reset();
@@ -3264,8 +3264,6 @@ impl FrontendSurfaceComponent {
                 previous_snapshot: previous_animation_snapshot,
                 previous_visual_styles,
             });
-        // Patched bindings changed authored attributes without a rebuild, so
-        // their nodes still need the post-update style diagnostics.
         let patched_node_count = self.patched_binding_nodes.len() as u64;
         let bindings_patched = patched_node_count > 0;
         let subtrees_replaced = self.component_subtrees_patched;
@@ -3432,16 +3430,6 @@ impl FrontendSurfaceComponent {
             Some("rebuild"),
         );
         self.capture_finalized_frame(&tree);
-        if structure_rebuilt || bindings_patched {
-            self.record_runtime_style_diagnostics_after_retained_update(
-                &mut tree,
-                theme,
-                retained_tree_generation,
-                content_width,
-                content_height,
-                &surface_css_props,
-            );
-        }
 
         let tooltip = self.compute_tooltip_state(
             theme,

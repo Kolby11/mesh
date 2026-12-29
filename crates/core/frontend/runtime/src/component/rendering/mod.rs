@@ -329,6 +329,7 @@ impl FrontendSurfaceComponent {
         }
         let summary_key = (self.active_theme.borrow().revision(), self.style_rules_generation);
         if self.restyle_summary_key != Some(summary_key) {
+            self.reported_animation_diagnostics.clear();
             let rules = self.cached_restyle_rules.as_deref().unwrap();
             let mut state_dependencies = StyleStateDependencies::default();
             let mut layout_state_dependencies = StyleStateDependencies::default();
@@ -1238,7 +1239,8 @@ impl FrontendSurfaceComponent {
         let resolver = StyleResolver::new(theme)
             .with_borrowed_props(surface_css_props)
             .with_finalized_memo_styles(cache_finalization)
-            .with_incremental_matching();
+            .with_incremental_matching()
+            .with_animation_diagnostics(self.diagnostics.is_some());
         let context = self.root_style_container(width, height);
         let restyle_started = std::time::Instant::now();
         let collect_style_attribution = self.profiling_enabled && self.style_rule_attribution;
@@ -1561,6 +1563,7 @@ impl FrontendSurfaceComponent {
             style_geometry_sampled = geometry_sampled && self.style_animation_moves_layout;
             self.animation_pass_dirty_roots = Some(sampled);
         }
+        self.report_animation_diagnostics(resolver.take_animation_diagnostics());
         let layout_work_required = !reused_retained_layout || !self.layout_state.valid;
         let available = self.layout_available_size(tree, width, height);
         // Enter the retained layout path on every finalized tree. On
@@ -2253,247 +2256,6 @@ impl FrontendSurfaceComponent {
         }
         dirty
     }
-
-    fn record_runtime_style_diagnostics(
-        &self,
-        tree: &mut WidgetNode,
-        rules: &[mesh_core_component::style::StyleRule],
-        index: &mesh_core_elements::StyleRuleIndex,
-        resolver: &StyleResolver,
-        context: StyleContext,
-    ) {
-        // Skip the full diagnostic restyle pass when no diagnostics sink is
-        // attached. Otherwise this walks the entire tree and re-runs style
-        // resolution per node every paint, doubling restyle cost in the hot
-        // path.
-        if self.diagnostics.is_none() {
-            return;
-        }
-        self.record_runtime_style_diagnostics_for_node(tree, rules, index, resolver, context);
-    }
-
-    pub(super) fn record_runtime_style_diagnostics_after_retained_update(
-        &mut self,
-        tree: &mut WidgetNode,
-        theme: &Theme,
-        retained_tree_generation: u64,
-        width: u32,
-        height: u32,
-        surface_css_props: &SurfaceCssProps,
-    ) {
-        if self.diagnostics.is_none() {
-            self.runtime_style_diagnostic_fingerprint = None;
-            return;
-        }
-        let context = self.root_style_container(width, height);
-        let fingerprint = RuntimeStyleDiagnosticFingerprint {
-            rules_generation: self.style_rules_generation,
-            retained_tree_generation,
-            props: runtime_style_diagnostic_props_fingerprint(surface_css_props),
-            container_width: context.container_width.to_bits(),
-            container_height: context.container_height.to_bits(),
-        };
-        let previous = self.runtime_style_diagnostic_fingerprint;
-        if !runtime_style_diagnostic_inputs_changed(
-            &mut self.runtime_style_diagnostic_fingerprint,
-            fingerprint,
-        ) {
-            return;
-        }
-        if previous.is_none_or(|previous| {
-            RuntimeStyleDiagnosticFingerprint {
-                retained_tree_generation: fingerprint.retained_tree_generation,
-                ..previous
-            } != fingerprint
-        }) || self.runtime_style_diagnostic_inputs.get_mut().len() > RUNTIME_DIAGNOSTIC_INPUTS_LIMIT
-            || self.runtime_style_diagnosed.get_mut().len() > RUNTIME_DIAGNOSTIC_INPUTS_LIMIT
-        {
-            self.runtime_style_diagnostic_inputs.get_mut().clear();
-            self.runtime_style_diagnosed.get_mut().clear();
-        }
-        // Diagnostics are a per-node function of the node's own style inputs
-        // under fixed rules, props, and container size. When this retained
-        // update kept the structure, the exact restyled set covers new inputs
-        // even when animation-only generations separated binding patches. Without
-        // that set, retained dirty flags are valid only for consecutive updates.
-        let dirty = self.retained_tree.last_dirty();
-        let restyled_paths = self.frame_restyled_nodes.as_ref().and_then(|ids| {
-            self.last_frame_snapshot
-                .as_ref()?
-                .live_paths(tree, ids, || {})
-        });
-        let scoped = previous.is_some_and(|previous| {
-            RuntimeStyleDiagnosticFingerprint {
-                retained_tree_generation: fingerprint.retained_tree_generation,
-                ..previous
-            } == fingerprint
-                && (restyled_paths.is_some()
-                    || previous.retained_tree_generation.checked_add(1)
-                        == Some(fingerprint.retained_tree_generation))
-        }) && dirty.inserted == 0
-            && dirty.removed == 0
-            && dirty.children == 0;
-        if scoped && dirty.style == 0 && dirty.attributes == 0 && dirty.state == 0 {
-            return;
-        }
-
-        let resolver = StyleResolver::new(theme).with_borrowed_props(surface_css_props);
-        let restyle_rules = self
-            .cached_restyle_rules
-            .as_deref()
-            .expect("rule cache populated during tree finalization");
-        let style_index = self
-            .cached_style_rule_index
-            .as_ref()
-            .expect("style index cache populated during tree finalization");
-        if scoped {
-            if let Some(paths) = restyled_paths {
-                mesh_core_elements::for_each_node_at_paths_mut(tree, &paths, |_, node| {
-                    self.record_runtime_style_diagnostics_for_single_node(
-                        node,
-                        restyle_rules,
-                        style_index,
-                        &resolver,
-                        context,
-                    );
-                });
-                return;
-            }
-            self.record_runtime_style_diagnostics_for_dirty_nodes(
-                tree,
-                restyle_rules,
-                style_index,
-                &resolver,
-                context,
-            );
-            return;
-        }
-        self.record_runtime_style_diagnostics(tree, restyle_rules, style_index, &resolver, context);
-    }
-
-    fn record_runtime_style_diagnostics_for_dirty_nodes(
-        &self,
-        node: &mut WidgetNode,
-        rules: &[mesh_core_component::style::StyleRule],
-        index: &mesh_core_elements::StyleRuleIndex,
-        resolver: &StyleResolver,
-        context: StyleContext,
-    ) {
-        if self.retained_tree.dirty_flags_for(node.id).intersects(
-            super::runtime_tree::RetainedNodeDirtyFlags::STYLE
-                | super::runtime_tree::RetainedNodeDirtyFlags::ATTRIBUTES
-                | super::runtime_tree::RetainedNodeDirtyFlags::STATE,
-        ) {
-            self.record_runtime_style_diagnostics_for_single_node(
-                node, rules, index, resolver, context,
-            );
-        }
-        for child in &mut node.children {
-            self.record_runtime_style_diagnostics_for_dirty_nodes(
-                child, rules, index, resolver, context,
-            );
-        }
-    }
-
-    fn record_runtime_style_diagnostics_for_node(
-        &self,
-        node: &mut WidgetNode,
-        rules: &[mesh_core_component::style::StyleRule],
-        index: &mesh_core_elements::StyleRuleIndex,
-        resolver: &StyleResolver,
-        context: StyleContext,
-    ) {
-        self.record_runtime_style_diagnostics_for_single_node(
-            node, rules, index, resolver, context,
-        );
-        for child in &mut node.children {
-            self.record_runtime_style_diagnostics_for_node(child, rules, index, resolver, context);
-        }
-    }
-
-    fn record_runtime_style_diagnostics_for_single_node(
-        &self,
-        node: &mut WidgetNode,
-        rules: &[mesh_core_component::style::StyleRule],
-        index: &mesh_core_elements::StyleRuleIndex,
-        resolver: &StyleResolver,
-        context: StyleContext,
-    ) {
-        let inputs = animation_diagnostic_inputs(node);
-        if self
-            .runtime_style_diagnostic_inputs
-            .borrow_mut()
-            .insert(node.id, inputs)
-            == Some(inputs)
-        {
-            return;
-        }
-        // Rows of a list resolve alike, so the first answers for the rest.
-        let style = &node.computed_style;
-        let resolution = {
-            use std::hash::{Hash, Hasher};
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            inputs.hash(&mut hasher);
-            style.custom_properties.fingerprint().hash(&mut hasher);
-            style.context.hash(&mut hasher);
-            style.ancestry.hash(&mut hasher);
-            hasher.finish()
-        };
-        if !self
-            .runtime_style_diagnosed
-            .borrow_mut()
-            .insert(resolution)
-        {
-            return;
-        }
-        let (_style, diagnostics) = resolver
-            .resolve_node_style_with_diagnostics_for_node_indexed(rules, index, node, context);
-
-        for diagnostic in diagnostics {
-            if diagnostic.message.contains("animation.")
-                || diagnostic.property.starts_with("animation")
-            {
-                self.record_runtime_animation_diagnostic(diagnostic.message);
-            }
-        }
-    }
-}
-
-/// Remembered diagnostic inputs before the memo is dropped; removed nodes
-/// leave entries behind until then.
-const RUNTIME_DIAGNOSTIC_INPUTS_LIMIT: usize = 8192;
-
-/// What a node's animation diagnostics depend on, under fixed rules, props
-/// and container size: the attributes that select its rules, and the inline
-/// declarations that can produce one. A literal inline value that changes
-/// every frame (a spectrum bar's height) cannot.
-fn animation_diagnostic_inputs(node: &WidgetNode) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    node.tag.hash(&mut hasher);
-    node.module_id().hash(&mut hasher);
-    node.state.hash(&mut hasher);
-    (node.is_promoted_popover(), node.is_promoted_window()).hash(&mut hasher);
-    use mesh_core_elements::Prop;
-    for prop in [Prop::Class, Prop::Id, Prop::Part, Prop::Hidden] {
-        node.attributes.get(prop).hash(&mut hasher);
-    }
-    if let Some(style) = node.attributes.get(Prop::Style) {
-        for declaration in style.split(';') {
-            let (property, value) = declaration.split_once(':').unwrap_or((declaration, ""));
-            let property = property.trim();
-            let relevant = property.starts_with("animation")
-                || property.starts_with("transition")
-                || property.starts_with("--")
-                || value.contains("var(")
-                || value.contains("prop(")
-                || value.contains("animation");
-            if relevant {
-                declaration.trim().hash(&mut hasher);
-            }
-        }
-    }
-    hasher.finish()
 }
 
 fn layer_surface_request_size(

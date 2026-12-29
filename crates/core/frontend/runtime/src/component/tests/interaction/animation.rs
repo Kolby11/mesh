@@ -1519,6 +1519,64 @@ end
     ));
 }
 
+#[test]
+fn animation_diagnostics_need_no_second_style_resolution() {
+    let source = r#"
+<template>
+  <box class="panel">{#for index in {1, 2, 3, 4}}<box class="{'item-' .. index}" />{/for}</box>
+</template>
+<style>
+.panel { width: 40px; height: 20px; transition: opacity var(--animation-duration-short); }
+.item-2 { transition: opacity var(--animation-duration-fastest); }
+</style>
+"#;
+    let theme = default_theme();
+    let mut buffer = PixelBuffer::new(120, 40);
+    let extent = SurfaceExtent::unpadded(120, 40);
+    let mut resolved = |diagnosed: bool| {
+        let mut component = test_frontend_component(source);
+        let diagnostics = component.diagnostics.clone().expect("diagnostics handle");
+        if !diagnosed {
+            component.diagnostics = None;
+        }
+        component.set_profiling_enabled(true);
+        component.paint_raster(&theme, extent, &mut buffer, 1.0).unwrap();
+        let visits = component.take_invalidation_snapshot().unwrap().node_visits;
+        (visits["style_resolve"], diagnostics.error_count())
+    };
+    let (undiagnosed, silent) = resolved(false);
+    let (diagnosed, errors) = resolved(true);
+    assert!(undiagnosed > 0);
+    assert_eq!(silent, 0);
+    assert_eq!(errors, 1);
+    assert_eq!(diagnosed, undiagnosed);
+}
+
+#[test]
+fn an_unchanged_animation_error_is_reported_once() {
+    let mut component = test_frontend_component(
+        r#"
+<template><box class="panel" style="{size}" /></template>
+<script lang="luau">
+size = "width: 10px"
+function grow() size = "width: 20px" end
+</script>
+<style>
+.panel { height: 20px; animation-duration: var(--animation-duration-fastest); }
+</style>
+"#,
+    );
+    let theme = default_theme();
+    let mut buffer = PixelBuffer::new(120, 40);
+    let extent = SurfaceExtent::unpadded(120, 40);
+    let diagnostics = component.diagnostics.clone().expect("diagnostics handle");
+    component.paint_raster(&theme, extent, &mut buffer, 1.0).unwrap();
+    assert_eq!(diagnostics.error_count(), 1);
+    component.call_namespaced_handler("grow", &[]).unwrap();
+    component.paint_raster(&theme, extent, &mut buffer, 1.0).unwrap();
+    assert_eq!(diagnostics.error_count(), 1);
+}
+
 /// The render loop paints a surface again before presenting whenever
 /// `wants_immediate_rerender` is true. A running animation re-arms the next
 /// frame; it must not also ask for that corrective pass, or every animated

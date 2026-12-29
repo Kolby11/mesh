@@ -423,3 +423,52 @@ fn invalid_animation_variable_produces_diagnostic_and_skips_declaration() {
             .contains("animation.duration.fastest")
     );
 }
+
+#[test]
+fn restyle_collects_each_animation_error_once_and_nothing_else() {
+    let theme = mesh_core_theme::parse_theme_css(
+        "broken-default",
+        "Broken default",
+        "slider { animation-delay: var(--animation-duration-default-gone); }",
+    )
+    .unwrap();
+    let parsed = mesh_core_component::parse_component_shared(
+        "<template><box /></template><style>\
+         .direct { transition: opacity var(--animation-duration-gone); }\
+         .carrier { --speed: var(--animation-duration-carried); }\
+         .reader { transition-duration: var(--speed); }\
+         .color { color: var(--color-gone); }</style>",
+    )
+    .unwrap();
+    let rules = &parsed.style.as_ref().unwrap().rules;
+    let node = |tag: &str, class: &str| {
+        let mut node = crate::tree::WidgetNode::new(tag);
+        node.attributes.insert(crate::Prop::Class, class.into());
+        node
+    };
+    let mut root = node("box", "");
+    root.children.push(node("box", "direct"));
+    root.children.push(node("box", "direct color"));
+    let mut carrier = node("box", "carrier");
+    carrier.children.push(node("box", "reader"));
+    root.children.push(carrier);
+    root.children.push(node("slider", ""));
+
+    let context = StyleContext::default();
+    // The second resolver answers the theme default from the shared cache.
+    for _ in 0..2 {
+        let resolver = StyleResolver::new(&theme).with_animation_diagnostics(true);
+        resolver.restyle_subtree_cached(&mut root, rules, context, &mut None);
+        let messages = resolver.take_animation_diagnostics();
+        let named = |token: &str| messages.iter().filter(|message| message.contains(token)).count();
+        assert_eq!(named("animation.duration.gone"), 1, "{messages:?}");
+        assert_eq!(named("animation.duration.carried"), 1, "{messages:?}");
+        assert_eq!(named("animation.duration.default-gone"), 1, "{messages:?}");
+        assert_eq!(messages.len(), 3, "{messages:?}");
+        assert!(resolver.take_animation_diagnostics().is_empty());
+    }
+
+    let resolver = StyleResolver::new(&theme);
+    resolver.restyle_subtree_cached(&mut root, rules, context, &mut None);
+    assert!(resolver.take_animation_diagnostics().is_empty());
+}

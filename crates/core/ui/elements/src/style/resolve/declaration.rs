@@ -463,7 +463,7 @@ impl<'a> StyleResolver<'a> {
         match &decl.property {
             IndexedProperty::Custom(_) => {}
             IndexedProperty::StaticDiagnostic { property, message } => {
-                push_indexed_static_style_diagnostic(&mut diagnostics, property, message);
+                self.report_indexed_diagnostic(&mut diagnostics, property, message.clone());
             }
             IndexedProperty::Lowered {
                 name,
@@ -490,11 +490,11 @@ impl<'a> StyleResolver<'a> {
                     let (variable_name, _) = split_reference(variable_name);
                     let variable_name = variable_name.trim();
                     if let Some(error) = self.cached_theme_token_error(variable_name) {
-                        push_indexed_style_diagnostic(&mut diagnostics, name.clone(), error);
+                        self.report_indexed_diagnostic(&mut diagnostics, name, error);
                     } else if self.cached_theme_token_value(variable_name).is_missing() {
-                        push_indexed_style_diagnostic(
+                        self.report_indexed_diagnostic(
                             &mut diagnostics,
-                            name.clone(),
+                            name,
                             format!(
                                 "unsupported CSS variable reference '{variable_name}' for property '{name}'"
                             ),
@@ -508,10 +508,10 @@ impl<'a> StyleResolver<'a> {
                         &mut context,
                     )
                 {
-                    push_indexed_cycle_diagnostics(&mut diagnostics, name, &mut context);
-                    push_indexed_style_diagnostic(
+                    self.report_indexed_cycles(&mut diagnostics, name, &mut context);
+                    self.report_indexed_diagnostic(
                         &mut diagnostics,
-                        name.clone(),
+                        name,
                         format!("unresolved animation token reference '{token_name}'"),
                     );
                     return;
@@ -526,8 +526,8 @@ impl<'a> StyleResolver<'a> {
                         )
                         .unwrap_or_default();
                     if let Some(message) = unsupported_value_message(name, &resolved) {
-                        push_indexed_cycle_diagnostics(&mut diagnostics, name, &mut context);
-                        push_indexed_style_diagnostic(&mut diagnostics, name.clone(), message);
+                        self.report_indexed_cycles(&mut diagnostics, name, &mut context);
+                        self.report_indexed_diagnostic(&mut diagnostics, name, message);
                         return;
                     }
                 }
@@ -545,8 +545,35 @@ impl<'a> StyleResolver<'a> {
                         explicit_properties.mark_property(name);
                     }
                 }
-                push_indexed_cycle_diagnostics(&mut diagnostics, name, &mut context);
+                self.report_indexed_cycles(&mut diagnostics, name, &mut context);
             }
+        }
+    }
+
+    fn report_indexed_diagnostic(
+        &self,
+        diagnostics: &mut Option<(&str, &mut Vec<StyleDiagnostic>)>,
+        property: &str,
+        message: String,
+    ) {
+        self.note_animation_diagnostic(property, &message);
+        if let Some((selector, diagnostics)) = diagnostics.as_mut() {
+            diagnostics.push(StyleDiagnostic {
+                property: property.to_owned(),
+                selector: Some((*selector).to_string()),
+                message,
+            });
+        }
+    }
+
+    fn report_indexed_cycles(
+        &self,
+        diagnostics: &mut Option<(&str, &mut Vec<StyleDiagnostic>)>,
+        property: &str,
+        context: &mut ResolutionContext,
+    ) {
+        for message in context.take_cycle_messages() {
+            self.report_indexed_diagnostic(diagnostics, property, message);
         }
     }
 
@@ -748,44 +775,6 @@ impl<'a> StyleResolver<'a> {
             selector.as_deref(),
             &mut context,
         );
-    }
-}
-
-pub(super) fn push_indexed_style_diagnostic(
-    diagnostics: &mut Option<(&str, &mut Vec<StyleDiagnostic>)>,
-    property: String,
-    message: String,
-) {
-    if let Some((selector, diagnostics)) = diagnostics.as_mut() {
-        diagnostics.push(StyleDiagnostic {
-            property,
-            selector: Some((*selector).to_string()),
-            message,
-        });
-    }
-}
-
-pub(super) fn push_indexed_static_style_diagnostic(
-    diagnostics: &mut Option<(&str, &mut Vec<StyleDiagnostic>)>,
-    property: &str,
-    message: &str,
-) {
-    if let Some((selector, diagnostics)) = diagnostics.as_mut() {
-        diagnostics.push(StyleDiagnostic {
-            property: property.to_owned(),
-            selector: Some((*selector).to_string()),
-            message: message.to_owned(),
-        });
-    }
-}
-
-fn push_indexed_cycle_diagnostics(
-    diagnostics: &mut Option<(&str, &mut Vec<StyleDiagnostic>)>,
-    property: &str,
-    context: &mut ResolutionContext,
-) {
-    for message in context.take_cycle_messages() {
-        push_indexed_style_diagnostic(diagnostics, property.to_owned(), message);
     }
 }
 

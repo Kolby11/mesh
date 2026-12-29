@@ -604,15 +604,6 @@ struct EffectiveDamage {
     policy: DisplayListRepaintPolicy,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct RuntimeStyleDiagnosticFingerprint {
-    rules_generation: u64,
-    retained_tree_generation: u64,
-    props: u64,
-    container_width: u32,
-    container_height: u32,
-}
-
 impl EffectiveDamage {
     fn none() -> Self {
         Self {
@@ -1485,14 +1476,12 @@ pub struct FrontendSurfaceComponent {
     /// The rule-index revision and container-query matches the styles were
     /// resolved under, and the UI scale bits the queries were measured at.
     style_container_key: Option<((u64, mesh_core_elements::style::ContainerKey), u32)>,
-    /// Incremented whenever the flattened rule cache is rebuilt. Runtime
-    /// diagnostic fingerprints include this generation so source/rule reloads
-    /// can never reuse a result produced from the previous rule set.
+    /// Incremented whenever the flattened rule cache is rebuilt, so summaries
+    /// of a previous rule set are never reused.
     style_rules_generation: u64,
-    /// Inputs from the last full runtime style-diagnostic pass. Script/text
-    /// rebuilds often reproduce an identical selector-facing tree; retaining
-    /// this lets them skip a second full style resolution per node.
-    runtime_style_diagnostic_fingerprint: Option<RuntimeStyleDiagnosticFingerprint>,
+    /// Animation errors of the current rules and theme already reported, so a
+    /// restyled node does not repeat one every frame.
+    reported_animation_diagnostics: HashSet<String>,
     /// On a frame that only relaid the retained tree, the nodes whose
     /// runtime annotations changed; every other node kept its style,
     /// attributes, state and children.
@@ -1504,11 +1493,6 @@ pub struct FrontendSurfaceComponent {
     /// The earliest script task deadline across runtimes, with the task
     /// schedule revision it was computed at.
     script_task_deadline: std::cell::Cell<Option<(u64, Option<Instant>)>>,
-    /// Per node, the inputs its runtime animation diagnostics were last
-    /// computed from under the current fingerprint.
-    runtime_style_diagnostic_inputs: std::cell::RefCell<HashMap<NodeId, u64>>,
-    /// The style resolutions already examined for those diagnostics.
-    runtime_style_diagnosed: std::cell::RefCell<HashSet<u64>>,
     /// Which per-element host metric tables this module can observe. When both
     /// flags are false, `publish_element_metrics` is skipped: building the JSON
     /// snapshots costs meaningful interaction-frame time and is wasted on
@@ -1966,12 +1950,10 @@ impl FrontendSurfaceComponent {
             cached_style_rule_index: None,
             style_container_key: None,
             style_rules_generation: 0,
-            runtime_style_diagnostic_fingerprint: None,
+            reported_animation_diagnostics: HashSet::new(),
             relaid_changed_nodes: None,
             text_input_target: Default::default(),
             script_task_deadline: Default::default(),
-            runtime_style_diagnostic_inputs: Default::default(),
-            runtime_style_diagnosed: Default::default(),
             element_metric_usage,
             virtual_lists_seen: virtual_list::VirtualListsSeen::default(),
             virtual_window_changed: false,

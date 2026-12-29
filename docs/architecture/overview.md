@@ -115,8 +115,8 @@ instance that holds such content is also keyed by the parent's runtime-subtree
 generation and by the parent's last rebuild. A changed prop patches that instance in place;
 when a prop drives its structure, its parent is rebuilt with it. Binding writes stage only their target nodes, then commit parents before children
 after all expressions succeed; failure leaves the live tree untouched without
-sharing its whole child vectors for rollback. Style diagnostics reuse that exact
-set across intervening animation frames. Structural list changes retain the rebuild
+sharing its whole child vectors for rollback. Animation diagnostics are collected
+by the same style resolution, not by a second one. Structural list changes retain the rebuild
 path. Finalization unmounts keyed children absent from the new tree and
 drops their runtime, memo and interned identity. Retained layout uses Taffy's public low-level traits over a generational
 arena. Layout writes record exact before/after changes, including clean siblings

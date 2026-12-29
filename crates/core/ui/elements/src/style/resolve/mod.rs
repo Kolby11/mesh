@@ -30,9 +30,17 @@ pub(crate) use cache::FinalizedStyle;
 pub use cache::{AmbientContextGuard, ambient_context, retain_latest_theme_style_caches};
 use cache::*;
 
+/// Whether a diagnostic concerns animation: its property animates, or it names
+/// an `animation.*` token.
+fn is_animation_diagnostic(property: &str, message: &str) -> bool {
+    property.starts_with("animation") || message.contains("animation.")
+}
+
 /// Resolves style values against a theme's design tokens.
 pub struct StyleResolver<'a> {
     user_declarations: Vec<Vec<index::IndexedDeclaration>>,
+    /// Distinct animation errors met while resolving, when requested.
+    animation_diagnostics: Option<RefCell<Vec<String>>>,
     reuse_finalized: bool,
     incremental_matching: bool,
     theme_rule_indexes: RefCell<
@@ -89,6 +97,7 @@ impl<'a> StyleResolver<'a> {
                         .collect()
                 })
                 .collect(),
+            animation_diagnostics: None,
             reuse_finalized: false,
             incremental_matching: false,
             theme_rule_indexes: RefCell::new(HashMap::default()),
@@ -165,6 +174,36 @@ impl<'a> StyleResolver<'a> {
     pub fn with_incremental_matching(mut self) -> Self {
         self.incremental_matching = true;
         self
+    }
+
+    /// Collect the distinct animation errors of every node resolved from here
+    /// on, for [`Self::take_animation_diagnostics`]. A node whose finalized
+    /// style is reused is not resolved and reports nothing.
+    pub fn with_animation_diagnostics(mut self, enabled: bool) -> Self {
+        self.animation_diagnostics = enabled.then(RefCell::default);
+        self
+    }
+
+    pub fn take_animation_diagnostics(&self) -> Vec<String> {
+        self.animation_diagnostics
+            .as_ref()
+            .map(RefCell::take)
+            .unwrap_or_default()
+    }
+
+    fn note_animation_diagnostic(&self, property: &str, message: &str) {
+        if self.animation_diagnostics.is_some() && is_animation_diagnostic(property, message) {
+            self.note_animation_message(message);
+        }
+    }
+
+    fn note_animation_message(&self, message: &str) {
+        if let Some(messages) = &self.animation_diagnostics {
+            let mut messages = messages.borrow_mut();
+            if !messages.iter().any(|noted| noted == message) {
+                messages.push(message.to_owned());
+            }
+        }
     }
 
     /// Reuse styles held by validated, pre-animation component memo clones.

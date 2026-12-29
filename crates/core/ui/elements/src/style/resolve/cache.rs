@@ -221,6 +221,9 @@ impl From<&ComputedStyle> for ParentInheritedStyle {
 pub(super) struct ThemeComponentDefaults {
     pub(super) style: ComputedStyle,
     pub(super) variables: CustomProperties,
+    /// Animation errors in the defaults themselves, for resolvers that
+    /// collect them from a cached entry.
+    pub(super) animation_diagnostics: Vec<String>,
     /// The last inherited map found to hold every entry of `variables`
     /// unchanged. Descendants of one module share their parent's map, so most
     /// nodes skip re-checking each default variable. Held strongly, so the
@@ -237,6 +240,7 @@ impl ThemeComponentDefaults {
             } else {
                 CustomProperties::new(variables)
             },
+            animation_diagnostics: Vec::new(),
             satisfied_by: RefCell::new(None),
         }
     }
