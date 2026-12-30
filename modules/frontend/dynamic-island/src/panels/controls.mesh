@@ -29,14 +29,14 @@
                         <icon class="ct-slider-glyph" name={volume_icon} size="20" />
                     </button>
                     <slider class="ct-level" value={volume_value} min="0" max="100" onchange={onVolume} disabled={not audio_available} aria-label={t("controls.volume")} />
-                    <text class="ct-level-value" font-features="tnum">{volume_value .. "%"}</text>
+                    <text class="ct-level-value" font-features="tnum">{audio_available and volume_value .. "%" or "—"}</text>
                 </row>
                 <row class="ct-slider-row">
                     <box class="ct-slider-icon">
                         <icon class="ct-slider-glyph" name="display-brightness-high" size="20" />
                     </box>
                     <slider class="ct-level" value={brightness_value} min="0" max="100" onchange={onBrightness} disabled={not brightness_available} aria-label={t("controls.brightness")} />
-                    <text class="ct-level-value" font-features="tnum">{brightness_value .. "%"}</text>
+                    <text class="ct-level-value" font-features="tnum">{brightness_available and brightness_value .. "%" or "—"}</text>
                 </row>
             </column>
         {:else}
