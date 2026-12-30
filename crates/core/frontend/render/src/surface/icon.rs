@@ -1722,6 +1722,30 @@ fn quantized_raster_dimension(pixels: f32) -> i32 {
     (pixels + RASTER_SIZE_STEP - 1) / RASTER_SIZE_STEP * RASTER_SIZE_STEP
 }
 
+/// The raster to prepare for a box of `width` by `height` device pixels. A box
+/// beyond the raster limits (a full-output picture on a large or scaled
+/// output, or under a magnifying `transform`) gets the largest raster of its
+/// proportions the limits allow, which the draw stretches over the box.
+fn bounded_raster_size(width: f32, height: f32) -> (i32, i32) {
+    let (raster_w, raster_h) = (
+        quantized_raster_dimension(width),
+        quantized_raster_dimension(height),
+    );
+    if icon_dimensions(raster_w, raster_h).is_some() {
+        return (raster_w, raster_h);
+    }
+    let (w, h) = (raster_w as f32, raster_h as f32);
+    let limit = MAX_ICON_DIMENSION as f32;
+    let fit = (limit / w)
+        .min(limit / h)
+        .min((MAX_ICON_RASTER_BYTES as f32 / (w * h * 4.0)).sqrt());
+    let shrink = |pixels: f32| {
+        let pixels = (pixels * fit).floor() as i32;
+        (pixels / RASTER_SIZE_STEP * RASTER_SIZE_STEP).max(1)
+    };
+    (shrink(w), shrink(h))
+}
+
 const PAINTED_RASTER_CAPACITY: usize = 1024;
 
 /// The last raster of each file that painted, at whatever size. A file whose
@@ -1785,8 +1809,8 @@ fn draw_file_icon_on_canvas(
         (NEUTRAL_RASTER_TINT, Some(tint))
     };
     let raster_scale = canvas_raster_scale(canvas);
-    let raster_w = quantized_raster_dimension(dest_w as f32 * raster_scale);
-    let raster_h = quantized_raster_dimension(dest_h as f32 * raster_scale);
+    let (raster_w, raster_h) =
+        bounded_raster_size(dest_w as f32 * raster_scale, dest_h as f32 * raster_scale);
     let mut exact = true;
     let variant = match resolve_file_variant(path, raster_w, raster_h, raster_tint, multicolor) {
         FileVariant::Ready(variant) => {
@@ -2773,6 +2797,53 @@ mod tests {
             (first - second).abs() > 200,
             "a 4x-magnified 8px icon must keep its 32px source detail: {first} vs {second}"
         );
+    }
+
+    #[test]
+    fn a_picture_beyond_the_raster_limits_paints_stretched_instead_of_the_missing_marker() {
+        if crate::isolate_resource_state_test(
+            "surface::icon::tests::a_picture_beyond_the_raster_limits_paints_stretched_instead_of_the_missing_marker",
+        ) {
+            return;
+        }
+        let _guard = icon_test_lock();
+        clear_icon_caches();
+        let td = tempfile::tempdir().unwrap();
+        let path = td.path().join("wallpaper.png");
+        ImageBuffer::from_fn(64, 64, |x, _| {
+            if x < 32 { Rgba([200u8, 0, 0, 255]) } else { Rgba([0u8, 0, 200, 255]) }
+        })
+        .save(&path)
+        .unwrap();
+
+        for (raster_w, raster_h) in [
+            bounded_raster_size(2400.0, 1350.0),
+            bounded_raster_size(2880.0, 1800.0),
+            bounded_raster_size(40.0, 9000.0),
+            bounded_raster_size(2048.0, 2048.0),
+        ] {
+            assert!(
+                icon_dimensions(raster_w, raster_h).is_some(),
+                "{raster_w}x{raster_h}"
+            );
+        }
+        assert_eq!(bounded_raster_size(1920.0, 1080.0), (1920, 1080));
+        let (raster_w, raster_h) = bounded_raster_size(2880.0, 1800.0);
+        assert!(raster_w > 2000, "{raster_w}");
+        assert!((raster_w as f32 / raster_h as f32 - 1.6).abs() < 0.01);
+
+        // A 1200px box under `scale(2)`: a 2400px raster is over the limit.
+        let (width, height) = (2400, 64);
+        let mut buffer = PixelBuffer::new(width, height);
+        PixelCanvasSession::new(&mut buffer).with_canvas(|canvas| {
+            canvas.scale((2.0, 2.0));
+            assert!(draw_file_icon_on_canvas(canvas, &path, 0, 0, 1200, 32, tint(), true));
+        });
+        for (x, red) in [(8, true), (900, true), (1500, false), (2390, false)] {
+            let pixel = buffer.get_pixel(x, 32);
+            let (lit, dark) = if red { (pixel.r, pixel.b) } else { (pixel.b, pixel.r) };
+            assert!(lit > 190 && dark < 10 && pixel.g < 10, "x={x}: {pixel:?}");
+        }
     }
 
     #[test]

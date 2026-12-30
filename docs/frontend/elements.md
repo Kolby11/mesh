@@ -107,7 +107,7 @@ Display primitives:
 |-----|----------|
 | `text` | Text content. `font-features` takes OpenType feature tags separated by spaces or commas: `tag` enables one, `-tag` disables it and `tag=n` selects an alternate (for example `font-features="tnum"` for digits of equal width). |
 | `icon` | Icon theme or source-backed icon. |
-| `image` | Image source with accessible alternate text. `src` accepts a file path, a service `blob` handle, or a service `frame` handle. A live frame fits the image box while preserving its aspect ratio. See [blobs](../modules/backend-events.md#blobs) and [live frames](../modules/backend-events.md#live-frames). |
+| `image` | Image source with accessible alternate text. `src` accepts a file path, a service `blob` handle, or a service `frame` handle. A live frame fits the image box while preserving its aspect ratio. A file is rasterized at the box's device size, up to 2048 px a side and 16 MiB; a larger box (a full-output picture on a large output, or one magnified by a `transform`) shows the largest raster of its proportions stretched over it. See [blobs](../modules/backend-events.md#blobs) and [live frames](../modules/backend-events.md#live-frames). |
 | `badge` | Compact status text. |
 | `progress` | Progress bar with `value`, `min`, `max`, and `indeterminate`; styled through `::track` and `::fill` parts. |
 | `shape` | Vector geometry with fills, strokes, outlines, and shape-aware pointer targeting. Supports `sector`, `arc`, `polygon`, `polyline`, SVG `path`, and `bars`. See [Vector paths](#vector-paths). |
