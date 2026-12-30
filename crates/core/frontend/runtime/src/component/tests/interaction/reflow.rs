@@ -265,7 +265,7 @@ end
             160,
             ComponentInput::PointerButton {
                 button: 0x110,
-                x: 8.0,
+                x: 70.0,
                 y: 8.0,
                 pressed: true,
             },
