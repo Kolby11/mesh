@@ -2598,6 +2598,7 @@ dependencies = [
  "mesh-core-elements",
  "mesh-core-module",
  "serde",
+ "unicode-segmentation",
 ]
 
 [[package]]

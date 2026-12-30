@@ -7,6 +7,7 @@
 use std::ops::Range;
 
 use mesh_core_elements::ElementKind;
+use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 mod control;
 pub use control::{ControlAction, ControlState, KeyPhase, MenuAction, MenuState, RovingStep};
@@ -257,6 +258,9 @@ pub fn dispatch_element_key(
 
 /// Handle navigation, selection, and deletion keys for a text input.
 ///
+/// The caret moves and deletes by extended grapheme cluster, so it never
+/// rests inside an emoji sequence or between a letter and its combining mark.
+///
 /// Returns `None` for keys not owned by the input (such as `Tab`, `Escape`,
 /// `Enter`, or `Alt`/`Meta`-modified chords).
 pub fn handle_input_key(state: InputState<'_>, input: KeyInput<'_>) -> Option<InputEdit> {
@@ -369,6 +373,16 @@ pub fn apply_text_insert(state: InputState<'_>, text: &str) -> InputEdit {
         cursor_byte: range.start + text.len(),
         selection_anchor_byte: None,
     }
+}
+
+/// Byte offsets where a caret may rest in `value`: every extended grapheme
+/// cluster boundary, from `0` to `value.len()` inclusive, in order.
+pub fn caret_stops(value: &str) -> Vec<usize> {
+    value
+        .grapheme_indices(true)
+        .map(|(index, _)| index)
+        .chain([value.len()])
+        .collect()
 }
 
 /// Handle keyboard adjustments for a slider using standard WAI-ARIA bindings.
@@ -529,17 +543,19 @@ fn clamp_char_boundary(s: &str, byte: usize) -> usize {
 }
 
 fn prev_char_boundary(s: &str, byte: usize) -> usize {
-    s[..byte]
-        .chars()
-        .next_back()
-        .map_or(0, |ch| byte - ch.len_utf8())
+    GraphemeCursor::new(byte, s.len(), true)
+        .prev_boundary(s, 0)
+        .ok()
+        .flatten()
+        .unwrap_or(0)
 }
 
 fn next_char_boundary(s: &str, byte: usize) -> usize {
-    s[byte..]
-        .chars()
-        .next()
-        .map_or(s.len(), |ch| byte + ch.len_utf8())
+    GraphemeCursor::new(byte, s.len(), true)
+        .next_boundary(s, 0)
+        .ok()
+        .flatten()
+        .unwrap_or(s.len())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -549,31 +565,28 @@ enum CharClass {
     Punctuation,
 }
 
-fn char_class(ch: char) -> CharClass {
-    if ch.is_whitespace() {
-        CharClass::Whitespace
-    } else if ch.is_alphanumeric() || ch == '_' {
-        CharClass::Word
-    } else {
-        CharClass::Punctuation
+/// A cluster takes the class of its base character, so a combining mark or
+/// an emoji modifier never ends the word it belongs to.
+fn cluster_class(cluster: &str) -> CharClass {
+    match cluster.chars().next() {
+        Some(ch) if ch.is_whitespace() => CharClass::Whitespace,
+        Some(ch) if ch.is_alphanumeric() || ch == '_' => CharClass::Word,
+        _ => CharClass::Punctuation,
     }
 }
 
 fn prev_word_boundary(s: &str, byte: usize) -> usize {
-    let mut iter = s[..byte].char_indices().rev().peekable();
-    while let Some(&(_, ch)) = iter.peek() {
-        if char_class(ch) == CharClass::Whitespace {
-            iter.next();
-        } else {
-            break;
-        }
-    }
+    let mut iter = s[..byte].grapheme_indices(true).rev().peekable();
+    while iter
+        .next_if(|(_, cluster)| cluster_class(cluster) == CharClass::Whitespace)
+        .is_some()
+    {}
     let Some((mut boundary, first)) = iter.next() else {
         return 0;
     };
-    let target_class = char_class(first);
-    for (idx, ch) in iter {
-        if char_class(ch) == target_class {
+    let target_class = cluster_class(first);
+    for (idx, cluster) in iter {
+        if cluster_class(cluster) == target_class {
             boundary = idx;
         } else {
             break;
@@ -583,23 +596,19 @@ fn prev_word_boundary(s: &str, byte: usize) -> usize {
 }
 
 fn next_word_boundary(s: &str, byte: usize) -> usize {
-    let slice = &s[byte..];
-    let mut iter = slice.char_indices().peekable();
-    while let Some(&(_, ch)) = iter.peek() {
-        if char_class(ch) == CharClass::Whitespace {
-            iter.next();
-        } else {
-            break;
-        }
-    }
+    let mut iter = s[byte..].grapheme_indices(true).peekable();
+    while iter
+        .next_if(|(_, cluster)| cluster_class(cluster) == CharClass::Whitespace)
+        .is_some()
+    {}
     let Some((start_offset, first)) = iter.next() else {
         return s.len();
     };
-    let target_class = char_class(first);
-    let mut end_offset = start_offset + first.len_utf8();
-    for (idx, ch) in iter {
-        if char_class(ch) == target_class {
-            end_offset = idx + ch.len_utf8();
+    let target_class = cluster_class(first);
+    let mut end_offset = start_offset + first.len();
+    for (idx, cluster) in iter {
+        if cluster_class(cluster) == target_class {
+            end_offset = idx + cluster.len();
         } else {
             break;
         }
@@ -850,6 +859,66 @@ mod tests {
         let inserted = apply_text_insert(state("helo", 2, None), "l");
         assert_eq!(inserted.value.as_deref(), Some("hello"));
         assert_eq!(inserted.cursor_byte, 3);
+    }
+
+    #[test]
+    fn caret_and_deletion_keep_grapheme_clusters_whole() {
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+        let flag = "\u{1F1F8}\u{1F1F0}";
+        let accented = "e\u{301}";
+        let thumbs = "\u{1F44D}\u{1F3FD}";
+        for cluster in [family, flag, accented, thumbs, "\r\n"] {
+            let text = format!("a{cluster}b");
+            let after = 1 + cluster.len();
+
+            let left = handle_input_key(state(&text, after, None), KeyInput::new("ArrowLeft"));
+            assert_eq!(left.unwrap().cursor_byte, 1, "ArrowLeft over {cluster:?}");
+            let right = handle_input_key(state(&text, 1, None), KeyInput::new("ArrowRight"));
+            assert_eq!(right.unwrap().cursor_byte, after, "ArrowRight over {cluster:?}");
+
+            let extended =
+                handle_input_key(state(&text, 1, None), KeyInput::new("ArrowRight").with_shift())
+                    .unwrap();
+            assert_eq!(extended.selection_range(), Some(1..after));
+
+            let backspace =
+                handle_input_key(state(&text, after, None), KeyInput::new("Backspace")).unwrap();
+            assert_eq!(backspace.value.as_deref(), Some("ab"), "Backspace over {cluster:?}");
+            assert_eq!(backspace.cursor_byte, 1);
+            let delete = handle_input_key(state(&text, 1, None), KeyInput::new("Delete")).unwrap();
+            assert_eq!(delete.value.as_deref(), Some("ab"), "Delete over {cluster:?}");
+        }
+
+        // Two flags are two clusters, not one run of regional indicators.
+        let flags = format!("{flag}{flag}");
+        let left =
+            handle_input_key(state(&flags, flags.len(), None), KeyInput::new("ArrowLeft")).unwrap();
+        assert_eq!(left.cursor_byte, flag.len());
+    }
+
+    #[test]
+    fn word_movement_does_not_stop_inside_a_word_with_combining_marks() {
+        // "cafe" with a combining acute, a Devanagari word with a vowel sign
+        // and virama, and Arabic with a vowel point.
+        for word in ["cafe\u{301}s", "\u{928}\u{92E}\u{938}\u{94D}\u{924}\u{947}", "\u{643}\u{64E}\u{62A}\u{628}"] {
+            let text = format!("one {word} two");
+            let start = "one ".len();
+            let end = start + word.len();
+
+            let back =
+                handle_input_key(state(&text, end, None), KeyInput::new("ArrowLeft").with_ctrl())
+                    .unwrap();
+            assert_eq!(back.cursor_byte, start, "Ctrl+ArrowLeft over {word:?}");
+            let forward =
+                handle_input_key(state(&text, start, None), KeyInput::new("ArrowRight").with_ctrl())
+                    .unwrap();
+            assert_eq!(forward.cursor_byte, end, "Ctrl+ArrowRight over {word:?}");
+
+            let deleted =
+                handle_input_key(state(&text, end, None), KeyInput::new("Backspace").with_ctrl())
+                    .unwrap();
+            assert_eq!(deleted.value.as_deref(), Some("one  two"));
+        }
     }
 
     #[test]
