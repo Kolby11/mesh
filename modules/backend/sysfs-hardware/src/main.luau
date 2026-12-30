@@ -62,7 +62,8 @@ end
 local function read_disks()
     local disks = {}
     local result = mesh.exec("df", { "-B1", "--output=source,fstype,size,used,target", "-x", "tmpfs", "-x", "devtmpfs", "-x", "squashfs", "-x", "overlay", "-x", "efivarfs", "-x", "ramfs" })
-    if not result.success then return disks end
+    -- df exits with an error when any one file system cannot be read and still
+    -- lists the others.
     local first = true
     for line in (result.stdout or ""):gmatch("[^\n]+") do
         if first then

@@ -263,3 +263,23 @@ assert(state.available and current() == 3)
 "#,
     );
 }
+
+#[test]
+fn one_unreadable_mount_does_not_hide_the_other_disks() {
+    provider(
+        "sysfs-hardware",
+        r#"
+answer = function(line)
+    if line:find("^df ") then
+        return {
+            success = false, code = 1, stderr = "df: /home/u/remote: Transport endpoint is not connected",
+            stdout = "Filesystem Type 1B-blocks Used Mounted on\n/dev/sda1 ext4 1000 400 /\n",
+        }
+    end
+end
+start({})
+on_poll({})
+assert(#state.disks == 1 and state.disks[1].mount == "/")
+"#,
+    );
+}
