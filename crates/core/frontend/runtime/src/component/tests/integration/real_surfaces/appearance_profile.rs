@@ -1141,3 +1141,57 @@ fn service_observation_token_profile() {
     }
 }
 
+/// CPU cost of a promoted Settings window following an interactive resize, one
+/// new size per frame, on the CPU raster path.
+#[test]
+#[ignore = "release-only Settings window-resize frame profile"]
+fn settings_window_resize_frame_profile() {
+    const FRAMES: u32 = 240;
+
+    let theme = glass_settings_theme();
+    let mut buffer = PixelBuffer::new(920, 900);
+    let mut settings = appearance_surface(&theme, &mut buffer);
+    open_appearance_resource_lists(&mut settings);
+    settings.surface_role_changed(mesh_core_wayland::SurfaceRole::Window);
+    let paint = |settings: &mut FrontendSurfaceComponent, step: u32| {
+        // A triangle wave, so widths repeat only across the two directions.
+        let offset = 60 - (step % 120).abs_diff(60);
+        let (width, height) = (920 + offset * 5, 700 + offset * 3);
+        let mut buffer = PixelBuffer::new(width, height);
+        settings.invalidate_surface_config();
+        let started = thread_cpu_time();
+        settings
+            .paint_raster(
+                &theme,
+                SurfaceExtent::unpadded(width, height).bound_by_compositor(true),
+                &mut buffer,
+                1.0,
+            )
+            .unwrap();
+        thread_cpu_time() - started
+    };
+    for step in 0..10 {
+        paint(&mut settings, step);
+    }
+    settings.set_profiling_enabled(true);
+    let _ = settings.take_profiling_records();
+    let mut frames = (0..FRAMES)
+        .map(|step| paint(&mut settings, step))
+        .collect::<Vec<_>>();
+    let records = settings.take_profiling_records();
+    frames.sort_unstable();
+    println!(
+        "MESH_PERF metric=settings_resize_frame_cpu_ms value={:.4} p90={:.4}",
+        percentile(&frames, 0.5).as_secs_f64() * 1000.0,
+        percentile(&frames, 0.9).as_secs_f64() * 1000.0,
+    );
+    super::navigation_profile::dump_stages("settings window resize", records, FRAMES);
+}
+
+/// Scheduler-accounted CPU time, so a loaded machine's waits stay out.
+fn thread_cpu_time() -> Duration {
+    std::fs::read_to_string("/proc/thread-self/schedstat")
+        .ok()
+        .and_then(|stat| stat.split_whitespace().next()?.parse().ok())
+        .map_or(Duration::ZERO, Duration::from_nanos)
+}
