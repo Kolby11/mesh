@@ -124,3 +124,46 @@ test("a focus change restyles without rebuilding the dock", function(h)
     h.expect(m.frames.max).equals(1)
     h.expect(m.stages_ms.tree_build).equals(nil)
 end)
+
+local function shelf(h, width, count)
+    local list = {}
+    for index = 1, count do
+        list[index] = app("app" .. index, "App " .. index, { running = index % 2 == 0 })
+    end
+    local ui = h.mount({ width = width, output = { width = width, height = 800 }, services = { ["mesh.apps"] = { apps = list } } })
+    h.advance(1200)
+    return ui
+end
+
+for _, case in { { 380, 5 }, { 380, 12 }, { 800, 12 }, { 1920, 30 } } do
+    test("a shelf of " .. case[2] .. " apps keeps every tile on a " .. case[1] .. " px output", function(h)
+        local ui = shelf(h, case[1], case[2])
+        local dock = ui:find({ class = "dock" }).rect
+        h.expect(dock.x >= 0 and dock.x + dock.width <= case[1]).equals(true)
+        local buttons = ui:all({ class = "tile" })
+        h.expect(buttons).count(case[2] + 4)
+        for index, button in buttons do
+            local rect = button.rect
+            h.expect(rect.x >= dock.x and rect.x + rect.width <= dock.x + dock.width).equals(true)
+            h.expect(math.abs(rect.width - rect.height) <= 1).equals(true)
+            if index > 1 then
+                local before = buttons[index - 1].rect
+                h.expect(rect.x >= before.x + before.width).equals(true)
+            end
+        end
+        -- Artwork shrinks with its tile instead of spilling over the next one.
+        local art = ui:all({ class = "app-glyph" })[1].rect
+        h.expect(art.width <= buttons[1].rect.width and art.height <= buttons[1].rect.height).equals(true)
+        h.expect(ui:diagnostics()).count(0)
+    end)
+end
+
+test("a shelf that fits keeps its full-size tiles", function(h)
+    local ui = shelf(h, 1920, 12)
+    h.expect(ui:find({ ref = "app1" }).rect.width).equals(64)
+    h.expect(ui:all({ class = "app-glyph" })[1].rect.width).equals(62)
+    h.expect(ui:all({ class = "glyph-tile" })[1].rect.width).equals(60)
+    ui = shelf(h, 800, 5)
+    h.expect(ui:find({ ref = "app1" }).rect.width).equals(50)
+    h.expect(ui:all({ class = "glyph-tile" })[1].rect.width).equals(46)
+end)

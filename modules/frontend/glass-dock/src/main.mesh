@@ -15,7 +15,7 @@
             {#for app in apps key={app.id}}
                 <column class="slot" class:compact-slot={props.desktop_layout ~= "shelf"}>
                     <button
-                        class="tile" class:compact-tile={props.desktop_layout ~= "shelf"} class:rail-tile={props.desktop_layout == "rail"} class:floating-tile={props.desktop_layout == "floating"} class:paper-tile={props.desktop_layout == "paper"}
+                        class="tile" class:art-tile={props.desktop_layout == "shelf"} class:compact-tile={props.desktop_layout ~= "shelf"} class:rail-tile={props.desktop_layout == "rail"} class:floating-tile={props.desktop_layout == "floating"} class:paper-tile={props.desktop_layout == "paper"}
                         ref={app.id}
                         class:tile-focused={app.focused}
                         class:tile-hovered={hovered_index == app.index}
@@ -32,13 +32,13 @@
                 </column>
             {/for}
             {#if props.desktop_layout == "shelf"}
-                <column class="slot">
+                <column class="slot glyph-slot">
                     <button class="tile glyph-tile" class:midnight-tile={props.tone == "midnight"} aria-label={t("launcher.settings")} title={t("launcher.settings")} onclick={onSettings}>
                         <icon class="launcher-glyph" class:midnight-glyph={props.tone == "midnight"} name={props.tone == "midnight" and "material-rounded/settings" or "settings"} size="30" />
                     </button>
                     <box class="dot" />
                 </column>
-                <column class="slot">
+                <column class="slot glyph-slot">
                     <button class="tile glyph-tile" class:midnight-tile={props.tone == "midnight"} aria-label={t("launcher.switch")} title={t("launcher.switch")} ref="profileButton" aria-haspopup="true">
                         <icon class="launcher-glyph" class:midnight-glyph={props.tone == "midnight"} name="view-dual" size="30" />
                     </button>
@@ -50,7 +50,7 @@
                 <box class="dock-divider" class:midnight-divider={props.tone == "midnight"} class:compact-divider={props.desktop_layout ~= "shelf"} class:rail-divider={props.desktop_layout == "rail"} />
             {/if}
             {#if props.show_search}
-                <column class="slot launcher-slot" class:compact-slot={props.desktop_layout ~= "shelf"}>
+                <column class="slot glyph-slot launcher-slot" class:compact-slot={props.desktop_layout ~= "shelf"}>
                     <button class="tile glyph-tile launcher-tile" class:midnight-tile={props.tone == "midnight"} class:compact-tile={props.desktop_layout ~= "shelf"} class:rail-tile={props.desktop_layout == "rail"} class:floating-tile={props.desktop_layout == "floating"} class:paper-tile={props.desktop_layout == "paper"} ref="glassLauncher" aria-label={t("launcher.title")} title={t("launcher.title")}>
                         <icon class="launcher-glyph" class:midnight-glyph={props.tone == "midnight"} class:rail-glyph={props.desktop_layout == "rail"} class:compact-glyph={props.desktop_layout ~= "shelf"} name="system-search" size="30" />
                         <Launcher onopenchange={onLauncherOpenChange} />
@@ -58,7 +58,7 @@
                     <box class="dot" class:rail-dot={props.desktop_layout == "rail"} />
                 </column>
             {/if}
-            <column class="slot" class:compact-slot={props.desktop_layout ~= "shelf"}>
+            <column class="slot glyph-slot" class:compact-slot={props.desktop_layout ~= "shelf"}>
                 <button class="tile glyph-tile" class:midnight-tile={props.tone == "midnight"} class:compact-tile={props.desktop_layout ~= "shelf"} class:rail-tile={props.desktop_layout == "rail"} class:floating-tile={props.desktop_layout == "floating"} class:paper-tile={props.desktop_layout == "paper"} aria-label={t("launcher.grid")} title={t("launcher.grid")} onclick={onGrid} keybind="grid" onkeybind={onGrid}>
                     <icon class="launcher-glyph" class:midnight-glyph={props.tone == "midnight"} class:rail-glyph={props.desktop_layout == "rail"} class:compact-glyph={props.desktop_layout ~= "shelf"} name="view-grid" size="30" />
                 </button>
@@ -134,7 +134,7 @@ end
     padding leaves room for a magnified tile to rise above the shelf. */
     .dock-shell {
         width: 100%;
-        padding: 24px 0 10px;
+        padding: 24px 8px 10px;
         justify-content: center;
         align-items: flex-end;
         gap: 0;
@@ -153,17 +153,25 @@ end
         background-image: var(--glass-surface-dock);
         box-shadow: var(--glass-shadow-dock);
         backdrop-filter: var(--glass-backdrop-dock);
+        max-width: 100%;
+        min-width: 0;
     }
 
+    /* A slot is as wide as its tile and gives way when the shelf holds more
+    tiles than the output is wide, so every tile stays on it. */
     .slot {
+        width: 64px;
+        min-width: 0;
+        flex-shrink: 1;
         gap: 6px;
         align-items: center;
     }
 
     /* App artwork sits directly on the shelf's glass. */
     .tile {
-        width: 64px;
-        height: 64px;
+        width: 100%;
+        height: auto;
+        aspect-ratio: 1;
         padding: 0;
         justify-content: center;
         align-items: center;
@@ -179,18 +187,22 @@ end
 
     /* Launchers have no artwork of their own, so their glyph sits on a glass
     squircle the size of an app icon. */
+    .glyph-slot { padding: 2px 2px 0; }
     .glyph-tile {
-        width: 60px;
-        height: 60px;
-        margin: 2px;
+        margin-bottom: 2px;
         border-radius: var(--glass-radius-app-tile);
         border-color: var(--glass-rim-control);
         background-image: var(--glass-surface-control);
     }
 
+    /* A column, so the artwork's width follows the tile's and its height
+    follows that width. */
+    .art-tile { flex-direction: column; }
     .app-icon {
         width: prop(icon_size);
-        height: prop(icon_size);
+        max-width: 100%;
+        height: auto;
+        aspect-ratio: 1;
     }
 
     .app-glyph {
@@ -258,14 +270,13 @@ end
     }
     .tile-neighbor { transform: translateY(-4px) scale(1.08); }
     .tile-hovered { transform: translateY(-12px) scale(1.22); }
-    .launcher-glyph { width: 30px; height: 30px; color: var(--glass-text-heading); }
-    .dock-divider { width: 1px; height: 48px; margin: 8px -4px; background: var(--glass-rim-control); }
+    .launcher-glyph { width: 30px; max-width: 100%; height: auto; aspect-ratio: 1; color: var(--glass-text-heading); }
+    .dock-divider { width: 1px; align-self: stretch; height: auto; max-height: 48px; margin: 8px -4px; background: var(--glass-rim-control); }
     @container (max-width: 900px) {
-        .tile { width: 50px; height: 50px; }
-        .glyph-tile { width: 46px; height: 46px; }
-        .app-icon { width: 42px; height: 42px; }
+        .slot { width: 50px; }
+        .app-icon { width: 42px; }
         .dock { gap: 12px; padding: 10px 14px 6px; border-radius: var(--glass-radius-dock-compact); }
-        .dock-divider { height: 36px; margin: 7px -2px; }
+        .dock-divider { max-height: 36px; margin: 7px -2px; }
     }
 
     .compact-shelf {
@@ -292,10 +303,10 @@ end
     }
 
     .compact-tile { width: 44px; height: 44px; margin: 0; border-radius: var(--glass-radius-control); }
-    .compact-icon { width: 30px; height: 30px; }
+    .compact-icon { width: 30px; height: 30px; max-width: none; }
     .compact-glyph { width: 22px; height: 22px; }
-    .compact-divider { height: 28px; margin: 0 2px; }
-    .compact-slot { gap: 2px; }
+    .compact-divider { align-self: auto; height: 28px; max-height: none; margin: 0 2px; }
+    .compact-slot { width: auto; padding: 0; flex-shrink: 0; gap: 2px; }
     .compact-tile:hover, .compact-tile:focus-visible { transform: scale(1.06); }
     .compact-tile.tile-neighbor { transform: none; }
 
