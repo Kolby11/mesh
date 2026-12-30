@@ -39,6 +39,9 @@ local hotplug_timer = nil
 -- there instead of starting `hyprctl`.
 local request_socket = nil
 local dirty = false
+-- The host polls right after `start`. Set until then, or until another read,
+-- when `start` has just read everything.
+local just_started = false
 -- The Hyprland instance signature. hyprctl cannot reach a compositor without
 -- it, so outside Hyprland the provider neither polls nor spawns helpers.
 local session = nil
@@ -341,6 +344,7 @@ end
 local hotplug_self = nil
 
 local function refresh(force)
+    just_started = false
     local outputs, vrr = read_outputs()
     local kelvin = read_kelvin(force)
     local profiles, active = profile_views(outputs or {}, vrr)
@@ -522,6 +526,7 @@ function on_demand(self, active)
     else
         local was_dirty = dirty
         dirty = false
+        just_started = false
         if was_dirty and has_auto_profiles() and session then
             schedule_hotplug_refresh()
         end
@@ -600,6 +605,7 @@ function start(self)
     if saved.restored_session == session then
         if mesh.service.has_consumers() then
             refresh(true)
+            just_started = state.available
         elseif has_auto_profiles() then
             local outputs = read_outputs()
             if outputs then known_key = output_key(outputs) end
@@ -608,13 +614,17 @@ function start(self)
     end
     refresh(true)
     saved.restored_session = session
+    local applied = false
     if saved.adaptive_sync ~= nil and saved.adaptive_sync ~= state.adaptive_sync then
         apply_vrr(saved.adaptive_sync == true)
+        applied = true
     end
     if saved.night_light ~= nil then
         apply_night(saved.night_light == true, tonumber(saved.night_light_kelvin) or DEFAULT_NIGHT_KELVIN)
+        applied = true
     end
     if restore_outputs(saved) then
+        applied = true
         -- Loading a compositor plugin can reload Hyprland's config just
         -- after the initial eval. Verify once after startup has settled.
         local initial_outputs = known_key
@@ -625,11 +635,17 @@ function start(self)
             if restore_outputs(saved) then refresh(true) end
         end)
     end
-    if mesh.service.has_consumers() then refresh(true) end
+    if mesh.service.has_consumers() then
+        if applied then refresh(true) end
+        just_started = state.available
+    end
 end
 
 function on_poll(self)
     if not session or not mesh.service.has_consumers() then return end
+    local fresh = just_started and event_stream ~= nil and not dirty
+    just_started = false
+    if fresh then return end
     -- Hyprland drops a subscriber that falls behind while it keeps running.
     subscribe()
     refresh(dirty)

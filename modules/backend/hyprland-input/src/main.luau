@@ -29,6 +29,8 @@ local IDLE_POLL_MS = 60000
 local EVENT_DELAY_MS = 300
 local event_stream = nil
 local reopen = false
+-- The host polls right after `start`, which has just read everything.
+local just_started = false
 -- Hyprland's request socket beside the event socket; option reads go there
 -- instead of starting `hyprctl` once per option.
 local request_socket = nil
@@ -518,6 +520,7 @@ function on_demand(self, active)
     if event_stream then mesh.close_stream(event_stream) end
     event_stream = nil
     dirty = false
+    just_started = false
 end
 
 local RESTORED = { "pointer_speed", "natural_scroll", "tap_to_click", "disable_while_typing", "left_handed", "cursor_size" }
@@ -539,7 +542,10 @@ function start(self)
     if saved.left_handed ~= nil then apply_left(saved.left_handed == true) end
     if saved.cursor_size ~= nil then apply_cursor(cursor_size) end
     restore_keyboard(self)
-    if mesh.service.has_consumers() then refresh() end
+    if mesh.service.has_consumers() then
+        refresh()
+        just_started = state.available
+    end
 end
 
 function on_poll(self)
@@ -547,6 +553,9 @@ function on_poll(self)
         mesh.service.set_poll_interval(0)
         return
     end
+    local fresh = just_started and event_stream ~= nil and not reopen and not dirty
+    just_started = false
+    if fresh then return end
     -- Hyprland drops a subscriber that falls behind while it keeps running.
     if reopen or not event_stream then
         reopen = false

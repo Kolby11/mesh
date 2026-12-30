@@ -271,6 +271,16 @@ local function steady_interval()
     return socket_dir and SAFETY_POLL_MS or FALLBACK_POLL_MS
 end
 
+-- `start` leaves the pins it published here, and the host's immediate first
+-- poll then has nothing new to read.
+local started_with = nil
+
+local function pin_key(pins)
+    local ids = {}
+    for _, id in pins do ids[#ids + 1] = tostring(id) end
+    return table.concat(ids, "\n")
+end
+
 local function refresh()
     local pins = pinned_ids()
     if not session then
@@ -371,7 +381,9 @@ function start(self)
     connect()
     mesh.service.set_poll_interval(steady_interval())
     index_installed()
+    local pins = pin_key(pinned_ids())
     refresh()
+    if state.available then started_with = pins end
 end
 
 local CLIENT_EVENTS = { openwindow = true, closewindow = true, activewindowv2 = true }
@@ -403,6 +415,9 @@ function on_stream_closed(self, _program, _success)
 end
 
 function on_poll(self)
+    local pins = started_with
+    started_with = nil
+    if socket_dir and pins == pin_key(pinned_ids()) then return end
     if not socket_dir then connect() end
     refresh_and_index()
 end

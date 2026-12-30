@@ -75,6 +75,10 @@ state = { available = false, directory = "", wallpapers = {} }
 local previews = {}
 local generation = 0
 local storage = nil
+-- `start` leaves the folder it listed here, and the host's immediate first poll
+-- then has nothing new to read. A second scan would also abandon the previews
+-- the first one is making.
+local started_with = nil
 
 local function directory_setting()
     local ok, config = pcall(mesh.config)
@@ -244,15 +248,25 @@ end
 function start(self)
     storage = self.storage
     mesh.service.set_poll_interval(SAFETY_POLL_MS)
-    if mesh.service.has_consumers() then scan() end
+    if mesh.service.has_consumers() then
+        local directory = directory_setting()
+        scan()
+        if state.available then started_with = directory end
+    end
 end
 
 function on_demand(self, active)
     -- Invalidate suspended scans before their next conversion or publication.
-    if not active then generation += 1 end
+    if not active then
+        generation += 1
+        started_with = nil
+    end
 end
 
 function on_poll(self)
+    local directory = started_with
+    started_with = nil
+    if directory == directory_setting() then return end
     if mesh.service.has_consumers() then scan() end
 end
 

@@ -4,6 +4,8 @@ local LEVELS = { [0] = "background", [1] = "bottom", [2] = "top", [3] = "overlay
 
 local directory, stream
 local pending = false
+-- The host polls right after `start`, which has just read everything.
+local just_started = false
 local watched = {
     openlayer = true, closelayer = true, configreloaded = true,
     monitoradded = true, monitoraddedv2 = true, monitorremoved = true, monitorremovedv2 = true,
@@ -99,6 +101,9 @@ end
 
 function on_poll(self)
     if not directory then return end
+    local fresh = just_started and stream ~= nil and not pending
+    just_started = false
+    if fresh then return end
     pending = false
     if not stream then connect() end
     refresh()
@@ -112,6 +117,7 @@ function start(self)
         return
     end
     on_poll(self)
+    just_started = state.available
 end
 
 local function request_refresh()
