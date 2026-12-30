@@ -277,12 +277,44 @@ impl ResourceWaiters {
     }
 }
 
+impl ResourceWaiters {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
 impl Drop for ResourceWaiters {
     fn drop(&mut self) {
         for consumer in self.0.iter().filter_map(|waiter| waiter.upgrade()) {
             if let Some(pending) = &consumer.pending {
                 pending.fetch_sub(1, Ordering::AcqRel);
             }
+        }
+    }
+}
+
+/// Consumers that painted a resource's absence. They wait for no job, so
+/// they are not counted as pending; one that turns up later repaints them.
+#[derive(Default)]
+pub(crate) struct ResourceWatchers(Vec<Weak<ResourceConsumerState>>);
+
+impl ResourceWatchers {
+    pub(crate) fn watch_current(&mut self) {
+        PAINT_CONSUMER.with(|active| {
+            if let Some(consumer) = active.borrow().as_ref()
+                && !self.0.iter().any(|watcher| watcher.ptr_eq(consumer))
+            {
+                self.0.retain(|watcher| watcher.strong_count() > 0);
+                self.0.push(consumer.clone());
+            }
+        });
+    }
+
+    pub(crate) fn notify(self) {
+        COMPLETION_GENERATION.fetch_add(1, Ordering::AcqRel);
+        for consumer in self.0.iter().filter_map(Weak::upgrade) {
+            consumer.generation.fetch_add(1, Ordering::AcqRel);
+            consumer.ready.store(true, Ordering::Release);
         }
     }
 }

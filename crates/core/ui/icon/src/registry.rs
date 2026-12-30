@@ -10,6 +10,12 @@ use std::mem::size_of;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+/// How long a `Missing` resolution is taken as final. Host icon directories
+/// are not watched and installing an icon advances no resource revision, so a
+/// later resolution that may read the disk searches the host themes again.
+pub const NEGATIVE_LOOKUP_LIFETIME: Duration = Duration::from_secs(2);
 
 /// Result of resolving a logical icon name through the binding chain.
 /// `Found` carries the resolved target; `Missing` lists every candidate
@@ -81,6 +87,8 @@ pub struct IconRegistry {
     shell_default_pack_module: Option<String>,
     generation: u64,
     allow_io: bool,
+    /// Search the host themes again for names cached as absent.
+    recheck_misses: bool,
     deferred_io: AtomicBool,
     cache: HashMap<IconCacheKey, CachedResolution>,
     /// Advances on every cache read and write; an entry's last value orders
@@ -97,6 +105,7 @@ impl Clone for IconRegistry {
     fn clone(&self) -> Self {
         let mut snapshot = self.resolution_snapshot();
         snapshot.allow_io = self.allow_io;
+        snapshot.recheck_misses = self.recheck_misses;
         snapshot
             .deferred_io
             .store(self.deferred_io.load(Ordering::Relaxed), Ordering::Relaxed);
@@ -259,6 +268,7 @@ fn validate_mapping_target(name: &str, target: &str) -> Result<()> {
 #[derive(Debug, Clone)]
 struct CachedResolution {
     resolution: IconResolution,
+    stored: Instant,
     used: u64,
 }
 
@@ -336,6 +346,7 @@ impl IconRegistry {
             shell_default_pack_module: None,
             generation: 0,
             allow_io: true,
+            recheck_misses: false,
             deferred_io: AtomicBool::new(false),
             cache: HashMap::new(),
             cache_clock: 0,
@@ -501,11 +512,20 @@ impl IconRegistry {
             semantic_name: semantic_name.to_string(),
             size,
         };
-        if let Some(cached) = self.cached_resolution(&cache_key) {
+        let expired_miss = self.cache.get(&cache_key).is_some_and(|cached| {
+            matches!(cached.resolution, IconResolution::Missing { .. })
+                && cached.stored.elapsed() >= NEGATIVE_LOOKUP_LIFETIME
+        });
+        if !expired_miss && let Some(cached) = self.cached_resolution(&cache_key) {
             return cached;
         }
 
-        let resolution = self.resolve_uncached(module_id, semantic_name, size);
+        let resolution = if expired_miss {
+            self.rechecking_snapshot()
+                .resolve_uncached(module_id, semantic_name, size)
+        } else {
+            self.resolve_uncached(module_id, semantic_name, size)
+        };
         self.store_resolution(cache_key, &resolution);
 
         self.warn_missing_resolution(module_id, semantic_name, &resolution);
@@ -575,6 +595,7 @@ impl IconRegistry {
             cache_key,
             CachedResolution {
                 resolution: resolution.clone(),
+                stored: Instant::now(),
                 used: self.cache_clock,
             },
         );
@@ -614,6 +635,7 @@ impl IconRegistry {
             shell_default_pack_module: self.shell_default_pack_module.clone(),
             generation: self.generation,
             allow_io: true,
+            recheck_misses: false,
             deferred_io: AtomicBool::new(false),
             cache: HashMap::new(),
             cache_clock: 0,
@@ -622,6 +644,14 @@ impl IconRegistry {
             warned_miss_order: VecDeque::new(),
             warned_miss_bytes: 0,
         }
+    }
+
+    /// A [`Self::resolution_snapshot`] that searches the host themes again
+    /// for names cached as absent.
+    pub(crate) fn rechecking_snapshot(&self) -> Self {
+        let mut snapshot = self.resolution_snapshot();
+        snapshot.recheck_misses = true;
+        snapshot
     }
 
     pub(crate) fn prepared_resolution(
@@ -697,12 +727,12 @@ impl IconRegistry {
             return Ok(None);
         }
         if self.allow_io {
-            return Ok(xdg::find_icon_in_theme_with_catalog(
-                &self.host_catalog,
-                theme,
-                name,
-                size,
-            ));
+            let find = if self.recheck_misses {
+                xdg::recheck_icon_in_theme
+            } else {
+                xdg::find_icon_in_theme_with_catalog
+            };
+            return Ok(find(&self.host_catalog, theme, name, size));
         }
         xdg::prepared_icon_in_theme(&self.host_catalog, theme, name, size).ok_or_else(|| {
             self.deferred_io.store(true, Ordering::Relaxed);
@@ -1520,6 +1550,37 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    /// Host icon directories are not watched and nothing advances the
+    /// resource revision when a package manager adds an icon.
+    #[test]
+    fn a_missing_icon_is_resolved_again_once_the_miss_is_old() {
+        let td = tempdir().unwrap();
+        let mut reg = registry_with_theme(td.path(), "hicolor", &[]);
+        assert!(matches!(
+            reg.resolve("installed-later", 24),
+            IconResolution::Missing { .. }
+        ));
+        let installed = td.path().join("hicolor/scalable/installed-later.svg");
+        fs::write(
+            &installed,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>"#,
+        )
+        .unwrap();
+        std::thread::sleep(crate::host_theme::LISTING_RECHECK);
+        assert!(
+            !matches!(
+                reg.prepared_resolution("", "installed-later", 24),
+                Some(IconResolution::Found { .. })
+            ),
+            "a lookup that may not read the disk does not search again"
+        );
+
+        for cached in reg.cache.values_mut() {
+            cached.stored = cached.stored.checked_sub(NEGATIVE_LOOKUP_LIFETIME).unwrap();
+        }
+        assert_eq!(reg.resolve("installed-later", 24).path(), Some(installed));
     }
 
     #[test]

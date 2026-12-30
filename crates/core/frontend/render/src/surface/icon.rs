@@ -6,7 +6,8 @@ use super::glyph::draw_font_glyph;
 use super::glyph::{GlyphAxes, draw_font_glyph_on_canvas};
 use super::profiling;
 use super::resource_broker::{
-    PendingResourceConsumers, ResourceBroker, ResourceBrokerContext, frame_for_paint,
+    PendingResourceConsumers, ResourceBroker, ResourceBrokerContext, ResourceWatchers,
+    frame_for_paint,
 };
 use super::{checked_pixel_bytes, resource_generation_is_current};
 use image::imageops::FilterType;
@@ -265,10 +266,93 @@ struct IconResolutionQueue {
     receiver: Receiver<IconResolutionJobResult>,
     pending: PendingResourceConsumers<IconResolutionKey>,
     ready: HashMap<IconResolutionKey, (IconResolution, ResourceByteReservation)>,
-    /// Keys whose job also found nothing at this resource revision. Without
-    /// it every paint of a missing icon resubmits the job, and each settled
-    /// job repaints its consumers, so the surface never idles.
-    missing: HashSet<IconResolutionKey>,
+    missing: MissingIcons,
+}
+
+/// Keys whose lookup found nothing at this resource revision. Without it
+/// every paint of a missing icon resubmits the job, and each settled job
+/// repaints its consumers, so the surface never idles.
+///
+/// Host icon directories are not watched, so a paint of a missing icon has it
+/// looked up again once [`mesh_core_icon::NEGATIVE_LOOKUP_LIFETIME`] has
+/// passed, then after twice as long each time up to
+/// [`MISSING_ICON_MAX_RECHECK`]. A lookup that still finds nothing repaints
+/// nobody; one that finds the icon repaints every consumer that painted the
+/// marker.
+#[derive(Default)]
+struct MissingIcons(HashMap<IconResolutionKey, MissingIcon>);
+
+struct MissingIcon {
+    recheck_at: std::time::Instant,
+    interval: std::time::Duration,
+    rechecking: bool,
+    watchers: ResourceWatchers,
+}
+
+const MISSING_ICON_CAPACITY: usize = 1024;
+const MISSING_ICON_MAX_RECHECK: std::time::Duration = std::time::Duration::from_secs(60);
+
+#[cfg_attr(test, allow(dead_code))]
+impl MissingIcons {
+    fn contains(&self, key: &IconResolutionKey) -> bool {
+        self.0.contains_key(key)
+    }
+
+    fn rechecking(&self) -> bool {
+        self.0.values().any(|missing| missing.rechecking)
+    }
+
+    fn retain_revision(&mut self, revision: u64) {
+        self.0.retain(|key, _| key.resource_revision == revision);
+    }
+
+    /// Record a lookup that found nothing, ending a recheck of `key`.
+    fn confirm(&mut self, key: &IconResolutionKey, now: std::time::Instant) {
+        self.entry(key, now).rechecking = false;
+    }
+
+    /// The painting consumer drew `key` as missing. Returns whether to look
+    /// it up again now; the caller reports the outcome of submitting that
+    /// lookup to [`Self::recheck_submitted`].
+    fn painted(&mut self, key: &IconResolutionKey, now: std::time::Instant) -> bool {
+        let missing = self.entry(key, now);
+        missing.watchers.watch_current();
+        !missing.rechecking && now >= missing.recheck_at
+    }
+
+    fn recheck_submitted(&mut self, key: &IconResolutionKey, now: std::time::Instant) {
+        if let Some(missing) = self.0.get_mut(key) {
+            missing.rechecking = true;
+            missing.interval = (missing.interval * 2).min(MISSING_ICON_MAX_RECHECK);
+            missing.recheck_at = now + missing.interval;
+        }
+    }
+
+    /// The icon was found: the consumers to repaint.
+    fn found(&mut self, key: &IconResolutionKey) -> ResourceWatchers {
+        self.0
+            .remove(key)
+            .map(|missing| missing.watchers)
+            .unwrap_or_default()
+    }
+
+    fn entry(&mut self, key: &IconResolutionKey, now: std::time::Instant) -> &mut MissingIcon {
+        if !self.0.contains_key(key) {
+            if self.0.len() >= MISSING_ICON_CAPACITY {
+                self.0.clear();
+            }
+            self.0.insert(
+                key.clone(),
+                MissingIcon {
+                    recheck_at: now + mesh_core_icon::NEGATIVE_LOOKUP_LIFETIME,
+                    interval: mesh_core_icon::NEGATIVE_LOOKUP_LIFETIME,
+                    rechecking: false,
+                    watchers: ResourceWatchers::default(),
+                },
+            );
+        }
+        self.0.get_mut(key).expect("the entry was just ensured")
+    }
 }
 
 static ICON_RESOLUTION_QUEUE: OnceLock<Mutex<IconResolutionQueue>> = OnceLock::new();
@@ -313,7 +397,7 @@ fn icon_resolution_queue() -> &'static Mutex<IconResolutionQueue> {
             receiver: result_receiver,
             pending: PendingResourceConsumers::default(),
             ready: HashMap::new(),
-            missing: HashSet::new(),
+            missing: MissingIcons::default(),
         })
     })
 }
@@ -338,9 +422,7 @@ fn drain_icon_resolution_jobs() {
         queue
             .ready
             .retain(|key, _| key.resource_revision == current_generation);
-        queue
-            .missing
-            .retain(|key| key.resource_revision == current_generation);
+        queue.missing.retain_revision(current_generation);
         let mut results = Vec::new();
         while let Ok(result) = queue.receiver.try_recv() {
             let waiters = queue.pending.remove(&result.key);
@@ -353,23 +435,13 @@ fn drain_icon_resolution_jobs() {
     if let Some(queue) = ICON_RESOLUTION_QUEUE.get()
         && let Ok(mut queue) = queue.lock()
     {
+        let now = std::time::Instant::now();
         for (result, waiters) in results {
             if !resource_generation_is_current(result.key.resource_revision) {
                 continue;
             }
-            if result.cancelled {
-                queue.missing.insert(result.key);
-                waiters.notify();
-                completed = true;
-                continue;
-            }
-            match result.resolution {
-                Some(IconResolution::Missing { .. }) => {
-                    queue.missing.insert(result.key);
-                    waiters.notify();
-                    completed = true;
-                }
-                Some(resolution) => {
+            match result.resolution.filter(|_| !result.cancelled) {
+                Some(resolution @ IconResolution::Found { .. }) => {
                     let prepared = mesh_core_icon::prepared_icon_for_module(
                         &result.key.module_id,
                         &result.key.semantic_name,
@@ -377,6 +449,7 @@ fn drain_icon_resolution_jobs() {
                     )
                     .is_some();
                     waiters.notify();
+                    queue.missing.found(&result.key).notify();
                     // The registry already owns admitted results. Only uncached
                     // deliveries retain a one-shot reservation for their painter.
                     if !prepared {
@@ -384,7 +457,15 @@ fn drain_icon_resolution_jobs() {
                     }
                     completed = true;
                 }
-                None => {}
+                _ => {
+                    queue.missing.confirm(&result.key, now);
+                    // A recheck has no waiters: the marker it confirms is
+                    // already painted.
+                    if !waiters.is_empty() {
+                        waiters.notify();
+                        completed = true;
+                    }
+                }
             }
         }
     }
@@ -413,7 +494,7 @@ pub fn icon_resolution_jobs_pending() -> bool {
     let pending = ICON_RESOLUTION_QUEUE
         .get()
         .and_then(|queue| queue.lock().ok())
-        .is_some_and(|queue| !queue.pending.is_empty());
+        .is_some_and(|queue| !queue.pending.is_empty() || queue.missing.rechecking());
     pending || ICON_RESOLUTION_RESULTS_READY.load(Ordering::Acquire)
 }
 
@@ -430,6 +511,12 @@ fn resolve_icon_for_render(module_id: &str, name: &str, size: u32) -> Option<Ico
         return Some(resolution);
     }
     if let Some(resolution) = mesh_core_icon::prepared_icon_for_module(module_id, name, size) {
+        if matches!(resolution, IconResolution::Missing { .. })
+            && let Some(broker) = ResourceBroker::global()
+            && let Ok(mut queue) = icon_resolution_queue().lock()
+        {
+            recheck_missing_icon(&mut queue, broker, &key);
+        }
         return Some(resolution);
     }
     let Some(broker) = ResourceBroker::global() else {
@@ -441,24 +528,67 @@ fn resolve_icon_for_render(module_id: &str, name: &str, size: u32) -> Option<Ico
         return None;
     };
     if queue.missing.contains(&key) {
+        recheck_missing_icon(&mut queue, broker, &key);
         return Some(missing_icon_resolution(name));
     }
     if !queue.pending.insert(key.clone()) {
         return None;
     }
+    if !matches!(submit_icon_resolution(&queue, broker, &key, false), Some(true)) {
+        queue.pending.remove(&key);
+        drop(queue);
+        if !broker.retry_after_next_completion() {
+            return Some(mesh_core_icon::resolve_icon_for_module(
+                module_id, name, size,
+            ));
+        }
+    }
+    None
+}
+
+#[cfg(not(test))]
+fn recheck_missing_icon(
+    queue: &mut IconResolutionQueue,
+    broker: &ResourceBroker,
+    key: &IconResolutionKey,
+) {
+    let now = std::time::Instant::now();
+    if queue.missing.painted(key, now)
+        && !queue.pending.contains(key)
+        && matches!(submit_icon_resolution(queue, broker, key, true), Some(true))
+    {
+        queue.missing.recheck_submitted(key, now);
+    }
+}
+
+/// Queue the worker lookup of `key`; its result arrives on the queue's
+/// channel. A `recheck` searches the host themes again for a name that is
+/// cached as absent.
+#[cfg(not(test))]
+fn submit_icon_resolution(
+    queue: &IconResolutionQueue,
+    broker: &ResourceBroker,
+    key: &IconResolutionKey,
+    recheck: bool,
+) -> Option<bool> {
     let result_sender = queue.result_sender.clone();
     let result_key = key.clone();
     let cancellation_key = key.clone();
     let cancellation_sender = result_sender.clone();
     // Bound now: a profile hand-off can clear this module's registry pin
     // before the worker runs.
-    let lookup = mesh_core_icon::ModuleIconLookup::new(module_id);
-    let job_name = name.to_string();
-    let scheduled = broker.submit(
+    let lookup = mesh_core_icon::ModuleIconLookup::new(key.module_id.as_str());
+    let job_name = key.semantic_name.clone();
+    let size = key.size;
+    broker.submit(
         ICON_RESOLUTION_WORK_BYTES,
         move |context: ResourceBrokerContext| {
             let resolution = context.is_current().then(|| {
-                lookup.resolve_on_worker(&job_name, size)
+                if recheck {
+                    lookup.recheck_on_worker(&job_name, size)
+                } else {
+                    lookup.resolve_on_worker(&job_name, size)
+                }
             });
             let cancelled = !context.is_current() || resolution.is_none();
             let reservation = context.into_reservation();
@@ -477,17 +607,7 @@ fn resolve_icon_for_render(module_id: &str, name: &str, size: u32) -> Option<Ico
                 _budget: reservation,
             });
         },
-    );
-    if !matches!(scheduled, Some(true)) {
-        queue.pending.remove(&key);
-        drop(queue);
-        if !broker.retry_after_next_completion() {
-            return Some(mesh_core_icon::resolve_icon_for_module(
-                module_id, name, size,
-            ));
-        }
-    }
-    None
+    )
 }
 
 fn icon_raster_bytes(width: u32, height: u32) -> Option<usize> {
@@ -2610,6 +2730,77 @@ mod tests {
         IMAGE_DECODE_RESULTS_READY.store(false, Ordering::Release);
         FILE_FRESHNESS_STAT_PROBES.set(0);
         profiling::reset_raster_metrics();
+    }
+
+    #[test]
+    fn a_missing_icon_is_rechecked_with_backoff_and_repaints_those_who_painted_it() {
+        let lifetime = mesh_core_icon::NEGATIVE_LOOKUP_LIFETIME;
+        let key = IconResolutionKey {
+            resource_revision: 7,
+            module_id: "@mesh/bar".into(),
+            semantic_name: "installed-later".into(),
+            size: 24,
+        };
+        let painter = super::super::ResourcePaintConsumer::with_pending_tracking();
+        let bystander = super::super::ResourcePaintConsumer::default();
+        let start = std::time::Instant::now();
+        let mut missing = MissingIcons::default();
+        missing.confirm(&key, start);
+        {
+            let _scope = painter.enter();
+            assert!(!missing.painted(&key, start));
+            assert!(!missing.painted(&key, start + lifetime / 2));
+            assert!(missing.painted(&key, start + lifetime));
+        }
+        assert!(!missing.rechecking());
+        missing.recheck_submitted(&key, start + lifetime);
+        assert!(missing.rechecking());
+        assert!(
+            !missing.painted(&key, start + lifetime * 10),
+            "one recheck runs at a time"
+        );
+
+        missing.confirm(&key, start + lifetime);
+        assert!(!missing.rechecking());
+        assert!(!missing.painted(&key, start + lifetime * 2));
+        assert!(missing.painted(&key, start + lifetime * 3));
+        let mut at = start + lifetime * 3;
+        for _ in 0..16 {
+            missing.recheck_submitted(&key, at);
+            missing.confirm(&key, at);
+            at += MISSING_ICON_MAX_RECHECK;
+            assert!(missing.painted(&key, at), "the interval is capped");
+        }
+        missing.recheck_submitted(&key, at);
+        missing.confirm(&key, at);
+        assert!(!missing.painted(&key, at + MISSING_ICON_MAX_RECHECK / 2));
+        assert!(!painter.is_ready(), "confirming a miss repaints nobody");
+        assert_eq!(painter.pending_requests(), Some(0));
+
+        missing.found(&key).notify();
+        assert!(painter.take_ready());
+        assert!(!bystander.is_ready());
+        assert!(!missing.contains(&key));
+    }
+
+    #[test]
+    fn missing_icons_are_bounded_and_dropped_with_their_revision() {
+        let now = std::time::Instant::now();
+        let key = |revision, index: usize| IconResolutionKey {
+            resource_revision: revision,
+            module_id: "@mesh/launcher".into(),
+            semantic_name: format!("app-{index}"),
+            size: 48,
+        };
+        let mut missing = MissingIcons::default();
+        for index in 0..MISSING_ICON_CAPACITY * 3 {
+            missing.confirm(&key(1, index), now);
+            assert!(missing.0.len() <= MISSING_ICON_CAPACITY);
+        }
+        assert!(missing.contains(&key(1, MISSING_ICON_CAPACITY * 3 - 1)));
+        missing.confirm(&key(2, 0), now);
+        missing.retain_revision(2);
+        assert_eq!(missing.0.len(), 1);
     }
 
     #[test]

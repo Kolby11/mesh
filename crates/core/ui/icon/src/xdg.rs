@@ -428,13 +428,34 @@ pub fn find_icon_in_theme_with_catalog(
     asset_name: &str,
     size: u32,
 ) -> Option<PathBuf> {
+    find_icon_in_theme(catalog, theme, asset_name, size, false)
+}
+
+/// [`find_icon_in_theme_with_catalog`], except that a name cached as absent
+/// is searched for again. Host icon directories are not watched, so only a
+/// caller can tell that a miss is old enough to doubt.
+pub(crate) fn recheck_icon_in_theme(
+    catalog: &SystemResourceCatalog,
+    theme: &str,
+    asset_name: &str,
+    size: u32,
+) -> Option<PathBuf> {
+    find_icon_in_theme(catalog, theme, asset_name, size, true)
+}
+
+fn find_icon_in_theme(
+    catalog: &SystemResourceCatalog,
+    theme: &str,
+    asset_name: &str,
+    size: u32,
+    recheck_misses: bool,
+) -> Option<PathBuf> {
     let revision = resource_revision();
     let key = XdgIconLookupKey::new(theme, asset_name, size);
     let cache = XDG_ICON_LOOKUP_CACHE.get_or_init(|| Mutex::new(XdgIconLookupCache::default()));
     if let Ok(mut guard) = cache.lock()
-        && let Some(cached) = guard
-            .scope(&catalog.icon_dirs, revision)
-            .get(&key)
+        && let Some(cached) = guard.scope(&catalog.icon_dirs, revision).get(&key)
+        && (cached.is_some() || !recheck_misses)
     {
         return cached;
     }
@@ -693,6 +714,30 @@ mod tests {
                 "cached host lookup: {entries} entries, {worker:.0} ns per worker hit, {prepared:.0} ns per prepared hit"
             );
         }
+    }
+
+    #[test]
+    fn a_rechecked_miss_finds_an_icon_installed_since() {
+        let temp = tempfile::tempdir().unwrap();
+        let apps = temp.path().join("hicolor/16x16/apps");
+        std::fs::create_dir_all(&apps).unwrap();
+        std::fs::write(
+            temp.path().join("hicolor/index.theme"),
+            "[Icon Theme]\nName=hicolor\nComment=test\nDirectories=16x16/apps\n\n[16x16/apps]\nSize=16\nType=Fixed\n",
+        )
+        .unwrap();
+        let catalog = SystemResourceCatalog::from_icon_dirs(vec![temp.path().into()]);
+        let find = || find_icon_in_theme_with_catalog(&catalog, "hicolor", "installed-later", 16);
+        assert_eq!(find(), None);
+
+        let installed = apps.join("installed-later.png");
+        std::fs::write(&installed, "png").unwrap();
+        std::thread::sleep(crate::host_theme::LISTING_RECHECK);
+        assert_eq!(
+            recheck_icon_in_theme(&catalog, "hicolor", "installed-later", 16),
+            Some(installed.clone())
+        );
+        assert_eq!(find(), Some(installed), "the recheck replaces the cached miss");
     }
 
     #[test]

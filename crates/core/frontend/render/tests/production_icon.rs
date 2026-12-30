@@ -310,6 +310,63 @@ fn cold_icon_lookup_repaints_only_consumers_and_rejects_old_catalogs() {
     }
 }
 
+/// Host icon directories are not watched and installing an icon advances no
+/// resource revision, so the miss itself has to be looked up again.
+#[test]
+fn an_icon_installed_after_it_painted_missing_repaints_those_who_painted_it() {
+    let _guard = test_guard();
+    let root = tempfile::tempdir().unwrap();
+    install_theme(root.path(), "present", "#ff0000");
+    let first = mesh_core_render::ResourcePaintConsumer::default();
+    let second = mesh_core_render::ResourcePaintConsumer::default();
+    let idle = mesh_core_render::ResourcePaintConsumer::default();
+    let unrelated = mesh_core_render::ResourcePaintConsumer::default();
+    let installed_later = named_icon("installed-later");
+    let never_installed = named_icon("never-installed");
+
+    for (icon, consumer) in [(&installed_later, &first), (&never_installed, &idle)] {
+        paint_icon(icon, consumer);
+        wait_for_icon(consumer);
+        consumer.take_ready();
+        paint_icon(icon, consumer);
+    }
+    let marker = paint_icon(&installed_later, &second);
+    assert!(marker.data().chunks_exact(4).any(|pixel| pixel[3] != 0));
+    settle_icon_resolution_jobs();
+    assert!(!first.is_ready() && !second.is_ready() && !idle.is_ready());
+
+    std::fs::write(
+        root.path().join("AsyncIconTest/scalable/installed-later.svg"),
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#0000ff"/></svg>"##,
+    )
+    .unwrap();
+    std::thread::sleep(
+        mesh_core_icon::NEGATIVE_LOOKUP_LIFETIME + std::time::Duration::from_millis(300),
+    );
+
+    paint_icon(&never_installed, &idle);
+    settle_icon_resolution_jobs();
+    assert!(
+        !idle.is_ready(),
+        "looking a missing icon up again and finding nothing repaints nobody"
+    );
+
+    let still_marker = paint_icon(&installed_later, &first);
+    assert_eq!(still_marker.data(), marker.data());
+    wait_for_icon(&first);
+    assert!(second.is_ready(), "every consumer that painted the marker repaints");
+    assert!(!unrelated.is_ready() && !idle.is_ready());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        first.take_ready();
+        if has_colour(&paint_icon(&installed_later, &first), [255, 0, 0, 255]) {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline);
+        wait_for_icon(&first);
+    }
+}
+
 #[test]
 fn painting_does_not_wait_for_the_committed_registry_lock() {
     let _guard = test_guard();

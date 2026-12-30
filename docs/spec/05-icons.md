@@ -232,11 +232,15 @@ consumers, including when the final result selects the missing-icon fallback.
 Obsolete resource generations are discarded. If no worker/completion path is
 available, the renderer retains its synchronous availability fallback.
 
-Host icon directories are not watched. A host lookup that finds nothing
-compares the theme directories its plan depended on with the disk, at most
-once a second, and parses the themes again when one changed: a profile
-generation swapped behind a symlink, a theme installed, or a size or context
-directory created by the first icon installed into it.
+Host icon directories are not watched, and installing an icon changes no
+resource revision. A name that resolved to nothing is therefore looked up again
+when it is painted 2 s or more after the miss, then after twice as long each
+time, up to 60 s. Finding the icon repaints every consumer that painted the
+missing-icon marker; finding nothing again repaints nobody. A host lookup that
+finds nothing also compares the theme directories its plan depended on with the
+disk, at most once a second, and parses the themes again when one changed: a
+profile generation swapped behind a symlink, a theme installed, or a size or
+context directory created by the first icon installed into it.
 
 Rendered size is always the layout box; the `size` attribute is only an XDG
 resolution hint.

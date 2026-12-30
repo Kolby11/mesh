@@ -239,8 +239,10 @@ A file icon or image whose pixels are not ready paints nothing until its job
 publishes; it is rasterized on the frame only when no worker can run it. GPU
 scenes draw box shadows and rounded gradients natively; the cached CPU images
 behind them serve CPU raster only.
-An icon lookup whose job also finds nothing is remembered for the resource
-revision and repaints nothing. A file whose raster or decode fails is remembered
+An icon lookup whose job also finds nothing is remembered and repaints
+nothing; a later paint of that icon has it looked up again after 2 s, then at
+doubling intervals up to 60 s, and only a lookup that finds it repaints the
+consumers that painted the marker. A file whose raster or decode fails is remembered
 until the file changes: an icon repaints once with the missing marker and no
 later paint queues the job again. Decoded images have their own in-flight
 budget, and one no paint takes is dropped after five seconds.

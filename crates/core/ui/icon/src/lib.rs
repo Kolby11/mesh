@@ -15,8 +15,9 @@ pub use fallback::{
     BuiltInIconFallback, MISSING_ICON_SVG, fallback_stage, semantic_fallback_names,
 };
 pub use registry::{
-    IconPackValidation, IconRegistry, IconResolution, IconResolutionProvenance, ResolvedTarget,
-    SupportedAxes, validate_icon_mapping, validate_icon_pack,
+    IconPackValidation, IconRegistry, IconResolution, IconResolutionProvenance,
+    NEGATIVE_LOOKUP_LIFETIME, ResolvedTarget, SupportedAxes, validate_icon_mapping,
+    validate_icon_pack,
 };
 pub use xdg::{
     MAX_FONT_BYTES, MAX_GLYPH_MAP_BYTES, MAX_GLYPH_MAP_ENTRIES, parse_glyph_map_bytes,
@@ -214,9 +215,27 @@ impl ModuleIconLookup {
     /// holds the committed registry lock. Only matching-generation results
     /// enter its cache.
     pub fn resolve_on_worker(&self, name: &str, size: u32) -> IconResolution {
+        self.resolve_on_snapshot(name, size, false)
+    }
+
+    /// [`Self::resolve_on_worker`] for a name last resolved as `Missing` at
+    /// least [`NEGATIVE_LOOKUP_LIFETIME`] ago: the host themes are searched
+    /// again instead of answering from cached misses.
+    pub fn recheck_on_worker(&self, name: &str, size: u32) -> IconResolution {
+        self.resolve_on_snapshot(name, size, true)
+    }
+
+    fn resolve_on_snapshot(&self, name: &str, size: u32, recheck_misses: bool) -> IconResolution {
         let module_id = self.module_id.as_str();
         let revision = mesh_core_resources::resource_revision();
-        let snapshot = self.registry.lock().unwrap().resolution_snapshot();
+        let snapshot = {
+            let registry = self.registry.lock().unwrap();
+            if recheck_misses {
+                registry.rechecking_snapshot()
+            } else {
+                registry.resolution_snapshot()
+            }
+        };
         let path = Path::new(name);
         let resolution = if path.is_file() {
             IconResolution::Found {
