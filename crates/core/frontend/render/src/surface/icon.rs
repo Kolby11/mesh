@@ -2527,6 +2527,9 @@ fn draw_icon_resolution_with_axes_in_session(
 /// revision (a theme switch that changes the icon pack) invalidates every
 /// resolution and raster, which are then prepared asynchronously; painting the
 /// previous result meanwhile keeps icons from blanking out and popping back.
+/// A worker holding the registry lock defers a resolution the same way. The
+/// missing marker is repeated only within its revision, because the next one
+/// may supply the icon.
 #[cfg(not(test))]
 type PaintedIcons = HashMap<(String, String, u32), (u64, IconResolution)>;
 
@@ -2555,10 +2558,12 @@ fn draw_named_icon_keeping_last_paint(
     let revision = resource_revision();
     let key = (module_id.to_owned(), name.to_owned(), size);
     if let Some(resolution) = resolve_icon_for_render(module_id, name, size) {
-        let remember = matches!(resolution, IconResolution::Found { .. })
-            && painted_icons()
-                .lock()
-                .is_ok_and(|painted| painted.get(&key).is_none_or(|(seen, _)| *seen != revision));
+        let found = matches!(resolution, IconResolution::Found { .. });
+        let remember = painted_icons().lock().is_ok_and(|painted| {
+            painted.get(&key).is_none_or(|(seen, previous)| {
+                *seen != revision || matches!(previous, IconResolution::Found { .. }) != found
+            })
+        });
         let remembered = remember.then(|| resolution.clone());
         let painted = draw_icon_resolution_with_axes_in_session(
             session, resolution, dest_x, dest_y, dest_w, dest_h, tint, axes,
@@ -2576,8 +2581,11 @@ fn draw_named_icon_keeping_last_paint(
     let previous = painted_icons()
         .lock()
         .ok()
-        .and_then(|icons| icons.get(&key).map(|(_, resolution)| resolution.clone()));
-    if let Some(previous) = previous {
+        .and_then(|icons| icons.get(&key).cloned())
+        .filter(|(seen, resolution)| {
+            *seen == revision || matches!(resolution, IconResolution::Found { .. })
+        });
+    if let Some((_, previous)) = previous {
         draw_icon_resolution_with_axes_in_session(
             session, previous, dest_x, dest_y, dest_w, dest_h, tint, axes,
         );

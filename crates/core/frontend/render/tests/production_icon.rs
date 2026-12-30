@@ -412,6 +412,23 @@ fn painting_does_not_wait_for_the_committed_registry_lock() {
 }
 
 #[test]
+fn a_known_missing_icon_keeps_its_marker_while_the_registry_is_busy() {
+    let _guard = test_guard();
+    let registry = Arc::new(std::sync::Mutex::new(mesh_core_icon::IconRegistry::empty()));
+    mesh_core_icon::replace_default_registry(Arc::clone(&registry));
+    let consumer = mesh_core_render::ResourcePaintConsumer::default();
+    let icon = named_icon("missing-before-contention");
+    let marker = paint_icon(&icon, &consumer);
+    assert!(marker.data().chunks_exact(4).any(|pixel| pixel[3] != 0));
+
+    let locked = registry.lock().unwrap();
+    let busy = paint_icon(&icon, &consumer);
+    drop(locked);
+    settle_icon_resolution_jobs();
+    assert!(busy.data() == marker.data(), "the marker blanked for a frame");
+}
+
+#[test]
 fn relative_file_names_resolve_on_the_worker_without_false_missing_markers() {
     let _guard = test_guard();
     struct RestoreDirectory(PathBuf);
