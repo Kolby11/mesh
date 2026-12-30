@@ -188,13 +188,14 @@ function onClose()
     query = ""
     mesh.shell.hide_surface(SURFACE)
 end
+-- Escape closes at once and leaves the filtered ring in place while the
+-- surface fades; the search is emptied once it is gone.
 function onEscape()
-    if query ~= "" then
-        query = ""
-    else
-        onClose()
-    end
+    mesh.shell.hide_surface(SURFACE)
 end
+effect(function()
+    if not surface.visible then query = "" end
+end)
 function onQuery(value) query = tostring(value or "") end
 function onSearchKey(event)
     if event and event.key == "Enter" and ring[1] then
