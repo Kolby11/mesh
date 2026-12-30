@@ -46,6 +46,15 @@ pub struct StyleResolver<'a> {
     theme_rule_indexes: RefCell<
         HashMap<Option<String>, (Vec<mesh_core_component::style::StyleRule>, StyleRuleIndex)>,
     >,
+    /// Lowered declarations of the theme rules this resolver has matched. The
+    /// theme is borrowed for the resolver's life, so a rule's address names it.
+    theme_rule_declarations: RefCell<
+        HashMap<
+            *const mesh_core_theme::ThemeStyleRule,
+            Arc<[index::IndexedDeclaration]>,
+            ahash::RandomState,
+        >,
+    >,
     pub(in crate::style::resolve) theme: &'a Theme,
     /// Per-instance resolved component-prop values, keyed by `prop_variable_key`
     /// (`--mesh-prop-<name>`). Consulted as a read-only fallback after the
@@ -101,6 +110,7 @@ impl<'a> StyleResolver<'a> {
             reuse_finalized: false,
             incremental_matching: false,
             theme_rule_indexes: RefCell::new(HashMap::default()),
+            theme_rule_declarations: RefCell::default(),
             props: Cow::Owned(HashMap::default()),
             props_fingerprint: style_props_fingerprint(&HashMap::default()),
             shared_props: std::cell::OnceCell::new(),

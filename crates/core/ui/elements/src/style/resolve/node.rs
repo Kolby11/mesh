@@ -478,13 +478,14 @@ impl<'a> StyleResolver<'a> {
                 }
             }
 
+            let theme_rules = self.matched_theme_rules(attrs);
             for pass in [
                 DeclarationPass::CustomProperties,
                 DeclarationPass::Properties,
             ] {
                 self.apply_theme_style_rules(
                     &mut style,
-                    attrs,
+                    &theme_rules,
                     &mut diagnostics,
                     &mut variables_scope,
                     pass,

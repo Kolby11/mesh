@@ -6,8 +6,9 @@ use super::matching::*;
 use super::state::*;
 use crate::style::*;
 use mesh_core_component::style::{Combinator, Declaration, Selector, StyleRule, StyleValue};
-use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
+
+type HashMap<K, V> = std::collections::HashMap<K, V, ahash::RandomState>;
 
 /// Bucketed view of style rules for candidate filtering.
 ///

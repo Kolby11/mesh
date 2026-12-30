@@ -322,49 +322,72 @@ impl<'a> StyleResolver<'a> {
         }
     }
 
+    /// The theme's own selector rules that match `attrs`, in cascade order.
+    pub(super) fn matched_theme_rules(&self, attrs: &StyleNodeAttrs) -> Vec<MatchedThemeRule<'a>> {
+        let theme: &'a mesh_core_theme::Theme = self.theme;
+        let module = attrs
+            .module_id
+            .and_then(|id| theme.modules().get_key_value(id))
+            .map(|(id, module)| (module.rules.as_slice(), id.as_str()));
+        let mut matched = Vec::new();
+        for (rules, scope) in [(theme.style_rules(), "global")].into_iter().chain(module) {
+            for (index, rule) in rules.iter().enumerate() {
+                if selector_matches_attrs(&rule.selector, attrs) {
+                    matched.push(MatchedThemeRule {
+                        scope,
+                        index,
+                        declarations: self.theme_rule_declarations(rule),
+                    });
+                }
+            }
+        }
+        matched
+    }
+
+    fn theme_rule_declarations(
+        &self,
+        rule: &'a mesh_core_theme::ThemeStyleRule,
+    ) -> Arc<[IndexedDeclaration]> {
+        Arc::clone(
+            self.theme_rule_declarations
+                .borrow_mut()
+                .entry(std::ptr::from_ref(rule))
+                .or_insert_with(|| {
+                    indexed_theme_defaults(self.theme.revision(), &rule.declarations)
+                }),
+        )
+    }
+
     pub(super) fn apply_theme_style_rules(
         &self,
         style: &mut ComputedStyle,
-        attrs: &StyleNodeAttrs,
+        matched: &[MatchedThemeRule<'_>],
         diagnostics: &mut Option<&mut Vec<StyleDiagnostic>>,
         variables: &mut impl VariableSink,
         pass: DeclarationPass,
         explicit_properties: &mut StylePropertyMask,
     ) {
-        let mut apply = |rules: &[mesh_core_theme::ThemeStyleRule], scope: &str| {
-            for (index, rule) in rules.iter().enumerate() {
-                if !selector_matches_attrs(&rule.selector, attrs) {
-                    continue;
-                }
-                let declarations =
-                    indexed_theme_defaults(self.theme.revision(), &rule.declarations);
-                let selector = diagnostics
-                    .is_some()
-                    .then(|| format!("@theme:{scope}:rule:{index}"));
-                for declaration in declarations
-                    .iter()
-                    .filter(|declaration| pass.includes(declaration))
-                {
-                    let diagnostic_sink = diagnostics
-                        .as_mut()
-                        .zip(selector.as_deref())
-                        .map(|(diagnostics, selector)| (selector, &mut **diagnostics));
-                    self.apply_indexed_declaration_with_mask(
-                        style,
-                        declaration,
-                        diagnostic_sink,
-                        variables,
-                        Some(&mut *explicit_properties),
-                    );
-                }
+        for rule in matched {
+            let selector = diagnostics
+                .is_some()
+                .then(|| format!("@theme:{}:rule:{}", rule.scope, rule.index));
+            for declaration in rule
+                .declarations
+                .iter()
+                .filter(|declaration| pass.includes(declaration))
+            {
+                let diagnostic_sink = diagnostics
+                    .as_mut()
+                    .zip(selector.as_deref())
+                    .map(|(diagnostics, selector)| (selector, &mut **diagnostics));
+                self.apply_indexed_declaration_with_mask(
+                    style,
+                    declaration,
+                    diagnostic_sink,
+                    variables,
+                    Some(&mut *explicit_properties),
+                );
             }
-        };
-
-        apply(self.theme.style_rules(), "global");
-        if let Some(module_id) = attrs.module_id
-            && let Some(module) = self.theme.modules().get(module_id)
-        {
-            apply(&module.rules, module_id);
         }
     }
 
@@ -1495,4 +1518,11 @@ impl DeclarationPass {
         matches!(declaration.property, IndexedProperty::Custom(_))
             == (self == Self::CustomProperties)
     }
+}
+
+/// A theme selector rule that matches the node being resolved.
+pub(super) struct MatchedThemeRule<'a> {
+    scope: &'a str,
+    index: usize,
+    declarations: Arc<[IndexedDeclaration]>,
 }
