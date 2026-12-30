@@ -171,7 +171,8 @@ h.expect(ui:calls("mesh.media")[1].method).equals("next")
 
 An element is a snapshot: `key`, `tag`, `role`, `name`, `text`, `classes`,
 `ref`, `rect` (`{ x, y, width, height }` in logical surface coordinates after
-ancestor scrolling), `visible`,
+ancestor scrolling), `visible`, `opacity` (0 to 1: the element's own times its
+ancestors', so a dimmed disabled control reads lower than an enabled one),
 `focusable`, `focused`, `disabled`, `checked`, `expanded`, `selected`,
 `pressed`, `value` and `attrs`. Masked inputs omit `value`, `attrs.value` and
 the ARIA value attributes `aria-valuenow` and `aria-valuetext`. Find the element

@@ -55,6 +55,9 @@ pub struct ElementSnapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub surface: Option<String>,
     pub visible: bool,
+    /// How opaque the element is painted, 0 to 1: its own `opacity` times
+    /// that of every ancestor.
+    pub opacity: f32,
     pub focusable: bool,
     pub focused: bool,
     pub disabled: bool,
@@ -115,17 +118,20 @@ pub(super) fn query_surfaces(
     let mut found = Vec::new();
     let space = QuerySpace {
         surfaces,
-        ..QuerySpace::default()
+        surface: None,
+        scroll: (0.0, 0.0),
+        opacity: 1.0,
     };
     collect(root, query, &published, true, space, &mut found);
     found
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct QuerySpace<'a> {
     surfaces: &'a [(String, String)],
     surface: Option<&'a str>,
     scroll: (f32, f32),
+    opacity: f32,
 }
 
 fn promoted_surface_is_open(node: &WidgetNode) -> bool {
@@ -177,6 +183,7 @@ fn collect(
         space.surface = Some(id);
         space.scroll = (0.0, 0.0);
     }
+    space.opacity *= node.computed_style.opacity.clamp(0.0, 1.0);
     if node.mesh_key().is_some() && query.matches(node, name) {
         found.push(snapshot(node, info, shown, space));
     }
@@ -213,6 +220,7 @@ fn snapshot(
         },
         surface: space.surface.map(str::to_owned),
         visible: shown && accessibility.visible,
+        opacity: (space.opacity * 1000.0).round() / 1000.0,
         focusable: accessibility.focusable,
         focused: accessibility.focused,
         disabled: accessibility.state.disabled,
@@ -322,6 +330,25 @@ mod tests {
         assert_eq!(position(2), (None, 91.5, 105.0));
         assert_eq!(position(3), (Some("child"), 100.0, 200.0));
         assert_eq!(position(4), (Some("child"), 100.0, 170.0));
+    }
+
+    #[test]
+    fn an_element_reports_its_opacity_through_its_ancestors() {
+        let element = |key: &str, opacity| {
+            let mut node = WidgetNode::new("box");
+            node.set_mesh_key(key);
+            node.computed_style.opacity = opacity;
+            node
+        };
+        let mut root = element("panel", 0.5);
+        let mut control = element("control", 0.4);
+        control.children.push(element("glyph", 1.0));
+        root.children.push(control);
+        root.children.push(element("sibling", 1.0));
+        mesh_core_elements::normalize_accessibility(&mut root);
+        let found = query_all(&root, &ElementQuery::default());
+        let opacity: Vec<_> = found.iter().map(|item| item.opacity).collect();
+        assert_eq!(opacity, [0.5, 0.2, 0.2, 0.5]);
     }
 
     #[test]
