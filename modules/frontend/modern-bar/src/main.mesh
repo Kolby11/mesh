@@ -7,7 +7,7 @@
         </row>
         <column class="bezel" class:wide={mode == "player"} class:report={mode == "usage"} onmouseenter={enter} onmouseleave={leave}>
             {#if mode == "usage"}
-                <ScreenTime onclose={collapse} />
+                <ScreenTime onclose={collapse} onescape={dismissReport} />
             {:else if mode == "player"}
                 <row class="expanded">
                     <box class="art">
@@ -16,12 +16,12 @@
                     <column class="track">
                         <text class="title">{title}</text><text class="artist">{artist}</text>
                         <row class="controls">
-                            <button class="action" onclick={previous} disabled={not available} aria-label={t("media.previous")}><icon name="media-skip-backward" size="16" /></button>
-                            <button class="action" onclick={toggle} disabled={not available} aria-label={playing and t("media.pause") or t("media.play")}><icon name={playing and "media-playback-pause" or "media-playback-start"} size="19" /></button>
-                            <button class="action" onclick={nextTrack} disabled={not available} aria-label={t("media.next")}><icon name="media-skip-forward" size="16" /></button>
+                            <button class="action" onclick={previous} onkeydown={onKey} disabled={not available} aria-label={t("media.previous")}><icon name="media-skip-backward" size="16" /></button>
+                            <button class="action" onclick={toggle} onkeydown={onKey} disabled={not available} aria-label={playing and t("media.pause") or t("media.play")}><icon name={playing and "media-playback-pause" or "media-playback-start"} size="19" /></button>
+                            <button class="action" onclick={nextTrack} onkeydown={onKey} disabled={not available} aria-label={t("media.next")}><icon name="media-skip-forward" size="16" /></button>
                         </row>
                     </column>
-                    <button class="calendar" onclick={collapse} title={t("bar.close")} aria-label={t("bar.close")}>
+                    <button class="calendar" onclick={collapse} onkeydown={onKey} title={t("bar.close")} aria-label={t("bar.close")}>
                         <text class="time">{clock_time}</text><text class="day">{clock_day}</text><text class="month">{clock_date}</text>
                     </button>
                 </row>
@@ -36,7 +36,7 @@
         <row class="wing actions">
             <PrivacyIndicator />
             <button class="slot" onclick={launcher} title={t("bar.apps")} aria-label={t("bar.apps")}><icon name="applications-all" size="15" /></button>
-            <button class="slot" onclick={screenTime} title={t("bar.usage")} aria-label={t("bar.usage")} ref="usage"><icon name="utilities-system-monitor" size="15" /></button>
+            <button class="slot" onclick={screenTime} onkeydown={onKey} title={t("bar.usage")} aria-label={t("bar.usage")} ref="usage"><icon name="utilities-system-monitor" size="15" /></button>
             <button class="slot" onclick={settings} title={t("bar.settings")} aria-label={t("bar.settings")}><icon name="settings" size="15" /></button>
             <button class="slot" onclick={controls} title={t("bar.controls")} aria-label={t("bar.controls")}><icon name="audio-volume-high" size="15" /></button>
         </row>
@@ -69,6 +69,16 @@ function collapse()
     task.delay(400, function() cooling = false end)
     pinned = false
     mode = "clock"
+end
+-- Escape reaches only the focused control, so each control of an opened
+-- panel closes it. Closing the report removes the control that had the focus.
+function dismissReport()
+    collapse()
+    refs.usage:focus()
+end
+function onKey(event)
+    if event.key ~= "Escape" then return end
+    if mode == "usage" then dismissReport() elseif pinned then collapse() end
 end
 function screenTime()
     if mode == "usage" then collapse(); return end

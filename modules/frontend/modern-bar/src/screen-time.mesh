@@ -4,10 +4,10 @@
             <column class="grow"><text class="label">{heading}</text><text class="total">{total}</text></column>
             <row class="tabs">
                 {#for tab in tabs key={tab.id}}
-                    <button class="tab" class:on={period == tab.id} onclick={selectPeriod(tab.id)} aria-pressed={period == tab.id}><text>{tab.name}</text></button>
+                    <button class="tab" class:on={period == tab.id} onclick={selectPeriod(tab.id)} onkeydown={onKey} aria-pressed={period == tab.id}><text>{tab.name}</text></button>
                 {/for}
             </row>
-            <button class="close" onclick={close} aria-label={t("usage.close")} ref="dismiss"><icon name="window-close" size="16" /></button>
+            <button class="close" onclick={close} onkeydown={onKey} aria-label={t("usage.close")} ref="dismiss"><icon name="window-close" size="16" /></button>
         </row>
         <row class="split">
             <column class="chart card">
@@ -35,6 +35,9 @@
 <script lang="luau">
 local source = require("mesh.insights")
 onclose = nil
+-- Called instead of `onclose` when Escape closes the report, so the host can
+-- move the keyboard focus back to what opened it.
+onescape = nil
 period = 1
 tabs = {{id=1,name=t("usage.day_tab")},{id=2,name=t("usage.week_tab")},{id=3,name=t("usage.month_tab")}}
 bars = {}
@@ -46,6 +49,10 @@ left = ""
 middle = ""
 right = ""
 function close() if onclose then onclose() end end
+function onKey(event)
+    if event.key ~= "Escape" then return end
+    if onescape then onescape() else close() end
+end
 function selectPeriod(id) period = id end
 local function duration(n)
     if n < 60 then return n > 0 and "< 1 min" or "0 min" end
