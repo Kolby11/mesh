@@ -326,6 +326,7 @@ fn click_on_narrow_surface(
 
 #[test]
 fn showcase_workspaces_mount_their_localized_controls() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     // (profile, module, view prop, texts the surface must show)
     let cases: &[(&str, &str, Option<&str>, &[&str])] = &[
         (
@@ -618,15 +619,15 @@ fn paint_settled(
 ) -> PixelBuffer {
     surface.surface_size_changed(width, height);
     let mut pixels = PixelBuffer::new(width, height);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = mesh_core_scripting::clock::now() + std::time::Duration::from_secs(3);
     loop {
         surface
             .paint_raster(theme, SurfaceExtent::unpadded(width, height), &mut pixels, 1.0)
             .unwrap();
-        if !surface.wants_render() || std::time::Instant::now() > deadline {
+        if !surface.wants_render() || mesh_core_scripting::clock::now() > deadline {
             return pixels;
         }
-        std::thread::sleep(std::time::Duration::from_millis(16));
+        mesh_core_scripting::clock::sleep(std::time::Duration::from_millis(16));
     }
 }
 
@@ -740,6 +741,7 @@ fn run_task_calls(
 /// and their done state, and clearing finished items sticks.
 #[test]
 fn paper_agenda_restores_and_clears_finished_items_across_mounts() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     const SIZE: (u32, u32) = (1280, 720);
     const CHILD: &str = "MESH_PAPER_AGENDA_CHILD";
     // The provider stores its list below `XDG_STATE_HOME`. A child process
@@ -812,6 +814,7 @@ fn paper_agenda_restores_and_clears_finished_items_across_mounts() {
 /// them newest first, and a removed note stays removed.
 #[test]
 fn draftboard_notes_restore_and_stay_removed_across_mounts() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     // The pinned card sits at the right of a desktop-sized table.
     const SIZE: (u32, u32) = (1920, 1080);
     let catalog = GlassCatalog::with_extra_modules(&["draftboard-table", "app-launcher"]);

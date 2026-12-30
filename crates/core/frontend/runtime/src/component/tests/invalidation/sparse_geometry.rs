@@ -679,6 +679,7 @@ fn assert_retained_pixels_match_fresh_paint(
 
 #[test]
 fn content_changes_inside_absolute_boxes_damage_their_old_bounds() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let theme = default_theme();
     let (width, height) = (320u32, 120u32);
     let extent = SurfaceExtent::unpadded(width, height);
@@ -768,7 +769,7 @@ end
                         &format!("{case}, turn {turn}, frame {frame}"),
                     );
                     if motion {
-                        std::thread::sleep(std::time::Duration::from_millis(40));
+                        mesh_core_scripting::clock::sleep(std::time::Duration::from_millis(40));
                     }
                 }
                 let differing = buffer
@@ -821,6 +822,7 @@ function mutate() clock = clock == "08:20" and "08:21" or "08:20" end
             if filter.as_deref().is_some_and(|filter| filter != case) {
                 continue;
             }
+            let clock = mesh_core_scripting::clock::ManualClock::hold();
             let mut component = test_frontend_component(source);
             let (width, height) = ((480.0 * scale) as u32, (300.0 * scale) as u32);
             let extent = SurfaceExtent::unpadded(480, 300);
@@ -885,7 +887,7 @@ function mutate() clock = clock == "08:20" and "08:21" or "08:20" end
                             last / w
                         );
                     }
-                    std::thread::sleep(std::time::Duration::from_millis(16));
+                    clock.advance(std::time::Duration::from_millis(16));
                 }
             }
         }
@@ -894,6 +896,7 @@ function mutate() clock = clock == "08:20" and "08:21" or "08:20" end
 
 #[test]
 fn moved_absolute_boxes_damage_their_old_bounds_mid_animation() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let theme = default_theme();
     let filter = std::env::var("MESH_ABSOLUTE_DAMAGE_CASE").ok();
     for (name, binding) in [
@@ -992,10 +995,10 @@ end
                             last / w
                         );
                     }
-                    std::thread::sleep(std::time::Duration::from_millis(12));
+                    mesh_core_scripting::clock::sleep(std::time::Duration::from_millis(12));
                 }
                 for _ in 0..30 {
-                    std::thread::sleep(std::time::Duration::from_millis(40));
+                    mesh_core_scripting::clock::sleep(std::time::Duration::from_millis(40));
                     component
                         .paint_raster(&theme, extent, &mut buffer, scale)
                         .unwrap();
@@ -1039,6 +1042,7 @@ fn step_count(every: usize) -> usize {
 
 #[test]
 fn absolute_content_in_a_padded_surface_reserve_damages_its_old_bounds() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let theme = default_theme();
     let source = r##"
 <script lang="luau">
@@ -1116,7 +1120,7 @@ end
                         );
                     }
                     if motion {
-                        std::thread::sleep(std::time::Duration::from_millis(30));
+                        mesh_core_scripting::clock::sleep(std::time::Duration::from_millis(30));
                     }
                 }
             }

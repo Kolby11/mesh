@@ -73,22 +73,23 @@ fn toggle(component: &mut FrontendSurfaceComponent) {
 
 /// Paint until the animation settles, recording the card's painted width.
 fn painted_widths(component: &mut FrontendSurfaceComponent) -> Vec<f32> {
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = mesh_core_scripting::clock::now() + Duration::from_secs(3);
     let mut widths = Vec::new();
     loop {
         paint(component);
         let card = node(component, "card");
         assert_eq!(card.layout.width, 300.0, "layout lands on the final state");
         widths.push(card.paint_layout().width);
-        if card.paint_geometry.is_none() || Instant::now() > deadline {
+        if card.paint_geometry.is_none() || mesh_core_scripting::clock::now() > deadline {
             return widths;
         }
-        std::thread::sleep(Duration::from_millis(16));
+        mesh_core_scripting::clock::sleep(Duration::from_millis(16));
     }
 }
 
 #[test]
 fn layout_change_paints_from_the_previous_rect_toward_the_final_layout() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component = settled();
     toggle(&mut component);
     let widths = painted_widths(&mut component);
@@ -102,7 +103,7 @@ fn layout_change_paints_from_the_previous_rect_toward_the_final_layout() {
     // The last fraction of a pixel snaps onto the final box while the track
     // still has a moment to run.
     if let Some(ends_at) = component.layout_animator.next_deadline() {
-        std::thread::sleep(ends_at.saturating_duration_since(Instant::now()));
+        mesh_core_scripting::clock::sleep(ends_at.saturating_duration_since(mesh_core_scripting::clock::now()));
         paint(&mut component);
     }
     assert!(component.layout_animator.is_idle());
@@ -134,6 +135,7 @@ fn hit_testing_uses_the_final_layout_while_painting_animates() {
 
 #[test]
 fn css_geometry_transition_supplies_timing_but_never_interpolates_layout() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component = settled();
     toggle(&mut component);
     paint(&mut component);
@@ -150,6 +152,7 @@ fn css_geometry_transition_supplies_timing_but_never_interpolates_layout() {
 
 #[test]
 fn transition_none_lands_layout_changes_at_once() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let source = SOURCE.replace(
         "transition: width 200ms linear, background-color 200ms linear;",
         "transition: none;",
@@ -194,10 +197,11 @@ fn appearing_and_shown_nodes_do_not_animate() {
 
 #[test]
 fn retargeting_mid_flight_starts_from_the_painted_rect() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component = settled();
     toggle(&mut component);
     paint(&mut component);
-    std::thread::sleep(Duration::from_millis(60));
+    mesh_core_scripting::clock::sleep(Duration::from_millis(60));
     paint(&mut component);
     let before = node(&component, "card").paint_layout().width;
     assert!(before > 100.0 && before < 300.0, "{before}");
@@ -214,6 +218,7 @@ fn retargeting_mid_flight_starts_from_the_painted_rect() {
 
 #[test]
 fn style_animation_that_moves_layout_is_not_interpolated_twice() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component = test_frontend_component(
         r#"
 <template>
@@ -236,7 +241,7 @@ function grow() big = true end
     for _ in 0..4 {
         paint(&mut component);
         assert_eq!(node(&component, "label").paint_geometry, None);
-        std::thread::sleep(Duration::from_millis(16));
+        mesh_core_scripting::clock::sleep(Duration::from_millis(16));
     }
 }
 
@@ -292,6 +297,7 @@ fn unattended_small_changes_land_without_animating() {
 
 #[test]
 fn rigid_motion_damages_old_and_new_subtree_bounds() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component = test_frontend_component(
         r#"
 <template>
@@ -322,7 +328,7 @@ function move_card() down = true end
     let mut frames = 0;
     while !component.layout_animator.is_idle() {
         let before = node(&component, "card").paint_layout();
-        std::thread::sleep(Duration::from_millis(16));
+        mesh_core_scripting::clock::sleep(Duration::from_millis(16));
         paint_into(&mut component, &mut buffer);
         let damage = component.take_present_damage();
         let card = node(&component, "card");
@@ -348,6 +354,7 @@ function move_card() down = true end
 
 #[test]
 fn moving_boxes_damage_their_parent_not_the_surface() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component = test_frontend_component(METER_SOURCE);
     let mut buffer = PixelBuffer::new(WIDTH, HEIGHT);
     paint_into(&mut component, &mut buffer);
@@ -355,7 +362,7 @@ fn moving_boxes_damage_their_parent_not_the_surface() {
     component.take_present_damage();
     call(&mut component, "track", "click");
     let track = node(&component, "track").layout;
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = mesh_core_scripting::clock::now() + Duration::from_secs(3);
     let mut moving_frames = 0;
     loop {
         paint_into(&mut component, &mut buffer);
@@ -373,8 +380,8 @@ fn moving_boxes_damage_their_parent_not_the_surface() {
         if component.layout_animator.is_idle() {
             break;
         }
-        assert!(Instant::now() < deadline, "the glide did not settle");
-        std::thread::sleep(Duration::from_millis(16));
+        assert!(mesh_core_scripting::clock::now() < deadline, "the glide did not settle");
+        mesh_core_scripting::clock::sleep(Duration::from_millis(16));
     }
     assert!(moving_frames > 1, "the fill glided for {moving_frames} frames");
 
@@ -422,6 +429,7 @@ function toggle() open = not open end
 /// clip edge, where a recording must not be reused at a new offset.
 #[test]
 fn moving_nodes_reuse_recordings_with_fresh_paint_parity() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     // Parallel painters bump the shared resource revision, which clears the
     // scene cache this test exercises.
     if crate::component::tests::common::isolate_frame_test(
@@ -449,7 +457,7 @@ fn moving_nodes_reuse_recordings_with_fresh_paint_parity() {
                 if toggle > 0 {
                     component.call_namespaced_handler("toggle", &[]).unwrap();
                 }
-                let deadline = Instant::now() + Duration::from_secs(2);
+                let deadline = mesh_core_scripting::clock::now() + Duration::from_secs(2);
                 let mut frame = 0;
                 loop {
                     component.paint(&theme, extent, &mut canvas, scale).unwrap();
@@ -497,11 +505,11 @@ fn moving_nodes_reuse_recordings_with_fresh_paint_parity() {
                         differing, 0,
                         "{case} at {scale}: toggle {toggle}, frame {frame}"
                     );
-                    if component.layout_animator.is_idle() || Instant::now() > deadline {
+                    if component.layout_animator.is_idle() || mesh_core_scripting::clock::now() > deadline {
                         break;
                     }
                     frame += 1;
-                    std::thread::sleep(Duration::from_millis(12));
+                    mesh_core_scripting::clock::sleep(Duration::from_millis(12));
                 }
             }
         }
@@ -513,6 +521,7 @@ fn moving_nodes_reuse_recordings_with_fresh_paint_parity() {
 /// retained style and attribute fingerprints, which still match the tree.
 #[test]
 fn painted_rect_frames_skip_semantic_projection() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let theme = default_theme();
     let extent = SurfaceExtent::unpadded(400, 900);
     let mut component = test_frontend_component(&shifting_list_source(12, ""));
@@ -527,7 +536,7 @@ fn painted_rect_frames_skip_semantic_projection() {
     component.take_invalidation_snapshot();
     let mut moving_frames = 0;
     while !component.layout_animator.is_idle() {
-        std::thread::sleep(Duration::from_millis(12));
+        mesh_core_scripting::clock::sleep(Duration::from_millis(12));
         component.paint_raster(&theme, extent, &mut buffer, 1.0).unwrap();
         let visits = component.take_invalidation_snapshot().unwrap().node_visits;
         let tree = component.last_tree.as_ref().unwrap();
@@ -668,6 +677,7 @@ fn thread_cpu_ns() -> u64 {
 /// painted box mid-flight.
 #[test]
 fn content_measured_layer_surface_envelope_animates_without_clipping_or_reconfig_churn() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     use mesh_core_frontend_shell_adapter::{PaintOverflow, ShellComponent};
     use mesh_core_wayland::SurfaceIntent;
 
@@ -739,7 +749,7 @@ function toggle() tall = not tall end
     call(&mut component, "panel", "click");
     let mut expand_reconfigs = 0usize;
     let mut expand_heights = Vec::new();
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = mesh_core_scripting::clock::now() + Duration::from_secs(3);
     loop {
         let (reconfigured, padded_h, _, ez) =
             paint_step(&mut component, &mut stub, &mut current_content, &mut current_overflow);
@@ -758,8 +768,8 @@ function toggle() tall = not tall end
         if component.layout_animator.is_idle() && !reconfigured {
             break;
         }
-        assert!(Instant::now() < deadline, "expand did not settle");
-        std::thread::sleep(Duration::from_millis(16));
+        assert!(mesh_core_scripting::clock::now() < deadline, "expand did not settle");
+        mesh_core_scripting::clock::sleep(Duration::from_millis(16));
     }
     assert!(expand_reconfigs <= 2, "expand reconfigured {expand_reconfigs} times");
     assert!(expand_heights.len() > 2, "expand must animate: {expand_heights:?}");
@@ -777,7 +787,7 @@ function toggle() tall = not tall end
     let mut shrink_reconfigs = 0usize;
     let mut shrink_heights = Vec::new();
     let mut saw_envelope_reserve = false;
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = mesh_core_scripting::clock::now() + Duration::from_secs(3);
     loop {
         let (reconfigured, padded_h, _, ez) =
             paint_step(&mut component, &mut stub, &mut current_content, &mut current_overflow);
@@ -801,8 +811,8 @@ function toggle() tall = not tall end
         if component.layout_animator.is_idle() && !reconfigured {
             break;
         }
-        assert!(Instant::now() < deadline, "shrink did not settle");
-        std::thread::sleep(Duration::from_millis(16));
+        assert!(mesh_core_scripting::clock::now() < deadline, "shrink did not settle");
+        mesh_core_scripting::clock::sleep(Duration::from_millis(16));
     }
     assert!(saw_envelope_reserve, "shrinking layer must carry an envelope reserve");
     assert!(shrink_reconfigs <= 2, "shrink reconfigured {shrink_reconfigs} times");

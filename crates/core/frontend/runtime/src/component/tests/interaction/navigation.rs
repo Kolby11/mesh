@@ -343,6 +343,7 @@ fn navigation_language_button_opens_language_popover_on_real_surface() {
 
 #[test]
 fn navigation_hover_popovers_close_when_trigger_hover_leaves() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let theme = default_theme();
     let width = 960;
     let height = 80;
@@ -399,7 +400,7 @@ fn navigation_hover_popovers_close_when_trigger_hover_leaves() {
             "{trigger} should keep its embedded popover open during the hover bridge"
         );
 
-        std::thread::sleep(Duration::from_millis(220));
+        mesh_core_scripting::clock::sleep(Duration::from_millis(220));
         component.tick().unwrap();
         component
             .paint_raster(
@@ -415,7 +416,7 @@ fn navigation_hover_popovers_close_when_trigger_hover_leaves() {
             "{trigger} should retain its popover across a deliberate pointer trip"
         );
 
-        std::thread::sleep(Duration::from_millis(220));
+        mesh_core_scripting::clock::sleep(Duration::from_millis(220));
         component.tick().unwrap();
         component
             .paint_raster(
@@ -434,6 +435,7 @@ fn navigation_hover_popovers_close_when_trigger_hover_leaves() {
 
 #[test]
 fn navigation_language_popover_closes_when_pointer_leaves_promoted_popup() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component =
         real_frontend_module_component("@mesh/navigation-bar", navigation_bar_catalog());
     let theme = default_theme();
@@ -555,7 +557,7 @@ fn navigation_language_popover_closes_when_pointer_leaves_promoted_popup() {
         "language popover must remain open during the popup-to-trigger bridge"
     );
 
-    std::thread::sleep(Duration::from_millis(420));
+    mesh_core_scripting::clock::sleep(Duration::from_millis(420));
     component.tick().unwrap();
     component
         .paint_raster(
@@ -573,11 +575,13 @@ fn navigation_language_popover_closes_when_pointer_leaves_promoted_popup() {
 
 #[test]
 fn navigation_language_option_cancels_hover_close_and_accepts_mouse_click() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     assert_language_option_input((0, 0));
 }
 
 #[test]
 fn padded_language_popup_translates_pointer_events_into_content_space() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     assert_language_option_input((19, 37));
 }
 
@@ -650,7 +654,7 @@ fn assert_language_option_input(extra_padding: (u32, u32)) {
             },
         )
         .unwrap();
-    std::thread::sleep(Duration::from_millis(420));
+    mesh_core_scripting::clock::sleep(Duration::from_millis(420));
     component.tick().unwrap();
     component
         .paint_raster(
@@ -791,6 +795,7 @@ fn navigation_shipped_keybind_metadata_resolves_from_i18n_catalogs() {
 
 #[test]
 fn navigation_settings_button_drops_its_tooltip_while_quick_settings_is_open() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component =
         real_frontend_module_component("@mesh/navigation-bar", navigation_bar_catalog());
     let theme = default_theme();
@@ -896,7 +901,7 @@ fn navigation_settings_button_drops_its_tooltip_while_quick_settings_is_open() {
             },
         )
         .unwrap();
-    std::thread::sleep(Duration::from_millis(420));
+    mesh_core_scripting::clock::sleep(Duration::from_millis(420));
     component.tick().unwrap();
     component
         .paint_raster(
@@ -1802,6 +1807,7 @@ fn navigation_quick_settings_popup_paints_content_laid_out_beyond_the_bar() {
 
 #[test]
 fn navigation_quick_settings_popup_animates_open_and_close() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     fn popover_style(component: &FrontendSurfaceComponent, key: &str) -> (f32, bool) {
         let tree = component.last_tree.as_ref().expect("navigation tree");
         let node = find_node_by_key(tree, key).expect("quick settings popover");
@@ -1842,7 +1848,7 @@ fn navigation_quick_settings_popup_animates_open_and_close() {
     component
         .paint_raster(&theme, extent, &mut buffer, 1.0)
         .unwrap();
-    std::thread::sleep(Duration::from_millis(40));
+    mesh_core_scripting::clock::sleep(Duration::from_millis(40));
     component.tick().unwrap();
     component
         .paint_raster(&theme, extent, &mut buffer, 1.0)
@@ -1853,7 +1859,7 @@ fn navigation_quick_settings_popup_animates_open_and_close() {
         "opening should fade in over several frames, got {opening_opacity}"
     );
 
-    std::thread::sleep(Duration::from_millis(250));
+    mesh_core_scripting::clock::sleep(Duration::from_millis(250));
     component.tick().unwrap();
     component
         .paint_raster(&theme, extent, &mut buffer, 1.0)
@@ -1864,14 +1870,14 @@ fn navigation_quick_settings_popup_animates_open_and_close() {
     component
         .handle_input(&theme, width, height, ComponentInput::PointerLeave)
         .unwrap();
-    std::thread::sleep(Duration::from_millis(420));
+    mesh_core_scripting::clock::sleep(Duration::from_millis(420));
     component.tick().unwrap();
     assert!(component.child_hide_transition_ms(&key) >= 150);
     component.set_closing_child_keys_from_slice(&[key.as_str()]);
     component
         .paint_raster(&theme, extent, &mut buffer, 1.0)
         .unwrap();
-    std::thread::sleep(Duration::from_millis(40));
+    mesh_core_scripting::clock::sleep(Duration::from_millis(40));
     component.tick().unwrap();
     component
         .paint_raster(&theme, extent, &mut buffer, 1.0)

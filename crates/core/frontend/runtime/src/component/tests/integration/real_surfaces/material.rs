@@ -21,7 +21,7 @@ fn paint_desktop(
     let mut buffer = PixelBuffer::new(width, height);
     component.surface_size_changed(width, height);
     component.set_surface_safe_area(Default::default(), Some((width, height)));
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = mesh_core_scripting::clock::now() + std::time::Duration::from_secs(5);
     loop {
         component
             .paint_raster(
@@ -35,10 +35,10 @@ fn paint_desktop(
             break;
         }
         assert!(
-            std::time::Instant::now() < deadline,
+            mesh_core_scripting::clock::now() < deadline,
             "{width}x{height}: the desktop never settled"
         );
-        std::thread::sleep(std::time::Duration::from_millis(8));
+        mesh_core_scripting::clock::sleep(std::time::Duration::from_millis(8));
     }
     assert_no_error_placeholder(component);
     let tree = component.last_tree.as_ref().unwrap();
@@ -115,6 +115,7 @@ fn mount_workspace(component: &mut FrontendSurfaceComponent, instance: &str) {
 
 #[test]
 fn material_desktop_edits_grid_and_paints_across_sizes_and_themes() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     const DEFAULTS: [&str; 4] = ["clock-1", "system-1", "weather-1", "media-1"];
     let catalog = GlassCatalog::new();
     let mut component = catalog.mount("material-workspace");
@@ -167,6 +168,7 @@ fn material_desktop_edits_grid_and_paints_across_sizes_and_themes() {
 /// only the instance scope keeps their layouts apart.
 #[test]
 fn material_desktop_remount_restores_edits_and_other_instances_stay_independent() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     const OTHER: &str = "@mesh/material-workspace#other";
     let catalog = GlassCatalog::new();
     let theme = material_theme("material", "dark.css");
@@ -258,6 +260,7 @@ fn key_press(key: &str) -> Vec<ComponentInput> {
 
 #[test]
 fn material_desktop_keyboard_can_open_picker_and_move_widgets() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component = GlassCatalog::new().mount("material-workspace");
     let theme = material_theme("material", "dark.css");
     paint_desktop(&mut component, &theme, 1366, 768);

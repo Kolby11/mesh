@@ -474,6 +474,7 @@ fn glass_music_island_opens_from_the_bar_and_seeks_the_current_track() {
 
 #[test]
 fn liquid_glass_calendar_and_controls_are_promoted_local_popovers() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component = host("glass-bar");
     paint(&mut component, 1920, 100);
     assert!(component.child_surface_requests().is_empty());
@@ -576,12 +577,13 @@ fn pointer_opened_launcher_focuses_its_search_field() {
 /// query, without rebuilding the dock.
 #[test]
 fn launcher_search_filters_without_rebuilding_the_tree() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component = host("glass-dock");
     paint(&mut component, 1920, 180);
     update(&mut component, "mesh.apps", glass_apps_payload(2, 12));
     paint(&mut component, 1920, 180);
     press(&mut component, "glassLauncher", 1920, 180);
-    std::thread::sleep(Duration::from_millis(600));
+    mesh_core_scripting::clock::sleep(Duration::from_millis(600));
     paint(&mut component, 1920, 180);
     let count = |component: &FrontendSurfaceComponent| {
         first_node_by_class(component.last_tree.as_ref().unwrap(), "count")
@@ -741,6 +743,7 @@ fn launcher_typing_profile() {
 
 #[test]
 fn launcher_layout_switch_animates_the_panel_inside_one_popup_envelope() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     // Layout lands on the list at once, so the grid never re-wraps mid-flight;
     // only the painted panel narrows. The popup is reconfigured once for the
     // animation's envelope and once when it settles, never per frame.
@@ -749,7 +752,7 @@ fn launcher_layout_switch_animates_the_panel_inside_one_popup_envelope() {
     update(&mut component, "mesh.apps", glass_apps_payload(4, 24));
     paint(&mut component, 1920, 180);
     press(&mut component, "glassLauncher", 1920, 180);
-    std::thread::sleep(Duration::from_millis(600));
+    mesh_core_scripting::clock::sleep(Duration::from_millis(600));
     paint(&mut component, 1920, 180);
     let launcher = |component: &FrontendSurfaceComponent| {
         first_node_by_class(component.last_tree.as_ref().unwrap(), "launcher")
@@ -770,7 +773,7 @@ fn launcher_layout_switch_animates_the_panel_inside_one_popup_envelope() {
     component.last_tree = Some(tree);
     let mut painted_widths = Vec::new();
     let mut popup_sizes = Vec::new();
-    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    let deadline = mesh_core_scripting::clock::now() + Duration::from_secs(3);
     loop {
         paint(&mut component, 1920, 180);
         let panel = launcher(&component);
@@ -785,10 +788,10 @@ fn launcher_layout_switch_animates_the_panel_inside_one_popup_envelope() {
         if popup_sizes.last() != Some(&(request.content_size, padded)) {
             popup_sizes.push((request.content_size, padded));
         }
-        if panel.paint_geometry.is_none() || std::time::Instant::now() > deadline {
+        if panel.paint_geometry.is_none() || mesh_core_scripting::clock::now() > deadline {
             break;
         }
-        std::thread::sleep(Duration::from_millis(16));
+        mesh_core_scripting::clock::sleep(Duration::from_millis(16));
     }
     // The painted panel can land on its final box before its track ends:
     // samples snap to device pixels. The envelope ends with the track, on the
@@ -805,10 +808,10 @@ fn launcher_layout_switch_animates_the_panel_inside_one_popup_envelope() {
         if popup_sizes.last() != Some(&(request.content_size, padded)) {
             popup_sizes.push((request.content_size, padded));
         }
-        if !animating || std::time::Instant::now() > deadline {
+        if !animating || mesh_core_scripting::clock::now() > deadline {
             break;
         }
-        std::thread::sleep(Duration::from_millis(16));
+        mesh_core_scripting::clock::sleep(Duration::from_millis(16));
     }
     assert!(painted_widths.len() > 2, "the switch animates: {painted_widths:?}");
     assert!(painted_widths[0] > 500.0, "it starts from the grid: {painted_widths:?}");
@@ -1026,6 +1029,7 @@ fn liquid_glass_launcher_keeps_results_viewport_with_many_apps() {
 
 #[test]
 fn liquid_glass_dock_search_and_neighbor_magnification_work() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component = host("glass-dock");
     update(
         &mut component,
@@ -1446,6 +1450,7 @@ fn parallax_card_edges(component: &FrontendSurfaceComponent) -> Vec<f32> {
 
 #[test]
 fn parallax_strip_keeps_both_sides_filled_while_scrolling_fast() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     // Each card used to slide on its own and leave the strip as soon as its
     // place did; a burst of wheel notches restarted every slide, so the strip
     // bunched to one side and left the other empty. Showing the cards beyond
@@ -1463,7 +1468,7 @@ fn parallax_strip_keeps_both_sides_filled_while_scrolling_fast() {
         component
             .paint_raster(&theme, extent, pixels, 1.0)
             .unwrap();
-        std::thread::sleep(Duration::from_millis(16));
+        mesh_core_scripting::clock::sleep(Duration::from_millis(16));
     };
     for _ in 0..20 {
         frame(&mut component, &mut pixels);
@@ -1673,6 +1678,7 @@ fn board_widget(component: &FrontendSurfaceComponent, id: &str) -> serde_json::V
 
 #[test]
 fn liquid_glass_desktop_cards_fit_laptop_and_large_outputs() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     for width in [640, 800, 960, 1200, 1440, 1920, 2880] {
         let mut component = GlassCatalog::new().mount_instance(
             "glass-widgets",
@@ -2068,6 +2074,7 @@ fn desktop_widgets_export_real_blur_and_do_not_draw_scrollbars() {
 
 #[test]
 fn desktop_media_tracks_playback_position_and_direction() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component = GlassCatalog::new().mount_instance(
         "glass-widgets",
         &format!("@mesh/glass-widgets#playback-{}", std::process::id()),
@@ -2101,9 +2108,9 @@ fn desktop_media_tracks_playback_position_and_direction() {
         .parse::<f64>()
         .unwrap();
     assert!((42.0..=43.0).contains(&initial), "{initial}");
-    std::thread::sleep(Duration::from_millis(1100));
+    mesh_core_scripting::clock::sleep(Duration::from_millis(1100));
     component
-        .run_due_script_tasks(std::time::Instant::now())
+        .run_due_script_tasks(mesh_core_scripting::clock::now())
         .unwrap();
     paint(&mut component, 1920, 1000);
     let progressed = first_node_by_class(component.last_tree.as_ref().unwrap(), "media-seek")
@@ -2510,7 +2517,7 @@ fn preview(component: &mut FrontendSurfaceComponent, width: u32, height: u32, la
     };
     let dir = PathBuf::from(dir);
     std::fs::create_dir_all(&dir).unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(750));
+    mesh_core_scripting::clock::sleep(std::time::Duration::from_millis(750));
     let pixels = paint(component, width, height);
     std::fs::write(
         dir.join(format!("{label}-tree.txt")),
@@ -2662,14 +2669,14 @@ fn settle_dock(
     extent: SurfaceExtent,
     pixels: &mut PixelBuffer,
 ) {
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let deadline = mesh_core_scripting::clock::now() + Duration::from_secs(5);
     while component.wants_render() {
         assert!(
-            std::time::Instant::now() < deadline,
+            mesh_core_scripting::clock::now() < deadline,
             "the dock never settled"
         );
         component.paint_raster(theme, extent, pixels, 1.0).unwrap();
-        std::thread::sleep(Duration::from_millis(8));
+        mesh_core_scripting::clock::sleep(Duration::from_millis(8));
     }
 }
 
@@ -3304,6 +3311,7 @@ fn workspace_markers(component: &FrontendSurfaceComponent) -> &[WidgetNode] {
 /// re-hovering as it drops back, every few frames.
 #[test]
 fn glass_bar_pill_hover_is_stable_at_its_lifted_edge() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     const WIDTH: u32 = 1440;
     const HEIGHT: u32 = 100;
     let theme = theme();
@@ -3344,7 +3352,7 @@ fn glass_bar_pill_hover_is_stable_at_its_lifted_edge() {
         for _ in 0..30 {
             move_to(&mut component, x, edge - 1.0);
             states.push(hovered(&component));
-            std::thread::sleep(Duration::from_millis(16));
+            mesh_core_scripting::clock::sleep(Duration::from_millis(16));
         }
         assert!(states.iter().all(|&state| state), "{states:?}");
         let lift = workspace_markers(&component)[1].children[0]
@@ -3880,6 +3888,7 @@ fn keyboard_entry_focuses_the_first_tab_stop_with_a_ring() {
 
 #[test]
 fn glass_popup_animation_preserves_parent_scene() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let theme = theme();
     let extent = SurfaceExtent::unpadded(1920, 100);
     let scale = mesh_core_render::FractionalScale::identity();
@@ -3893,7 +3902,7 @@ fn glass_popup_animation_preserves_parent_scene() {
         component.paint(&theme, extent, &mut canvas, 1.0).unwrap();
         // Finish the bar's own startup keyframes before opening a popup.
         for animation in component.keyframe_animations.values_mut() {
-            animation.started_at = Instant::now() - Duration::from_secs(2);
+            animation.started_at = mesh_core_scripting::clock::now() - Duration::from_secs(2);
         }
         component.paint(&theme, extent, &mut canvas, 1.0).unwrap();
         component.focused_key = Some(reference(&component, trigger));
@@ -3915,7 +3924,7 @@ fn glass_popup_animation_preserves_parent_scene() {
         component.set_entering_child_keys(Default::default());
         component.paint(&theme, extent, &mut canvas, 1.0).unwrap();
         // Trigger feedback lasts 180 ms; popup motion lasts 420 ms.
-        std::thread::sleep(Duration::from_millis(200));
+        mesh_core_scripting::clock::sleep(Duration::from_millis(200));
         component.request_paint();
         component.paint(&theme, extent, &mut canvas, 1.0).unwrap();
         component.take_present_damage();
@@ -3930,6 +3939,7 @@ fn glass_popup_animation_preserves_parent_scene() {
         let mut parent_recordings = 0;
         component.take_profiling_records();
         for _ in 0..21 {
+            mesh_core_scripting::clock::sleep(Duration::from_millis(8));
             component.paint(&theme, extent, &mut canvas, 1.0).unwrap();
             assert!(
                 component.take_present_damage().is_empty(),
@@ -4387,6 +4397,7 @@ fn glass_bar_rebuild_profile() {
 /// from above.
 #[test]
 fn glass_dashboard_scrim_closes_in_around_the_panel() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let theme = theme();
     let mut component = host("glass-dashboard");
     let extent = SurfaceExtent::unpadded(1920, 1080);
@@ -4397,7 +4408,7 @@ fn glass_dashboard_scrim_closes_in_around_the_panel() {
     component.paint_raster(&theme, extent, &mut pixels, 1.0).unwrap();
     component.set_surface_exiting(false);
     component.paint_raster(&theme, extent, &mut pixels, 1.0).unwrap();
-    std::thread::sleep(Duration::from_millis(40));
+    mesh_core_scripting::clock::sleep(Duration::from_millis(40));
     component.paint_raster(&theme, extent, &mut pixels, 1.0).unwrap();
     let tree = component.last_tree.as_ref().unwrap();
     let dashboard = first_node_by_class(tree, "dashboard").unwrap();
@@ -4409,7 +4420,7 @@ fn glass_dashboard_scrim_closes_in_around_the_panel() {
     assert!(scale > 1.0 && scale < 3.5, "the hole is still closing: {scale}");
     assert_eq!(alpha(&pixels, 960, 4), 0, "the hole still reaches past the top edge");
 
-    std::thread::sleep(Duration::from_millis(500));
+    mesh_core_scripting::clock::sleep(Duration::from_millis(500));
     for _ in 0..3 {
         component.paint_raster(&theme, extent, &mut pixels, 1.0).unwrap();
     }

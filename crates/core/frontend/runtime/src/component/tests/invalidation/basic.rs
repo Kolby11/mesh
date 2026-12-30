@@ -2730,6 +2730,7 @@ function toggle() hidden = not hidden end
 
 #[test]
 fn animated_ancestor_scoped_update_leaves_nothing_for_a_full_update() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     // Only the animated node is fingerprinted, not its subtree. A full
     // update of the same tree afterwards must find nothing the scoped one
     // missed, for paint-only, layer, inherited and layout-affecting values.
@@ -2766,10 +2767,10 @@ fn animated_ancestor_scoped_update_leaves_nothing_for_a_full_update() {
             .map(runtime_node_id_for_key)
             .to_vec();
         component.hovered_key = Some("root/0/0".into());
-        component.last_user_input = Some(Instant::now());
+        component.last_user_input = Some(mesh_core_scripting::clock::now());
         component.invalidate_interaction_restyle();
         for frame in 0..4 {
-            std::thread::sleep(Duration::from_millis(15));
+            mesh_core_scripting::clock::sleep(Duration::from_millis(15));
             component
                 .paint_raster(&theme, extent, &mut buffer, 1.0)
                 .unwrap();
@@ -2777,7 +2778,7 @@ fn animated_ancestor_scoped_update_leaves_nothing_for_a_full_update() {
                 continue;
             }
             assert!(
-                component.transitions.has_active(Instant::now())
+                component.transitions.has_active(mesh_core_scripting::clock::now())
                     || component.layout_animator.is_animating(),
                 "{property}: transition must be running"
             );

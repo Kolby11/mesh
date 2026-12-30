@@ -2161,7 +2161,7 @@ impl ShellComponent for FrontendSurfaceComponent {
         content_offset: (f32, f32),
         input: ComponentInput,
     ) -> Result<Vec<CoreRequest>, ComponentError> {
-        self.last_user_input = Some(Instant::now());
+        self.last_user_input = Some(mesh_core_scripting::clock::now());
         let Some(tree) = self.last_tree.as_ref() else {
             return Ok(Vec::new());
         };

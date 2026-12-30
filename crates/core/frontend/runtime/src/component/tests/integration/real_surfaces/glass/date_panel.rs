@@ -35,6 +35,7 @@ fn call(component: &mut FrontendSurfaceComponent, name: &str) -> Vec<CoreRequest
 
 #[test]
 fn clock_opens_one_panel_with_notifications_beside_the_month() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component = host("glass-bar");
     paint(&mut component, WIDTH, HEIGHT);
     assert!(
@@ -82,6 +83,7 @@ fn clock_opens_one_panel_with_notifications_beside_the_month() {
 
 #[test]
 fn date_panel_lists_and_clears_notifications() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component = host("glass-bar");
     update(
         &mut component,

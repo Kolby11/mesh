@@ -8,6 +8,17 @@
 
 use std::time::{Instant, SystemTime};
 
+/// Let `by` pass on this thread's clock: a held one advances at once, a
+/// running one sleeps.
+#[cfg(feature = "manual-clock")]
+pub fn sleep(by: std::time::Duration) {
+    if let Some(held) = HELD.get() {
+        HELD.set(Some(held + by));
+    } else {
+        std::thread::sleep(by);
+    }
+}
+
 #[cfg(feature = "manual-clock")]
 thread_local! {
     static HELD: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
@@ -70,7 +81,7 @@ impl ManualClock {
     }
 
     pub fn advance(&self, by: std::time::Duration) {
-        HELD.set(Some(now() + by));
+        sleep(by);
     }
 }
 
@@ -95,6 +106,8 @@ mod tests {
         assert_eq!(now(), held);
         clock.advance(Duration::from_millis(16));
         assert_eq!(now(), held + Duration::from_millis(16));
+        sleep(Duration::from_secs(60));
+        assert_eq!(now(), held + Duration::from_millis(60_016));
         drop(clock);
         assert!(now() >= held);
     }

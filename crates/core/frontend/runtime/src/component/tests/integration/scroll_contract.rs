@@ -907,6 +907,7 @@ fn large_wrapping_grid_is_windowed_by_whole_lines() {
 /// (CPU) or a retained scene recording redrawn inside the plan's damage (GPU).
 #[test]
 fn scrollbar_thumb_leaves_no_ghost_while_scrolling() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     use mesh_core_render::prepared_scene::SceneCanvas;
     use mesh_core_render::{PixelCanvasSession, SurfaceCanvas};
     let base_theme = default_theme();
@@ -1068,7 +1069,7 @@ fn scrollbar_thumb_leaves_no_ghost_while_scrolling() {
                         last / w
                     );
                 }
-                std::thread::sleep(std::time::Duration::from_millis(16));
+                mesh_core_scripting::clock::sleep(std::time::Duration::from_millis(16));
             };
             for _ in 0..3 {
                 component.request_paint();

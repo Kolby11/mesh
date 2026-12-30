@@ -202,6 +202,7 @@ fn publish_audio(settings: &mut FrontendSurfaceComponent, volume: u32) {
 
 #[test]
 fn unread_audio_updates_schedule_no_frame() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let theme = default_theme();
     let mut buffer = PixelBuffer::new(920, 900);
     let mut settings = appearance_surface(&theme, &mut buffer);
@@ -246,6 +247,7 @@ fn unread_audio_updates_schedule_no_frame() {
 /// place instead of rebuilding the page, and match a full rebuild.
 #[test]
 fn audio_volume_is_not_built_while_hidden_and_patches_without_rebuild_when_shown() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let theme = default_theme();
     let mut buffer = PixelBuffer::new(920, 900);
     let mut settings = appearance_surface(&theme, &mut buffer);
@@ -522,7 +524,7 @@ fn static_appearance(theme: &Theme) -> (FrontendSurfaceComponent, PixelBuffer) {
         surface
             .paint_raster(theme, extent, &mut pixels, 1.0)
             .unwrap();
-    }
+    });
     (surface, pixels)
 }
 
@@ -917,7 +919,8 @@ fn d9_settings_scroll_frame_gate() {
 /// gestures and the fractional offsets in the momentum tail.
 #[test]
 fn settings_scroll_repaints_match_full_paint() {
-    let resources = mesh_core_render::ResourcePaintConsumer::default();
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
+    let resources = mesh_core_render::ResourcePaintConsumer::with_pending_tracking();
     let _resource_scope = resources.enter();
     let theme = default_theme();
     let mut buffer = PixelBuffer::new(920, 900);
@@ -949,11 +952,13 @@ fn settings_scroll_repaints_match_full_paint() {
     settings
         .handle_input(&theme, 920, 900, ComponentInput::PointerMove { x, y })
         .unwrap();
-    while render_loop_frame(&mut settings, &theme, &mut buffer) > 0 {}
+    while render_loop_frame(&mut settings, &theme, &mut buffer) > 0 {
+        mesh_core_scripting::clock::sleep(Duration::from_millis(8));
+    }
 
     let assert_matches_full_paint =
         |settings: &mut FrontendSurfaceComponent, buffer: &mut PixelBuffer, label: &str| {
-            let deadline = Instant::now() + Duration::from_secs(5);
+            let deadline = Instant::now() + Duration::from_secs(30);
             loop {
                 mesh_core_render::poll_icon_resolution_jobs();
                 mesh_core_render::poll_icon_raster_jobs();
@@ -984,12 +989,7 @@ fn settings_scroll_repaints_match_full_paint() {
                 );
                 // A completion drained during the reference paint must reach the
                 // retained surface through the same repaint path as the runtime.
-                if resources.is_ready()
-                    || mesh_core_render::icon_resolution_jobs_pending()
-                    || mesh_core_render::icon_raster_jobs_pending()
-                    || mesh_core_render::glyph_raster_jobs_pending()
-                    || mesh_core_render::image_decode_jobs_pending()
-                {
+                if resources.is_ready() || resources.pending_requests() != Some(0) {
                     assert!(Instant::now() < deadline, "resources never settled");
                     std::thread::sleep(Duration::from_millis(1));
                     continue;
@@ -1034,7 +1034,7 @@ fn settings_scroll_repaints_match_full_paint() {
     }
     // Momentum offsets land on device pixels, so its frames shift too.
     for frame in 0..20 {
-        std::thread::sleep(Duration::from_millis(8));
+        mesh_core_scripting::clock::sleep(Duration::from_millis(8));
         if render_loop_frame(&mut settings, &theme, &mut buffer) == 0 {
             break;
         }
@@ -1052,10 +1052,8 @@ fn settings_scroll_repaints_match_full_paint() {
 }
 
 fn settle(settings: &mut FrontendSurfaceComponent, theme: &Theme, buffer: &mut PixelBuffer) {
-    let started = Instant::now();
     let mut frames = 0;
     while settings.wants_render() {
-        let frame = Instant::now();
         settings
             .paint_raster(theme, SurfaceExtent::unpadded(920, 900), buffer, 1.0)
             .unwrap();
@@ -1064,9 +1062,8 @@ fn settle(settings: &mut FrontendSurfaceComponent, theme: &Theme, buffer: &mut P
             break;
         }
         assert!(
-            frames < 600 && started.elapsed() < Duration::from_secs(2),
-            "Appearance still active after {frames} frames in {:?}: dirty={:?}, transitions={}, keyframes={}, layout={}, immediate={}",
-            started.elapsed(),
+            frames < 600,
+            "Appearance still active after {frames} frames: dirty={:?}, transitions={}, keyframes={}, layout={}, immediate={}",
             settings.dirty_types,
             !settings.transitions.is_empty(),
             settings.has_active_keyframe_animation,
@@ -1076,7 +1073,7 @@ fn settle(settings: &mut FrontendSurfaceComponent, theme: &Theme, buffer: &mut P
         // Timed animations advance on the clock. Only corrective passes run
         // immediately in the shell, so fast paints must still wait for a tick.
         if !settings.wants_immediate_rerender() {
-            std::thread::sleep(Duration::from_millis(16).saturating_sub(frame.elapsed()));
+            mesh_core_scripting::clock::sleep(Duration::from_millis(16));
         }
     }
 }

@@ -282,14 +282,14 @@ pub fn settle_dock(
     extent: SurfaceExtent,
     pixels: &mut PixelBuffer,
 ) {
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let deadline = mesh_core_scripting::clock::now() + Duration::from_secs(5);
     while component.wants_render() {
         assert!(
-            std::time::Instant::now() < deadline,
+            mesh_core_scripting::clock::now() < deadline,
             "the dock never settled"
         );
         component.paint_raster(theme, extent, pixels, 1.0).unwrap();
-        std::thread::sleep(Duration::from_millis(8));
+        mesh_core_scripting::clock::sleep(Duration::from_millis(8));
     }
 }
 

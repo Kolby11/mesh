@@ -191,6 +191,7 @@ fn app_wedges(component: &FrontendSurfaceComponent) -> Vec<&WidgetNode> {
 
 #[test]
 fn app_wedges_highlight_under_the_pointer() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let (width, height) = (900, 700);
     let theme = default_theme();
     let mut component = mount_launcher();
@@ -211,12 +212,12 @@ fn app_wedges_highlight_under_the_pointer() {
     let rest = pixels.get_pixel(x as u32, y as u32);
     let mut settled_fill = |input, expected_hover| {
         component.handle_input(&theme, width, height, input).unwrap();
-        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let deadline = mesh_core_scripting::clock::now() + Duration::from_secs(2);
         // A transition's first paint still displays the previous fill.
         while component.wants_render() {
-            assert!(std::time::Instant::now() < deadline, "wedge never settled");
+            assert!(mesh_core_scripting::clock::now() < deadline, "wedge never settled");
             component.paint_raster(&theme, extent, &mut pixels, 1.0).unwrap();
-            std::thread::sleep(Duration::from_millis(8));
+            mesh_core_scripting::clock::sleep(Duration::from_millis(8));
         }
         let tree = component.last_tree.as_ref().unwrap();
         let wedge = find_node_by_key(tree, &key).unwrap();

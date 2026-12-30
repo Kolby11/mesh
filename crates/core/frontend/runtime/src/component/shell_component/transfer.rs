@@ -151,7 +151,7 @@ impl FrontendSurfaceComponent {
             Transfer::Text(text) => event["text"] = text.into(),
             Transfer::Files(uris) => event["uris"] = uris.into(),
         }
-        self.last_user_input = Some(Instant::now());
+        self.last_user_input = Some(mesh_core_scripting::clock::now());
         let requests = self.call_resolved_node_handler(&node, "drop", &[event])?;
         Ok(Some(self.record_frontend_host_effects(requests)))
     }

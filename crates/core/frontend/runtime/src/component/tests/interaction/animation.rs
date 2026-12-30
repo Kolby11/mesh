@@ -847,6 +847,7 @@ fn keyframe_animation_infinite_keeps_render_requests_active() {
 
 #[test]
 fn idle_session_pauses_endless_keyframe_animations_until_input_resumes() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component = test_frontend_component(
         r#"
 <template>
@@ -892,7 +893,7 @@ fn idle_session_pauses_endless_keyframe_animations_until_input_resumes() {
     let frozen = panel_opacity(&component);
     // The finite animation still runs, and its frames leave the loop paused.
     assert!(component.wants_render());
-    std::thread::sleep(Duration::from_millis(40));
+    mesh_core_scripting::clock::sleep(Duration::from_millis(40));
     paint(&mut component);
     assert_eq!(panel_opacity(&component), frozen);
 
@@ -1734,6 +1735,7 @@ fn smooth_scroll_ticks_are_paint_only_and_do_not_request_a_second_pass() {
 /// its exact target.
 #[test]
 fn finger_and_wheel_scroll_offsets_land_on_device_pixels() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component = test_frontend_component(MOMENTUM_SCROLL_SOURCE);
     let theme = default_theme();
     let scale = 1.5;
@@ -1785,10 +1787,10 @@ fn finger_and_wheel_scroll_offsets_land_on_device_pixels() {
         )
         .unwrap();
     let target = component.scroll_animations[&node_id].target.y;
-    let started = Instant::now();
+    let started = mesh_core_scripting::clock::now();
     while component.scroll_animations.contains_key(&node_id) {
         assert!(started.elapsed() < Duration::from_secs(2));
-        std::thread::sleep(Duration::from_millis(8));
+        mesh_core_scripting::clock::sleep(Duration::from_millis(8));
         component
             .paint_raster(&theme, extent, &mut buffer, scale)
             .unwrap();
@@ -2107,6 +2109,7 @@ fn keyframe_animation_frame_profile() {
 
 #[test]
 fn hover_and_transition_damage_matches_full_repaint() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let theme = default_theme();
     for scale in [1.0, 1.25, 2.0] {
         for hover_style in [
@@ -2191,7 +2194,7 @@ fn hover_and_transition_damage_matches_full_repaint() {
                     {
                         partial_frames += 1;
                     }
-                    std::thread::sleep(Duration::from_millis(10));
+                    mesh_core_scripting::clock::sleep(Duration::from_millis(10));
                 }
             }
             // A layout animation repaints the whole surface while painted
@@ -2800,6 +2803,7 @@ fn animation_reports_clamped_radius_even_when_the_effective_sample_is_unchanged(
 /// state.
 #[test]
 fn keyed_list_class_patch_starts_layout_transition_in_its_own_frame() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component = test_frontend_component(
         r#"
 <template>
@@ -2850,12 +2854,12 @@ end
         walk(component.last_tree.as_ref().unwrap(), &mut out);
         out
     };
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = mesh_core_scripting::clock::now() + std::time::Duration::from_secs(3);
     component
         .paint_raster(&theme, extent, &mut buffer, 1.0)
         .unwrap();
-    while component.wants_render() && std::time::Instant::now() < deadline {
-        std::thread::sleep(std::time::Duration::from_millis(8));
+    while component.wants_render() && mesh_core_scripting::clock::now() < deadline {
+        mesh_core_scripting::clock::sleep(std::time::Duration::from_millis(8));
         component
             .paint_raster(&theme, extent, &mut buffer, 1.0)
             .unwrap();
@@ -2893,7 +2897,7 @@ end
             .paint_raster(&theme, extent, &mut buffer, 1.0)
             .unwrap();
         frames.push(widths(&component));
-        std::thread::sleep(std::time::Duration::from_millis(16));
+        mesh_core_scripting::clock::sleep(std::time::Duration::from_millis(16));
     }
     eprintln!("{frames:?}");
     let first = &frames[0];
@@ -3110,6 +3114,7 @@ button { width: 20px; height: 10px; }
 /// every frame and leave nothing behind, whatever that box is.
 #[test]
 fn animated_containers_repaint_children_outside_their_box() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let theme = default_theme();
     let extent = SurfaceExtent::unpadded(240, 120);
     for strip in [
@@ -3177,7 +3182,7 @@ fn animated_containers_repaint_children_outside_their_box() {
                     .filter(|pixel| pixel[..3] == [0x89, 0xa5, 0x32])
                     .count();
                 assert!(shown > 200, "{shown} card pixels, strip {strip}, stage {stage}");
-                std::thread::sleep(Duration::from_millis(8));
+                mesh_core_scripting::clock::sleep(Duration::from_millis(8));
             }
         }
     }

@@ -6,7 +6,7 @@ fn drawer() -> FrontendSurfaceComponent {
     update(&mut component, "mesh.apps", glass_apps_payload(4, 300));
     paint(&mut component, 1920, 180);
     press(&mut component, "glassLauncher", 1920, 180);
-    std::thread::sleep(Duration::from_millis(600));
+    mesh_core_scripting::clock::sleep(Duration::from_millis(600));
     paint(&mut component, 1920, 180);
     component
 }
@@ -45,6 +45,7 @@ fn assert_result(component: &FrontendSurfaceComponent, class: &str, index: usize
 
 #[test]
 fn launcher_search_enter_activates_first_filtered_result() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component = drawer();
     search(&mut component, "tion 2");
     let requests = key(&mut component, "Enter");
@@ -59,6 +60,7 @@ fn launcher_search_enter_activates_first_filtered_result() {
 
 #[test]
 fn launcher_tab_enters_filtered_results() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component = drawer();
     search(&mut component, "tion 2");
     key(&mut component, "Tab");
@@ -87,6 +89,7 @@ fn switch_view(component: &mut FrontendSurfaceComponent, index: usize) {
 
 #[test]
 fn launcher_switch_keeps_large_results_windowed_and_unscaled() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component = drawer();
     for (index, body, class, limit) in [(0, "app-list", "app", 12), (1, "app-grid", "cell", 25)] {
         switch_view(&mut component, index);
@@ -107,6 +110,7 @@ fn launcher_switch_keeps_large_results_windowed_and_unscaled() {
 
 #[test]
 fn launcher_list_arrows_scroll_and_enter_activates_selected_result() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component = drawer();
     switch_view(&mut component, 0);
     search(&mut component, "tion 2");
@@ -138,6 +142,7 @@ fn launcher_list_arrows_scroll_and_enter_activates_selected_result() {
 
 #[test]
 fn launcher_empty_search_does_not_activate() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component = drawer();
     search(&mut component, "no matching app");
     let requests = key(&mut component, "Enter");
@@ -167,6 +172,7 @@ fn shift_tab(component: &mut FrontendSurfaceComponent) {
 
 #[test]
 fn launcher_reverse_tab_stays_in_drawer_and_reaches_layout_buttons() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component = drawer();
     let search = component.focused_key.clone();
     shift_tab(&mut component);

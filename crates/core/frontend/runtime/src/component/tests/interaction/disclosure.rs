@@ -581,6 +581,7 @@ function onAsk() asking = true end
 /// button's `:focus-visible` colour, like a button focused later.
 #[test]
 fn a_button_focused_by_opening_passes_its_focus_color_to_its_label() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     const DIALOG: &str = r##"
 <template>
     <popover open={open} class="shell" anchor-ref="trigger" open-on="click" aria-label="Quit">
@@ -603,7 +604,7 @@ open = false
 "##;
     let settle = |component: &mut FrontendSurfaceComponent| {
         for _ in 0..3 {
-            std::thread::sleep(Duration::from_millis(30));
+            mesh_core_scripting::clock::sleep(Duration::from_millis(30));
             component.tick().unwrap();
             repaint(component);
         }

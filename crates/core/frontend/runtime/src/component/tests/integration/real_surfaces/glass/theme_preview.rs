@@ -43,7 +43,7 @@ fn render(
     for _ in 0..3 {
         component.request_paint();
         component.paint_raster(theme, extent, &mut pixels, 1.0).unwrap();
-        std::thread::sleep(Duration::from_millis(250));
+        mesh_core_scripting::clock::sleep(Duration::from_millis(250));
         let _ = component.tick();
     }
     component.request_paint();
@@ -201,6 +201,7 @@ fn theme_preview_osd() {
 
 #[test]
 fn desktop_shadows_paint_into_surface_padding() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut widgets = GlassCatalog::new().mount("glass-widgets");
     set_layout(&mut widgets, "@mesh/glass-widgets", "rail");
     let theme = themed("bubblegum", "Bubblegum");
@@ -219,6 +220,7 @@ fn desktop_shadows_paint_into_surface_padding() {
 
 #[test]
 fn bubblegum_sidebar_lists_running_apps_between_workspaces_and_status() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let catalog = GlassCatalog::new();
     let theme = themed("bubblegum", "Bubblegum");
     for (height, count) in [(1768, 12), (640, 45)] {

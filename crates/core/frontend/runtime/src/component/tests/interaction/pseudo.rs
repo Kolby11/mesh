@@ -1713,6 +1713,7 @@ fn slider_focus_ring_follows_keyboard_and_clears_on_pointer_drag() {
 
 #[test]
 fn slider_keyboard_value_changes_glide_then_settle() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component = settled_slider(40, "");
     assert_eq!(slider_anchor_x(&component), (80.0, 80.0));
 
@@ -1739,7 +1740,7 @@ fn slider_keyboard_value_changes_glide_then_settle() {
     assert!(midway > 81.0 && midway < 99.0, "the thumb passes between the values: {midway}");
     assert!(component.wants_render(), "the glide keeps frames coming");
 
-    std::thread::sleep(Duration::from_millis(200));
+    mesh_core_scripting::clock::sleep(Duration::from_millis(200));
     paint_slider(&mut component);
     assert_eq!(slider_anchor_x(&component), (100.0, 100.0));
     assert!(component.layout_animator.is_idle());
@@ -2063,6 +2064,7 @@ switch::track { width: 40px; padding: 2px; }
 
 #[test]
 fn switch_thumb_glides_with_its_margin_transition() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component = test_frontend_component(
         r#"
 <template>
@@ -2118,7 +2120,7 @@ switch::thumb { transition: margin 1s linear; }
             .unwrap();
     }
     paint(&mut component);
-    std::thread::sleep(std::time::Duration::from_millis(200));
+    mesh_core_scripting::clock::sleep(std::time::Duration::from_millis(200));
     paint(&mut component);
     let offset = part(component.last_tree.as_ref().unwrap(), SwitchThumb)
         .unwrap()

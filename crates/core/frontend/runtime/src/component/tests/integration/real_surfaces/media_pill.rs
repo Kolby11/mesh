@@ -2,7 +2,7 @@ use super::*;
 use crate::component::testing::glass::{GlassCatalog, reference, update};
 
 fn now() -> f64 {
-    std::time::SystemTime::now()
+    mesh_core_scripting::clock::wall_now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs_f64()
@@ -27,6 +27,7 @@ fn texts(component: &mut FrontendSurfaceComponent) -> Vec<String> {
 /// ticks its elapsed time with `mesh.every` only while a track plays.
 #[test]
 fn typescript_media_pill_follows_the_service_and_calls_it() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let catalog = GlassCatalog::with_extra_modules(&["media-pill"]);
     let mut component = catalog.mount("media-pill");
     assert!(texts(&mut component).contains(&"Nothing playing".to_string()));
@@ -48,7 +49,7 @@ fn typescript_media_pill_follows_the_service_and_calls_it() {
     let due = component
         .next_tick_deadline()
         .expect("a playing track schedules the one-second ticker");
-    std::thread::sleep(due.saturating_duration_since(std::time::Instant::now()));
+    mesh_core_scripting::clock::sleep(due.saturating_duration_since(mesh_core_scripting::clock::now()));
     component.tick().unwrap();
     let text = texts(&mut component);
     assert!(text.contains(&"0:41 / 4:00".to_string()), "{text:?}");

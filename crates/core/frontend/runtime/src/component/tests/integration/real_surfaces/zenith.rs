@@ -212,15 +212,15 @@ fn mount(
 fn render(surface: &mut FrontendSurfaceComponent, theme: &Theme, width: u32, height: u32) -> PixelBuffer {
     surface.surface_size_changed(width, height);
     let mut pixels = PixelBuffer::new(width, height);
-    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    let deadline = mesh_core_scripting::clock::now() + Duration::from_secs(3);
     loop {
         surface
             .paint_raster(theme, SurfaceExtent::unpadded(width, height), &mut pixels, 1.0)
             .unwrap();
-        if !surface.wants_render() || std::time::Instant::now() > deadline {
+        if !surface.wants_render() || mesh_core_scripting::clock::now() > deadline {
             break;
         }
-        std::thread::sleep(Duration::from_millis(16));
+        mesh_core_scripting::clock::sleep(Duration::from_millis(16));
     }
     assert_no_error_placeholder(surface);
     pixels
@@ -334,6 +334,7 @@ impl Desktop {
 
 #[test]
 fn zenith_surfaces_mount_and_render_the_framed_desktop() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let catalog = GlassCatalog::with_extra_modules(&MODULES);
     if std::env::var_os("MESH_ZENITH_RENDER_DIR").is_some() {
         install_material_icons();
@@ -451,6 +452,7 @@ fn zenith_surfaces_mount_and_render_the_framed_desktop() {
 
 #[test]
 fn zenith_dashboard_tabs_switch_pages() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let catalog = GlassCatalog::with_extra_modules(&MODULES);
     let theme = zenith_theme("dark");
     let mut dashboard = mount(&catalog, "zenith-dashboard", "@mesh/zenith-dashboard#default", serde_json::Value::Null);
@@ -480,6 +482,7 @@ fn zenith_dashboard_tabs_switch_pages() {
 
 #[test]
 fn zenith_launcher_shift_tab_from_search_reaches_grid_control() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let catalog = GlassCatalog::with_extra_modules(&MODULES);
     let theme = zenith_theme("dark");
     let mut bar = mount(&catalog, "zenith-bar", "@mesh/zenith-bar#default", serde_json::Value::Null);

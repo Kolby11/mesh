@@ -126,6 +126,7 @@ fn center(component: &FrontendSurfaceComponent, class: &str) -> (f32, f32) {
 /// beside it, on another MESH surface, or on a window.
 #[test]
 fn dynamic_island_closes_on_a_press_elsewhere() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let catalog = GlassCatalog::with_extra_modules(&["dynamic-island"]);
     let mut component = catalog.mount("dynamic-island");
     paint(&mut component);
@@ -159,7 +160,7 @@ fn dynamic_island_closes_on_a_press_elsewhere() {
         assert_eq!(island(&component).0, "island", "{way}");
         assert!(!component.awaits_outside_interaction(), "{way}");
         // The closing panel unloads before the pill can be pressed again.
-        std::thread::sleep(std::time::Duration::from_millis(600));
+        mesh_core_scripting::clock::sleep(std::time::Duration::from_millis(600));
         component.tick().unwrap();
         paint(&mut component);
     }
@@ -167,7 +168,7 @@ fn dynamic_island_closes_on_a_press_elsewhere() {
 
 /// Let pending script timers fire.
 fn wait(component: &mut FrontendSurfaceComponent, ms: u64) {
-    std::thread::sleep(std::time::Duration::from_millis(ms));
+    mesh_core_scripting::clock::sleep(std::time::Duration::from_millis(ms));
     component.tick().unwrap();
     paint(component);
 }
@@ -176,6 +177,7 @@ fn wait(component: &mut FrontendSurfaceComponent, ms: u64) {
 /// that opened under a resting pointer waits only once the user uses it.
 #[test]
 fn an_edge_opened_island_waits_for_outside_presses_only_after_it_is_used() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let catalog = GlassCatalog::with_extra_modules(&["dynamic-island"]);
     let mut component = catalog.mount("dynamic-island");
     paint(&mut component);
@@ -276,8 +278,9 @@ fn dynamic_island_morphs_between_compact_face_panels_and_live_activities() {
             assert!(text.contains(&"5:00".to_string()), "the timer face shows its preset: {text:?}");
         }
         assert_island_contains_its_content(&component);
-        // Faces change at most once per wheel gap.
-        std::thread::sleep(std::time::Duration::from_millis(300));
+        // Faces change at most once per wheel gap, which the script measures
+        // with `os.clock`; a held clock does not move that.
+        mesh_core_scripting::clock::sleep(std::time::Duration::from_millis(300));
         send(
             &mut component,
             ComponentInput::Scroll {
