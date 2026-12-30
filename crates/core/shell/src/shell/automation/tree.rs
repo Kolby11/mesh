@@ -25,13 +25,7 @@ pub(super) fn split_node_ref(node_ref: &str) -> Option<(&str, &str)> {
 }
 
 pub(super) fn is_masked(node: &WidgetNode) -> bool {
-    node.attributes
-        .get(Prop::Masked)
-        .is_some_and(|value| value == "true")
-        || node
-            .attributes
-            .get(Prop::Type)
-            .is_some_and(|value| value == "password")
+    node.is_masked_input()
 }
 
 /// One semantic node as a client sees it.
@@ -54,6 +48,7 @@ impl SemanticNode {
             || !self.name.is_empty()
             || self.info.activatable
             || self.info.focusable
+            || !self.states().is_empty()
     }
 
     fn states(&self) -> Vec<&'static str> {
@@ -548,6 +543,34 @@ mod tests {
         assert!(tree.node("root/0/1").unwrap().masked);
     }
 
+    /// Every spelling the semantic tree treats as masked
+    /// (docs/spec/09-accessibility.md §3) is masked here too.
+    #[test]
+    fn a_bare_masked_attribute_masks_like_a_password_type() {
+        for spelling in ["", "true", "1"] {
+            let mut root = panel();
+            let field = &mut root.children[0].children[1];
+            field.attributes.remove(Prop::Type);
+            field.attributes.insert(Prop::Masked, spelling.into());
+            normalize_accessibility(&mut root);
+            let tree = tree(&root, |_| false);
+            let node = tree.node("root/0/1").unwrap();
+            assert!(node.masked, "masked={spelling:?}");
+            assert!(!node.actions().contains(&"set_value"), "masked={spelling:?}");
+            let text = tree
+                .to_json(false, false, &mut MAX_NODES.clone())
+                .to_string();
+            assert!(text.contains("\"masked\":true"), "{text}");
+            assert!(!text.contains("hunter2"), "{text}");
+        }
+        let mut root = panel();
+        let field = &mut root.children[0].children[1];
+        field.attributes.remove(Prop::Type);
+        field.attributes.insert(Prop::Masked, "false".into());
+        normalize_accessibility(&mut root);
+        assert!(!tree(&root, |_| false).node("root/0/1").unwrap().masked);
+    }
+
     #[test]
     fn a_field_once_masked_stays_masked_when_its_value_is_revealed() {
         let mut root = panel();
@@ -569,6 +592,19 @@ mod tests {
         assert_eq!(first["name"], "Volume up");
         assert_eq!(first["node_ref"], "@test/panel#main::root/0/0");
         assert!(first.get("children").is_none(), "{first}");
+    }
+
+    #[test]
+    fn a_compact_tree_keeps_an_anonymous_container_that_has_a_state() {
+        let mut root = panel();
+        root.children[0]
+            .attributes
+            .insert(Prop::AriaBusy, "true".into());
+        normalize_accessibility(&mut root);
+        let compact = tree(&root, |_| false).to_json(false, true, &mut MAX_NODES.clone());
+        let row = &compact["children"][0];
+        assert_eq!(row["states"], json!(["busy"]), "{compact}");
+        assert_eq!(row["children"][0]["role"], "button", "{compact}");
     }
 
     #[test]
