@@ -408,10 +408,14 @@ impl SettingsStore {
     /// diff cleanly regardless of which namespace was touched.
     pub fn to_value(&self) -> JsonValue {
         let mut root = self.root.clone();
-        root.insert(
-            SCHEMA_VERSION_KEY.to_string(),
-            JsonValue::from(SETTINGS_SCHEMA_VERSION),
-        );
+        // A document from a newer build keeps its stamp: its values are still
+        // in that build's shape, and relabelling them would have it read them
+        // as this version's.
+        let version = document_schema_version(&self.root)
+            .map_or(SETTINGS_SCHEMA_VERSION, |stored| {
+                stored.max(SETTINGS_SCHEMA_VERSION)
+            });
+        root.insert(SCHEMA_VERSION_KEY.to_string(), JsonValue::from(version));
         if self.revision > 0 {
             root.insert(REVISION_KEY.to_string(), JsonValue::from(self.revision));
         }
@@ -648,6 +652,10 @@ fn settings_parent(path: &Path) -> &Path {
     path.parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."))
+}
+
+fn document_schema_version(root: &JsonMap<String, JsonValue>) -> Option<u64> {
+    root.get(SCHEMA_VERSION_KEY).and_then(JsonValue::as_u64)
 }
 
 fn document_revision(root: &JsonMap<String, JsonValue>) -> u64 {
@@ -2384,6 +2392,42 @@ mod tests {
         let diagnostic = only(store.diagnostics());
         assert!(!diagnostic.is_error());
         assert_eq!(diagnostic.namespace, "schemaVersion");
+    }
+
+    #[test]
+    fn saving_a_newer_document_keeps_its_schema_version() {
+        let root = std::env::temp_dir().join(format!(
+            "mesh-settings-newer-schema-{}-{}",
+            std::process::id(),
+            line!()
+        ));
+        let path = root.join("settings.json");
+        let newer = SETTINGS_SCHEMA_VERSION + 1;
+        let mut store = SettingsStore::from_value(
+            &path,
+            json!({ "schemaVersion": newer, "shell": { "future": { "knob": 1 } } }),
+        )
+        .unwrap();
+        store.merge_namespace("shell", &json!({ "tooltip": { "delay_ms": 350 } }));
+        store.save_if_revision(0).unwrap();
+
+        let reloaded = SettingsStore::load_from(&path).unwrap();
+        assert_eq!(reloaded.to_value()["schemaVersion"], json!(newer));
+        assert_eq!(reloaded.to_value()["shell"]["future"]["knob"], json!(1));
+        assert_eq!(reloaded.shell().tooltip.delay_ms, 350);
+        assert_eq!(
+            store_stamped(json!({ "schemaVersion": 0 })),
+            json!(SETTINGS_SCHEMA_VERSION)
+        );
+        assert_eq!(
+            store_stamped(json!({ "schemaVersion": "2" })),
+            json!(SETTINGS_SCHEMA_VERSION)
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    fn store_stamped(document: JsonValue) -> JsonValue {
+        store(document).to_value()["schemaVersion"].clone()
     }
 
     #[test]

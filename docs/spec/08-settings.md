@@ -127,7 +127,8 @@ Rules:
   declaration / core schema. Invalid values are rejected with a diagnostic
   naming the namespace, the key path, the value found, and what to do; the
   stored value is ignored and the declared default applies. A bad settings file
-  is never fatal. This is shipped for the `shell` namespace, `surface` blocks,
+  is never fatal. A document stamped with a newer `schemaVersion` loads with
+  a warning and keeps that stamp when this build rewrites it. This is shipped for the `shell` namespace, `surface` blocks,
   and frontend component props, including unknown-key detection with a "did you
   mean" suggestion. Backend and interface props remain target work with
   [03 §5](03-components.md#5-props-everywhere-non-mesh-modules).
