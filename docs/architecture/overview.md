@@ -378,8 +378,9 @@ binary on disk or updating MESH fixes it; see
 A watcher-triggered graph reconcile reads and parses the on-disk graph on a
 worker; requests that arrive during the read coalesce into one rerun, and a read
 that raced a commit is discarded. A candidate that was rejected is not activated
-again until its graph, module files or profile change, or a delay that grows from
-ten seconds to ten minutes has passed. Graph changes observed during activation are coalesced and reconciled from the
+again until its graph, module files, profile or settings change, or a delay that grows from
+ten seconds to ten minutes has passed; a change held back during that delay is
+tried when it ends. Graph changes observed during activation are coalesced and reconciled from the
 latest filesystem state after the pending candidate commits or aborts. Profile
 pointer and authored content changes also trigger reconciliation when the module
 graph is unchanged; retired watcher events remain hints to reread current state.

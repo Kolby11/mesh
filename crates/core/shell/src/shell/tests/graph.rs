@@ -1957,6 +1957,58 @@ fn a_rejected_candidate_is_not_rebuilt_until_its_inputs_change() {
 }
 
 #[test]
+fn a_candidate_rejected_for_its_settings_is_tried_when_they_are_repaired() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let mut shell = mounted_composition_shell(dir.path());
+    let settings = dir.path().join("settings.json");
+    fs::write(&settings, "{ not json").unwrap();
+    fs::write(dir.path().join("active-profile"), "second\n").unwrap();
+
+    shell.reconcile_installed_graph();
+    assert!(!shell.profile_transition_pending());
+    assert_eq!(shell.active_profile_id.as_deref(), Some("first"));
+
+    fs::write(&settings, "{}").unwrap();
+    shell.reconcile_installed_graph();
+    assert!(shell.profile_transition_pending(), "the repair is a new input");
+}
+
+#[test]
+fn a_change_held_back_after_a_rejection_is_tried_without_another_event() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let mut shell = mounted_composition_shell(dir.path());
+    fs::write(dir.path().join("active-profile"), "second\n").unwrap();
+    let reject = |shell: &mut Shell| {
+        let pending = shell.pending_resource_preparation.as_ref().unwrap();
+        pending.resource_job.retire();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while shell.profile_transition_pending() {
+            let mut requests = shell.poll_pending_resource_preparation();
+            shell.drain_requests(&mut requests).unwrap();
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    shell.reconcile_installed_graph();
+    reject(&mut shell);
+    shell.retry_pending_graph_reconciliation();
+    assert!(!shell.profile_transition_pending(), "a rejection alone is not retried");
+    assert!(shell.rejected_reconciliation_deadline().is_none());
+
+    shell.reconcile_installed_graph();
+    shell.retry_pending_graph_reconciliation();
+    assert!(!shell.profile_transition_pending(), "too soon");
+    assert!(shell.rejected_reconciliation_deadline().is_some());
+
+    shell.attempted_reconciliation.as_mut().unwrap().expire_for_test();
+    shell.retry_pending_graph_reconciliation();
+    assert!(shell.profile_transition_pending());
+    assert!(shell.rejected_reconciliation_deadline().is_none());
+}
+
+#[test]
 fn a_graph_read_that_raced_a_commit_is_discarded() {
     let dir = tempfile::tempdir().unwrap();
     let _settings = isolated_settings_file(dir.path());

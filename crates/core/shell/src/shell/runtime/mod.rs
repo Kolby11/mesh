@@ -426,6 +426,9 @@ impl Shell {
         if let Some(deadline) = self.profile_candidate_deadline() {
             next_deadline = next_deadline.min(deadline);
         }
+        if let Some(deadline) = self.rejected_reconciliation_deadline() {
+            next_deadline = next_deadline.min(deadline);
+        }
         if let Some(deadline) = self.automation_deadline() {
             next_deadline = next_deadline.min(deadline);
         }

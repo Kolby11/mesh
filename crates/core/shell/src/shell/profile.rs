@@ -600,6 +600,8 @@ pub(super) struct AttemptedReconciliation {
     identity: u64,
     delay: std::time::Duration,
     retry_at: std::time::Instant,
+    /// A reconcile was held back meanwhile. Nothing else would repeat it.
+    held: bool,
 }
 
 #[cfg(test)]
@@ -1151,7 +1153,7 @@ impl Shell {
     /// differs from the committed graph, so without this every later file
     /// event would repeat all of it. The refusal can have a passing cause,
     /// such as a provider that failed to start, so it is tried again after a
-    /// growing delay.
+    /// growing delay, without a new event if one was held back.
     fn reconciliation_was_just_rejected(&mut self, candidate: &InstalledModuleGraph) -> bool {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         candidate.content_fingerprint().hash(&mut hasher);
@@ -1164,11 +1166,14 @@ impl Shell {
                 profile.hash(&mut hasher);
             }
         }
+        // Activation resolves the shared settings from disk as well.
+        std::fs::read(&self.settings_watch.path).ok().hash(&mut hasher);
         let identity = hasher.finish();
         let now = std::time::Instant::now();
-        let delay = match &self.attempted_reconciliation {
+        let delay = match &mut self.attempted_reconciliation {
             Some(last) if last.identity == identity => {
                 if now < last.retry_at {
+                    last.held = true;
                     return true;
                 }
                 (last.delay * 2).min(REJECTED_RECONCILIATION_MAX_DELAY)
@@ -1179,13 +1184,31 @@ impl Shell {
             identity,
             delay,
             retry_at: now + delay,
+            held: false,
         });
         false
+    }
+
+    /// When a reconcile held back after a rejection is due.
+    pub(in crate::shell) fn rejected_reconciliation_deadline(
+        &self,
+    ) -> Option<std::time::Instant> {
+        self.attempted_reconciliation
+            .as_ref()
+            .filter(|last| last.held)
+            .map(|last| last.retry_at)
     }
 
     pub(in crate::shell) fn retry_pending_graph_reconciliation(
         &mut self,
     ) -> VecDeque<SourcedRequest> {
+        if let Some(last) = self.attempted_reconciliation.as_mut()
+            && last.held
+            && std::time::Instant::now() >= last.retry_at
+        {
+            last.held = false;
+            self.pending_graph_reconciliation = true;
+        }
         if self.pending_control_plane_commit.is_some() || self.pending_profile_write.is_some() {
             return VecDeque::new();
         }
