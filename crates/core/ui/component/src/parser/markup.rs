@@ -1490,6 +1490,26 @@ fn push_template_node(stack: &mut [OpenNode], root: &mut Vec<TemplateNode>, node
     }
 }
 
+/// First `needle` at or after `from` that is not inside an XML comment, nor
+/// inside a CDATA section when `skip_cdata` is set. quick-xml reports no
+/// markup from either, so commented-out markup must not be taken for the node
+/// being located. Falls back to the plain first match.
+fn find_authored(source: &str, from: usize, needle: &str, skip_cdata: bool) -> Option<usize> {
+    let mut cursor = from;
+    while let Some(found) = source[cursor..].find(needle).map(|at| cursor + at) {
+        let comment = source[cursor..found].find("<!--");
+        let cdata = skip_cdata
+            .then(|| source[cursor..found].find("<![CDATA["))
+            .flatten();
+        let Some(section) = [comment, cdata].into_iter().flatten().min() else {
+            return Some(found);
+        };
+        let section = cursor + section;
+        cursor = section + brace::literal_section_len(&source[section..])?;
+    }
+    source[from..].find(needle).map(|at| from + at)
+}
+
 fn locate_open_span(
     source: &str,
     tag: &str,
@@ -1511,8 +1531,7 @@ fn locate_open_span(
         return token_span(token.span.start, token.span.end);
     }
     let needle = format!("<{tag}");
-    if let Some(relative) = source[*cursor..].find(&needle) {
-        let start = *cursor + relative;
+    if let Some(start) = find_authored(source, *cursor, &needle, true) {
         let end = super::find_tag_end(source, start + 1)
             .map(|end| end + 1)
             .unwrap_or(start + needle.len());
@@ -1543,8 +1562,7 @@ fn locate_close_span(
         }
     }
     let needle = format!("</{tag}>");
-    if let Some(relative) = source[*cursor..].find(&needle) {
-        let start = *cursor + relative;
+    if let Some(start) = find_authored(source, *cursor, &needle, true) {
         let end = start + needle.len();
         *cursor = end;
         return SourceSpan::new(source_base + start, source_base + end);
@@ -1558,8 +1576,7 @@ fn locate_text_span(
     cursor: &mut usize,
     source_base: usize,
 ) -> SourceSpan {
-    if let Some(relative) = source[*cursor..].find(text) {
-        let start = *cursor + relative;
+    if let Some(start) = find_authored(source, *cursor, text, false) {
         let end = start + text.len();
         *cursor = end;
         return SourceSpan::new(source_base + start, source_base + end);

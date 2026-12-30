@@ -3472,4 +3472,37 @@ local Devices = require("./devices.mesh")
         assert_eq!(file.props.unwrap().props.len(), 1);
         assert!(file.script.unwrap().source.contains("`it's {1}`"));
     }
+
+    #[test]
+    fn commented_out_markup_does_not_lend_its_span_to_the_next_node() {
+        let source = "<template>\n<box>\n<!-- <button onclick={old} title={stale}>hello</button> -->\n<button onclick={current} title={label}>hello</button>\n</box>\n</template>\n<script lang=\"luau\">\nlabel = \"a\"\nstale = \"b\"\nfunction current() end\nfunction old() end\n</script>\n";
+        let authored = "<button onclick={current} title={label}>hello</button>";
+        let outer = first_element(source);
+        let TemplateNode::Element(button) = &outer.children[0] else {
+            panic!("expected the button, got {:?}", outer.children[0]);
+        };
+
+        assert_eq!(&source[button.span.start..button.span.end], authored);
+        assert_eq!(binding(button, "title"), "label");
+        let handler = button
+            .attributes
+            .iter()
+            .find(|attribute| attribute.name == "onclick")
+            .unwrap();
+        assert!(
+            matches!(
+                &handler.value,
+                AttributeValue::EventHandlerExpression { source, .. } if source == "current"
+            ),
+            "{:?}",
+            handler.value
+        );
+        let TemplateNode::Text(text) = &button.children[0] else {
+            panic!("expected text, got {:?}", button.children[0]);
+        };
+        assert_eq!(
+            text.span.start,
+            source.find(authored).unwrap() + authored.find("hello").unwrap()
+        );
+    }
 }
