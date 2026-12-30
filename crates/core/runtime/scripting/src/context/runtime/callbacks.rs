@@ -111,7 +111,8 @@ impl ScriptContext {
         {
             return Ok(Some(target(callback)));
         }
-        let (value, local_values) = self.evaluate_handler_value(expression, locals)?;
+        let local_values = self.lua().to_value(locals).map_err(lua_err)?;
+        let value = self.evaluate_handler_value(expression, local_values.clone())?;
         if matches!(value, LuaValue::Nil) {
             if expression.is_reference() {
                 let key = key.0;
@@ -262,15 +263,14 @@ impl ScriptContext {
     fn evaluate_handler_value(
         &self,
         expression: &CompiledExpression,
-        locals: &Map<String, Value>,
-    ) -> Result<(LuaValue, LuaValue), ScriptError> {
+        locals: LuaValue,
+    ) -> Result<LuaValue, ScriptError> {
         let source = expression.source();
         let handle = self.template_expression_handle(source)?;
-        let local_values = self.lua().to_value(locals).map_err(lua_err)?;
         let previous = std::mem::take(&mut *self.tracked_service_fields.lock().unwrap());
         let result = handle
             .closure
-            .call::<LuaValue>(local_values.clone())
+            .call::<LuaValue>(locals)
             .map_err(map_lua_error);
         let reads = self.finish_service_reads(previous);
         let mut cache = self.template_expression_cache.lock().unwrap();
@@ -283,56 +283,70 @@ impl ScriptContext {
         } else {
             cache.service_reads.insert(source.to_owned(), dependencies.collect());
         }
-        result.map(|value| (value, local_values))
+        result
     }
 
+    /// Mark the state dirty when a live reference handler now resolves to
+    /// another function. A reference that names no loop binding resolves alike
+    /// in every iteration, so it is evaluated once for all of them.
     pub(super) fn synchronize_callback_references(&mut self) {
-        let watches = self
-            .callbacks
-            .lock()
-            .unwrap()
-            .watches
-            .iter()
-            .filter(|(_, watch)| {
-                watch
-                    .lease
-                    .as_ref()
-                    .is_none_or(|lease| lease.strong_count() != 0)
-            })
-            .map(|(key, watch)| {
-                (
-                    key.clone(),
-                    watch.expression.clone(),
-                    watch.locals.clone(),
-                    watch.pointer,
-                )
-            })
-            .collect::<Vec<_>>();
+        let mut watches = std::mem::take(&mut self.callbacks.get_mut().unwrap().watches);
+        watches.retain(|_, watch| {
+            watch
+                .lease
+                .as_ref()
+                .is_none_or(|lease| lease.strong_count() != 0)
+        });
         if watches.is_empty() {
             return;
         }
         let guard = self.begin_callback();
         let mut changed = false;
-        for (key, expression, locals, previous) in watches {
-            let pointer = match self.evaluate_handler_value(&expression, &locals) {
-                Ok((LuaValue::Function(function), _)) => function.to_pointer() as usize,
-                Ok((LuaValue::Table(channel), _)) if self.is_self_event_channel(&channel) => {
-                    channel.to_pointer() as usize
-                }
-                _ => 0,
+        let mut shared: HashMap<&str, usize> = HashMap::new();
+        for watch in watches.values_mut() {
+            let CallbackWatch {
+                expression,
+                locals,
+                pointer: previous,
+                ..
+            } = watch;
+            let reads_locals = expression
+                .referenced_identifiers()
+                .iter()
+                .any(|name| locals.contains_key(name));
+            let pointer = if reads_locals {
+                self.lua()
+                    .to_value(locals)
+                    .map_or(0, |locals| self.resolve_reference(expression, locals))
+            } else {
+                *shared
+                    .entry(expression.source())
+                    .or_insert_with(|| self.resolve_reference(expression, LuaValue::Nil))
             };
-            if pointer != previous {
-                if let Some(watch) = self.callbacks.lock().unwrap().watches.get_mut(&key) {
-                    watch.pointer = pointer;
-                }
+            if pointer != *previous {
+                *previous = pointer;
                 changed = true;
             }
         }
+        drop(shared);
+        self.callbacks.lock().unwrap().watches = watches;
         let _ = guard.finish();
         if changed {
             self.state.invalidate_function_binding();
             self.changed_public_members.clear();
             self.changed_list_items.clear();
+        }
+    }
+
+    /// The address of the function or event channel a handler reference reads,
+    /// or 0 when it reads neither.
+    fn resolve_reference(&self, expression: &CompiledExpression, locals: LuaValue) -> usize {
+        match self.evaluate_handler_value(expression, locals) {
+            Ok(LuaValue::Function(function)) => function.to_pointer() as usize,
+            Ok(LuaValue::Table(channel)) if self.is_self_event_channel(&channel) => {
+                channel.to_pointer() as usize
+            }
+            _ => 0,
         }
     }
 

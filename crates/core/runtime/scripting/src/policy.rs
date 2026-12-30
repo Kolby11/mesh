@@ -644,7 +644,7 @@ fn coarse_now_us() -> u64 {
     clock_us(libc::CLOCK_MONOTONIC_COARSE)
 }
 
-fn thread_cpu_us() -> u64 {
+pub(crate) fn thread_cpu_us() -> u64 {
     clock_us(libc::CLOCK_THREAD_CPUTIME_ID)
 }
 

@@ -217,6 +217,111 @@ function noop() end
     assert!(context.call_callback(&second, &[]).is_err());
 }
 
+fn rows(count: usize) -> Vec<Map<String, Value>> {
+    (0..count)
+        .map(|id| {
+            Map::from_iter([(
+                "item".into(),
+                json!({"id": id + 1, "name": format!("Item {id}"), "running": id % 2 == 0}),
+            )])
+        })
+        .collect()
+}
+
+#[test]
+fn reference_handlers_are_resolved_once_for_every_row_that_shares_them() {
+    let (mut context, component) = context(
+        r#"
+<template><button onclick={actions.pick} /></template>
+<script lang="luau">
+picked = 0
+local lookups = 0
+local function first() picked = 1 end
+local function second() picked = 2 end
+local current = first
+local actions = setmetatable({}, { __index = function() lookups += 1; return current end })
+function count() picked = lookups end
+function swap() current = second end
+function noop() end
+</script>"#,
+    );
+    let rows = rows(8);
+    let bound: Vec<_> = rows
+        .iter()
+        .map(|row| handle(bind(&context, &component, 0, row.clone())))
+        .collect();
+    let lookups = |context: &mut ScriptContext| {
+        context.call_handler("count", &[]).unwrap();
+        context.state.get("picked").unwrap().as_u64().unwrap()
+    };
+    let before = lookups(&mut context);
+    context.call_handler("noop", &[]).unwrap();
+    // `count` synchronizes after it records, as `noop` does.
+    assert_eq!(lookups(&mut context) - before, 2);
+
+    context.state.clear_dirty();
+    context.call_handler("noop", &[]).unwrap();
+    assert!(!context.state.is_dirty());
+    context.call_handler("swap", &[]).unwrap();
+    assert!(context.state.is_dirty());
+    for (row, old) in rows.iter().zip(&bound) {
+        let new = handle(bind(&context, &component, 0, row.clone()));
+        assert_ne!(&new, old);
+        context.call_callback(&new, &[]).unwrap();
+        assert_eq!(context.state.get("picked"), Some(json!(2)));
+    }
+}
+
+#[test]
+fn reference_handlers_that_read_the_row_are_resolved_for_each_row() {
+    let (mut context, component) = context(
+        r#"
+<template><button onclick={handlers[item.id]} /></template>
+<script lang="luau">
+local handlers = { function() end, function() end, function() end }
+function swap_last() handlers[3] = function() end end
+function noop() end
+</script>"#,
+    );
+    assert!(component.template_expressions[0].is_reference());
+    let _bound: Vec<_> = rows(3)
+        .into_iter()
+        .map(|row| handle(bind(&context, &component, 0, row)))
+        .collect();
+    context.state.clear_dirty();
+    context.call_handler("noop", &[]).unwrap();
+    assert!(!context.state.is_dirty());
+    context.call_handler("swap_last", &[]).unwrap();
+    assert!(context.state.is_dirty());
+}
+
+#[test]
+#[ignore = "release profile for reference handler synchronization"]
+fn reference_handler_sync_profile() {
+    for count in [1, 40, 200] {
+        let (mut context, component) = context(
+            r#"
+<template><button onclick={pick} /></template>
+<script lang="luau">
+function pick(event) end
+function noop() end
+</script>"#,
+        );
+        let _bound: Vec<_> = rows(count)
+            .into_iter()
+            .map(|row| handle(bind(&context, &component, 0, row)))
+            .collect();
+        for _ in 0..5 {
+            let started = crate::policy::thread_cpu_us();
+            for _ in 0..2_000 {
+                context.call_handler("noop", &[]).unwrap();
+            }
+            let spent = crate::policy::thread_cpu_us() - started;
+            println!("{count} rows: {:.2} us per handler", spent as f64 / 2_000.0);
+        }
+    }
+}
+
 #[test]
 fn event_calls_are_deferred_and_reuse_their_bound_handle() {
     let (mut owner, component) = context(
