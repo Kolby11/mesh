@@ -72,7 +72,9 @@ impl Shell {
     }
 
     /// A surface that stays visible can build and drop whole panels in script,
-    /// so reclaim also follows interaction. Further input postpones it.
+    /// so reclaim also follows interaction: input, and the IPC commands and
+    /// global shortcuts that open such panels without any. Further interaction
+    /// postpones it.
     fn schedule_heap_reclaim_after_input(&mut self) {
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
         {
@@ -1152,6 +1154,9 @@ impl Shell {
             ShellMessage::BackendIngress(entry) => entry.take(),
             message => message,
         };
+        if matches!(message, ShellMessage::Ipc(_) | ShellMessage::IpcFocus { .. }) {
+            self.schedule_heap_reclaim_after_input();
+        }
         let message_started = self.profiling_enabled().then(std::time::Instant::now);
         let trigger_kind = match &message {
             ShellMessage::BackendIngress(_) => unreachable!("ingress entry must be drained"),
@@ -2301,6 +2306,41 @@ mod tests {
         shell.heap_reclaim_at = Some(std::time::Instant::now());
         shell.reclaim_heap_when_idle(&runtime, Duration::from_secs(1));
         assert_eq!(shell.heap_reclaim_at, None, "reclaim runs once per quiet period");
+    }
+
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    #[test]
+    fn commands_that_open_panels_without_input_schedule_heap_reclaim() {
+        use mesh_core_frontend_runtime::component::testing::{
+            declare_action, test_frontend_component,
+        };
+
+        let mut component = test_frontend_component(
+            r#"<template><box /></template>
+            <script lang="luau">function open() return false end</script>"#,
+        );
+        declare_action(&mut component, "open", "open");
+        let mut shell = Shell::new();
+        let root = shell
+            .register_mounted_component(Box::new(component))
+            .effect_origin()
+            .runtime_id;
+        let mut pending = VecDeque::new();
+        shell.heap_reclaim_at = None;
+        shell
+            .handle_shell_message(
+                &mut pending,
+                ShellMessage::Ipc(CoreRequest::ToggleSurface {
+                    surface_id: "@test/panel".into(),
+                }),
+            )
+            .unwrap();
+        assert!(shell.heap_reclaim_at.is_some(), "IPC request");
+
+        // `open` declines focus, so no visibility change schedules it instead.
+        shell.heap_reclaim_at = None;
+        shell.apply_ipc_action(&root, "open").unwrap();
+        assert!(shell.heap_reclaim_at.is_some(), "IPC action or global shortcut");
     }
 
     #[test]

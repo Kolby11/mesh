@@ -269,8 +269,9 @@ serves the next allocation on another, and pins the mapping threshold at
 back to the OS when freed; startup, hidden-surface prewarm and
 surface visibility changes schedule a worker to return free heap pages to the OS. Memory reclamation
 waits until those changes have settled and the event loop has an idle turn.
-It also runs ten seconds after the last click, key press or scroll, because a
-surface that stays visible can build and drop whole panels in script.
+It also runs ten seconds after the last click, key press, scroll, IPC command
+or global shortcut, because a surface that stays visible can build and drop
+whole panels in script.
 It first expires the shared Luau realm's dropped registry slots and collects
 its garbage, then drops cached decoded images and raster variants that no scene,
 recording or upload still holds, and Skia's resource cache; a surface that
