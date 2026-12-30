@@ -21,6 +21,9 @@ static XDG_ICON_LOOKUP_CACHE: OnceLock<Mutex<XdgIconLookupCache>> = OnceLock::ne
 static XDG_THEME_INDEX: OnceLock<Mutex<Option<XdgThemeIndex>>> = OnceLock::new();
 const XDG_ICON_LOOKUP_CACHE_CAPACITY: usize = 2048;
 const XDG_ICON_LOOKUP_CACHE_MAX_BYTES: usize = 512 * 1024;
+/// Distinct host catalogs answered at once: the committed one and those a
+/// profile hand-off or a preview still resolves against.
+const XDG_ICON_LOOKUP_SCOPES: usize = 4;
 /// Stands in for the size in the cache key of a name no size finds: a miss
 /// searched every directory of the chain, so it holds for every size.
 const ANY_SIZE: u32 = 0;
@@ -29,14 +32,20 @@ type FontFreshness = ResourceFingerprint;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct XdgIconLookupKey {
-    revision: u64,
-    icon_dirs: Vec<PathBuf>,
     theme: String,
     asset_name: String,
     size: u32,
 }
 
 impl XdgIconLookupKey {
+    fn new(theme: &str, asset_name: &str, size: u32) -> Self {
+        Self {
+            theme: theme.into(),
+            asset_name: asset_name.into(),
+            size: size.max(1),
+        }
+    }
+
     fn any_size(&self) -> Self {
         Self {
             size: ANY_SIZE,
@@ -51,8 +60,8 @@ struct XdgThemeIndex {
     icons: Arc<HostIcons>,
 }
 
-/// The host themes as of `revision`. Theme directories created later are
-/// seen after the next resource revision.
+/// The host themes of `icon_dirs`, parsed again after each resource
+/// revision. Between revisions [`HostIcons`] follows the disk itself.
 fn theme_index(icon_dirs: &[PathBuf], revision: u64) -> Arc<HostIcons> {
     let index = XDG_THEME_INDEX.get_or_init(|| Mutex::new(None));
     let mut guard = index.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -87,63 +96,139 @@ pub fn warm_host_theme_index(catalog: &SystemResourceCatalog) {
         });
 }
 
-#[derive(Debug, Default)]
-struct XdgIconLookupCache {
-    entries: HashMap<XdgIconLookupKey, Option<PathBuf>>,
-    order: VecDeque<XdgIconLookupKey>,
+struct XdgLookupEntry {
+    path: Option<PathBuf>,
+    used: u64,
+}
+
+/// Answers for one host catalog at one resource revision. Keeping the catalog
+/// out of each key leaves a hit one hash of the theme and name; with the
+/// directory list in every key, and a recency queue searched for it, a hit
+/// among 512 entries cost about 40 µs.
+struct XdgLookupScope {
+    revision: u64,
+    icon_dirs: Vec<PathBuf>,
+    entries: HashMap<XdgIconLookupKey, XdgLookupEntry>,
     bytes: usize,
+    used: u64,
+}
+
+#[derive(Default)]
+struct XdgIconLookupCache {
+    scopes: Vec<XdgLookupScope>,
+    clock: u64,
 }
 
 impl XdgIconLookupCache {
-    fn get(&mut self, key: &XdgIconLookupKey) -> Option<Option<PathBuf>> {
-        let value = self.entries.get(key).cloned();
-        if value.is_some() {
-            self.order.retain(|existing| existing != key);
-            self.order.push_back(key.clone());
+    fn scope(&mut self, icon_dirs: &[PathBuf], revision: u64) -> &mut XdgLookupScope {
+        self.clock += 1;
+        let clock = self.clock;
+        let same_dirs = |scope: &XdgLookupScope| {
+            scope.icon_dirs.len() == icon_dirs.len()
+                && scope
+                    .icon_dirs
+                    .iter()
+                    .zip(icon_dirs)
+                    .all(|(known, asked)| known.as_os_str() == asked.as_os_str())
+        };
+        let index = match self.scopes.iter().position(same_dirs) {
+            Some(index) => index,
+            None => {
+                if self.scopes.len() >= XDG_ICON_LOOKUP_SCOPES
+                    && let Some(oldest) = (0..self.scopes.len())
+                        .min_by_key(|index| self.scopes[*index].used)
+                {
+                    self.scopes.swap_remove(oldest);
+                }
+                self.scopes.push(XdgLookupScope {
+                    revision,
+                    icon_dirs: icon_dirs.to_vec(),
+                    entries: HashMap::new(),
+                    bytes: 0,
+                    used: clock,
+                });
+                self.scopes.len() - 1
+            }
+        };
+        let scope = &mut self.scopes[index];
+        if scope.revision != revision {
+            scope.revision = revision;
+            scope.entries.clear();
+            scope.bytes = 0;
         }
-        value
+        scope.used = clock;
+        scope
+    }
+}
+
+impl XdgLookupScope {
+    /// The answer for `key`, or for its name at every size.
+    fn get(&mut self, key: &XdgIconLookupKey) -> Option<Option<PathBuf>> {
+        let used = self.used;
+        if let Some(entry) = self.entries.get_mut(key) {
+            entry.used = used;
+            return Some(entry.path.clone());
+        }
+        let miss = self.entries.get_mut(&key.any_size())?;
+        miss.used = used;
+        Some(None)
     }
 
-    fn insert(&mut self, key: XdgIconLookupKey, value: Option<PathBuf>) {
-        let weight = xdg_lookup_cache_weight(&key, value.as_ref());
+    fn insert(&mut self, key: XdgIconLookupKey, path: Option<PathBuf>) {
+        let weight = xdg_lookup_cache_weight(&key, path.as_ref());
         if weight > XDG_ICON_LOOKUP_CACHE_MAX_BYTES {
             return;
         }
         if let Some(previous) = self.entries.remove(&key) {
             self.bytes = self
                 .bytes
-                .saturating_sub(xdg_lookup_cache_weight(&key, previous.as_ref()));
+                .saturating_sub(xdg_lookup_cache_weight(&key, previous.path.as_ref()));
         }
-        self.order.retain(|existing| existing != &key);
-        while self.entries.len() >= XDG_ICON_LOOKUP_CACHE_CAPACITY
+        if self.entries.len() >= XDG_ICON_LOOKUP_CACHE_CAPACITY
             || self.bytes.saturating_add(weight) > XDG_ICON_LOOKUP_CACHE_MAX_BYTES
         {
-            let Some(evicted) = self.order.pop_front() else {
+            self.evict_least_recent(weight);
+        }
+        self.bytes = self.bytes.saturating_add(weight);
+        self.entries.insert(
+            key,
+            XdgLookupEntry {
+                path,
+                used: self.used,
+            },
+        );
+    }
+
+    /// Drop the least recently used eighth, and more while `incoming` bytes
+    /// still do not fit, so a full cache pays for one scan per many inserts.
+    fn evict_least_recent(&mut self, incoming: usize) {
+        let mut by_use: Vec<_> = self
+            .entries
+            .iter()
+            .map(|(key, entry)| (entry.used, key.clone()))
+            .collect();
+        by_use.sort_unstable_by_key(|(used, _)| *used);
+        let batch = (XDG_ICON_LOOKUP_CACHE_CAPACITY / 8).max(1);
+        for (evicted, (_, key)) in by_use.into_iter().enumerate() {
+            if evicted >= batch
+                && self.bytes.saturating_add(incoming) <= XDG_ICON_LOOKUP_CACHE_MAX_BYTES
+            {
                 break;
-            };
-            if let Some(previous) = self.entries.remove(&evicted) {
+            }
+            if let Some(previous) = self.entries.remove(&key) {
                 self.bytes = self
                     .bytes
-                    .saturating_sub(xdg_lookup_cache_weight(&evicted, previous.as_ref()));
+                    .saturating_sub(xdg_lookup_cache_weight(&key, previous.path.as_ref()));
             }
         }
-        self.order.push_back(key.clone());
-        self.entries.insert(key, value);
-        self.bytes = self.bytes.saturating_add(weight);
     }
 }
 
 fn xdg_lookup_cache_weight(key: &XdgIconLookupKey, value: Option<&PathBuf>) -> usize {
     size_of::<XdgIconLookupKey>()
-        .saturating_add(
-            key.icon_dirs
-                .iter()
-                .map(|path| size_of::<PathBuf>() + path.as_os_str().len())
-                .sum::<usize>(),
-        )
         .saturating_add(key.theme.len())
         .saturating_add(key.asset_name.len())
-        .saturating_add(size_of::<Option<PathBuf>>())
+        .saturating_add(size_of::<XdgLookupEntry>())
         .saturating_add(value.map_or(0, |path| path.as_os_str().len()))
         .max(1)
 }
@@ -330,15 +415,11 @@ pub(crate) fn prepared_icon_in_theme(
     name: &str,
     size: u32,
 ) -> Option<Option<PathBuf>> {
-    let key = XdgIconLookupKey {
-        revision: resource_revision(),
-        icon_dirs: catalog.icon_dirs.clone(),
-        theme: theme.into(),
-        asset_name: name.into(),
-        size: size.max(1),
-    };
+    let key = XdgIconLookupKey::new(theme, name, size);
     let mut cache = XDG_ICON_LOOKUP_CACHE.get()?.try_lock().ok()?;
-    cache.get(&key).or_else(|| cache.get(&key.any_size()))
+    cache
+        .scope(&catalog.icon_dirs, resource_revision())
+        .get(&key)
 }
 
 pub fn find_icon_in_theme_with_catalog(
@@ -347,29 +428,24 @@ pub fn find_icon_in_theme_with_catalog(
     asset_name: &str,
     size: u32,
 ) -> Option<PathBuf> {
-    let key = XdgIconLookupKey {
-        revision: resource_revision(),
-        icon_dirs: catalog.icon_dirs.clone(),
-        theme: theme.to_string(),
-        asset_name: asset_name.to_string(),
-        size: size.max(1),
-    };
+    let revision = resource_revision();
+    let key = XdgIconLookupKey::new(theme, asset_name, size);
     let cache = XDG_ICON_LOOKUP_CACHE.get_or_init(|| Mutex::new(XdgIconLookupCache::default()));
     if let Ok(mut guard) = cache.lock()
-        && let Some(cached) = guard.get(&key).or_else(|| guard.get(&key.any_size()))
+        && let Some(cached) = guard
+            .scope(&catalog.icon_dirs, revision)
+            .get(&key)
     {
         return cached;
     }
 
-    let path = theme_index(&catalog.icon_dirs, key.revision).find_icon(
-        asset_name,
-        key.size,
-        &key.theme,
-    );
+    let path = theme_index(&catalog.icon_dirs, revision).find_icon(asset_name, key.size, theme);
 
     if let Ok(mut guard) = cache.lock() {
         let key = if path.is_some() { key } else { key.any_size() };
-        guard.insert(key, path.clone());
+        guard
+            .scope(&catalog.icon_dirs, revision)
+            .insert(key, path.clone());
     }
     path
 }
@@ -574,6 +650,94 @@ mod tests {
             return;
         }
         panic!("the resource revision never held still");
+    }
+
+    #[test]
+    #[ignore = "release cost of a cached host lookup"]
+    fn cached_host_lookup_cost() {
+        let temp = tempfile::tempdir().unwrap();
+        let dirs: Vec<PathBuf> = (0..8)
+            .map(|index| temp.path().join(format!("data-{index}/share/icons")))
+            .collect();
+        let theme = dirs[0].join("hicolor");
+        std::fs::create_dir_all(theme.join("16x16/apps")).unwrap();
+        std::fs::write(
+            theme.join("index.theme"),
+            "[Icon Theme]\nName=hicolor\nComment=test\nDirectories=16x16/apps\n\n[16x16/apps]\nSize=16\nType=Fixed\n",
+        )
+        .unwrap();
+        let catalog = SystemResourceCatalog::from_icon_dirs(dirs);
+        let mut names = Vec::new();
+        for entries in [64usize, 512, 2000] {
+            while names.len() < entries {
+                let name = format!("absent-app-{}", names.len());
+                assert_eq!(find_icon_in_theme_with_catalog(&catalog, "hicolor", &name, 24), None);
+                names.push(name);
+            }
+            let rounds = (4_000 / entries).max(1);
+            let started = std::time::Instant::now();
+            for _ in 0..rounds {
+                for name in &names {
+                    assert_eq!(find_icon_in_theme_with_catalog(&catalog, "hicolor", name, 24), None);
+                }
+            }
+            let worker = started.elapsed().as_nanos() as f64 / (rounds * entries) as f64;
+            let started = std::time::Instant::now();
+            for _ in 0..rounds {
+                for name in &names {
+                    assert_eq!(prepared_icon_in_theme(&catalog, "hicolor", name, 24), Some(None));
+                }
+            }
+            let prepared = started.elapsed().as_nanos() as f64 / (rounds * entries) as f64;
+            eprintln!(
+                "cached host lookup: {entries} entries, {worker:.0} ns per worker hit, {prepared:.0} ns per prepared hit"
+            );
+        }
+    }
+
+    #[test]
+    fn the_lookup_cache_stays_bounded_and_keeps_recent_answers() {
+        let mut cache = XdgIconLookupCache::default();
+        let dirs = [PathBuf::from("/nonexistent/mesh-icons")];
+        let key = |index: usize| XdgIconLookupKey::new("hicolor", &format!("name-{index}"), 16);
+        for index in 0..XDG_ICON_LOOKUP_CACHE_CAPACITY * 3 {
+            let scope = cache.scope(&dirs, 1);
+            scope.insert(key(index).any_size(), None);
+            // The first name is asked for throughout.
+            assert_eq!(cache.scope(&dirs, 1).get(&key(0)), Some(None));
+        }
+        let scope = cache.scope(&dirs, 1);
+        assert!(scope.entries.len() <= XDG_ICON_LOOKUP_CACHE_CAPACITY);
+        assert!(scope.bytes <= XDG_ICON_LOOKUP_CACHE_MAX_BYTES);
+        assert_eq!(
+            scope.get(&key(XDG_ICON_LOOKUP_CACHE_CAPACITY * 3 - 1)),
+            Some(None)
+        );
+        assert_eq!(scope.get(&key(1)), None);
+
+        assert_eq!(cache.scope(&dirs, 2).get(&key(0)), None);
+        for index in 0..XDG_ICON_LOOKUP_SCOPES * 2 {
+            cache.scope(&[PathBuf::from(format!("/nonexistent/{index}"))], 2);
+        }
+        assert_eq!(cache.scopes.len(), XDG_ICON_LOOKUP_SCOPES);
+    }
+
+    #[test]
+    #[ignore = "release cost of preparing the shipped glyph map"]
+    fn glyph_map_parse_cost() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../../modules/icon-packs/material-symbols/codepoints.json");
+        let bytes = std::fs::read(path).unwrap();
+        for _ in 0..5 {
+            let started = std::time::Instant::now();
+            let glyphs = parse_glyph_map_bytes(&bytes).unwrap();
+            eprintln!(
+                "glyph map: {} bytes, {} glyphs, parsed in {:.2} ms",
+                bytes.len(),
+                glyphs.len(),
+                started.elapsed().as_secs_f64() * 1e3
+            );
+        }
     }
 
     #[test]

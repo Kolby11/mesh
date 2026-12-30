@@ -82,8 +82,11 @@ pub struct IconRegistry {
     generation: u64,
     allow_io: bool,
     deferred_io: AtomicBool,
-    cache: HashMap<IconCacheKey, IconResolution>,
-    cache_order: VecDeque<IconCacheKey>,
+    cache: HashMap<IconCacheKey, CachedResolution>,
+    /// Advances on every cache read and write; an entry's last value orders
+    /// eviction. A recency queue searched on each hit made a hit among 2,000
+    /// entries cost about 20 µs.
+    cache_clock: u64,
     cache_bytes: usize,
     warned_misses: HashSet<(String, String)>,
     warned_miss_order: VecDeque<(String, String)>,
@@ -98,7 +101,7 @@ impl Clone for IconRegistry {
             .deferred_io
             .store(self.deferred_io.load(Ordering::Relaxed), Ordering::Relaxed);
         snapshot.cache = self.cache.clone();
-        snapshot.cache_order = self.cache_order.clone();
+        snapshot.cache_clock = self.cache_clock;
         snapshot.cache_bytes = self.cache_bytes;
         snapshot.warned_misses = self.warned_misses.clone();
         snapshot.warned_miss_order = self.warned_miss_order.clone();
@@ -253,6 +256,12 @@ fn validate_mapping_target(name: &str, target: &str) -> Result<()> {
     Ok(())
 }
 
+#[derive(Debug, Clone)]
+struct CachedResolution {
+    resolution: IconResolution,
+    used: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct IconCacheKey {
     generation: u64,
@@ -329,7 +338,7 @@ impl IconRegistry {
             allow_io: true,
             deferred_io: AtomicBool::new(false),
             cache: HashMap::new(),
-            cache_order: VecDeque::new(),
+            cache_clock: 0,
             cache_bytes: 0,
             warned_misses: HashSet::new(),
             warned_miss_order: VecDeque::new(),
@@ -463,7 +472,6 @@ impl IconRegistry {
     fn bump_generation(&mut self) {
         self.generation = self.generation.saturating_add(1);
         self.cache.clear();
-        self.cache_order.clear();
         self.cache_bytes = 0;
         self.warned_misses.clear();
         self.warned_miss_order.clear();
@@ -493,9 +501,7 @@ impl IconRegistry {
             semantic_name: semantic_name.to_string(),
             size,
         };
-        if let Some(cached) = self.cache.get(&cache_key).cloned() {
-            self.cache_order.retain(|existing| existing != &cache_key);
-            self.cache_order.push_back(cache_key);
+        if let Some(cached) = self.cached_resolution(&cache_key) {
             return cached;
         }
 
@@ -540,33 +546,61 @@ impl IconRegistry {
         }
     }
 
+    fn cached_resolution(&mut self, key: &IconCacheKey) -> Option<IconResolution> {
+        self.cache_clock += 1;
+        let cached = self.cache.get_mut(key)?;
+        cached.used = self.cache_clock;
+        Some(cached.resolution.clone())
+    }
+
     fn store_resolution(&mut self, cache_key: IconCacheKey, resolution: &IconResolution) {
         let weight = icon_resolution_cache_weight(&cache_key, resolution);
-        if weight <= ICON_REGISTRY_CACHE_MAX_BYTES {
-            self.cache_order.retain(|existing| existing != &cache_key);
-            if let Some(previous) = self.cache.remove(&cache_key) {
-                self.cache_bytes = self
-                    .cache_bytes
-                    .saturating_sub(icon_resolution_cache_weight(&cache_key, &previous));
-            }
-            while self.cache.len() >= ICON_REGISTRY_CACHE_CAPACITY
-                || self.cache_bytes.saturating_add(weight) > ICON_REGISTRY_CACHE_MAX_BYTES
+        if weight > ICON_REGISTRY_CACHE_MAX_BYTES {
+            return;
+        }
+        if let Some(previous) = self.cache.remove(&cache_key) {
+            self.cache_bytes = self.cache_bytes.saturating_sub(icon_resolution_cache_weight(
+                &cache_key,
+                &previous.resolution,
+            ));
+        }
+        if self.cache.len() >= ICON_REGISTRY_CACHE_CAPACITY
+            || self.cache_bytes.saturating_add(weight) > ICON_REGISTRY_CACHE_MAX_BYTES
+        {
+            self.evict_least_recent(weight);
+        }
+        self.cache_clock += 1;
+        self.cache_bytes = self.cache_bytes.saturating_add(weight);
+        self.cache.insert(
+            cache_key,
+            CachedResolution {
+                resolution: resolution.clone(),
+                used: self.cache_clock,
+            },
+        );
+    }
+
+    /// Drop the least recently used eighth, and more while `incoming` bytes
+    /// still do not fit, so a full cache pays for one scan per many inserts.
+    fn evict_least_recent(&mut self, incoming: usize) {
+        let mut by_use: Vec<_> = self
+            .cache
+            .iter()
+            .map(|(key, cached)| (cached.used, key.clone()))
+            .collect();
+        by_use.sort_unstable_by_key(|(used, _)| *used);
+        let batch = (ICON_REGISTRY_CACHE_CAPACITY / 8).max(1);
+        for (evicted, (_, key)) in by_use.into_iter().enumerate() {
+            if evicted >= batch
+                && self.cache_bytes.saturating_add(incoming) <= ICON_REGISTRY_CACHE_MAX_BYTES
             {
-                let Some(evicted) = self.cache_order.pop_front() else {
-                    break;
-                };
-                if let Some(previous) = self.cache.remove(&evicted) {
-                    self.cache_bytes = self
-                        .cache_bytes
-                        .saturating_sub(icon_resolution_cache_weight(&evicted, &previous));
-                }
+                break;
             }
-            if self.cache.len() < ICON_REGISTRY_CACHE_CAPACITY
-                && self.cache_bytes.saturating_add(weight) <= ICON_REGISTRY_CACHE_MAX_BYTES
-            {
-                self.cache_order.push_back(cache_key.clone());
-                self.cache.insert(cache_key, resolution.clone());
-                self.cache_bytes = self.cache_bytes.saturating_add(weight);
+            if let Some(previous) = self.cache.remove(&key) {
+                self.cache_bytes = self.cache_bytes.saturating_sub(icon_resolution_cache_weight(
+                    &key,
+                    &previous.resolution,
+                ));
             }
         }
     }
@@ -582,7 +616,7 @@ impl IconRegistry {
             allow_io: true,
             deferred_io: AtomicBool::new(false),
             cache: HashMap::new(),
-            cache_order: VecDeque::new(),
+            cache_clock: 0,
             cache_bytes: 0,
             warned_misses: HashSet::new(),
             warned_miss_order: VecDeque::new(),
@@ -603,9 +637,7 @@ impl IconRegistry {
             semantic_name: name.into(),
             size,
         };
-        if let Some(resolution) = self.cache.get(&key).cloned() {
-            self.cache_order.retain(|existing| existing != &key);
-            self.cache_order.push_back(key);
+        if let Some(resolution) = self.cached_resolution(&key) {
             return Some(resolution);
         }
         let path = std::path::Path::new(name);
@@ -1081,6 +1113,34 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "release cost of a cached resolution"]
+    fn cached_resolution_cost() {
+        for entries in [64usize, 512, 2000] {
+            let mut reg = registry();
+            let names: Vec<String> = (0..entries)
+                .map(|index| format!("status-icon-{index}-symbolic"))
+                .collect();
+            for name in &names {
+                reg.resolve_for_module("@mesh/bar", name, 24);
+            }
+            let rounds = 400_000 / entries;
+            let started = std::time::Instant::now();
+            let mut hits = 0usize;
+            for _ in 0..rounds {
+                for name in &names {
+                    hits += usize::from(reg.prepared_resolution("@mesh/bar", name, 24).is_some());
+                }
+            }
+            let elapsed = started.elapsed();
+            assert_eq!(hits, rounds * entries);
+            eprintln!(
+                "cached resolution: {entries} entries, {:.0} ns per hit",
+                elapsed.as_nanos() as f64 / hits as f64
+            );
+        }
+    }
+
+    #[test]
     fn system_icon_names_preserve_colour_except_symbolic_assets() {
         let root = tempdir().unwrap();
         let mut registry = registry_with_theme(
@@ -1460,6 +1520,33 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn the_resolution_cache_stays_bounded_and_keeps_recent_answers() {
+        let mut reg = registry();
+        reg.resolve("asked-throughout", 24);
+        for index in 0..ICON_REGISTRY_CACHE_CAPACITY * 3 {
+            reg.resolve(&format!("name-{index}"), 24);
+            assert!(reg.prepared_resolution("", "asked-throughout", 24).is_some());
+        }
+        assert!(reg.cache.len() <= ICON_REGISTRY_CACHE_CAPACITY);
+        assert!(reg.cache_bytes <= ICON_REGISTRY_CACHE_MAX_BYTES);
+        let weighed: usize = reg
+            .cache
+            .iter()
+            .map(|(key, cached)| icon_resolution_cache_weight(key, &cached.resolution))
+            .sum();
+        assert_eq!(reg.cache_bytes, weighed);
+        let cached = |reg: &IconRegistry, name: &str| {
+            reg.cache.keys().any(|key| key.semantic_name == name)
+        };
+        assert!(cached(&reg, "asked-throughout"));
+        assert!(cached(
+            &reg,
+            &format!("name-{}", ICON_REGISTRY_CACHE_CAPACITY * 3 - 1)
+        ));
+        assert!(!cached(&reg, "name-0"));
     }
 
     #[test]
