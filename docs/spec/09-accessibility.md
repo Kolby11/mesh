@@ -13,8 +13,8 @@ surfaces.
 ## 1. The semantic tree
 
 **Status: shipped** (roles, names, states and relationships for shipped
-element families) and publishing the tree to assistive technology (§3);
-exporting it over IPC is **target**.
+element families), publishing the tree to assistive technology (§3) and
+exporting it over the automation IPC ([11 §3.1](11-automation-ipc.md#31-semantic-tree)).
 
 Each `WidgetNode` contributes a semantic node with:
 

@@ -441,7 +441,10 @@ hl.bind("SUPER + D", hl.dsp.exec_cmd("mesh-shell action @mesh/dynamic-island lau
 ## 5. Testing & tooling consumers
 
 The IPC serves end-to-end tests that drive a real shell semantically, scripts,
-and the MCP server. `mesh` CLI subcommands over it (`mesh tree`) are target.
+and the MCP server. `tools/headless-shell click-text <name>` clicks a control of
+a headless test session by its accessible name through `tree.find` and
+`element.click` ([testing overview](../testing/overview.md)). `mesh` CLI
+subcommands over it (`mesh tree`) are target.
 
 **Shipped in-process:** component tests (`mesh-shell test`, see
 [component tests](../testing/component-tests.md)) already drive a surface this

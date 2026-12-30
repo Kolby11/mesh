@@ -100,6 +100,7 @@ the desktop the developer is using:
 export MESH_HEADLESS_NAME=demo          # several sessions can run side by side
 ./tools/headless-shell up glass         # sway + MESH at 1920x1080 (args: profile WxH scale)
 ./tools/headless-shell click 1880 37    # pointer and keyboard: move, scroll, type, key
+./tools/headless-shell click-text "Do not disturb"   # a control by its accessible name
 ./tools/headless-shell shot out.png
 ./tools/headless-shell profile zenith   # switch the test shell's profile
 ./tools/headless-shell down
@@ -113,6 +114,19 @@ backlight, radios, volume, app launches, screen recording) are replaced by
 in the session's `logs/blocked.log`. Hyprland-only services are unavailable.
 `tools/headless-input-anchor.py` keeps one virtual pointer on the seat so
 `wlrctl` clicks are not lost while the client re-binds its pointer.
+
+`click-text` finds a control in the semantic tree and sends it `element.click`
+over the session's own automation socket ([11 §4.1](../spec/11-automation-ipc.md#41-element-actions)),
+granting its client `headless-shell` on first use. The name must match exactly
+and name one clickable control; `--contains`, `--role`, `--surface` and `--nth`
+narrow it, `--wait` waits for it to appear and `--list` only prints the
+matches. It runs the handler a press runs, toggles a native choice and opens a
+trigger's popover, but it moves no pointer: hover and pressed styles,
+`onpointerdown` handlers, focus on press and hit testing (a control covered by
+another surface is still activated) need `click <x> <y>`. Output-space
+coordinates of a named control are not available, because the shell does not
+know where the compositor placed its layer surfaces and popups.
+`tools/test-headless-click-text.py` covers the matching rules.
 
 `MESH_GPU_INJECT_FAULT=stall:40:3000 ./tools/headless-shell up glass` stalls
 the scene worker once; `./tools/headless-shell run mesh-shell debug render-path`

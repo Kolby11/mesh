@@ -60,6 +60,11 @@ Usage: ./tools/headless-shell <command> [args]
   check-profiles [-o dir]     alias for gallery --check all
   shot <file.png>             screenshot the whole headless output
   click <x> <y> [button]      move the pointer to logical x,y and click
+  click-text [--role r] [--surface s] [--contains] [--nth n] [--wait s] [--list] <name>
+                              activate the one control with this accessible name
+                              through the automation socket; no pointer moves,
+                              so hover, press styles and what covers it are not
+                              exercised
   move <x> <y>                move the pointer to logical x,y
   scroll <dy>                 scroll vertically at the pointer
   type <text>                 type text
@@ -195,6 +200,10 @@ session_env() {
   export WAYLAND_DISPLAY="$(cat "$BASE/display" 2>/dev/null || echo wayland-1)"
   export SWAYSOCK="$(ls "$RUNTIME"/sway-ipc.*.sock 2>/dev/null | head -1)"
   export MESH_IPC_SOCKET="$RUNTIME/mesh.sock"
+  # Set even though they are the defaults under this runtime directory: an
+  # override inherited from the desktop would name its live shell's socket.
+  export MESH_AUTOMATION_SOCKET="$RUNTIME/mesh/automation.sock"
+  export MESH_AUTOMATION_TOKEN_DIR="$STATE/mesh/automation"
   export MESH_MODULE_GRAPH_PATH="$SANDBOX/module.json"
   export MESH_SETTINGS_PATH="$SANDBOX/settings.json"
   export MESH_HOME="$BASE/home"
@@ -769,6 +778,12 @@ case "$cmd" in
     pointer_to "$1" "$2"
     sleep 0.05
     wlrctl pointer click "${3:-left}"
+    ;;
+  click-text)
+    session_env
+    mesh_pid >/dev/null || die "MESH is not running"
+    python3 "$ROOT/tools/headless-click-text.py" --socket "$MESH_AUTOMATION_SOCKET" \
+      --token-dir "$MESH_AUTOMATION_TOKEN_DIR" --binary "$BINARY" "$@"
     ;;
   move)
     session_env

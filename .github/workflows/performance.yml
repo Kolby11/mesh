@@ -41,6 +41,7 @@ jobs:
         run: |
           python3 tools/test-module-index.py
           python3 tools/test-headless-dock-side.py
+          python3 tools/test-headless-click-text.py
       - name: Check D9 workload budgets
         run: nix develop -c ./tools/check-performance --workloads-only
 
