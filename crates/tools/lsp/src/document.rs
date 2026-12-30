@@ -2,7 +2,7 @@ use mesh_core_component::{
     ComponentFile, ComponentImport, ScriptAliasTarget,
     ScriptMemberAccess as ComponentScriptMemberAccess,
     ScriptSymbolKind as ComponentScriptSymbolKind, SourceSpan,
-    parser::{ParseError, parse_component, parse_component_for_tooling},
+    parser::{ParseError, parse_component_for_editor},
     template::{AttributeValue, TemplateNode},
 };
 use mesh_core_elements::element_type_for_tag;
@@ -110,10 +110,7 @@ impl Document {
         let (parsed, parse_error) = if uri.path().ends_with(".luau") {
             (None, None)
         } else {
-            match parse_component(&source) {
-                Ok(file) => (Some(file), None),
-                Err(err) => (parse_component_for_tooling(&source).ok(), Some(err)),
-            }
+            parse_component_for_editor(&source)
         };
 
         let (

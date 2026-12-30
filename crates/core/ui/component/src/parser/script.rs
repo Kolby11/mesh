@@ -21,30 +21,32 @@ const PARSER_STACK_BYTES: usize = 16 * 1024 * 1024;
 pub(super) fn parse_script(
     source: &str,
 ) -> Result<(Vec<ComponentImport>, ScriptBlock), ParseError> {
-    parse_script_impl(source, false)
+    let (imports, script, error) = parse_script_recovering(source);
+    match error {
+        Some(error) => Err(error),
+        None => Ok((imports, script)),
+    }
 }
 
 pub(super) fn parse_script_for_tooling(source: &str) -> ScriptBlock {
-    parse_script_impl(source, true)
-        .expect("tooling Luau parser recovers import errors")
-        .1
+    parse_script_recovering(source).1
 }
 
-fn parse_script_impl(
+/// Parse a script once into what tooling keeps and the error [`parse_script`]
+/// rejects it with. The imports leave out a malformed `require` and every
+/// alias that collides with an earlier one.
+pub(super) fn parse_script_recovering(
     source: &str,
-    recover: bool,
-) -> Result<(Vec<ComponentImport>, ScriptBlock), ParseError> {
+) -> (Vec<ComponentImport>, ScriptBlock, Option<ParseError>) {
     let ast = parse_ast(source);
     let mut visitor = ScriptVisitor::default();
     visitor.visit_ast(&ast);
-    if let Some(span) = visitor.invalid_require_span
-        && !recover
-    {
-        return Err(ParseError::InvalidImport {
+    let mut error = visitor
+        .invalid_require_span
+        .map(|span| ParseError::InvalidImport {
             message: "require source must be a quoted string".into(),
             span,
         });
-    }
     let mut metadata = visitor.metadata;
     metadata.member_accesses.retain(|access| {
         access.path.len() >= 2
@@ -68,21 +70,19 @@ fn parse_script_impl(
     let mut imports = Vec::new();
     let mut aliases = HashMap::new();
     for candidate in require_imports {
-        if let Err(error) = check_import_alias(
+        if let Err(collision) = check_import_alias(
             &mut aliases,
             &candidate.import.alias,
             &candidate.import.target,
             candidate.import.span,
         ) {
-            if recover {
-                continue;
-            }
-            return Err(error);
+            error.get_or_insert(collision);
+            continue;
         }
         imports.push(candidate.import);
     }
 
-    Ok((
+    (
         imports,
         ScriptBlock {
             lang: ScriptLang::Luau,
@@ -91,7 +91,8 @@ fn parse_script_impl(
             span: SourceSpan::new(0, source.len()),
             line: 1,
         },
-    ))
+        error,
+    )
 }
 
 /// Parse a template expression with the same Luau parser used for scripts and

@@ -213,7 +213,8 @@ pub fn parse_component_shared(source: &str) -> Result<std::sync::Arc<ComponentFi
     static MEMO: std::sync::Mutex<Option<ParseMemo>> = std::sync::Mutex::new(None);
 
     if source.len() > PARSE_MEMO_MAX_SOURCE {
-        return parse_component_impl(source, true, false).map(std::sync::Arc::new);
+        return parse_component_impl(source, true, false)
+            .map(|(component, _)| std::sync::Arc::new(component));
     }
     parse_component_memoized(&MEMO, source)
 }
@@ -296,7 +297,7 @@ fn parse_component_memoized(
     {
         return Ok(component);
     }
-    let component = std::sync::Arc::new(parse_component_impl(source, true, false)?);
+    let component = std::sync::Arc::new(parse_component_impl(source, true, false)?.0);
     if let Ok(mut guard) = memo.lock() {
         guard
             .get_or_insert_default()
@@ -311,25 +312,47 @@ fn parse_component_memoized(
 /// Compiler and runtime callers must use [`parse_component`], which runs the
 /// semantic contract pass before accepting the component.
 pub fn parse_component_for_tooling(source: &str) -> Result<ComponentFile, ParseError> {
-    parse_component_impl(source, false, true)
+    parse_component_impl(source, false, true).map(|(component, _)| component)
 }
 
+/// Parse for an editor in one pass: the component a tooling parse recovers,
+/// and the error [`parse_component`] rejects the source with, if any.
+///
+/// Nothing is memoized, because an editor sends a new text on every keystroke.
+pub fn parse_component_for_editor(source: &str) -> (Option<ComponentFile>, Option<ParseError>) {
+    match parse_component_impl(source, true, true) {
+        Ok((component, error)) => (Some(component), error),
+        Err(error) => (None, Some(error)),
+    }
+}
+
+/// Without `recover`, returns the first error. With it, each stage that fails
+/// falls back to what tooling can keep, and the first error comes back beside
+/// the component: stages before it saw the same input a strict parse sees, so
+/// it is the error a strict parse returns.
 fn parse_component_impl(
     source: &str,
     validate_semantics: bool,
     recover: bool,
-) -> Result<ComponentFile, ParseError> {
-    let blocks = if recover {
-        parse_top_level_blocks_for_tooling(source)?
-    } else {
-        parse_top_level_blocks(source)?
+) -> Result<(ComponentFile, Option<ParseError>), ParseError> {
+    let mut first_error = None;
+    let blocks = match parse_top_level_blocks(source) {
+        Ok(blocks) => blocks,
+        Err(error) if recover => match parse_top_level_blocks_for_tooling(source) {
+            Ok(blocks) => {
+                first_error = Some(error);
+                blocks
+            }
+            Err(_) => return Err(error),
+        },
+        Err(error) => return Err(error),
     };
 
     let (imports, script) = if let Some(block) = blocks.iter().find(|block| block.name == "script")
     {
         let body = &source[block.content.start..block.content.end];
-        let result = match javascript_language(&block.attributes) {
-            Some(lang) => Ok((Vec::new(), crate::ScriptBlock {
+        let (mut imports, mut script) = match javascript_language(&block.attributes) {
+            Some(lang) => (Vec::new(), crate::ScriptBlock {
                 lang,
                 source: body.to_owned(),
                 span: block.content,
@@ -340,29 +363,27 @@ fn parse_component_impl(
                     public_functions: vec!["dispatch".into()],
                     ..Default::default()
                 },
-            })),
-            None => parse_script(body),
-        };
-        let parsed = match result {
-            Ok(parsed) => Some(parsed),
-            Err(_error) if recover => Some((
-                Vec::new(),
-                script::parse_script_for_tooling(&source[block.content.start..block.content.end]),
-            )),
-            Err(error) => return Err(error.with_base(block.content.start)),
-        };
-        if let Some((mut imports, mut script)) = parsed {
-            script.span = SourceSpan::new(block.content.start, block.content.end);
-            script.line = crate::SourcePosition::at(source, block.content.start).line;
-            for import in &mut imports {
-                import.span = add_base(import.span, block.content.start);
-                import.alias_span = add_base(import.alias_span, block.content.start);
-                import.target_span = add_base(import.target_span, block.content.start);
+            }),
+            None => {
+                let (imports, script, error) = script::parse_script_recovering(body);
+                if let Some(error) = error {
+                    let error = error.with_base(block.content.start);
+                    if !recover {
+                        return Err(error);
+                    }
+                    first_error.get_or_insert(error);
+                }
+                (imports, script)
             }
-            (imports, Some(script))
-        } else {
-            (Vec::new(), None)
+        };
+        script.span = SourceSpan::new(block.content.start, block.content.end);
+        script.line = crate::SourcePosition::at(source, block.content.start).line;
+        for import in &mut imports {
+            import.span = add_base(import.span, block.content.start);
+            import.alias_span = add_base(import.alias_span, block.content.start);
+            import.target_span = add_base(import.target_span, block.content.start);
         }
+        (imports, Some(script))
     } else {
         (Vec::new(), None)
     };
@@ -371,24 +392,25 @@ fn parse_component_impl(
         .map(|import| (import.alias.clone(), import.target.clone()))
         .collect();
 
-    let template = blocks
-        .iter()
-        .find(|block| block.name == "template")
-        .map(|block| {
-            let source = &source[block.content.start..block.content.end];
-            let parsed = markup::parse_markup_at(source, block.content.start, &imported_components);
-            match parsed {
-                Ok(template) => Ok(template),
-                Err(_error) if recover => markup::parse_markup_for_tooling_at(
-                    source,
-                    block.content.start,
-                    &imported_components,
-                ),
-                Err(error) => Err(error),
+    let template = match blocks.iter().find(|block| block.name == "template") {
+        Some(block) => {
+            let body = &source[block.content.start..block.content.end];
+            match markup::parse_markup_at(body, block.content.start, &imported_components) {
+                Ok(template) => Some(template),
+                Err(error) if recover => {
+                    first_error.get_or_insert(error);
+                    markup::parse_markup_for_tooling_at(
+                        body,
+                        block.content.start,
+                        &imported_components,
+                    )
+                    .ok()
+                }
+                Err(error) => return Err(error),
             }
-        })
-        .transpose()
-        .or_else(|error| if recover { Ok(None) } else { Err(error) })?;
+        }
+        None => None,
+    };
 
     let style = blocks
         .iter()
@@ -399,8 +421,15 @@ fn parse_component_impl(
                 block.content.start,
             )
         })
-        .transpose()
-        .or_else(|error| if recover { Ok(None) } else { Err(error) })?;
+        .transpose();
+    let style = match style {
+        Ok(style) => style,
+        Err(error) if recover => {
+            first_error.get_or_insert(error);
+            None
+        }
+        Err(error) => return Err(error),
+    };
 
     let props = blocks
         .iter()
@@ -411,13 +440,23 @@ fn parse_component_impl(
                 block.content.start,
             )
         })
-        .transpose()
-        .or_else(|error| if recover { Ok(None) } else { Err(error) })?;
+        .transpose();
+    let props = match props {
+        Ok(props) => props,
+        Err(error) if recover => {
+            first_error.get_or_insert(error);
+            None
+        }
+        Err(error) => return Err(error),
+    };
 
     let (template_expressions, template_expression_positions) =
         match compile_template_expressions(source, template.as_ref()) {
             Ok(compiled) => compiled,
-            Err(_error) if recover => (Vec::new(), Vec::new()),
+            Err(error) if recover => {
+                first_error.get_or_insert(error);
+                (Vec::new(), Vec::new())
+            }
             Err(error) => return Err(error),
         };
 
@@ -431,10 +470,16 @@ fn parse_component_impl(
         template_expressions,
         template_expression_positions,
     };
-    if validate_semantics {
-        semantic::validate(source, &component)?;
+    if validate_semantics
+        && first_error.is_none()
+        && let Err(error) = semantic::validate(source, &component)
+    {
+        if !recover {
+            return Err(error);
+        }
+        first_error = Some(error);
     }
-    Ok(component)
+    Ok((component, first_error))
 }
 
 type CompiledTemplateExpressions = (
@@ -1253,7 +1298,7 @@ mod tests {
     fn memoized_parses_match_a_fresh_parse_and_follow_source_edits() {
         let first = "<template><text>one</text></template>";
         let second = "<template><text>two</text></template>";
-        let fresh = parse_component_impl(first, true, false).unwrap();
+        let fresh = parse_component_impl(first, true, false).unwrap().0;
         for _ in 0..3 {
             let memoized = parse_component(first).unwrap();
             assert_eq!(format!("{memoized:?}"), format!("{fresh:?}"));
@@ -3504,5 +3549,59 @@ local Devices = require("./devices.mesh")
             text.span.start,
             source.find(authored).unwrap() + authored.find("hello").unwrap()
         );
+    }
+
+    #[test]
+    fn the_editor_parse_returns_the_strict_error_and_the_tooling_component() {
+        let sources = [
+            "<template><text>{label}</text></template>\n<script lang=\"luau\">\nlabel = 1\n</script>\n<style>\ntext { opacity: 1; }\n</style>\n",
+            "<template><box /></template>\n<script lang=\"luau\">\nlocal One = require(\"./one.mesh\")\nlocal One = require(\"./two.mesh\")\n</script>\n",
+            "<template><box><text>open</box></template>\n<script lang=\"luau\">\nlabel = 1\n</script>\n",
+            "<template><text>{label</text></template>\n<style>\ntext { opacity: 1; }\n</style>\n",
+            "<template><box /></template>\n<style>\nbox { opacity: }\n@media (x) { box { opacity: 1; } }\n</style>\n",
+            "<props>\n{ width = 3 + 4 }\n</props>\n<template><box /></template>\n",
+            "<template><Missing /></template>\n",
+            "<template><text>{label}</text></template>\n<style>\ntext { color: prop(absent); }\n</style>\n",
+            "<template><box /></template>\n<script lang=\"luau\">\nlocal value = refs.\n",
+            "<style>\nbox { opacity: 1; }\n</style>\n",
+            "<template><box /></template>\n<unknown></unknown>\n<style>\nbox { opacity: 1; }\n</style>\n",
+            "",
+        ];
+        for source in sources {
+            let (component, error) = parse_component_for_editor(source);
+            match parse_component_impl(source, true, false) {
+                Ok((strict, _)) => {
+                    assert!(error.is_none(), "{source}: {error:?}");
+                    assert_eq!(format!("{component:?}"), format!("{:?}", Some(strict)));
+                }
+                Err(strict) => {
+                    assert_eq!(format!("{error:?}"), format!("{:?}", Some(strict)), "{source}");
+                    assert_eq!(
+                        format!("{component:?}"),
+                        format!("{:?}", parse_component_for_tooling(source).ok()),
+                        "{source}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_malformed_require_keeps_the_other_imports_for_tooling() {
+        let source = "<template><Card /></template>\n<script lang=\"luau\">\nlocal Card = require(\"./card.mesh\")\nlocal Other = require(path)\n</script>\n";
+        assert!(matches!(
+            parse_component(source),
+            Err(ParseError::InvalidImport { .. })
+        ));
+
+        let (component, error) = parse_component_for_editor(source);
+        assert!(matches!(error, Some(ParseError::InvalidImport { .. })));
+        let component = component.unwrap();
+        assert_eq!(component.imports.len(), 1);
+        assert_eq!(component.imports[0].alias, "Card");
+        assert!(matches!(
+            component.template.unwrap().root[0],
+            TemplateNode::Component(_)
+        ));
     }
 }
