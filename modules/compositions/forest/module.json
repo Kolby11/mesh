@@ -135,6 +135,13 @@
         }
       },
       "settings": {
+        "@mesh/glass-notifications": {
+          "props": {
+            "global": {
+              "flat": true
+            }
+          }
+        },
         "@mesh/hyprland-config": {
           "enabled": true,
           "glass": false

@@ -135,3 +135,29 @@ test("the forest mixer is no wider than a 380 px bar", function(h)
     h.expect(island.x >= 0 and island.x + island.width <= 380).equals(true)
     h.expect(ui:diagnostics()).count(0)
 end)
+
+test("the forest power flyout gives each power profile label its full line height", function(h)
+    local ui = h.mount({
+        width = 1440,
+        output = { width = 1440, height = 900 },
+        props = { variant = "forest" },
+        theme = "@mesh/forest-night",
+        settings = { shell = { fonts = { base_size = 16, ui_family = "JetBrainsMono Nerd Font" } } },
+        services = {
+            ["mesh.power"] = { available = true, level = 0, charging = false },
+            ["mesh.power-profile"] = { available = true, profile = "balanced", profiles = { "power-saver", "balanced", "performance" } },
+        },
+    })
+    h.advance(500)
+    ui:find({ ref = "power" }):tap()
+    h.advance(300)
+    h.expect(ui:popups()).count(1)
+    for _, name in { "Saver", "Balanced", "Performance" } do
+        local button = ui:find({ role = "button", name = name }).rect
+        local label = ui:find({ tag = "text", text = name }).rect
+        h.expect(label.height).above(18)
+        h.expect(label.y >= button.y and label.y + label.height <= button.y + button.height).equals(true)
+        h.expect(label.x >= button.x and label.x + label.width <= button.x + button.width).equals(true)
+    end
+    h.expect(ui:diagnostics()).count(0)
+end)
