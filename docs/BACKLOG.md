@@ -34,7 +34,6 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] Text without an authored `color` is white: the surface root starts from the core default instead of the theme's `node` colour, and inheritance then overrides `node { color }` everywhere (04 §1). Every shipped component sets its own colour.
 - [ ] Runtime-revision restart (`mesh.minRuntime`, 2026-12-25 log) is unverified on live Hyprland: `mesh.packages.restart_shell` executing the rebuilt binary under the compositor's session, and the held-module toast and Settings → Diagnostics Restart button on screen.
 - [ ] Verify switching from Forest to Windows XP on physical outputs with the window-list provider active.
-- [ ] Map `InstalledModuleGraph::runtime_incompatibilities()` to the module health record when [02 §5](spec/02-installation.md#5-health) health lands; today it reaches users only through `mesh.packages.runtime` and `mesh.diagnostics` issues.
 - [ ] Nothing checks that a commit adding module-facing runtime surface raises `RUNTIME_REVISION` (01 §3.5); decide whether a CI check over the manifest schema, host API table and built-in contracts is worth it.
 - [ ] Settings → Display arrangement: unverified on live Hyprland (harness `ui:drag` tests and `shell.outputs` config/settings plumbing landed 2026-12-20).
 - [ ] Settings → Display orientation needs hardware verification of session restoration and timed reversion on multiple physical displays.
@@ -121,13 +120,11 @@ criteria and the items folded in here:
 - [ ] **Automation socket slots:** 16 connections that never say hello hold every slot; a further client waits without an answer. Decide between a deadline for the first hello and slots per granted client.
 - [ ] **`node_ref` of unkeyed list items** is positional, so an old ref can name the item that moved into that place instead of answering `stale_node` ([11 §3.1](spec/11-automation-ipc.md)). Needs a tree revision or node identity in the ref.
 - [ ] **Bare `masked` on an `<input>`** is masked for assistive technology and automation, but the painter and `text_input_state` look at `type="password"` only. Shipped `<password>` sets both.
-- [ ] **Module health, the rest of [02 §5](spec/02-installation.md#5-health):** the install-time probe, a `mesh-shell doctor` report over the health records, probes of native libraries, fonts and binary versions, and `unsupported_operation` reporting `degraded`. The runtime record, reports and re-checks are shipped.
+- [ ] **Module health, the rest of [02 §5](spec/02-installation.md#5-health):** the install-time probe, a health report without a running shell, probes of native libraries, fonts and binary versions, and `unsupported_operation` reporting `degraded`.
 - [ ] **Health reports from frontend components:** `mesh.diagnostics.healthy()/degraded()/unavailable()` exists for backend providers only; a component's health comes from supervision. Needs a typed frontend effect through the ABI and a report that ends with the instance.
-- [ ] **Refresh graph findings after a dependency returns:** the committed graph keeps its build-time `missing_required_binary` diagnostics, so the debug inspector's graph view and `unmet_backend_requirement` statuses stay stale until the next graph commit; module health itself follows the probe.
-- [ ] **Hot reload after a manifest gains an interface:** merging the widget board (new
-      `mesh.system` read and capability) into a running shell raised a "frontend runtime
-      @mesh/glass-widgets#default" diagnostic on the live desktop; a fresh start loads it cleanly.
-      Capture the diagnostic and reload the component's grants with its source.
+- [ ] **Refresh graph findings after a dependency returns:** the `unmet_backend_requirement` candidate status (`backend/candidates.rs`) still comes from the graph's build-time binary diagnostics; check whether it goes stale after a binary returns.
+- [ ] **Hot reload after a manifest gains an interface:** a manifest or source that lands before its capability approval leaves
+      `capability_resolution_failed` on the module and `profile_switch_rejected` on `@mesh/shell` after the approval arrives. Resolve both when a later candidate commits.
 - [ ] **Initial queries on differing outputs:** before Wayland reports placement,
       a new surface has no unambiguous output-size hint. Resolve first-paint
       container queries without guessing an output or sizing content from a placeholder.
@@ -214,43 +211,25 @@ evidence and test workloads are in the linked reports.
 
 ### Section 02 — Module system and installation
 
-- [ ] **S02-LOGIC-013:** Add generation-aware package garbage collection that
-      retains active, rollback, and in-flight journal objects while reclaiming
-      only unreferenced immutable content. [Audit](../.planning/codebase/audits/2026-09-01-whole-codebase/sections/02-module-system-and-installation.md)
-- [ ] **S02-PERF-001 / S02-PERF-004:** Move blocking package and Git
-      preparation off the shell request path and share parsed manifests
-      between validation passes. [Audit](../.planning/codebase/audits/2026-09-01-whole-codebase/sections/02-module-system-and-installation.md)
-- [ ] **S02-PERF-003:** Replace whole-catalog authoring refresh hashing with
-      watcher/content-index revisions and retain full hashing as a recovery
-      fallback. [Audit](../.planning/codebase/audits/2026-09-01-whole-codebase/sections/02-module-system-and-installation.md)
+- [ ] Decide whether `mesh-shell gc` should run by itself (after a package commit, or when idle) and whether the rollback window of ten archived locks should be configurable. It is manual today. Owner decision.
+- [ ] **S02-PERF-004 (rest):** a graph load verifies every store-managed module twice, one after the other (`ModuleStore::activation_snapshot`, then `store.object` in `installed_graph/load.rs`). Measure, then verify once. [Audit](../.planning/codebase/audits/2026-09-01-whole-codebase/sections/02-module-system-and-installation.md)
+- [ ] **S02-PERF-003:** the authoring refresh now reuses the graph's source digests; measure it and close this item if whole-catalog hashing is gone. [Audit](../.planning/codebase/audits/2026-09-01-whole-codebase/sections/02-module-system-and-installation.md)
 
 ### Section 03 — Service contracts
 
-- [ ] **S03-PERF-001 / S03-PERF-002 / S03-PERF-003 / S03-PERF-004:** Publish immutable service catalogs once per graph
-      generation, reuse compiled dispatch/schema data and per-turn service
-      views, and bound pending calls/events; add the specified fan-out/load
-      measurements before changing representations. [Audit](../.planning/codebase/audits/2026-09-01-whole-codebase/sections/03-service-contracts.md)
-- [ ] **S03-DEAD-001 / S03-DEAD-003:** Make compiled contracts the canonical
-      source for the Luau proxy, operation authorization and LSP; shell
-      validation already uses them. Keep raw declarations only behind explicit
-      compatibility/tooling adapters. [Audit](../.planning/codebase/audits/2026-09-01-whole-codebase/sections/03-service-contracts.md)
+- [ ] **S03-PERF (rest):** `require` builds a new proxy on every call (21 µs, against 9 µs for a one-argument call) and reading an array field converts the whole array each time (133 µs for 32 records). Decide whether a context keeps one proxy per interface. [Audit](../.planning/codebase/audits/2026-09-01-whole-codebase/sections/03-service-contracts.md)
+- [ ] **S03-DEAD-001 (rest):** the proxy still reads the raw declaration for state defaults, event names and method grants; acquisition and dispatch authorize methods by two rules that differ for an empty method policy; `BackendCommandRegistry` parses types again on every command. Compile one per-method and per-event policy and have all three read it. [Audit](../.planning/codebase/audits/2026-09-01-whole-codebase/sections/03-service-contracts.md)
+- [ ] `mesh-shell update` reports provider breaks from the consumer diff reversed, so a new state field with a default counts as breaking. Give providers their own rules.
+- [ ] A valid value over 65,536 JSON nodes is rejected with a type message ("expected Row[], got array"). Report the budget.
 
 ### Section 05 — Localization and i18n
 
 - [ ] Reduce remaining localized component-mount runtime and tree setup cost;
       storage recovery filtering is bounded, but host API installation and child runtime setup remain expensive.
 
-### Section 06 — Host resources and icon packs
-
-- [ ] **S06-PERF-001 / S06-PERF-002 / S06-PERF-003:** Measure and narrow icon/font resolution and resource
-      invalidation by pack, alias, revision, and requesting owner while keeping
-      deterministic fallback order. [Audit](../.planning/codebase/audits/2026-09-01-whole-codebase/sections/06-host-resources-and-icon-packs.md)
-
 ### Section 07 — Component language
 
-- [ ] **S07-PERF-001 / S07-PERF-002 / S07-DEAD-002:** Share lexical/component
-      AST work and CSS value/selector lowering between runtime and tooling,
-      measuring incremental parse and dependency/style validation workloads. [Audit](../.planning/codebase/audits/2026-09-01-whole-codebase/sections/07-component-language.md)
+- [ ] **S07-PERF-001 / S07-PERF-002 / S07-DEAD-002:** the editor parses once per keystroke but reparses the whole file; reuse unchanged blocks by content, and share CSS lowering between `css_token_usage`, the component style parser and theme CSS. Measure with `editing_benchmark` in release. [Audit](../.planning/codebase/audits/2026-09-01-whole-codebase/sections/07-component-language.md)
 
 ### Section 08 — UI element core
 
@@ -278,9 +257,7 @@ evidence and test workloads are in the linked reports.
 
 ### Section 13 — Surface policy and configuration
 
-- [ ] **S13-PERF-001 / S13-PERF-002:** Compile effective surface policy by
-      revision and expose field-group diffs so geometry-only changes do not
-      trigger unrelated downstream work; measure merge, commit, and damage cost. [Audit](../.planning/codebase/audits/2026-09-01-whole-codebase/sections/13-surface-policy-and-configuration.md)
+- [ ] **S13-PERF-001 / S13-PERF-002 (rest):** `register_graph_settings_schemas` rebuilds the schema registry of every module on each settings write; reuse it while the graph is unchanged. Measure in release first (`settings_write_phase_profile`). [Audit](../.planning/codebase/audits/2026-09-01-whole-codebase/sections/13-surface-policy-and-configuration.md)
 
 ### Section 15 — Shell core and orchestration
 
@@ -369,8 +346,6 @@ at the top of this file; prefer it over further single-pass scoping.
 From the 2026-11-11 code scan; none is measured. The fixed part of that scan is in the
 [performance log](../.planning/log/performance-log.md).
 
-- [ ] `synchronize_callback_references` re-evaluates every bound reference handler after each state sync, one per
-      `{#for}` row. Needs a gate that still sees raw function globals reassigned in `_ENV`.
 - [ ] Measure the compositor-side cost saved by reusing `wl_buffer`s per GPU target; the client-paced
       `scene_pipelining_profile` cannot see dmabuf import time.
 
@@ -499,18 +474,17 @@ From source review only; nothing here was reproduced.
 - [ ] **S11-LOGIC-33:** `modern-insights` runs `collect.py` by a path relative to the shell's working directory, and its exec grant names that relative path. The host does not know a backend's directory: fixing it means passing the module root through `mesh-core-backend` and the shell's backend lifecycle into the script context, resolving a module-relative argument in `exec`, `exec_stream` and `can_exec`, and an `exec.argv` grant form that names the path relative to the module and rejects escapes. Default off. [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/11-luau-runtime-and-sandbox.md)
 - [ ] Owner approval for the optional wallpaper directory cache-check script. Without it, the backend uses its process fallback.
 - [ ] Verify the 2026-12-24 provider fixes on hardware: non-UTF-8 SSIDs, a real Bluetooth scan, `cm` presets on live Hyprland, volume limits. They ran only against a mocked host.
-- [ ] The backend host polls immediately after `start`, so providers that read in `start` read twice (hyprland-apps, -input, -display, -surface-geometry, power-profiles-daemon). Let core skip the first tick; existing tests rely on an immediate poll.
+- [ ] Twelve providers still read in `start` and again on the first poll: atspi-accessibility, backlight-brightness, bluetoothctl-bluetooth, hyprland-keybinds, hyprland-wm, ics-calendar, mpris-media, networkmanager-network, nmcli-network-details, pipewire-sounds, upower-power, wf-recorder. Copy the skip from timedatectl-time, or add a host call that declines the first poll (API decision).
 - [ ] `sysfs-hardware` spawns `cat` for files `mesh.read_file` could read; it needs `fs.read` grants (owner decision).
 - [ ] Before S11-DEAD-21, S11-PERF-25 and S11-PERF-26 can land: backends need library `require` or a host-resolved Hyprland socket directory; launchers must read state from `apps.apps` before `installed` loses its flags (`mesh.apps` 2.0); themes need a `wallpapers` manifest entry that core passes to the provider.
 - [ ] **S11-PERF-25 (rest):** `mesh.apps` resends the whole `installed` list on focus changes, because running and focus flags sit on each row; move them out of the rows and update the launchers. [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/11-luau-runtime-and-sandbox.md)
 - [ ] **S11-PERF-26 (rest):** `wallpaper-directory` hard-codes Prism's ribbon image and its English name; move it to a theme contribution. [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/11-luau-runtime-and-sandbox.md)
 - [ ] **S11-DEAD-21:** Six Hyprland providers each carry their own session-probe, socket and `eval` helpers (two `sh` spawns per start each). [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/11-luau-runtime-and-sandbox.md)
 - [ ] **S10-DEAD-02:** Decide whether to retain the five public `UiTag` variants with no constructor. [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/10-frontend-compiler-and-host.md)
-- [ ] A hidden on-demand root with output: "every" (@mesh/monitor-identify) retires one output instance and mounts another each time the active output changes, because its home follows the active output. Keep the home stable. [Audit S13-LOGIC-31](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/13-surface-policy-and-configuration.md)
 - [ ] Scroll-only frames leave the scroll owner's scrollbar-salted display entry stale (next full reconcile damages its whole box), and non-test debug builds empty the entry map on such frames. [Audit S12-LOGIC-36](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/12-rendering-and-paint.md)
 - [ ] A material or primitive change on a surface with a scroll viewport is excluded from the sparse display-list path and rebuilds the batch index; find out why the guard exists and measure. [Audit S12-PERF-31](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/12-rendering-and-paint.md)
 - [ ] Decide whether an explicit MESH_BACKEND=layer-shell should fail instead of falling back to the dev window. [Audit S14-LOGIC-32](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/14-wayland-platform-and-presentation.md)
-- [ ] Surface transition plans, policy provenance and the per-resolution SurfacePolicyCompiler have no production reader, and the policy crate's role-change predicate lacks the lock rule the config crate enforces. Adopt them or delete them. [Audit S13-DEAD-31/32](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/13-surface-policy-and-configuration.md)
+- [ ] Surface transition plans, policy provenance and the per-resolution SurfacePolicyCompiler have no production reader. Adopt them or delete them. [Audit S13-DEAD-31](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/13-surface-policy-and-configuration.md)
 - [ ] Decide the fate of the optional renderer adapters, RenderObjectTree and other test-only public API. [Audit S12-DEAD-31..33](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/12-rendering-and-paint.md)
 - [ ] An input keeps its typed text when a single handler (or `bind:value` with its `onchange`) stores and resets the bound value in one call and the value was already the reset one. The script's net state is unchanged, so detecting it needs write tracking; modules call `set_value` meanwhile.
 - [ ] `hovered_absolute_bubbles_damage_every_frame_they_leave` failed once in two full runs (`music/1`, 10 stale pixels at x=142). Hold its wall clock and find out whether the damage is really missing.
@@ -539,7 +513,6 @@ From source review only; nothing here was reproduced.
 - [ ] `@mesh/debug-inspector` logged an `effect` handler failure in the `anserin` profile; reproduce it.
 - [ ] `mesh-shell doctor --accessibility` sees only the open Settings page; let it walk pages, as the module's tests do.
 - [ ] Try the shipped shells with a real screen reader, and walk the deeper popups of Forest, Minimal and Orbit by keyboard.
-- [ ] The LSP parses any JSON file it does not recognise as a `.mesh` component and reports errors; ignore such files.
 - [ ] Run the rewritten `tools/check-performance` against real cargo: one shared build has only been tested with a stand-in, the 6 GB free-disk limit is an estimate, and all shell gates now run with the allocation counter, so baselines may need a second look.
 - [ ] `config/profiles/amber-crt.json` and `prompt.json` select another shell's theme (Liquid Glass, Tapedeck). Owner state; reset them or confirm.
 - [ ] `@mesh/navigation-bar` needs a `locale.read` grant in `config/module.json` for its translated settings page (owner decision).
@@ -566,3 +539,16 @@ From source review only; nothing here was reproduced.
 - [ ] `hyprland-wm`, `hyprland-surface-geometry` and `hyprland-display` publish empty state after one failed socket query; keep the last state and retry as `hyprland-apps` does.
 - [ ] `status-notifier-tray` re-reads every item over D-Bus each 10 s although its signal subscriptions are live. `mpris-media` never restarts a `playerctl --follow` that exits and reads `prefer_spotify` only at start. `networkmanager-network` maps unknown connectivity to "none".
 - [ ] Verify on hardware: long Wi-Fi, VPN and Bluetooth attempts, a PipeWire restart, a returning backlight.
+- [ ] An entity in template text is lost: `<text>a &amp; b</text>` parses to two text nodes without the `&` (quick-xml reports `GeneralRef` separately and `parse_markup_impl` ignores it).
+- [ ] The LSP formatter changes `amber-console/src/main.mesh:212` again on a second pass; the long nested call comes back different from stylua.
+- [ ] While a new block name is being typed between two blocks, the tooling scanner drops every later block, so script symbols and completion vanish until the tag is complete.
+- [ ] Template go-to-definition resolves any word, also plain text, to a script symbol of the same name.
+- [ ] Text fields cannot paste: the Wayland backend never reads a selection offer. Needs a clipboard read and filtering of control characters.
+- [ ] Text fields have no undo, double-click word selection or Shift+click.
+- [ ] Caret, selection and pointer placement measure the logical prefix, so they are wrong in right-to-left and mixed-direction values. Needs cluster positions from the shaped layout ([07 §7](spec/07-i18n.md)).
+- [ ] `number-input` accepts `.` and `-` anywhere and rejects the decimal comma of a Slovak numpad.
+- [ ] A warm text-layout cache hit costs about 2 µs per measure (`label_page_and_ticking_list_profile`); find what it spends beyond two key hashes.
+- [ ] A settings reload rejected for an unreadable profile warns again on every check until the file is fixed; log it once per file state.
+- [ ] Verify output hot-plug on a live compositor: roots now stay on their output, tested only on the testing backend.
+- [ ] `<icon size>` host lookups ignore the device scale, so PNG-only themes use the 1× directory at scale 2.
+- [ ] Text in a tight row does not shrink to its longest word. A fix existed and was left out: it added about 3 ms of layout to each Settings resize frame and no shipped profile visibly needed it.

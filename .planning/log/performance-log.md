@@ -1,5 +1,69 @@
 # MESH Performance Log
 
+## 2026-12-30 — Handler sync looks up shared handlers and globals once
+
+area: `mesh-core-scripting`
+
+**Problem.** After each script callback the runtime evaluated every live handler reference, one per list row, and read
+each table global twice.
+
+**Change.** A reference that names no loop binding (`onclick={pick}`) is evaluated once for all rows; one that reads its
+row is still evaluated per row. Unchanged globals are read once.
+
+**Workload.** `reference_handler_sync_profile` and `unchanged_global_sync_profile`, release, thread CPU per handler that
+changes nothing, 30 samples per side, interleaved.
+
+| | before | after |
+| --- | ---: | ---: |
+| 1 row | 7.31–8.60 µs | 4.66–5.66 µs |
+| 40 rows | 142.6–150.3 µs | 5.92–7.11 µs |
+| 200 rows | 709–734 µs | 11.9–13.8 µs |
+| 12 small tables | 16.8–18.5 µs | 11.1–12.0 µs |
+| 12 cleared globals | 17.1–19.2 µs | 5.36–5.92 µs |
+| 12 scalars (control) | 2.55–3.29 µs | 2.50–2.79 µs |
+
+## 2026-12-30 — Providers read once at startup
+
+area: backend providers
+
+**Change.** The host polls right after `start`. Seven providers had just read everything there and now skip that poll
+while their event source is open: hyprland-apps, -display, -input, -surface-geometry, power-profiles-daemon,
+timedatectl-time and wallpaper-directory. The host keeps the poll, because seven others do needed work only in it.
+
+**Workload.** `first-poll-event-sources` with a mocked host: 19 → 15 processes, 27 → 13 Hyprland socket requests and
+2 → 1 bus calls. Two of the four processes are saved only in some sessions. Not measured live.
+
+## 2026-12-30 — Cached icon lookups stop searching a recency queue
+
+area: `mesh-core-icon`
+
+**Problem.** Every cached icon lookup, one per painted icon, searched a queue of all cached names.
+
+**Change.** Entries carry a use counter, and a full cache evicts its least recently used eighth in one pass.
+
+**Workload.** `cached_resolution_cost` and `cached_host_lookup_cost`, release, wall time per hit, three alternating pairs
+on a quiet machine. Registry: 64 names 750–758 → 95–111 ns, 512 names 4.56–4.70 µs → 101–105 ns, 2,000 names
+19.5–19.7 µs → 109–113 ns. Host themes, 512 names: 39.2–43.2 µs → 149–254 ns. Following changed directories adds about
+4 ms to the first miss per revision, on a worker. Frame time was not measured.
+
+## 2026-12-30 — Service proxies use the compiled contract
+
+area: `mesh-core-service`, `mesh-core-scripting`
+
+**Workload.** `service_proxy_load_profile`, release, thread CPU, three interleaved rounds: acquiring a proxy
+26.3–26.6 → 21.4–21.6 µs, the read check per publication and context 159–169 → 74–91 ns; calls and field reads within
+noise. Mounts, output instances and debug snapshots share the service catalog instead of copying it: at 100 interfaces
+41–80 µs and 1,503 allocations → 30 ns and none (`service_catalog_lookup_profile`, one run). Neither was measured in a
+frame or at startup.
+
+## 2026-12-30 — The editor parses a component once per keystroke
+
+area: `mesh-tools-lsp`
+
+**Workload.** `editing_benchmark` on the 131 KB `prefs-page.mesh`, **debug** build, old and new interleaved, 3 rounds,
+other builds running. Text that does not parse yet: template text 170.3–181.1 → 93.4–94.5 ms, an unfinished tag
+116.6–119.6 → 63.3–64.4 ms, an unfinished rule 123.7–145.0 → 86.4–92.2 ms. No gain for text that parses.
+
 ## 2026-12-30 — Idle reclaim after panels opened by a command
 
 area: shell heap reclaim
@@ -2148,6 +2212,9 @@ section noted.
 | 2026-12-30 | Skip accessibility normalization of each embedded component root | frontend compiler | −0.2 G of 48 G (−0.45%), CPU time within noise. That pass also records the authored baseline, so skipping it can freeze runtime state. Reverted. |
 | 2026-12-30 | Compile animation timelines further (S09-PERF-002) | animation | Not attempted: all animation code is about 0.04 ms of a 0.65 ms shell-thread frame on a full-screen surface animating every frame (release, headless, `perf`, 2,000 samples). |
 | 2026-12-30 | Mix two retained frames for the appearance fade instead of repainting each step | appearance fade | Not attempted: the fade costs about 150 ms CPU per switch, a rare action, and a frozen new frame stops live content under it. |
+| 2026-12-30 | Stop resolving the font family that every `text_config` caller discards | text measuring | Release, thread CPU per warm measure: 2,156–2,237 → 2,068–2,073 ns in three quiet pairs, within noise in two busy ones. |
+| 2026-12-30 | Validate call arguments against compiled types to speed up service calls | service proxies | Release: 8.85–9.07 vs 8.82–8.90 µs with one argument, 17.5–17.9 vs 17.7–18.1 µs with 32. Kept for cheaper proxy acquisition only. |
+| 2026-12-30 | Shrink wrapping text in tight rows to its longest word | layout | Release, Settings following a resize, 240 frames, three interleaved runs: together with a fuller layout cache key, layout 4.5–6.8 → 10.5–15.0 ms per frame, about 3 ms of it from this change; no shipped profile visibly gained. |
 | 2026-12-16 | Compile every local component's Luau bytecode on rayon at mount, ahead of the first paint | startup | Headless glass, profiling build: glass-bar first `component.paint` 161–192 ms vs 135–186 ms without. See "Switch candidates start at request; GPU worker starts at connect" |
 | 2026-12-16 | Lift the two-arena malloc cap, or pad the heap top (`M_TOP_PAD` 64 MiB), for the first paint | startup | Headless glass, profiling build, 3 alternating runs: bar paint 145–180 vs 135–175 ms (default arenas) and 123–172 vs 150–162 ms (top pad); within noise |
 | 2026-12-16 | Run deferred declared-icon checks on a thread spawned at mount | startup | Headless glass, profiling build, interleaved: exec → all visible painted 1188–1232 ms vs 1040–1114 ms when the checks start after the first paint; the cold XDG lookups compete with the first frames' resource jobs. See "Declared-icon checks … leave startup and switch paths" |
