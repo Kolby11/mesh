@@ -779,14 +779,21 @@ impl ScriptContext {
     /// same resolved binding used by `require` and keeps shell-side cached
     /// payload delivery from falling back to interface-name conventions.
     pub fn can_read_service_interface(&self, interface: &str) -> bool {
-        let canonical = crate::host_api::InterfaceProxy::canonical_name(interface);
-        let resolution = self.interface_catalog.resolve(&canonical, None);
-        resolution.contract.as_ref().map_or_else(
-            || crate::host_api::InterfaceProxy::can_read(&self.capabilities, &canonical),
-            |contract| {
-                crate::host_api::InterfaceProxy::can_read_contract(&self.capabilities, contract)
-            },
-        )
+        let canonical = if interface.contains('.') {
+            std::borrow::Cow::Borrowed(interface)
+        } else {
+            std::borrow::Cow::Owned(crate::host_api::InterfaceProxy::canonical_name(interface))
+        };
+        match self
+            .interface_catalog
+            .binding(&canonical, None)
+            .and_then(|binding| binding.contract.as_deref())
+        {
+            Some(contract) => {
+                crate::host_api::InterfaceProxy::can_read_compiled(&self.capabilities, contract)
+            }
+            None => crate::host_api::InterfaceProxy::can_read(&self.capabilities, &canonical),
+        }
     }
 
     /// Check the resolved contract policy for an interface-event subscription.

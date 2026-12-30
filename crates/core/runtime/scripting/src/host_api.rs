@@ -40,7 +40,7 @@
 /// mesh.log.error(msg)
 /// ```
 use mesh_core_capability::{Capability, CapabilitySet};
-use mesh_core_service::InterfaceContract;
+use mesh_core_service::{CompiledContract, InterfaceContract};
 use std::collections::HashSet;
 
 /// Describes what host APIs should be injected based on capabilities.
@@ -158,6 +158,13 @@ impl InterfaceProxy {
     /// without any policy use the legacy service-name compatibility rule.
     pub fn can_read_contract(caps: &CapabilitySet, contract: &InterfaceContract) -> bool {
         capability_policy_granted(caps, contract.capabilities.read_policy().as_deref())
+            .unwrap_or_else(|| Self::can_read(caps, &contract.interface))
+    }
+
+    /// [`Self::can_read_contract`] from the compiled read policy, for the
+    /// check delivery makes on every publication.
+    pub fn can_read_compiled(caps: &CapabilitySet, contract: &CompiledContract) -> bool {
+        capability_policy_granted(caps, contract.operation_policy.read.as_deref())
             .unwrap_or_else(|| Self::can_read(caps, &contract.interface))
     }
 
@@ -286,6 +293,53 @@ mod tests {
         let subscribe = CapabilitySet::from_ids(["alice.thermal.subscribe"]);
         assert!(InterfaceProxy::can_access_contract(&subscribe, &contract));
         assert!(!InterfaceProxy::can_read_contract(&subscribe, &contract));
+    }
+
+    #[test]
+    fn the_compiled_read_policy_decides_like_the_declared_one() {
+        let agree = |contract: &InterfaceContract, grants: Vec<String>| {
+            let compiled = contract.compile(Default::default()).unwrap();
+            let caps = CapabilitySet::from_ids(grants.clone());
+            assert_eq!(
+                InterfaceProxy::can_read_compiled(&caps, &compiled),
+                InterfaceProxy::can_read_contract(&caps, contract),
+                "{} with {grants:?}",
+                contract.interface
+            );
+        };
+        let thermal = thermal_contract();
+        agree(&thermal, vec!["alice.thermal.observe".into()]);
+        agree(&thermal, vec!["alice.thermal.calibrate".into()]);
+
+        let interfaces = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../../modules/interfaces");
+        let mut shipped = 0;
+        for entry in std::fs::read_dir(interfaces).unwrap() {
+            let manifest = entry.unwrap().path().join("module.json");
+            let manifest: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(manifest).unwrap()).unwrap();
+            let interface = &manifest["mesh"]["interface"];
+            let (Some(name), Some(declaration)) =
+                (interface["name"].as_str(), interface.get("contract"))
+            else {
+                continue;
+            };
+            let version = interface["version"].as_str().unwrap_or("1.0");
+            let contract = parse_interface_contract(name, version, declaration).unwrap();
+            let service = name.strip_prefix("mesh.").unwrap_or(name);
+            for grants in [
+                Vec::new(),
+                vec![format!("service.{service}.read")],
+                vec![format!("service.{service}.control")],
+                vec!["theme.read".to_string(), "locale.read".to_string()],
+                contract.capabilities.read.clone(),
+                contract.capabilities.required.clone(),
+            ] {
+                agree(&contract, grants);
+            }
+            shipped += 1;
+        }
+        assert!(shipped >= 20, "only {shipped} shipped contracts were read");
     }
 
     /// A built-in contract declares no method policy, so authorization falls

@@ -384,13 +384,14 @@ impl ResolvedServiceCatalog {
         }
     }
 
+    /// The binding [`Self::resolve`] reports, borrowed from the snapshot.
     pub fn binding(
         &self,
         requested: &str,
         requested_version: Option<&str>,
     ) -> Option<&ResolvedServiceBinding> {
-        let canonical = canonical_interface_name(requested);
-        self.bindings.get(&canonical).and_then(|bindings| {
+        let canonical = canonical_interface_name_cow(requested);
+        self.bindings.get(canonical.as_ref()).and_then(|bindings| {
             bindings.iter().find(|binding| {
                 binding.contract.as_ref().map_or_else(
                     || {
@@ -423,18 +424,7 @@ impl ResolvedServiceCatalog {
 
     pub fn resolve(&self, requested: &str, requested_version: Option<&str>) -> InterfaceResolution {
         let canonical = canonical_interface_name(requested);
-        let binding = self.bindings.get(&canonical).and_then(|bindings| {
-            bindings.iter().find(|binding| {
-                binding.contract.as_ref().map_or_else(
-                    || {
-                        binding.provider.as_ref().is_some_and(|provider| {
-                            provider_matches_request(provider, requested_version)
-                        })
-                    },
-                    |contract| version_matches_contract(requested_version, &contract.version),
-                )
-            })
-        });
+        let binding = self.binding(&canonical, requested_version);
         let compiled_contract = binding.and_then(|binding| binding.contract.clone());
         let provider = binding.and_then(|binding| binding.provider.clone());
         let feature_negotiation = binding

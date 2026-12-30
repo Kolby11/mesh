@@ -4,7 +4,7 @@ use crate::operation::reserve_side_effect;
 use crate::policy::ResourceBudget;
 use mesh_core_capability::CapabilitySet;
 pub(super) use mesh_core_service::service_name_from_interface;
-use mesh_core_service::{InterfaceContract, InterfaceResolution, TypeExpr};
+use mesh_core_service::{CompiledContract, CompiledField, InterfaceContract, InterfaceResolution};
 use mlua::{Function, Lua, LuaSerdeExt, Table, Value as LuaValue};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -19,9 +19,9 @@ use std::sync::{
 // without introducing a scripting/backend dependency cycle.
 static NEXT_SERVICE_CALL_ID: AtomicU64 = AtomicU64::new(1 << 63);
 
-/// Parsed argument types for one contract method.
+/// The compiled argument types of one contract method.
 struct MethodSignature {
-    args: Vec<Result<TypeExpr, String>>,
+    args: Arc<[CompiledField]>,
     required: usize,
     /// Whether the proxy's holder may call the method, decided once when the
     /// proxy is acquired (D3); calls then only check their arguments.
@@ -29,31 +29,15 @@ struct MethodSignature {
 }
 
 impl MethodSignature {
-    fn new(
-        method: &mesh_core_service::InterfaceMethod,
-        contract: Option<&InterfaceContract>,
-        capabilities: &CapabilitySet,
-    ) -> Self {
-        let args = method
-            .args
-            .iter()
-            .map(|argument| TypeExpr::parse(&argument.arg_type).map_err(|error| error.to_string()))
-            .collect::<Vec<_>>();
+    fn new(args: &Arc<[CompiledField]>, granted: bool) -> Self {
         // Arguments are positional, so every position up to the last
         // required one must be supplied, optional or not.
         let required = args
             .iter()
-            .rposition(|value_type| {
-                !value_type
-                    .as_ref()
-                    .is_ok_and(|value_type| value_type.optional)
-            })
+            .rposition(|argument| !argument.type_expr.optional)
             .map_or(0, |last_required| last_required + 1);
-        let granted = contract.is_some_and(|contract| {
-            crate::operation::method_capabilities_granted(capabilities, contract, method)
-        });
         Self {
-            args,
+            args: Arc::clone(args),
             required,
             granted,
         }
@@ -101,6 +85,7 @@ pub(super) fn create_interface_proxy(
         features,
         service_name_from_interface(&resolution.requested),
         resolution.contract,
+        resolution.compiled_contract,
         resolution.requested,
         source_module_id,
         source_instance_id,
@@ -143,6 +128,7 @@ fn create_service_proxy(
     features: FeatureGate,
     service_name: String,
     contract: Option<Arc<InterfaceContract>>,
+    compiled: Option<Arc<CompiledContract>>,
     interface_name: String,
     source_module_id: String,
     source_instance_id: String,
@@ -161,10 +147,10 @@ fn create_service_proxy(
     proxy.set("__mesh_interface_proxy", true)?;
     let meta = lua.create_table()?;
 
-    let methods = contract
+    let methods: Arc<[mesh_core_service::InterfaceMethod]> = compiled
         .as_ref()
-        .map(|c| c.methods.clone())
-        .unwrap_or_default();
+        .map(|compiled| Arc::clone(&compiled.methods))
+        .unwrap_or_else(|| Arc::from([]));
     let interface_name = contract
         .as_ref()
         .map(|c| c.interface.clone())
@@ -224,18 +210,16 @@ fn create_service_proxy(
         })
         .unwrap_or_default();
 
-    // Argument types are parsed once per proxy rather than on every call;
-    // a parse failure is kept so each call reports it exactly as before.
-    let method_signatures = methods
+    let method_signatures = compiled
         .iter()
-        .map(|method| {
+        .flat_map(|compiled| compiled.schemas.methods.iter().zip(compiled.methods.iter()))
+        .map(|(schema, method)| {
+            let granted = contract.as_deref().is_some_and(|contract| {
+                crate::operation::method_capabilities_granted(&source_capabilities, contract, method)
+            });
             (
-                method.name.clone(),
-                Arc::new(MethodSignature::new(
-                    method,
-                    contract.as_deref(),
-                    &source_capabilities,
-                )),
+                schema.name.clone(),
+                Arc::new(MethodSignature::new(&schema.args, granted)),
             )
         })
         .collect::<HashMap<_, _>>();
@@ -314,7 +298,7 @@ fn create_service_proxy(
             }
             // Case A: known contract method — dispatch as a service command.
             if let Some(method) = methods.iter().find(|m| m.name == key) {
-                let method_contract = contract_for_index.clone();
+                let method_contract = compiled.clone();
                 let method = method.clone();
                 let signature = Arc::clone(
                     method_signatures
@@ -355,11 +339,10 @@ fn create_service_proxy(
                                     .cloned()
                                     .expect("validated service method argument count");
                                 let value = lua.from_value::<Value>(lua_value)?;
-                                let value_type = signature.args[index]
-                                    .as_ref()
-                                    .map_err(|error| mlua::Error::runtime(error.clone()))?;
                                 if let Some(contract) = method_contract.as_ref()
-                                    && !value_type.matches_with_types(&value, &contract.types)
+                                    && !signature.args[index]
+                                        .type_expr
+                                        .matches_compiled(&value, &contract.schemas.types)
                                 {
                                     return Err(mlua::Error::runtime(format!(
                                         "service method '{}.{}' argument '{}' expected {}, got {}",
