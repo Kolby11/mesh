@@ -398,6 +398,62 @@ fn backend_command_result_records_debug_method_result() {
 }
 
 #[test]
+fn a_failed_call_keeps_its_error_when_the_method_returns_a_record() {
+    let runtime = Runtime::new().unwrap();
+    let mut shell = Shell::new();
+    let mut contract = test_contract("mesh.audio");
+    contract.types.insert(
+        "Levels".to_string(),
+        mesh_core_service::InterfaceTypeDef {
+            name: "Levels".to_string(),
+            fields: vec![mesh_core_service::InterfaceArgument {
+                name: "values".to_string(),
+                arg_type: "float[]".to_string(),
+            }],
+        },
+    );
+    contract.methods[0].returns = Some("Levels".to_string());
+    shell.interfaces.register_contract(contract);
+    let (slot, _rx) = backend_runtime_slot(&runtime, "mesh.audio", "@mesh/pipewire-audio");
+    shell.replace_backend_runtime("mesh.audio".to_string(), slot);
+    let mut pending = VecDeque::new();
+
+    shell
+        .handle_shell_message(
+            &mut pending,
+            super::types::ShellMessage::BackendCommandResult {
+                interface: "mesh.audio".to_string(),
+                provider_id: "@mesh/pipewire-audio".to_string(),
+                identity: BackendIdentity::default(),
+                generation: 0,
+                call_id: mesh_core_backend::CallId::from_raw(0),
+                command: "set_volume".to_string(),
+                result: serde_json::json!({
+                    "ok": false,
+                    "status": "failed",
+                    "error": "device vanished",
+                }),
+                outcome: mesh_core_backend::BackendCommandOutcome::Failed,
+            },
+        )
+        .unwrap();
+
+    assert!(
+        !shell.diagnostics.snapshot().iter().any(|entry| entry
+            .health
+            .to_string()
+            .contains("invalid_service_command_result")),
+        "a handler that raised did not break the contract"
+    );
+    let snapshot = shell.build_debug_snapshot();
+    assert!(snapshot.method_calls.iter().any(|entry| {
+        entry.command == "set_volume"
+            && entry.status == "failed"
+            && entry.error.as_deref() == Some("device vanished")
+    }));
+}
+
+#[test]
 fn backend_command_result_rejects_invalid_contract_output() {
     let runtime = Runtime::new().unwrap();
     let mut shell = Shell::new();

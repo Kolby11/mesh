@@ -725,7 +725,12 @@ fingerprints, compatibility diagnostics and generated documentation.
 
 The method's return type describes provider results. Transport outcomes such as
 `superseded`, `timed_out` and `cancelled` retain their status and error payload
-for callers regardless of the method's declared return type.
+for callers regardless of the method's declared return type. So does a
+`failed` call: a handler that raises, arguments the backend refuses and a
+result that does not match the return type all reach the caller with the
+result `{ ok = false, error }` and the original message, and a provider may
+answer a failure with `{ ok = false, error? }` itself. Any other answer to a
+failed call must match the return type.
 Returning Luau `nil` for a declared optional result produces a null result.
 
 The external form keeps `module.json` canonical:

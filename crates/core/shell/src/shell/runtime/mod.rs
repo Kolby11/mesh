@@ -1270,19 +1270,15 @@ impl Shell {
                     .get(&interface)
                     .is_some_and(|slot| slot.generation == generation);
                 if provider_is_active {
-                    let warnings = if matches!(
-                        outcome,
-                        mesh_core_backend::BackendCommandOutcome::Completed
-                            | mesh_core_backend::BackendCommandOutcome::Failed
-                    ) {
-                        self.interfaces
-                            .resolve(&interface, None)
-                            .compiled_contract
-                            .map_or_else(Vec::new, |contract| {
-                                contract.method_result_warnings(&command, &result)
-                            })
-                    } else {
-                        Vec::new()
+                    let contract = self.interfaces.resolve(&interface, None).compiled_contract;
+                    let warnings = match (outcome, contract) {
+                        (mesh_core_backend::BackendCommandOutcome::Completed, Some(contract)) => {
+                            contract.method_result_warnings(&command, &result)
+                        }
+                        (mesh_core_backend::BackendCommandOutcome::Failed, Some(contract)) => {
+                            contract.method_failure_warnings(&command, &result)
+                        }
+                        _ => Vec::new(),
                     };
                     if warnings.is_empty() {
                         self.record_backend_method_result(

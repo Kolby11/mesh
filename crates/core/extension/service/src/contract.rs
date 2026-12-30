@@ -417,6 +417,21 @@ impl CompiledContract {
         }
     }
 
+    /// Every way the answer to a failed call violates the contract. A failed
+    /// call may answer with the builtin `Result` failure, `{ ok = false,
+    /// error? }`, whatever the method returns on success: the host reports a
+    /// handler that raised, and arguments or a result it refused, in that form.
+    pub fn method_failure_warnings(&self, method: &str, result: &JsonValue) -> Vec<String> {
+        let host_failure = result.get("ok") == Some(&JsonValue::Bool(false))
+            && result
+                .get("error")
+                .is_none_or(|error| error.is_string() || error.is_null());
+        if host_failure && self.method_schema(method).is_some() {
+            return Vec::new();
+        }
+        self.method_result_warnings(method, result)
+    }
+
     pub fn method_schema(&self, name: &str) -> Option<&CompiledMethodSchema> {
         self.schemas
             .methods
@@ -2946,18 +2961,6 @@ mod tests {
     }
 
     #[test]
-    fn lists_required_state_fields_without_a_default() {
-        let contract = ranged_contract();
-        let mut names = contract
-            .state_fields_without_default()
-            .into_iter()
-            .map(|field| field.name.as_str())
-            .collect::<Vec<_>>();
-        names.sort_unstable();
-        assert_eq!(names, ["level", "percent"]);
-    }
-
-    #[test]
     fn a_written_state_value_is_clamped_like_a_published_one() {
         let contract = ranged_contract();
         let clamped = |field: &str, mut value: JsonValue| {
@@ -2971,6 +2974,55 @@ mod tests {
         assert_eq!(clamped("level", serde_json::json!("high")), serde_json::json!("high"));
         assert_eq!(clamped("muted", serde_json::json!(7)), serde_json::json!(7));
         assert_eq!(clamped("unknown", serde_json::json!(7)), serde_json::json!(7));
+    }
+
+    #[test]
+    fn a_failed_call_may_answer_with_a_result_failure_whatever_it_returns() {
+        let contract = parse_compiled_contract(
+            "mesh.test",
+            "1.0",
+            &serde_json::json!({
+                "methods": { "layout": "(id: string) -> Layout", "count": "() -> int" },
+                "types": { "Layout": { "ok": "boolean", "entries": "string[]" } }
+            }),
+        )
+        .unwrap();
+        let raised = serde_json::json!({ "ok": false, "status": "failed", "error": "boom" });
+        for method in ["layout", "count"] {
+            assert_eq!(
+                contract.method_failure_warnings(method, &raised),
+                Vec::<String>::new()
+            );
+            assert_eq!(contract.method_result_warnings(method, &raised).len(), 1);
+        }
+        assert_eq!(
+            contract.method_failure_warnings("layout", &serde_json::json!({ "ok": false, "entries": [] })),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            contract.method_failure_warnings("layout", &serde_json::json!({ "ok": true })),
+            ["method 'layout' for mesh.test returned Layout, got object"]
+        );
+        assert_eq!(
+            contract.method_failure_warnings("layout", &serde_json::json!({ "ok": false, "error": 7 })),
+            ["method 'layout' for mesh.test returned Layout, got object"]
+        );
+        assert_eq!(
+            contract.method_failure_warnings("gone", &raised),
+            ["method 'gone' is not declared for mesh.test"]
+        );
+    }
+
+    #[test]
+    fn lists_required_state_fields_without_a_default() {
+        let contract = ranged_contract();
+        let mut names = contract
+            .state_fields_without_default()
+            .into_iter()
+            .map(|field| field.name.as_str())
+            .collect::<Vec<_>>();
+        names.sort_unstable();
+        assert_eq!(names, ["level", "percent"]);
     }
 
     #[test]
