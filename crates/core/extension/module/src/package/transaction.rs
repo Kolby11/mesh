@@ -1997,6 +1997,43 @@ fn lock_exclusive(_file: &File, _nonblocking: bool) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Both package-state locks with no transaction in flight: any interrupted
+/// one has been recovered. Store maintenance holds this so that no package
+/// or profile writer can publish or activate anything meanwhile.
+pub(super) struct QuiescentPackageState {
+    config_dir: PathBuf,
+    _package_lock: File,
+    _control_plane_lock: super::profile::ControlPlaneLock,
+}
+
+impl QuiescentPackageState {
+    /// Waits for both locks in the order every package writer takes them.
+    pub(super) fn acquire(config_dir: &Path) -> Result<Self, ModuleManifestError> {
+        let config_dir = canonical_config_dir(config_dir)?;
+        let package_lock = open_package_lock(&config_dir, None)?;
+        let control_plane_lock = super::profile::acquire_control_plane_lock(&config_dir)?;
+        recover_journal(&config_dir, &config_dir.join(JOURNAL_FILE))?;
+        Ok(Self {
+            config_dir,
+            _package_lock: package_lock,
+            _control_plane_lock: control_plane_lock,
+        })
+    }
+
+    pub(super) fn config_dir(&self) -> &Path {
+        &self.config_dir
+    }
+}
+
+#[cfg(test)]
+impl PackageTransaction {
+    /// Ends the transaction as a killed process would: the journal and
+    /// workspace stay, and the locks are released.
+    pub(super) fn abandon(mut self) {
+        self.finished = true;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     mod journal;

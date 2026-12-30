@@ -91,6 +91,7 @@ fn main() {
         Some("install") => cmd_install(&args[2..]),
         Some("update") => cmd_update(&args[2..]),
         Some("rollback") => cmd_rollback(&args[2..]),
+        Some("gc") => cmd_gc(&args[2..]),
         Some("uninstall") => cmd_uninstall(&args[2..]),
         Some("permissions") => cmd_permissions(&args[2..]),
         Some("module") => cmd_module(&args[2..]),
@@ -2384,6 +2385,37 @@ fn cmd_rollback(args: &[String]) {
     }
 }
 
+fn cmd_gc(args: &[String]) {
+    let dry_run = match args {
+        [] => false,
+        [flag] if flag == "--dry-run" => true,
+        _ => exit_error("usage: mesh-shell gc [--dry-run]"),
+    };
+    let root_path = root_module_graph_path();
+    let config_dir = root_path
+        .parent()
+        .expect("root graph path has a parent directory");
+    let report = mesh_core_module::package::collect_package_garbage(config_dir, dry_run)
+        .unwrap_or_else(|error| exit_error(format!("package store was left unchanged: {error}")));
+    println!("{}", describe_collection(&report));
+}
+
+fn describe_collection(report: &mesh_core_module::package::StoreCollection) -> String {
+    format!(
+        "{} {} generations and {} module objects ({} bytes); kept {} generations and {} objects",
+        if report.dry_run {
+            "would remove"
+        } else {
+            "removed"
+        },
+        report.removed_generations.len(),
+        report.removed_objects.len(),
+        report.reclaimed_bytes,
+        report.retained_generations.len(),
+        report.retained_objects,
+    )
+}
+
 /// The requested lock generation, or `None` for the most recent one.
 fn parse_rollback_generation(args: &[String]) -> Result<Option<u64>, String> {
     const USAGE: &str = "usage: mesh-shell rollback [<generation>]";
@@ -3602,6 +3634,7 @@ fn cmd_help() {
     println!("            [<module-id>|--all] [--dry-run] [--keep|--replace]");
     println!("  sign      Sign <module-dir> --key-id <id> --key <private.der>");
     println!("  rollback  Restore the previous lock generation [<generation>]");
+    println!("  gc        Delete stored module generations nothing can roll back to [--dry-run]");
     println!("  uninstall Remove a module [--force]");
     println!("  permissions <module>  List what a module may do, in plain language");
     println!("  module fork <id> [--as <new-id>]  Copy a module into a tracked fork and use it");

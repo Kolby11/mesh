@@ -619,7 +619,7 @@ fn load_active_store(
         )));
     }
     let store = ModuleStore::new(store_root)?;
-    let snapshot = store.active_snapshot()?.ok_or_else(|| {
+    let snapshot = store.pinned_active_snapshot()?.ok_or_else(|| {
         ModuleManifestError::Validation(
             "active module generation exists without an activation snapshot".into(),
         )

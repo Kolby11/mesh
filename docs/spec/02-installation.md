@@ -49,6 +49,7 @@ mesh install <git-url>[#ref]     # clone a module repo into the modules dir
 mesh update [<module-id>|--all]  # fetch candidates, gate, then commit (§1.3)
      [--dry-run] [--keep|--replace]
 mesh rollback [<generation>]     # restore a previous lock generation
+mesh gc [--dry-run]              # delete unreferenced stored generations (§1.6)
 mesh lock verify                 # recompute digests and report local edits
 mesh sign <module-or-bundle-dir> --key-id <id> --key <private.der>
 mesh uninstall <module-id>       # refuses while something still requires it
@@ -483,6 +484,45 @@ would reactivate another copy with the same ID.
 Graph diffs compare the complete normalized manifest, so same-version edits
 to dependencies, capabilities, entrypoints and contributions request
 activation.
+
+### 1.6 Store collection
+
+**Status: shipped** as the explicit `mesh gc` command. Nothing runs it
+automatically.
+
+Every package commit adds a generation, and an update adds one object per
+changed module. `mesh gc` deletes the generations and objects that nothing can
+read again. It keeps:
+
+- the active generation and the generation `mesh.lock` names;
+- every generation in `lock-history/`, which is the rollback window of the ten
+  most recent archived locks;
+- every generation a running MESH process has loaded. A process records each
+  generation it loads in `.mesh-store/pins/` and holds a shared lock on its
+  pin file until it exits, so a shell that kept an older graph, or holds a
+  module back for `mesh.minRuntime`, keeps its objects. A pin whose process is
+  gone is unlocked; the next process to pin, or the next collection, deletes
+  it;
+- the highest published generation, activated or not, so its number is never
+  assigned again;
+- every object named by a kept snapshot, by `mesh.lock` or by an archived lock.
+
+The command takes the package and control-plane locks like any package
+operation, so it waits for a running install, update or rollback and no
+generation is published while it runs. It first recovers an interrupted
+transaction, which restores the lock, lock history and active pointer that
+transaction replaced. A shell started from a binary that predates store
+collection pins nothing; restart it before collecting if it has been running
+across more than ten package commits.
+
+Collection fails closed. An unreadable lock, archived lock, kept snapshot or
+pin, or a store entry of the wrong type, stops it before anything is removed.
+Names the store did not create are left in place. Each removal is one rename
+into `.mesh-store/trash/`, generations before objects, and the trash is
+emptied afterwards; an interrupted collection therefore never leaves a partly
+deleted object under its digest or a kept snapshot without its objects, and
+the next collection finishes it. Staging directories older than one hour are
+removed too. `--dry-run` reports the same counts and removes nothing.
 
 ## 2. Directories
 

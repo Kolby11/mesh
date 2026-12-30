@@ -5,7 +5,10 @@
 //! store, however, so a generation can refer to an exact immutable object
 //! instead of relying on a mutable checkout remaining unchanged.
 
+mod collect;
+mod pins;
 mod revisions;
+pub use collect::{StoreCollection, collect_package_garbage};
 pub(super) use revisions::RevisionEvidence;
 
 use super::{
@@ -345,7 +348,7 @@ impl ModuleStore {
     /// generation. A missing pointer means the installation predates the
     /// store and should use its legacy editable discovery path.
     pub fn active_module_dirs(&self) -> Result<Option<Vec<PathBuf>>, ModuleManifestError> {
-        let Some(snapshot) = self.active_snapshot()? else {
+        let Some(snapshot) = self.pinned_active_snapshot()? else {
             return Ok(None);
         };
         snapshot
@@ -949,6 +952,7 @@ impl ActivationSnapshot {
 
 #[cfg(test)]
 mod tests {
+    mod collect;
     mod revisions;
     use super::*;
     use std::collections::BTreeMap;
