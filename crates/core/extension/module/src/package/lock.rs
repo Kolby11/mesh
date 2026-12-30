@@ -536,7 +536,7 @@ impl MeshLock {
         })?;
         let archived = history_dir.join(format!("mesh-{}.lock", existing.generation));
         atomic_write(&archived, &content)?;
-        prune_history(history_dir, 10);
+        prune_history(history_dir, existing.generation, 10);
         Ok(())
     }
 
@@ -579,9 +579,13 @@ impl MeshLock {
     }
 }
 
-fn prune_history(history_dir: &Path, keep: usize) {
-    let generations = MeshLock::history(history_dir);
-    for (_, path) in generations.into_iter().skip(keep) {
+/// Keep `keep` generations: the newest, and the one just `archived`, which is
+/// an old one after a rollback.
+fn prune_history(history_dir: &Path, archived: u64, keep: usize) {
+    let older = MeshLock::history(history_dir)
+        .into_iter()
+        .filter(|(generation, _)| *generation != archived);
+    for (_, path) in older.skip(keep - 1) {
         let _ = fs::remove_file(path);
     }
 }
@@ -1263,6 +1267,37 @@ mod tests {
             .map(|(generation, _)| generation)
             .collect();
         assert_eq!(generations, vec![2, 1]);
+    }
+
+    #[test]
+    fn pruning_keeps_the_generation_that_was_just_replaced() {
+        let dir = temp_dir("archive-prune");
+        let path = dir.join("mesh.lock");
+        let history = dir.join("lock-history");
+        let mut lock = MeshLock::new();
+        for _ in 0..14 {
+            MeshLock::archive(&path, &history).unwrap();
+            lock.save(&path).unwrap();
+        }
+
+        // Roll back to the oldest archived generation, then change a package.
+        let (oldest, archived) = MeshLock::history(&history).pop().unwrap();
+        let mut restored = MeshLock::from_path(&archived).unwrap();
+        MeshLock::archive(&path, &history).unwrap();
+        restored.save_exact(&path).unwrap();
+        MeshLock::archive(&path, &history).unwrap();
+        restored.save(&path).unwrap();
+
+        let generations = MeshLock::history(&history)
+            .into_iter()
+            .map(|(generation, _)| generation)
+            .collect::<Vec<_>>();
+        assert!(
+            generations.contains(&oldest),
+            "generation {oldest} was active before the change: {generations:?}"
+        );
+        assert_eq!(generations.len(), 10);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

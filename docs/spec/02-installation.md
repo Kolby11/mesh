@@ -370,7 +370,9 @@ step before the commit can refuse without touching the running shell:
    and detached signature must match the target generation. Restored
    signatures must still satisfy current trust policy.
    Unlocked inventory entries unrelated to the selected generation survive.
-   Rollback restores the exact selected generation number. The next package
+   Rollback restores the exact selected generation number; without one it
+   selects the newest archived generation other than the active one. The ten
+   newest generations stay archived, and always the one just replaced. The next package
    commit chooses a number above the active lock, archived locks and every
    published activation snapshot, including snapshots published before an
    interruption. Gaps are valid. A change after rollback preserves newer

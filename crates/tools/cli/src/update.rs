@@ -1425,7 +1425,11 @@ pub fn rollback(
             .into_iter()
             .find(|(generation, _)| *generation == requested)
             .ok_or_else(|| format!("lock generation {requested} is not archived"))?,
-        None => generations.into_iter().next().expect("checked non-empty"),
+        // After a rollback the active generation is archived as well.
+        None => generations
+            .into_iter()
+            .find(|(generation, _)| *generation != current.generation)
+            .ok_or("no previous lock generation to roll back to")?,
     };
 
     let mut target = MeshLock::from_path(&path).map_err(|error| error.to_string())?;
@@ -2704,6 +2708,24 @@ pub(crate) mod tests {
                 .modules
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_rollback_without_a_generation_never_picks_the_active_one() {
+        let f = BundleFixture::installed(true);
+        let first = f.lock();
+        f.revise("1.1.0", &["theme", "tools"]);
+        let mut tx = f.transaction(PackageOperation::Update);
+        let plan = f.plan("@me/studio", EditPolicy::Refuse, &mut tx).unwrap();
+        f.apply(&plan, tx);
+        let updated = f.lock();
+
+        for expected in [&first, &updated, &first] {
+            let mut tx = f.transaction(PackageOperation::Rollback);
+            rollback(&f.root, &f.modules, &f.config, None, &mut tx).unwrap();
+            tx.commit().unwrap();
+            assert_eq!(&f.lock(), expected);
+        }
     }
 
     #[test]
