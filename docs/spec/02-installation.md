@@ -713,6 +713,12 @@ Not every graph finding is a fault of the module:
    benched, and an interface another provider now serves is left alone.
    Script-reported and supervision states are not re-probed: the script
    reports its own recovery, and supervision restarts what it supervises.
+   The committed graph keeps the binary findings it was built with
+   (`missing_required_binary` and the provider and interface statuses that
+   follow from it). The debug inspector's graph view and the automation
+   module graph read those findings as the latest probe leaves them: a
+   returned binary removes the module's finding and its consumers'
+   `required_interface_unavailable`, and a lost one adds the provider's.
 4. **Propagation.** Interface health = active provider health: the worst of
    the interface's lifecycle state, its provider's dependency layer and that
    provider's report. A frontend consuming `mesh.audio` from an `unavailable`

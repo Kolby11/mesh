@@ -494,7 +494,9 @@ state is the module's health, and an interface takes its active provider's.
 Changes are published as `mesh.diagnostics` state and events and as each
 interface's `health` event. The probe re-runs on a timer only while a module
 is missing a binary, and a returned required binary starts the blocked
-provider under supervision. See [02 §5](../spec/02-installation.md#5-health).
+provider under supervision. Graph findings about binaries are read through the
+latest probe, so the inspector's graph view follows it without a graph commit.
+See [02 §5](../spec/02-installation.md#5-health).
 
 An active backend that terminates, or one that fails while starting with the
 shell, enters bounded recovery. The shell stages each

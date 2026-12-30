@@ -828,6 +828,7 @@ impl Shell {
             return Vec::new();
         };
 
+        let probes = &self.module_health;
         let mut entries = graph
             .modules()
             .into_iter()
@@ -837,8 +838,14 @@ impl Shell {
                     .diagnostics()
                     .iter()
                     .filter(|diagnostic| diagnostic.module_id == module.id)
-                    .map(|diagnostic| diagnostic.status.clone())
+                    .filter_map(|diagnostic| {
+                        probes.current_graph_status(&module.id, &diagnostic.status, None)
+                    })
+                    .map(str::to_string)
                     .collect::<Vec<_>>();
+                if probes.lacks_required_binary(&module.id) {
+                    diagnostics.push("missing_required_binary".to_string());
+                }
                 diagnostics.sort();
                 diagnostics.dedup();
 
@@ -846,7 +853,14 @@ impl Shell {
                     .health()
                     .iter()
                     .filter(|record| record.module_id == module.id)
-                    .map(|record| record.status.clone())
+                    .filter_map(|record| {
+                        probes.current_graph_status(
+                            &module.id,
+                            &record.status,
+                            record.provider_id.as_deref(),
+                        )
+                    })
+                    .map(str::to_string)
                     .collect::<Vec<_>>();
                 health.sort();
                 health.dedup();

@@ -400,3 +400,107 @@ fn only_findings_that_stop_a_module_make_it_unavailable() {
         assert_eq!(graph_finding_state(status, names_provider), state, "{status}");
     }
 }
+
+#[test]
+fn graph_findings_in_the_inspector_follow_the_probe() {
+    let tools = tempfile::tempdir().unwrap();
+    let tool = tools.path().join("test-tool");
+    let provider = serde_json::json!({
+        "name": "@test/provider", "version": "0.1.0",
+        "mesh": {
+            "apiVersion": "0.1", "kind": "backend",
+            "entrypoints": { "main": "src/main.luau" },
+            "uses": { "binaries": [{ "name": tool.display().to_string() }] },
+            "interfaces": [{ "name": "test.audio", "version": "1.0", "contract": {} }],
+            "implements": [{ "interface": "test.audio", "provider": "test" }]
+        }
+    })
+    .to_string();
+    // The graph looks the binary up when it is built.
+    let build_graph = || {
+        graph_from_json(
+            r#"{
+                "schemaVersion": 1,
+                "modulesDir": "modules",
+                "modules": {
+                    "@test/provider": { "kind": "backend", "path": "@test/provider", "enabled": true },
+                    "@test/panel": { "kind": "ui", "path": "@test/panel", "enabled": true }
+                },
+                "providers": {}
+            }"#,
+            vec![
+                provider.as_str(),
+                r#"{ "name": "@test/panel", "version": "0.1.0",
+                     "mesh": { "apiVersion": "0.1", "kind": "ui",
+                               "dependencies": { "backend": { "test.audio": ">=1.0.0" } } } }"#,
+            ],
+        )
+    };
+    let graph = build_graph();
+    let mut shell = Shell::new();
+    shell.modules = crate::shell::discovery::graph_module_instances(&graph, &HashMap::new());
+    shell.installed_module_graph = Some(graph.clone());
+    shell.apply_module_graph_health(&graph);
+    shell.module_health.request_load_probe();
+
+    let findings = |shell: &mut Shell, module_id: &str| {
+        let entry = shell
+            .module_graph_entries()
+            .into_iter()
+            .find(|entry| entry.module_id == module_id)
+            .unwrap();
+        (entry.diagnostics, entry.health)
+    };
+    let has = |list: &[String], status: &str| list.iter().any(|entry| entry == status);
+    let assert_blocked = |shell: &mut Shell| {
+        let (diagnostics, health) = findings(shell, "@test/provider");
+        assert!(has(&diagnostics, "missing_required_binary"), "{diagnostics:?}");
+        assert!(has(&health, "provider_unavailable"), "{health:?}");
+        assert!(has(&health, "interface_unavailable"), "{health:?}");
+        let (_, health) = findings(shell, "@test/panel");
+        assert!(has(&health, "required_interface_unavailable"), "{health:?}");
+    };
+
+    assert_blocked(&mut shell);
+    published(&mut shell);
+    assert_blocked(&mut shell);
+    assert_eq!(
+        shell.modules["@test/panel"].health().state,
+        ModuleHealthState::Unavailable
+    );
+
+    install_tool(&tool);
+    shell.module_health.make_rechecks_due();
+    let generation = shell.debug_snapshot_generation;
+    published(&mut shell);
+    assert!(
+        shell.debug_snapshot_generation > generation,
+        "a cached inspector snapshot is rebuilt"
+    );
+    let (diagnostics, health) = findings(&mut shell, "@test/provider");
+    assert!(!has(&diagnostics, "missing_required_binary"), "{diagnostics:?}");
+    assert!(has(&health, "provider_available"), "{health:?}");
+    assert!(has(&health, "interface_available"), "{health:?}");
+    assert!(!has(&health, "provider_unavailable"), "{health:?}");
+    assert!(!has(&health, "interface_unavailable"), "{health:?}");
+    let (_, health) = findings(&mut shell, "@test/panel");
+    assert!(!has(&health, "required_interface_unavailable"), "{health:?}");
+    assert_eq!(
+        shell.modules["@test/panel"].health().state,
+        ModuleHealthState::Healthy
+    );
+
+    // A graph built while the binary is present has no finding to keep, so
+    // the probe supplies the provider's when the binary goes away.
+    let graph = build_graph();
+    assert!(graph.diagnostics().iter().all(|d| d.status != "missing_required_binary"));
+    shell.installed_module_graph = Some(graph.clone());
+    shell.apply_module_graph_health(&graph);
+    fs::remove_file(&tool).unwrap();
+    shell.module_health.request_load_probe();
+    published(&mut shell);
+    let (diagnostics, health) = findings(&mut shell, "@test/provider");
+    assert!(has(&diagnostics, "missing_required_binary"), "{diagnostics:?}");
+    assert!(has(&health, "provider_unavailable"), "{health:?}");
+    assert!(has(&health, "interface_unavailable"), "{health:?}");
+}

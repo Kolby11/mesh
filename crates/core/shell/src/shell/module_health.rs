@@ -327,6 +327,45 @@ impl ModuleHealthAuthority {
         }
     }
 
+    /// A graph finding as the latest probe leaves it. The graph looks binaries
+    /// up once, when it is built, so a finding that follows from a binary which
+    /// has since returned or gone is rewritten; `None` drops it. Findings the
+    /// probe says nothing about pass through.
+    pub(in crate::shell) fn current_graph_status<'a>(
+        &self,
+        module_id: &str,
+        status: &'a str,
+        provider_id: Option<&str>,
+    ) -> Option<&'a str> {
+        let runnable = |module: &str| self.probes.get(module).map(|missing| !has_required(missing));
+        match (status, provider_id) {
+            ("missing_required_binary", _) if runnable(module_id) == Some(true) => None,
+            ("provider_unavailable", _) if runnable(module_id) == Some(true) => {
+                Some("provider_available")
+            }
+            ("provider_available", _) if runnable(module_id) == Some(false) => {
+                Some("provider_unavailable")
+            }
+            ("interface_unavailable", Some(provider)) if runnable(provider) == Some(true) => {
+                Some("interface_available")
+            }
+            ("interface_available", Some(provider)) if runnable(provider) == Some(false) => {
+                Some("interface_unavailable")
+            }
+            ("required_interface_unavailable" | "optional_interface_unavailable", Some(provider))
+                if runnable(provider) == Some(true) =>
+            {
+                None
+            }
+            _ => Some(status),
+        }
+    }
+
+    /// Whether the latest probe found a required binary of `module_id` missing.
+    pub(in crate::shell) fn lacks_required_binary(&self, module_id: &str) -> bool {
+        self.probes.get(module_id).is_some_and(|missing| has_required(missing))
+    }
+
     /// Fold the probe's finding for `module` into its graph-derived record.
     pub(in crate::shell) fn with_dependency_probe(
         &self,
@@ -631,6 +670,10 @@ impl Shell {
                     .unwrap_or(now + DEGRADED_RECHECK)
             });
         authority.dirty = true;
+        if changed {
+            // The inspector's graph view projects graph findings through the probe.
+            self.invalidate_debug_snapshot_cache();
+        }
         if changed && let Some(graph) = self.installed_module_graph.clone() {
             self.apply_module_graph_health(&graph);
         }
