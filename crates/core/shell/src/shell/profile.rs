@@ -268,6 +268,7 @@ pub(super) struct ActivationPlan {
     pub(super) prepared_theme: Option<PreparedThemeState>,
     pub(super) catalog: FrontendCatalog,
     pub(super) effective_capabilities: Arc<HashMap<String, EffectiveCapabilities>>,
+    pub(super) capability_failures: Vec<String>,
     pub(super) desired_surfaces: HashSet<String>,
     pub(super) root_modules: HashMap<String, String>,
     pub(super) desired_providers: HashMap<String, String>,
@@ -2758,7 +2759,7 @@ impl Shell {
         // The candidate graph's manifests, not the running ones: a module.json
         // edit must reach the compiled catalog, grants and backend launches.
         let candidate_modules = super::discovery::graph_module_instances(&graph, &self.modules);
-        self.record_capability_failures(&capability_failures);
+        self.record_capability_failure_diagnostics(&capability_failures);
         let previous_catalog = self.frontend_catalog.snapshot().catalog;
         let catalog = match FrontendCatalog::from_modules_reusing(
             &candidate_modules,
@@ -2913,6 +2914,7 @@ impl Shell {
             prepared_theme: Some(prepared_theme),
             catalog,
             effective_capabilities,
+            capability_failures: capability_failures.into_iter().map(|(id, _)| id).collect(),
             desired_surfaces,
             root_modules,
             desired_providers,
@@ -3315,7 +3317,26 @@ impl Shell {
         }
 
         self.mark_switch("resource snapshot adopted");
-        self.modules = super::discovery::graph_module_instances(&plan.graph, &self.modules);
+        let mut next_modules = super::discovery::graph_module_instances(&plan.graph, &self.modules);
+        for module_id in plan.effective_capabilities.keys() {
+            if self
+                .diagnostics
+                .resolve_lifecycle_error(module_id, "capability_resolution_failed")
+                && next_modules
+                    .get(module_id)
+                    .is_some_and(|module| module.state == ModuleState::Errored)
+                && let Some(fresh) =
+                    super::discovery::graph_module_instances(&plan.graph, &HashMap::new())
+                        .remove(module_id)
+            {
+                next_modules.insert(module_id.clone(), fresh);
+            }
+        }
+        self.modules = next_modules;
+        self.sync_module_graph_health(&plan.graph);
+        self.mark_capability_failed_modules(plan.capability_failures.iter().map(String::as_str));
+        self.diagnostics
+            .resolve_lifecycle_error("@mesh/shell", "profile_switch_rejected");
         self.frontend_catalog
             .replace_with_graph(plan.catalog.clone(), None, &plan.graph);
         let mut mount_checks = Vec::new();

@@ -1333,7 +1333,7 @@ fn filesystem_graph_changes_are_retried_after_candidate_commit_or_abort() {
     }
 }
 
-fn composition_switch_fixture(dir: &Path) {
+pub(super) fn composition_switch_fixture(dir: &Path) {
     let modules = dir.join("modules");
     let theme = modules.join("theme");
     fs::create_dir_all(&theme).unwrap();

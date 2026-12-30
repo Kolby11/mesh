@@ -11,6 +11,7 @@ pub(in crate::shell) mod common;
 mod debug;
 mod discovery;
 mod graph;
+mod manifest_reload;
 mod harness;
 mod material;
 mod module_health;

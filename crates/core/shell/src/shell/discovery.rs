@@ -2312,7 +2312,7 @@ impl Shell {
     /// Project immutable graph diagnostics into the live module records. The
     /// graph remains static and reloadable; runtime failures are recorded on
     /// the corresponding ModuleInstance instead of mutating this snapshot.
-    fn sync_module_graph_health(&mut self, graph: &InstalledModuleGraph) {
+    pub(in crate::shell) fn sync_module_graph_health(&mut self, graph: &InstalledModuleGraph) {
         self.apply_module_graph_health(graph);
         self.module_health.request_load_probe();
     }
@@ -2440,10 +2440,7 @@ impl Shell {
         }
     }
 
-    /// Isolate modules whose capability declarations could not be resolved:
-    /// each gets a lifecycle diagnostic and the `Errored` state, and nothing
-    /// else is affected.
-    pub(in crate::shell) fn record_capability_failures(
+    pub(in crate::shell) fn record_capability_failure_diagnostics(
         &mut self,
         failures: &[(String, mesh_core_capability::CapabilityPolicyError)],
     ) {
@@ -2454,6 +2451,14 @@ impl Shell {
                 "capability_resolution_failed",
                 error.to_string(),
             );
+        }
+    }
+
+    pub(in crate::shell) fn mark_capability_failed_modules<'a>(
+        &mut self,
+        module_ids: impl IntoIterator<Item = &'a str>,
+    ) {
+        for module_id in module_ids {
             if let Some(module) = self.modules.get_mut(module_id)
                 && module.state != ModuleState::Errored
                 && let Err(transition) = module.transition(ModuleState::Errored)
@@ -2461,6 +2466,17 @@ impl Shell {
                 tracing::warn!(module_id = %module_id, "failed to mark module errored: {transition}");
             }
         }
+    }
+
+    /// Isolate modules whose capability declarations could not be resolved:
+    /// each gets a lifecycle diagnostic and the `Errored` state, and nothing
+    /// else is affected.
+    pub(in crate::shell) fn record_capability_failures(
+        &mut self,
+        failures: &[(String, mesh_core_capability::CapabilityPolicyError)],
+    ) {
+        self.record_capability_failure_diagnostics(failures);
+        self.mark_capability_failed_modules(failures.iter().map(|(id, _)| id.as_str()));
     }
 
     pub fn resolve_modules(&mut self) -> Result<(), ShellRunError> {
