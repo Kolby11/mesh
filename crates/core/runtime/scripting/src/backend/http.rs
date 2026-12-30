@@ -1,12 +1,15 @@
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
+use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 use url::{Host, Url};
 
 const MAX_BODY_BYTES: usize = 8 * 1024 * 1024;
@@ -97,7 +100,7 @@ pub(super) fn request(spec: Request, output_limit: usize, cache_root: &Path) -> 
 
 fn execute(spec: Request, output_limit: usize, cache_root: &Path) -> Result<Value, String> {
     spec.validate()?;
-    let mut response = send(&spec)?;
+    let mut response = send(&spec, &(Arc::new(DefaultResolver::default()) as _))?;
     let status = response.status().as_u16();
     let success = (200..300).contains(&status);
     let mut headers = BTreeMap::<String, String>::new();
@@ -156,11 +159,47 @@ fn execute(spec: Request, output_limit: usize, cache_root: &Path) -> Result<Valu
     )
 }
 
+/// Looks up the request's own host and keeps only public addresses, so the
+/// address that was checked is the one connected to. Other names, such as a
+/// configured proxy's, pass through.
+#[derive(Debug)]
+struct PublicHostResolver {
+    host: String,
+    inner: Arc<dyn Resolver>,
+}
+
+impl Resolver for PublicHostResolver {
+    fn resolve(
+        &self,
+        uri: &ureq::http::Uri,
+        config: &ureq::config::Config,
+        timeout: NextTimeout,
+    ) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        let addresses = self.inner.resolve(uri, config, timeout)?;
+        if uri.host() != Some(self.host.as_str()) {
+            return Ok(addresses);
+        }
+        let mut public = self.empty();
+        for address in addresses.iter().filter(|address| !is_local_ip(address.ip())) {
+            public.push(*address);
+        }
+        if public.is_empty() {
+            return Err(ureq::Error::Other(
+                format!("HTTP host {} resolves to a local address", self.host).into(),
+            ));
+        }
+        Ok(public)
+    }
+}
+
 /// Send the request and follow its redirects here rather than in the client:
 /// a server must not be able to forward the caller's headers to another
 /// origin, downgrade HTTPS, or steer the request to this machine or its
 /// local network.
-fn send(spec: &Request) -> Result<ureq::http::Response<ureq::Body>, String> {
+fn send(
+    spec: &Request,
+    resolver: &Arc<dyn Resolver>,
+) -> Result<ureq::http::Response<ureq::Body>, String> {
     let deadline = Instant::now() + Duration::from_millis(spec.timeout_ms);
     let mut url = Url::parse(&spec.url).map_err(|error| error.to_string())?;
     let first_is_local = is_local(&url);
@@ -173,7 +212,17 @@ fn send(spec: &Request) -> Result<ureq::http::Response<ureq::Body>, String> {
             .max_redirects(0)
             .http_status_as_error(false)
             .build();
-        let agent: ureq::Agent = config.into();
+        let agent = if first_is_local {
+            ureq::Agent::with_parts(config, DefaultConnector::default(), DefaultResolver::default())
+        } else {
+            let host = url.host_str().unwrap_or_default().to_owned();
+            let inner = Arc::clone(resolver);
+            ureq::Agent::with_parts(
+                config,
+                DefaultConnector::default(),
+                PublicHostResolver { host, inner },
+            )
+        };
         let mut builder = ureq::http::Request::builder()
             .method(method.as_str())
             .uri(url.as_str());
@@ -181,7 +230,10 @@ fn send(spec: &Request) -> Result<ureq::http::Response<ureq::Body>, String> {
             builder = builder.header(name, value);
         }
         let request = builder.body(body).map_err(|error| error.to_string())?;
-        let response = agent.run(request).map_err(|error| error.to_string())?;
+        let response = agent.run(request).map_err(|error| match error {
+            ureq::Error::Other(error) => error.to_string(),
+            error => error.to_string(),
+        })?;
         let status = response.status().as_u16();
         let Some(location) = matches!(status, 301 | 302 | 303 | 307 | 308)
             .then(|| response.headers().get("location"))
@@ -216,33 +268,52 @@ fn send(spec: &Request) -> Result<ureq::http::Response<ureq::Body>, String> {
     Err("HTTP request exceeded its redirect limit".into())
 }
 
-/// Whether a URL names this machine or its local network. Only literal
-/// addresses and local names are recognized; a public name that resolves to a
-/// private address is not.
+/// Whether a URL names this machine or its local network: a local address, a
+/// reserved local suffix or a name without a dot. Other names count as public
+/// and [`PublicHostResolver`] checks what they resolve to.
 fn is_local(url: &Url) -> bool {
-    let local_v4 = |address: Ipv4Addr| {
-        address.is_loopback()
-            || address.is_private()
-            || address.is_link_local()
-            || address.is_unspecified()
-    };
     match url.host() {
-        Some(Host::Ipv4(address)) => local_v4(address),
-        Some(Host::Ipv6(address)) => {
-            address.is_loopback()
-                || address.is_unspecified()
-                || address.is_unique_local()
-                || address.is_unicast_link_local()
-                || address.to_ipv4_mapped().is_some_and(local_v4)
-        }
+        Some(Host::Ipv4(address)) => is_local_ip(address.into()),
+        Some(Host::Ipv6(address)) => is_local_ip(address.into()),
         Some(Host::Domain(name)) => {
             let name = name.trim_end_matches('.').to_ascii_lowercase();
-            name == "localhost"
+            !name.contains('.')
                 || [".localhost", ".local", ".internal", ".lan"]
                     .iter()
                     .any(|suffix| name.ends_with(suffix))
         }
         None => true,
+    }
+}
+
+fn is_local_ip(address: IpAddr) -> bool {
+    let local_v4 = |address: Ipv4Addr| {
+        let [a, b, ..] = address.octets();
+        address.is_loopback()
+            || address.is_private()
+            || address.is_link_local()
+            || address.is_multicast()
+            || address.is_broadcast()
+            || a == 0
+            || a == 100 && b & 0xc0 == 64
+    };
+    match address {
+        IpAddr::V4(address) => local_v4(address),
+        IpAddr::V6(address) => {
+            // IPv4-mapped, IPv4-compatible and NAT64 (RFC 6052) addresses
+            // reach the IPv4 address in their last 32 bits.
+            let [a, b, c, d, e, f, high, low] = address.segments();
+            let embeds_v4 = matches!(
+                [a, b, c, d, e, f],
+                [0, 0, 0, 0, 0, 0 | 0xffff] | [0x64, 0xff9b, 0, 0, 0, 0]
+            );
+            address.is_loopback()
+                || address.is_unique_local()
+                || address.is_unicast_link_local()
+                || address.is_multicast()
+                || embeds_v4
+                    && local_v4(Ipv4Addr::from(u32::from(high) << 16 | u32::from(low)))
+        }
     }
 }
 
@@ -440,6 +511,12 @@ mod tests {
             ("http://192.168.1.1/", true),
             ("http://[::1]/", true),
             ("http://[::ffff:10.0.0.1]/", true),
+            ("http://[::127.0.0.1]/", true),
+            ("http://[64:ff9b::192.168.0.1]/", true),
+            ("http://[64:ff9b::1.1.1.1]/", false),
+            ("http://[2606:4700::1111]/", false),
+            ("http://100.100.1.1/", true),
+            ("http://nas/", true),
             ("http://router.lan/", true),
             ("http://LOCALHOST./", true),
             ("https://example.com/", false),
@@ -447,6 +524,69 @@ mod tests {
         ] {
             assert_eq!(is_local(&Url::parse(url).unwrap()), local, "{url}");
         }
+    }
+
+    #[derive(Debug)]
+    struct FixedResolver(Vec<std::net::SocketAddr>);
+
+    impl Resolver for FixedResolver {
+        fn resolve(
+            &self,
+            _: &ureq::http::Uri,
+            _: &ureq::config::Config,
+            _: NextTimeout,
+        ) -> Result<ResolvedSocketAddrs, ureq::Error> {
+            let mut addresses = self.empty();
+            self.0.iter().for_each(|address| addresses.push(*address));
+            Ok(addresses)
+        }
+    }
+
+    #[test]
+    fn a_public_name_never_connects_to_a_local_address() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let local = listener.local_addr().unwrap();
+        let resolver = Arc::new(FixedResolver(vec![local])) as Arc<dyn Resolver>;
+        let error = send(&spec("http://rebound.example.com/".into()), &resolver).unwrap_err();
+        assert_eq!(
+            error,
+            "HTTP host rebound.example.com resolves to a local address"
+        );
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock,
+            "nothing connected"
+        );
+
+        let resolve = |host: &str, addresses: &[&str]| {
+            let resolver = PublicHostResolver {
+                host: "example.com".into(),
+                inner: Arc::new(FixedResolver(
+                    addresses.iter().map(|text| text.parse().unwrap()).collect(),
+                )),
+            };
+            resolver
+                .resolve(
+                    &format!("http://{host}/").parse().unwrap(),
+                    &ureq::config::Config::default(),
+                    NextTimeout {
+                        after: ureq::unversioned::transport::time::Duration::NotHappening,
+                        reason: ureq::Timeout::Global,
+                        ..NextTimeout::default()
+                    },
+                )
+                .map(|found| found.iter().map(ToString::to_string).collect::<Vec<_>>())
+        };
+        assert_eq!(
+            resolve("example.com", &["[::ffff:10.0.0.1]:80", "1.1.1.1:80"]).unwrap(),
+            ["1.1.1.1:80"]
+        );
+        assert!(resolve("example.com", &["[::ffff:192.168.0.1]:80"]).is_err());
+        assert_eq!(
+            resolve("proxy.test", &["127.0.0.1:80"]).unwrap(),
+            ["127.0.0.1:80"]
+        );
     }
 
     #[test]

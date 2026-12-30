@@ -323,8 +323,12 @@ embedded credentials are accepted. TLS certificates are verified; requests start
 redirect to HTTP. At most five redirects are followed, and the deadline includes
 response-body reads. A redirect to another origin drops the request's headers
 and is refused if it would resend a body; a public address may not redirect to
-a loopback, private, link-local or `.local`/`.lan`/`.internal` one. Names that
-resolve to a private address are not detected. Request bodies are limited to 1 MiB, with bounded URL and
+a loopback, private, link-local, carrier-grade NAT or multicast address, a name
+without a dot, or a `.local`/`.lan`/`.internal` one. A public name, first or
+redirected to, connects only to public addresses: if it resolves to local ones
+alone, the request fails. Name a device on the local network by its address or
+one of those local names. Behind an `HTTP_PROXY` that resolves names itself,
+the proxy decides. Request bodies are limited to 1 MiB, with bounded URL and
 header sizes.
 
 ```lua
