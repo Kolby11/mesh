@@ -334,6 +334,11 @@ fn collect_unsupported_attributes(
 }
 
 fn element_field_exists(tag: &str, field_name: &str) -> bool {
+    // The runtime answers these for every ref, mounted or not, before it
+    // consults the element's fields.
+    if matches!(field_name, "present" | "exists" | "name") {
+        return true;
+    }
     let type_def = element_type_for_tag(tag);
     BASE_ELEMENT_FIELDS
         .iter()
@@ -555,6 +560,23 @@ local missing = refs.not_real.width
                 .message
                 .contains("Unknown element ref `refs.not_real`")
         }));
+    }
+
+    #[test]
+    fn ref_presence_guards_are_known_members() {
+        let source = "<template><input ref=\"field\" /></template>\n<script lang=\"luau\">\nlocal field = refs.field\nif field.present and refs.field.exists then print(field.name, field.bogus) end\n</script>\n";
+        let doc = Document::new(Url::parse("file:///test.mesh").unwrap(), source.into());
+        let messages: Vec<_> = from_document(&doc)
+            .into_iter()
+            .filter(|diagnostic| {
+                diagnostic.code
+                    == Some(NumberOrString::String("mesh.script.unknown_member".into()))
+            })
+            .map(|diagnostic| diagnostic.message)
+            .collect();
+
+        assert_eq!(messages.len(), 1, "{messages:?}");
+        assert!(messages[0].contains("`bogus`"), "{messages:?}");
     }
 
     #[test]
