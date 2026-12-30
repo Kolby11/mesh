@@ -186,7 +186,8 @@ function on_stream_batch(self, program, lines)
     end
     local relevant = false
     for _, line in ipairs(lines) do
-        if line:match("sink") or line:match("server") then
+        -- `sink-input` lines report application streams, not the output.
+        if line:match(" on sink #") or line:match(" on server") then
             relevant = true
             break
         end

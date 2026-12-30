@@ -25,6 +25,8 @@ local SERVICE = {
 local EXPIRED, DISMISSED, CLOSED_BY_CALL = 1, 2, 3
 
 local SWEEP_MS = 500
+-- A snooze alone has one known end, up to a day away.
+local SNOOZE_POLL_MS = 60000
 
 state = {
     available = false, notifications = {}, dnd = false, dnd_until = 0,
@@ -50,12 +52,17 @@ local function settings()
 end
 
 -- A settings commit requests one poll even while periodic polling is off.
-local sweeping = nil
+local sweep_ms = nil
 local function schedule_sweep()
-    local pending = service ~= nil and (state.dnd_until > 0 or next(popup_deadline) ~= nil)
-    if pending ~= sweeping then
-        sweeping = pending
-        mesh.service.set_poll_interval(pending and SWEEP_MS or 0)
+    local wanted = 0
+    if service ~= nil and next(popup_deadline) ~= nil then
+        wanted = SWEEP_MS
+    elseif service ~= nil and state.dnd_until > 0 then
+        wanted = math.clamp((state.dnd_until - os.time()) * 1000, SWEEP_MS, SNOOZE_POLL_MS)
+    end
+    if wanted ~= sweep_ms then
+        sweep_ms = wanted
+        mesh.service.set_poll_interval(wanted)
     end
 end
 

@@ -149,7 +149,10 @@ local function refresh_state(self)
     end
 end
 
-local POLL_MS = 10000
+-- UPower signals every property the state carries, so the poll only covers a
+-- missed signal.
+local IDLE_POLL_MS = 60000
+local UNMONITORED_POLL_MS = 10000
 local monitor = nil
 local battery_properties = {
     IsPresent = true, Percentage = true, State = true, TimeToEmpty = true,
@@ -175,10 +178,10 @@ local function subscribe()
         sender = UPOWER,
         path_namespace = "/org/freedesktop/UPower",
     }) or nil
+    mesh.service.set_poll_interval(monitor and IDLE_POLL_MS or UNMONITORED_POLL_MS)
 end
 
 function start(self)
-    mesh.service.set_poll_interval(POLL_MS)
     subscribe()
     refresh_state(self)
 end
@@ -202,6 +205,7 @@ end
 function on_stream_closed(self, program, _success)
     if monitor ~= nil and program == monitor.program then
         monitor = nil
+        mesh.service.set_poll_interval(UNMONITORED_POLL_MS)
     end
 end
 

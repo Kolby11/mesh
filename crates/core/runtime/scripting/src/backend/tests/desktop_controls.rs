@@ -63,7 +63,7 @@ fn notification_preferences_refresh_without_restarting_or_replaying_messages() {
     assert_eq!(lua.globals().get::<u32>("served").unwrap(), 1);
     command(&mut ctx, "snooze", json!({"minutes":1}));
     command(&mut ctx, "hide_popup", json!({"id":2}));
-    assert_eq!(ctx.poll_interval_ms(), 500);
+    assert!((1_000..=60_000).contains(&ctx.poll_interval_ms()));
     command(&mut ctx, "set_dnd", json!({"enabled":false}));
     assert_eq!(ctx.poll_interval_ms(), 0);
 }

@@ -283,3 +283,139 @@ assert(#state.disks == 1 and state.disks[1].mount == "/")
 "#,
     );
 }
+
+#[test]
+fn a_clipboard_watch_that_ends_at_once_is_restarted_ever_less_often() {
+    provider(
+        "wl-clipboard-history",
+        r#"
+local function exit() on_stream_event({}, { type = "exited", stream = { id = current() } }) end
+start({})
+local delays = {}
+for _ = 1, 7 do
+    exit()
+    delays[#delays + 1] = poll // 1000
+    clock += poll // 1000
+    on_poll({})
+end
+assert(table.concat(delays, " ") == "20 40 80 160 300 300 300", table.concat(delays, " "))
+clock += 60
+exit()
+assert(poll == 10000, "a watch that lasted is restarted soon")
+"#,
+    );
+}
+
+#[test]
+fn failing_wallpaper_previews_are_given_up_until_asked_again() {
+    provider(
+        "wallpaper-directory",
+        r#"
+local spawned, conversions, revision = nil, 0, "a"
+task = { spawn = function(fn) spawned = fn end }
+answer = function(_, args)
+    if #args == 4 then return { stdout = "/library\0" .. revision .. "\t/library/broken.png\0" } end
+    conversions += 1
+    return { success = false, code = 1 }
+end
+local function rounds(count)
+    conversions = 0
+    for _ = 1, count do on_poll({}); spawned() end
+    return conversions
+end
+start({})
+spawned()
+assert(rounds(20) == 4, "three attempts for each of two previews: " .. conversions)
+assert(rounds(5) == 0)
+revision = "b"
+assert(rounds(20) == 6, "a replaced file starts over")
+on_command_refresh({})
+conversions = 0
+spawned()
+assert(conversions == 2, "a refresh tries again")
+"#,
+    );
+}
+
+#[test]
+fn application_streams_do_not_reread_the_output_volume() {
+    provider(
+        "pulseaudio-audio",
+        r#"
+local self = { VolumeChanged = { fire = function() end } }
+answer = function(line) return { stdout = line:find("mute") and "Mute: no" or "Volume: 40%" } end
+start(self)
+runs = {}
+on_stream_batch(self, "pactl", { "Event 'change' on sink-input #7", "Event 'new' on client #9" })
+assert(#runs == 0, "read after an application event")
+on_stream_batch(self, "pactl", { "Event 'change' on sink #1" })
+assert(#runs == 2)
+on_stream_batch(self, "pactl", { "Event 'change' on server #0" })
+assert(#runs == 4)
+"#,
+    );
+}
+
+#[test]
+fn insights_collector_follows_its_settings_and_rests_while_disabled() {
+    provider(
+        "modern-insights",
+        r#"
+local config, started, closed = {}, {}, 0
+mesh.config = function() return config end
+local open = mesh.exec_stream
+mesh.exec_stream = function(program, args) table.insert(started, args[4]); return open(program) end
+mesh.close_stream = function() closed += 1 end
+start({})
+assert(#started == 0 and poll == 0, "polling while disabled: " .. tostring(poll))
+config = { enabled = true }
+on_poll({})
+on_poll({})
+assert(table.concat(started, " ") == "offline")
+on_stream_batch({}, "python3", { "usage\t3 h" }, current())
+assert(state.available)
+config = { enabled = true, spotify_lyrics = true }
+on_poll({})
+assert(table.concat(started, " ") == "offline spotify" and closed == 1)
+config = {}
+on_poll({})
+assert(closed == 2 and poll == 0 and not state.available and state.usage == "")
+"#,
+    );
+}
+
+#[test]
+fn a_snooze_does_not_wake_the_notification_service_twice_a_second() {
+    provider(
+        "freedesktop-notifications",
+        r#"
+mesh.dbus_serve = function() return { program = "serve", id = 1 } end
+mesh.dbus_emit = function() return true end
+start({ storage = {} })
+payload = { minutes = 30 }
+on_command_snooze({})
+assert(poll == 60000, "snooze polls every " .. tostring(poll))
+clock += 30 * 60 - 20
+on_poll({})
+assert(state.dnd and poll == 20000)
+clock += 20
+on_poll({})
+assert(not state.dnd and poll == 0)
+"#,
+    );
+}
+
+#[test]
+fn upower_polls_slowly_while_its_signals_arrive() {
+    provider(
+        "upower-power",
+        r#"
+start({})
+assert(poll == 60000)
+on_stream_closed({}, "dbus", false)
+assert(poll == 10000)
+on_poll({})
+assert(poll == 60000)
+"#,
+    );
+}

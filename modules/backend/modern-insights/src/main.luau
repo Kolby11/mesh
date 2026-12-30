@@ -1,7 +1,13 @@
 local DAYS = 49
 
-state = { available = false, usage = "", lyrics = "", history_day = "", daily_seconds = {}, commits = {} }
+local function empty()
+    return { available = false, usage = "", lyrics = "", history_day = "", daily_seconds = {}, commits = {} }
+end
+
+state = empty()
 local stream
+-- What the running collector was started for: `spotify` or `offline`.
+local mode
 
 -- Whole non-negative counts, at most `DAYS` of them; anything else is nil.
 local function counts(value)
@@ -57,20 +63,32 @@ local function apply(key, data)
     return true
 end
 
-local function launch()
+-- Match the collector to the settings. A settings change runs `on_poll` even
+-- while polling is off.
+local function sync()
     local config = mesh.config() or {}
-    if not config.enabled then return end
-    stream = mesh.exec_stream("python3", { "-I", "-u", "modules/backend/modern-insights/src/collect.py",
-        config.spotify_lyrics and "spotify" or "offline" })
+    local wanted = config.enabled and (config.spotify_lyrics and "spotify" or "offline") or nil
+    if stream and wanted == mode then return end
+    if stream then
+        mesh.close_stream(stream)
+        stream = nil
+        state = empty()
+    end
+    mode = wanted
+    if not wanted then
+        mesh.service.set_poll_interval(0)
+        return
+    end
+    stream = mesh.exec_stream("python3", { "-I", "-u", "modules/backend/modern-insights/src/collect.py", wanted }) or nil
     mesh.service.set_poll_interval(stream and 0 or 30000)
 end
 
 function start(self)
-    launch()
+    sync()
 end
 
 function on_poll(self)
-    if not stream then launch() end
+    sync()
 end
 
 function on_stream_batch(self, program, lines, id)
@@ -91,7 +109,7 @@ end
 
 function on_demand(self, active)
     if active then
-        if not stream then launch() end
+        sync()
     elseif stream then
         mesh.close_stream(stream)
         stream = nil

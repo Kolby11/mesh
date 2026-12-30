@@ -60,6 +60,9 @@ exit 0]=]
 local EXISTING_BATCH = 200
 -- Each publication carries the whole list, so previews are published in groups.
 local PUBLISH_EVERY = 8
+-- A damaged image, or a system without ImageMagick, fails every time; one
+-- failure may only mean the machine was busy.
+local MAX_ATTEMPTS = 3
 local SAFETY_POLL_MS = 60000
 -- A listing that failed for another reason than a missing folder (a timeout
 -- or spawn failure under load) keeps the last listing and retries soon.
@@ -165,6 +168,7 @@ local function scan()
         if IMAGE_EXTENSIONS[extension] and not active[path] then
             local preview = previews[path] or {}
             preview.bundled = revision:sub(1, 6) == "prism:"
+            if preview.revision ~= revision then preview.failures = {} end
             preview.revision = revision
             active[path] = preview
             images[#images + 1] = path
@@ -197,7 +201,8 @@ local function scan()
         local unpublished, made_any = 0, false
         for _, path in images do
             local preview = previews[path]
-            if preview[revision_key] ~= preview.revision then
+            local failures = preview.failures[kind] or 0
+            if preview[revision_key] ~= preview.revision and failures < MAX_ATTEMPTS then
                 local made = mesh.exec("sh", { "-c", PREVIEW, "sh", path, preview.revision, kind })
                 if current ~= generation then return made_any end
                 if made.success and accept(preview, made.stdout or "") then
@@ -208,6 +213,8 @@ local function scan()
                         unpublished = 0
                         publish()
                     end
+                else
+                    preview.failures[kind] = failures + 1
                 end
             end
         end
@@ -250,6 +257,7 @@ function on_poll(self)
 end
 
 function on_command_refresh(self)
+    for _, preview in previews do preview.failures = {} end
     scan()
     return { ok = true }
 end

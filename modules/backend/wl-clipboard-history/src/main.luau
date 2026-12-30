@@ -18,11 +18,17 @@ local PLAIN_COPY = "printf '%s' \"$1\" | wl-copy --type text/plain >/dev/null 2>
 local MAX_ENTRIES = 25
 local MAX_BYTES = 2048
 local RESTART_MS = 10000
+-- A compositor without a data-control protocol ends every watch at once, so
+-- the delay doubles up to this limit until one lasts.
+local MAX_RESTART_MS = 300000
+local MIN_LIFETIME_S = 10
 local EXPIRY_CHECK_MS = 30000
 
 state = { available = false, entries = {}, paused = false }
 
 local source = nil
+local started_at = 0
+local restart_ms = RESTART_MS
 local serial = 0
 
 local function publish(entries, paused)
@@ -38,7 +44,7 @@ end
 -- The stream needs no polling, so the timer runs only while an entry can expire.
 local function schedule()
     if not source then
-        mesh.service.set_poll_interval(RESTART_MS)
+        mesh.service.set_poll_interval(restart_ms)
     else
         mesh.service.set_poll_interval(expire_seconds() and #state.entries > 0 and EXPIRY_CHECK_MS or 0)
     end
@@ -87,6 +93,7 @@ end
 
 local function launch()
     source = mesh.exec_stream("wl-paste", { "--type", "text", "--watch", "sh", "-c", WATCH }) or nil
+    started_at = os.time()
     publish(state.entries, state.paused)
     return source ~= nil
 end
@@ -113,6 +120,8 @@ function on_stream_event(self, event)
         end
     elseif event.type == "exited" then
         source = nil
+        local lived = os.time() - started_at >= MIN_LIFETIME_S
+        restart_ms = lived and RESTART_MS or math.min(restart_ms * 2, MAX_RESTART_MS)
         publish(state.entries, state.paused)
         schedule()
     end
