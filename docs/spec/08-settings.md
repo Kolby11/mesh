@@ -218,6 +218,11 @@ shared user default beneath the active profile and instance override. Durable
 service-owned data such as histories or indexes is shared across profiles unless
 the service contract explicitly declares another scope.
 
+A reload of the settings file resolves the active profile again. When that
+profile cannot be read (a half-saved hand edit), the reload is rejected and
+retried, and the running shell keeps the values it had: an unreadable profile
+is never treated as no profile.
+
 `shell.theme.context` holds the user's context keys
 ([04 §6.1](04-styling.md#context-rules-context)), such as
 `{ "density": "compact", "motion": "reduced" }`. It applies over the design

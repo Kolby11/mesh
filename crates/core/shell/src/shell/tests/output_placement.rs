@@ -488,6 +488,50 @@ fn a_hidden_every_output_root_keeps_its_instances_when_the_active_output_changes
 }
 
 #[test]
+fn a_settings_reload_keeps_the_profile_layer_while_the_profile_cannot_be_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    fixture(
+        dir.path(),
+        serde_json::json!({"shell": {"outputs": {"mode": "every"}}}),
+        serde_json::json!({}),
+    );
+    let mut shell = mounted_shell(owner_outputs());
+    let before = placements(&shell);
+    assert_eq!(shell.settings.outputs.mode, mesh_core_config::OutputMode::Every);
+    let reload = |shell: &mut Shell| {
+        shell.next_shell_settings_reload_check = std::time::Instant::now();
+        let mut requests = shell.reload_locale_if_settings_changed().unwrap();
+        shell.drain_requests(&mut requests).unwrap();
+        reconcile(shell);
+    };
+
+    let profile_path = dir.path().join("profiles/desk.json");
+    let profile = fs::read_to_string(&profile_path).unwrap();
+    fs::write(&profile_path, &profile[..profile.len() / 2]).unwrap();
+    fs::write(
+        dir.path().join("settings.json"),
+        r#"{"revision":1,"shell":{"tooltip":{"delay_ms":350}}}"#,
+    )
+    .unwrap();
+    shell.settings_watch.modified_at = None;
+    reload(&mut shell);
+    assert_eq!(
+        shell.settings.outputs.mode,
+        mesh_core_config::OutputMode::Every,
+        "an unreadable profile must not be resolved as no profile"
+    );
+    assert_eq!(placements(&shell), before);
+    assert_eq!(shell.settings_watch.modified_at, None, "the reload stays eligible for retry");
+
+    fs::write(&profile_path, profile).unwrap();
+    reload(&mut shell);
+    assert_eq!(shell.settings.tooltip.delay_ms, 350);
+    assert_eq!(shell.settings.outputs.mode, mesh_core_config::OutputMode::Every);
+    assert_eq!(placements(&shell), before);
+}
+
+#[test]
 fn moving_a_dock_does_not_wait_for_the_old_outputs_frame() {
     let dir = tempfile::tempdir().unwrap();
     let _settings = isolated_settings_file(dir.path());

@@ -1825,16 +1825,23 @@ impl Shell {
         let (store, profile_revision) = match SettingsStore::load_from(&self.settings_watch.path)
             .map_err(|error| error.to_string())
             .and_then(|shared| {
-                let profile = self.active_profile_id.as_ref().and_then(|profile_id| {
-                    if let Some(draft) = self.composition_editor.visible(profile_id) {
-                        return Some(draft.clone());
-                    }
-                    mesh_core_module::package::ProfilePaths::from_root_graph(
-                        &self.installed_module_graph_path(),
-                    )
-                    .and_then(|paths| paths.load(profile_id))
-                    .ok()
-                });
+                // An active profile that cannot be read rejects the reload:
+                // resolving without it would drop every value it holds from
+                // the live shell until the next settings change.
+                let profile = self
+                    .active_profile_id
+                    .as_ref()
+                    .map(|profile_id| {
+                        if let Some(draft) = self.composition_editor.visible(profile_id) {
+                            return Ok(draft.clone());
+                        }
+                        mesh_core_module::package::ProfilePaths::from_root_graph(
+                            &self.installed_module_graph_path(),
+                        )
+                        .and_then(|paths| paths.load(profile_id))
+                        .map_err(|error| format!("active profile '{profile_id}': {error}"))
+                    })
+                    .transpose()?;
                 let profile = profile
                     .map(|profile| {
                         let graph = self.installed_module_graph.as_ref().ok_or_else(|| {
