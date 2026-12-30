@@ -13,6 +13,7 @@ mod component_memo;
 mod debug;
 mod element_refs;
 mod named_exports;
+mod pointer_motion;
 mod projection;
 mod props;
 mod quick_settings;

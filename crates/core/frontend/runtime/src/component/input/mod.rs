@@ -1507,16 +1507,16 @@ impl FrontendSurfaceComponent {
         if left_keys.is_empty() && entered_keys.is_empty() {
             return Ok(requests);
         }
-        // One traversal resolves every transitioning node + its bounds,
-        // instead of a `find_event_handler`/`build_click_event` walk per key
-        // (each of those is itself a full-tree walk, so a depth-d hover
-        // transition previously cost O(d) walks per handler check).
         let target_keys: HashSet<&str> = left_keys
             .iter()
             .chain(entered_keys.iter())
             .map(String::as_str)
             .collect();
-        let nodes = mesh_core_interaction::find_nodes_by_keys(tree, &target_keys);
+        let nodes = mesh_core_interaction::find_nodes_on_paths(
+            tree,
+            &[previous_path, new_path],
+            &target_keys,
+        );
 
         for key in left_keys {
             let Some((node, bounds)) = nodes.get(key.as_str()) else {

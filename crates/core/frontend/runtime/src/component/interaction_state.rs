@@ -145,7 +145,7 @@ impl FrontendSurfaceComponent {
 
     pub(super) fn reconcile_interaction_state(&mut self, tree: &WidgetNode) -> InteractionDelta {
         let mut transaction = self.interaction_state.begin();
-        transaction.reconcile(tree);
+        transaction.reconcile(tree, self.last_frame_snapshot.as_ref());
         self.commit_interaction_delta(transaction)
     }
 

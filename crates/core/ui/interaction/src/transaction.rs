@@ -1,5 +1,6 @@
-use crate::node_can_receive_target;
-use mesh_core_elements::{InteractionTarget, NodeId, WidgetNode};
+use mesh_core_elements::{
+    FrameSnapshot, InteractionTarget, NodeId, WidgetNode, node_can_receive_target_from,
+};
 use std::collections::HashMap;
 use std::ops::BitOr;
 
@@ -490,30 +491,33 @@ impl InteractionTransaction {
 
     /// Drop owners that are no longer valid for the current tree. This is the
     /// same eligibility gate used by hit testing, focus, gestures, and scroll.
-    pub fn reconcile(&mut self, root: &WidgetNode) {
+    pub fn reconcile(&mut self, root: &WidgetNode, last_frame: Option<&FrameSnapshot>) {
+        let receives = |id, interaction| {
+            node_can_receive_target_from(root, id, interaction, last_frame)
+        };
         if self
             .next
             .focus_owner
-            .is_some_and(|id| !node_can_receive_target(root, id, InteractionTarget::Focus))
+            .is_some_and(|id| !receives(id, InteractionTarget::Focus))
         {
             self.focus(None, false);
         }
         if self.next.pointer_capture.is_some_and(|origin| {
-            !node_can_receive_target(root, origin.node_id, InteractionTarget::Pointer)
+            !receives(origin.node_id, InteractionTarget::Pointer)
         }) || self.next.press_origin.is_some_and(|origin| {
-            !node_can_receive_target(root, origin.node_id, InteractionTarget::Pointer)
+            !receives(origin.node_id, InteractionTarget::Pointer)
         }) {
             self.capture_pointer(None);
         }
         if self
             .next
             .gesture_owner
-            .is_some_and(|(id, _)| !node_can_receive_target(root, id, InteractionTarget::Gesture))
+            .is_some_and(|(id, _)| !receives(id, InteractionTarget::Gesture))
         {
             self.release_gesture(None);
         }
         if self.next.scroll_owner.is_some_and(|owner| {
-            !node_can_receive_target(root, owner.node_id, InteractionTarget::Scroll)
+            !receives(owner.node_id, InteractionTarget::Scroll)
         }) {
             self.release_scroll(None);
         }
@@ -522,7 +526,7 @@ impl InteractionTransaction {
             .touch_owners
             .iter()
             .filter_map(|(touch_id, node_id)| {
-                (!node_can_receive_target(root, *node_id, InteractionTarget::Gesture))
+                (!receives(*node_id, InteractionTarget::Gesture))
                     .then_some(*touch_id)
             })
             .collect();
@@ -727,7 +731,7 @@ mod tests {
             .attributes
             .insert(Prop::Disabled, "true".into());
         let mut reconcile = state.begin();
-        reconcile.reconcile(&root);
+        reconcile.reconcile(&root, None);
         let delta = reconcile.commit(&mut state);
 
         assert_eq!(state.focus_owner(), None);
@@ -746,6 +750,42 @@ mod tests {
         );
         assert!(delta.dirty.contains(InteractionDirtyFlags::STYLE));
         assert!(delta.dirty.contains(InteractionDirtyFlags::ACCESSIBILITY));
+    }
+
+    #[test]
+    fn reconcile_reads_live_state_through_the_last_frame_and_survives_moved_nodes() {
+        let (mut root, focus_id, scroll_id) = tree();
+        let last_frame = FrameSnapshot::complete(&root, 1, None).expect("valid snapshot");
+        assert!(last_frame.node_path(focus_id).is_some());
+        let mut state = InteractionState::default();
+        let mut transaction = state.begin();
+        transaction.focus(Some(focus_id), true);
+        transaction.claim_scroll(scroll_id);
+        transaction.commit(&mut state);
+        let reconcile = |root: &WidgetNode, state: &mut InteractionState| {
+            let mut transaction = state.begin();
+            transaction.reconcile(root, Some(&last_frame));
+            transaction.commit(state)
+        };
+
+        assert!(!reconcile(&root, &mut state).changed());
+
+        let mut children: Vec<_> = root.children.iter().cloned().collect();
+        children.reverse();
+        root.children = children.into();
+        assert!(!reconcile(&root, &mut state).changed());
+        assert_eq!(state.focus_owner(), Some(focus_id));
+
+        root.children[1]
+            .attributes
+            .insert(Prop::Disabled, "true".into());
+        reconcile(&root, &mut state);
+        assert_eq!(state.focus_owner(), None);
+        assert!(state.scroll_owner().is_some());
+
+        root.children = Vec::new().into();
+        reconcile(&root, &mut state);
+        assert!(state.scroll_owner().is_none());
     }
 
     #[test]

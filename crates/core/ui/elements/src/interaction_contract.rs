@@ -578,6 +578,33 @@ pub fn node_can_receive_target(
     target: crate::tree::NodeId,
     interaction: InteractionTarget,
 ) -> bool {
+    node_can_receive_target_from(root, target, interaction, None)
+}
+
+/// [`node_can_receive_target`], stepping along the target's child-index path in
+/// `last_frame` while that still leads to it and searching `root` otherwise.
+pub fn node_can_receive_target_from(
+    root: &WidgetNode,
+    target: crate::tree::NodeId,
+    interaction: InteractionTarget,
+    last_frame: Option<&crate::FrameSnapshot>,
+) -> bool {
+    let along_path = |indexes: &[usize]| {
+        let mut node = root;
+        let mut eligibility = NodeEligibility::ROOT.target_child(node);
+        for &index in indexes {
+            node = node.children.get(index)?;
+            eligibility = eligibility.target_child(node);
+        }
+        (node.id == target).then(|| eligibility.allows(interaction))
+    };
+    if let Some(allowed) = last_frame
+        .and_then(|frame| frame.node_path(target))
+        .and_then(along_path)
+    {
+        return allowed;
+    }
+
     // Resolving a policy reads attributes and style, so only the target's own
     // ancestors get one; the search compares IDs.
     fn find<'t>(

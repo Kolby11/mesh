@@ -380,6 +380,36 @@ pub fn find_nodes_by_keys<'a>(
     found
 }
 
+/// [`find_nodes_by_keys`] for keys that lie on `paths`, the root-to-leaf keys
+/// of hover paths. Each path is followed directly; keys it no longer leads to
+/// (a node that moved since the path was recorded) are searched for.
+pub fn find_nodes_on_paths<'a>(
+    root: &'a WidgetNode,
+    paths: &[&[String]],
+    keys: &std::collections::HashSet<&str>,
+) -> std::collections::HashMap<&'a str, (&'a WidgetNode, ContentBounds)> {
+    let mut found = std::collections::HashMap::with_capacity(keys.len());
+    for path in paths {
+        collect_nodes_on_path_affine(
+            root,
+            path,
+            keys,
+            root_transform(0.0, 0.0),
+            &AffineClipStack::default(),
+            &mut found,
+        );
+    }
+    if found.len() < keys.len() {
+        let missing = keys
+            .iter()
+            .copied()
+            .filter(|key| !found.contains_key(key))
+            .collect();
+        found.extend(find_nodes_by_keys(root, &missing));
+    }
+    found
+}
+
 /// Resolve pointer bounds along a retained child-index path. The target ID
 /// is checked before returning; transforms, visibility and ancestor clips
 /// follow the same rules as the key-based lookup. `visit` counts examined nodes.
@@ -1017,6 +1047,45 @@ fn pointer_hit_test_reversed_affine<'a>(
             .or_else(|| clipped_node_bounds(node, world, clips))
             .unwrap_or_default(),
     })
+}
+
+/// Follow `path` from `node`, returning whether `node` leads to its first key.
+/// A hover path lists every keyed node it passes, so a keyed node that is not
+/// next on the path cannot be above the one that is.
+fn collect_nodes_on_path_affine<'a>(
+    node: &'a WidgetNode,
+    path: &[String],
+    keys: &std::collections::HashSet<&str>,
+    parent_transform: AffineTransform,
+    clips: &AffineClipStack,
+    found: &mut std::collections::HashMap<&'a str, (&'a WidgetNode, ContentBounds)>,
+) -> bool {
+    let Some(next) = path.first() else {
+        return true;
+    };
+    let key = node.mesh_key();
+    if key.is_some_and(|key| key != next) || !node_admits(node, InteractionTarget::Pointer) {
+        return false;
+    }
+    let world = node_world_transform(parent_transform, node);
+    if let Some(key) = key
+        && keys.contains(key)
+        && node_allows(node, InteractionTarget::Pointer)
+        && let Some(bounds) = clipped_node_bounds(node, world, clips)
+    {
+        found.insert(key, (node, bounds));
+    }
+    let rest = if key.is_some() { &path[1..] } else { path };
+    if rest.is_empty() {
+        return true;
+    }
+    let child_world = child_world_transform(world, node);
+    let child_clips = push_node_clip(clips, node, world);
+    let continues = node
+        .children
+        .iter()
+        .any(|child| collect_nodes_on_path_affine(child, rest, keys, child_world, &child_clips, found));
+    key.is_some() || continues
 }
 
 fn collect_nodes_by_keys_affine<'a>(
@@ -2006,6 +2075,47 @@ mod tests {
             cell_bounds,
             &find_node_bounds_by_key(&root, "cell-4-3", 0.0, 0.0).unwrap()
         );
+    }
+
+    #[test]
+    fn find_nodes_on_paths_matches_the_full_search_and_finds_moved_nodes() {
+        fn sorted<'a>(
+            found: std::collections::HashMap<&'a str, (&'a WidgetNode, ContentBounds)>,
+        ) -> Vec<(String, mesh_core_elements::NodeId, ContentBounds)> {
+            let mut found: Vec<_> = found
+                .into_iter()
+                .map(|(key, (node, bounds))| (key.to_owned(), node.id, bounds))
+                .collect();
+            found.sort_by(|left, right| left.0.cmp(&right.0));
+            found
+        }
+        let mut root = indexed_tree(6, 4);
+        let mut paths = Vec::new();
+        for index in 0..24 {
+            let (x, y) = ((index % 4) as f32 * 20.0 + 5.0, (index / 4) as f32 * 20.0 + 5.0);
+            paths.push(pointer_hit_test(&root, x, y).unwrap().path);
+        }
+        assert!(paths.iter().any(|path| path.len() > 2));
+        let compare = |root: &WidgetNode| {
+            for left in &paths {
+                for right in &paths {
+                    let keys = left.iter().chain(right).map(String::as_str).collect();
+                    assert_eq!(
+                        sorted(find_nodes_on_paths(root, &[left, right], &keys)),
+                        sorted(find_nodes_by_keys(root, &keys)),
+                    );
+                }
+            }
+        };
+        compare(&root);
+
+        let wrapped = std::mem::take(&mut root.children);
+        let mut wrapper = WidgetNode::new("box");
+        wrapper.set_mesh_key("wrapper");
+        wrapper.layout = root.layout;
+        wrapper.children = wrapped;
+        root.children = vec![wrapper].into();
+        compare(&root);
     }
 
     #[test]
