@@ -95,6 +95,13 @@ surface** (`keyboard_mode` + runtime focus transfers, shell-owned).
   Sliders use `slider_decrement_keys` and `slider_increment_keys`.
 - `Ctrl+C` copies the current selection on `selectable` text while the
   surface owns keyboard input.
+- In a text field the caret moves, selects and deletes by extended grapheme
+  cluster, so an emoji sequence, a flag or a letter with its combining marks
+  is one step; `Ctrl` with an arrow, `Backspace` or `Delete` works by word,
+  and a mark never ends the word it belongs to. `Ctrl+C` copies the field's
+  selection and `Ctrl+X` cuts it (copies only, when the field is read-only).
+  A masked field does neither. A press places the caret at the nearest
+  cluster boundary and a drag selects from there.
 - Shell-owned traversal, activation, cancel, and selection-copy behavior
   cannot be stolen: user overrides that would shadow them are ignored with a
   diagnostic.

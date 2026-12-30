@@ -193,6 +193,30 @@ impl FrontendSurfaceComponent {
                     contract.kind
                 });
                 self.ensure_input_value_seeded(input_node);
+                let cut = key.eq_ignore_ascii_case("x");
+                if modifiers.ctrl
+                    && !modifiers.alt
+                    && !modifiers.shift
+                    && (cut || key.eq_ignore_ascii_case("c"))
+                    && !input_node.is_masked_input()
+                    && let state = self.input_behavior_state(input_id)
+                    && let Some(range) = state.selection_range()
+                {
+                    requests.push(CoreRequest::WriteClipboard {
+                        text: state.value[range].to_owned(),
+                    });
+                    if cut && editable {
+                        let edit = mesh_core_interaction::apply_text_insert(state, "");
+                        let current = self.apply_input_edit(input_id, edit);
+                        self.invalidate_text_state();
+                        requests.extend(self.dispatch_text_input_value_handlers(
+                            tree,
+                            &focused_key,
+                            &current,
+                        )?);
+                    }
+                    return Ok(requests);
+                }
                 if let Some(ElementBehaviorAction::Input(edit)) = dispatch_element_key(
                     kind,
                     ElementBehaviorState::Input(self.input_behavior_state(input_id)),

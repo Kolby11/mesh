@@ -1,5 +1,6 @@
 use super::*;
 
+mod caret;
 mod deferred_focus;
 mod focus;
 pub(in crate::component) use deferred_focus::DeferredScriptFocus;
@@ -73,13 +74,8 @@ impl FrontendSurfaceComponent {
         let target = cached.unwrap_or_else(|| {
             let target = is_input_key(tree, focused_key)
                 .then(|| {
-                    find_node_by_key(tree, focused_key).map(|node| {
-                        let masked = node
-                            .attributes
-                            .get(mesh_core_elements::Prop::Type)
-                            .is_some_and(|value| value == "password");
-                        (node.id, masked)
-                    })
+                    find_node_by_key(tree, focused_key)
+                        .map(|node| (node.id, node.is_masked_input()))
                 })
                 .flatten();
             *self.text_input_target.borrow_mut() =
@@ -680,6 +676,7 @@ impl FrontendSurfaceComponent {
                                 .as_deref()
                                 .is_some_and(|key| self.pointer_focus_visible_for_key(tree, key))
                         };
+                        let input_was_focused = self.focused_key.as_deref() == Some(node_key.as_str());
                         self.stage_pointer_press(target.node.id, button, focus_id, focus_visible);
                         let mut requests = self.apply_focus_target_after_transaction(
                             tree,
@@ -728,6 +725,15 @@ impl FrontendSurfaceComponent {
                             }
                         } else {
                             self.active_slider_id = None;
+                            if target.node.tag == "input" {
+                                self.place_input_caret_at(
+                                    target.node,
+                                    target.bounds.0,
+                                    x,
+                                    false,
+                                    input_was_focused,
+                                );
+                            }
                             if node_is_source(target.node, &["option"]) {
                                 requests.extend(self.activate_option_choice_for_node(
                                     tree,
@@ -953,6 +959,15 @@ impl FrontendSurfaceComponent {
                 if self.selection.is_some() {
                     self.update_text_selection_focus(x, y);
                     self.invalidate_paint();
+                }
+                if let Some(pressed) = self.pointer_down_target.as_ref()
+                    && self.pointer_down_id.is_some()
+                    && self.focused_key.as_deref() == Some(pressed.key.as_str())
+                    && let Some((left, ..)) = self.pointer_down_bounds
+                    && let Some(node) = find_node_by_key(tree, &pressed.key)
+                    && node.tag == "input"
+                {
+                    self.place_input_caret_at(node, left, x, true, true);
                 }
 
                 // Update hover state for CSS :hover and the tooltip system.

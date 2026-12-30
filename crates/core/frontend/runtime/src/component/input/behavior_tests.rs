@@ -302,3 +302,195 @@ end
     assert!((runtime_number(&component, "slider_seen") - 100.0).abs() < 0.001);
     assert!((runtime_number(&component, "release_seen") - 100.0).abs() < 0.001);
 }
+
+fn key_requests(
+    component: &mut FrontendSurfaceComponent,
+    key: &str,
+    modifiers: KeyModifiers,
+) -> Vec<CoreRequest> {
+    component
+        .handle_input(
+            &default_theme(),
+            240,
+            160,
+            ComponentInput::KeyPressed {
+                key: key.into(),
+                modifiers,
+            },
+        )
+        .unwrap()
+}
+
+fn clipboard_writes(requests: &[CoreRequest]) -> Vec<&str> {
+    requests
+        .iter()
+        .filter_map(|request| match request {
+            CoreRequest::WriteClipboard { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn ctrl_c_and_ctrl_x_copy_and_cut_an_input_selection() {
+    let ctrl = KeyModifiers {
+        ctrl: true,
+        ..Default::default()
+    };
+    let (mut component, input_id) = focused_input_fixture("hello café world", false);
+    component.input_cursors.insert(input_id, "hello café".len());
+    component.set_input_selection_anchor(input_id, Some("hello ".len()));
+
+    let copied = key_requests(&mut component, "c", ctrl);
+    assert_eq!(clipboard_writes(&copied), ["café"]);
+    assert_eq!(component.input_values[&input_id], "hello café world");
+    assert_eq!(component.input_selection_anchor(input_id), Some("hello ".len()));
+
+    let cut = key_requests(&mut component, "x", ctrl);
+    assert_eq!(clipboard_writes(&cut), ["café"]);
+    assert_eq!(component.input_values[&input_id], "hello  world");
+    assert_eq!(component.input_cursors[&input_id], "hello ".len());
+    assert_eq!(component.input_selection_anchor(input_id), None);
+    assert_eq!(runtime_value(&component, "input_seen"), Some(serde_json::json!("hello  world")));
+
+    // Nothing selected: nothing reaches the clipboard and the text stays.
+    let nothing = key_requests(&mut component, "x", ctrl);
+    assert!(clipboard_writes(&nothing).is_empty());
+    assert_eq!(component.input_values[&input_id], "hello  world");
+}
+
+#[test]
+fn ctrl_x_copies_from_a_readonly_input_without_changing_it() {
+    let ctrl = KeyModifiers {
+        ctrl: true,
+        ..Default::default()
+    };
+    let (mut component, input_id) = focused_input_fixture("hello", true);
+    component.set_input_selection_anchor(input_id, Some(0));
+    let cut = key_requests(&mut component, "x", ctrl);
+    assert_eq!(clipboard_writes(&cut), ["hello"]);
+    assert_eq!(component.input_values[&input_id], "hello");
+}
+
+#[test]
+fn a_masked_input_gives_its_text_to_neither_the_clipboard_nor_the_input_method() {
+    let ctrl = KeyModifiers {
+        ctrl: true,
+        ..Default::default()
+    };
+    for (prop, value) in [(Prop::Type, "password"), (Prop::Masked, "true")] {
+        let (mut component, input_id) = focused_input_fixture("hunter2", false);
+        let mut tree = component.last_tree.take().unwrap();
+        tree.children[0].attributes.insert(prop, value.into());
+        component.last_tree = Some(tree);
+        component.set_input_selection_anchor(input_id, Some(0));
+
+        for shortcut in ["c", "x"] {
+            let requests = key_requests(&mut component, shortcut, ctrl);
+            assert!(clipboard_writes(&requests).is_empty(), "{value} Ctrl+{shortcut}");
+        }
+        assert_eq!(component.input_values[&input_id], "hunter2");
+
+        let state = component.text_input_state().expect("a focused input reports state");
+        assert!(state.masked, "{value}");
+        assert_eq!(state.surrounding_text, "", "{value}");
+        assert_eq!((state.cursor, state.anchor), (0, 0), "{value}");
+    }
+}
+
+fn pointer(component: &mut FrontendSurfaceComponent, input: ComponentInput) {
+    component
+        .handle_input(&default_theme(), 240, 160, input)
+        .unwrap();
+}
+
+fn press_at(component: &mut FrontendSurfaceComponent, x: f32) {
+    pointer(
+        component,
+        ComponentInput::PointerButton {
+            x,
+            y: 12.0,
+            button: mesh_core_wayland::PRIMARY_POINTER_BUTTON,
+            pressed: true,
+        },
+    );
+}
+
+fn release_at(component: &mut FrontendSurfaceComponent, x: f32) {
+    pointer(
+        component,
+        ComponentInput::PointerButton {
+            x,
+            y: 12.0,
+            button: mesh_core_wayland::PRIMARY_POINTER_BUTTON,
+            pressed: false,
+        },
+    );
+}
+
+/// Caret positions reached by pressing at every pixel across the field.
+fn carets_across(component: &mut FrontendSurfaceComponent, input_id: NodeId) -> Vec<usize> {
+    let mut seen: Vec<usize> = Vec::new();
+    for x in 0..160 {
+        press_at(component, x as f32 + 0.5);
+        release_at(component, x as f32 + 0.5);
+        let cursor = component.input_cursors[&input_id];
+        assert_eq!(component.input_selection_anchor(input_id), None, "x={x}");
+        assert!(seen.last().is_none_or(|last| *last <= cursor), "x={x}: the caret moved back");
+        if seen.last() != Some(&cursor) {
+            seen.push(cursor);
+        }
+    }
+    seen
+}
+
+#[test]
+fn a_press_places_the_caret_and_a_drag_selects() {
+    let value = "hello world";
+    let (mut component, input_id) = focused_input_fixture(value, false);
+    assert_eq!(
+        carets_across(&mut component, input_id),
+        (0..=value.len()).collect::<Vec<_>>(),
+        "every caret stop of a value that fits is reachable"
+    );
+
+    let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+    let clusters = format!("a{family}e\u{301}b");
+    let (mut clustered, clustered_id) = focused_input_fixture(&clusters, false);
+    let stops = mesh_core_interaction::caret_stops(&clusters);
+    let seen = carets_across(&mut clustered, clustered_id);
+    assert!(seen.iter().all(|cursor| stops.contains(cursor)), "{seen:?} leaves {stops:?}");
+    assert_eq!((seen[0], seen[seen.len() - 1]), (0, clusters.len()));
+
+    press_at(&mut component, 0.5);
+    pointer(&mut component, ComponentInput::PointerMove { x: 159.0, y: 12.0 });
+    assert_eq!(component.input_cursors[&input_id], value.len());
+    assert_eq!(component.input_selection_anchor(input_id), Some(0));
+    pointer(&mut component, ComponentInput::PointerMove { x: 0.5, y: 12.0 });
+    assert_eq!(component.input_cursors[&input_id], 0);
+    assert_eq!(component.input_selection_anchor(input_id), None);
+    release_at(&mut component, 0.5);
+
+    // Moving without a held press leaves the caret alone.
+    pointer(&mut component, ComponentInput::PointerMove { x: 159.0, y: 12.0 });
+    assert_eq!(component.input_cursors[&input_id], 0);
+    assert_eq!(runtime_value(&component, "change_count"), Some(serde_json::json!(0)));
+}
+
+#[test]
+fn a_press_in_a_scrolled_field_lands_where_the_text_is_painted() {
+    let value = "W".repeat(60);
+    let (mut component, input_id) = focused_input_fixture(&value, false);
+
+    // Focused with the caret at the end, the field shows the end of its value.
+    press_at(&mut component, 159.0);
+    release_at(&mut component, 159.0);
+    assert_eq!(component.input_cursors[&input_id], value.len());
+    press_at(&mut component, 0.5);
+    release_at(&mut component, 0.5);
+    let first_visible = component.input_cursors[&input_id];
+    assert!(
+        first_visible > 0 && first_visible < value.len(),
+        "the left edge of a scrolled field is not the start of its value: {first_visible}"
+    );
+}

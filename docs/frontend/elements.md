@@ -232,7 +232,12 @@ Text and numeric controls use one native runtime input path. Source tags configu
 Text inputs support `value`, `placeholder`, `disabled`, `readonly`, `required`, `invalid`, `oninput`, and `onchange`, plus `listbox`, `must-match`, `autoselect` and `onselect` when used as an [editable combobox](#editable-combobox). Runtime edits dispatch `oninput` for immediate value updates and keep `onchange` compatibility for committed/current value handlers. When the script stores the typed text in the state `value` is bound to and later changes that state, the new value replaces the typed text, even if both happen before the next paint. Text the script does not store stays in the field.
 Masked inputs interpret selection and caret offsets in source UTF-8 bytes, then
 map valid character boundaries to displayed mask positions; invalid offsets
-are ignored.
+are ignored. An input is masked by `type="password"` or by `masked`: either
+paints the mask, keeps the text from the input method and refuses to copy it.
+A value wider than its field is clipped to the content box, and a focused field
+scrolls it just far enough to keep the caret in view. Caret movement, pointer
+placement and the clipboard keys are in
+[10 §1](../spec/10-keyboard.md#1-focus-traversal--activation).
 
 
 ```xml
