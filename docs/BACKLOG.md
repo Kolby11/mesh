@@ -31,7 +31,6 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] Authentication agent: verify on live Hyprland with the real polkitd and helper (`pkexec`, `systemctl`, a wrong password, locking during a request), and polkit 127's helper socket. Only a fake polkitd and helper have run it.
 - [ ] `mesh-shell askpass` (`SUDO_ASKPASS`, `SSH_ASKPASS`) needs a design that shows that an arbitrary program, not the system, receives the text.
 - [ ] Window title bars (`tools/hyprland-titlebars`) and the Windows XP desktop are unverified on a physical Hyprland session: multi-monitor drag, XWayland and fullscreen windows, and coexistence with `hyprglass`. They were checked only in a nested Hyprland 0.57.2.
-- [ ] Text without an authored `color` is white: the surface root starts from the core default instead of the theme's `node` colour, and inheritance then overrides `node { color }` everywhere (04 §1). Every shipped component sets its own colour.
 - [ ] Runtime-revision restart (`mesh.minRuntime`, 2026-12-25 log) is unverified on live Hyprland: `mesh.packages.restart_shell` executing the rebuilt binary under the compositor's session, and the held-module toast and Settings → Diagnostics Restart button on screen.
 - [ ] Verify switching from Forest to Windows XP on physical outputs with the window-list provider active.
 - [ ] Nothing checks that a commit adding module-facing runtime surface raises `RUNTIME_REVISION` (01 §3.5); decide whether a CI check over the manifest schema, host API table and built-in contracts is worth it.
@@ -294,7 +293,6 @@ at the top of this file; prefer it over further single-pass scoping.
 - [ ] GPU only: a box with a border on some sides inside a `scale` transform shows a one-pixel frame on the others (Cyanotype's `PLAN` title), and Amber CRT's 320-stop scanline gradient has uneven bands. Two attempted fixes did not pass or did not reproduce it ([2026-12-30 log](../.planning/log/2026-12.md)).
 - [ ] A module `material` that hashes with `fract(sin(x) * 43758.5453)` (Cyanotype's paper) differs between CPU and GPU by up to 17 levels: decide whether core offers materials a stable noise helper.
 - [ ] Meters fed by `mesh.system` no longer glide in Frost, Material and Observatory. Check the same in Prism, and re-measure what Observatory costs at rest now that its charts are single shapes (2026-12-24 performance log). Layout-animation stage 4 above would make gliding affordable again.
-- [ ] A theme's `node { transition: none }` does not override Material's default transition in a running shell, though it does in the component harness (`@mesh/prompt`, probably `@mesh/amber-crt`), so every state change there animates for about 240 ms.
 - [ ] Diagnose the intermittent launcher scroll pixel change outside the viewport. Capture header resources and animation state when the comparison fails.
 - [ ] A window resize on Settings still misses a 120 Hz frame on the shell thread (`live_scroll_resize_load`, performance log). Layout, annotation and retained sync are already scoped; profile again before choosing the next pass.
 - [ ] Settings scroll frames cost ~2 ms on the shell thread but present at most every vblank only while the GPU keeps up; display latency is 11–14 ms on the glass Settings surface. Measure GPU raster time per scene and what the glass backdrop costs while content scrolls.
@@ -327,10 +325,8 @@ at the top of this file; prefer it over further single-pass scoping.
 - [ ] The per-turn wallpaper eligibility check still costs about 3.3 µs per idle turn against 0.2 µs without it (`backdrop_eligibility_turn_cost`): placement identity clones the output name and re-hashes geometry rows each call. Surface records need a mutation revision before the result can be cached safely.
 - [ ] Raster lens tiles skip grain, transformed panes and panes over about 390k px; measure large wallpaper-glass panels on CPU.
 
-- [ ] A `transition` declaration in the platform stylesheet (`platform-defaults.css`, spliced ahead of the theme's
-      `node` rule) changes 27 `mesh-core-frontend-runtime` results, e.g. `script_write_to_props_reprojects_into_css`
-      reads 20 px instead of 36 px; an `opacity`-only rule does not. Find why before giving the profile hand-off a
-      platform-wide fade; today only themes that declare it (`liquid-glass`, `glossy-glass`) fade the old shell.
+- [ ] Material's `node { transition }` runs only on surfaces whose own rules declare motion, because `cached_restyle_rules_animate`
+      ignores the theme's `node` and tag defaults. Decide whether it should run everywhere: that changes visible motion and 11 runtime tests, and it blocks a platform-wide hand-off fade.
 
 - [ ] Under compositor-drawn glass (Hyprland), a fading node's glass does not follow its opacity: toasts entering or
       leaving show full-strength, sometimes square-cornered glass for 2–3 frames. In-shell glass fades correctly
@@ -431,7 +427,6 @@ of payoff.
       alone is 120–190 ms wall for 75–110 ms CPU, the rest futex waits on the
       helper-spawn and resource threads. Tree builds share one Luau realm, so
       they cannot move off the shell thread as they are (2026-12-16 log).
-- [ ] A surface's first paint resolves every node's style a second time to find animation diagnostics (`record_runtime_style_diagnostics_for_node`). Resolve only declarations that can produce one; a custom property can carry an animation token, so the filter must follow `var()`.
 - [ ] A profile switch's commit still publishes theme and package state on the shell thread (about 10 and 8 ms), and a package transaction still waits there for the active-profile `fsync`.
 - [ ] Narrow frontend catalog index rebuilds to graph deltas. Compiled sources
       now survive live graph changes by manifest/source fingerprint, but slot
@@ -552,3 +547,5 @@ From source review only; nothing here was reproduced.
 - [ ] Verify output hot-plug on a live compositor: roots now stay on their output, tested only on the testing backend.
 - [ ] `<icon size>` host lookups ignore the device scale, so PNG-only themes use the 1× directory at scale 2.
 - [ ] Text in a tight row does not shrink to its longest word. A fix existed and was left out: it added about 3 ms of layout to each Settings resize frame and no shipped profile visibly needed it.
+- [ ] Inherited `font-size`, `font-weight` and `line-height` still start from the core default instead of the theme's `node` rule, and colours from theme tag rules or a module's `node` rule are overridden by inheritance (04 §1).
+- [ ] Owner: `config/profiles/prompt.json` pins Tapedeck's theme and `amber-crt.json` pins Liquid Glass, not the themes they are named after. Intended?

@@ -1,5 +1,17 @@
 # MESH Performance Log
 
+## 2026-12-30 — First paint resolves each style once
+
+area: `mesh-core-elements`, `mesh-core-frontend-runtime`
+
+**Problem.** After a rebuild or a binding patch, affected nodes were styled a second time only to find animation errors.
+
+**Change.** The restyle collects those errors itself. Theme rules are also matched once per node instead of once per
+declaration pass; that part alone saves about 0.04 ms per restyle.
+
+**Workload.** Settings first paint, release, CPU raster, interleaved: median 18.90–19.56 → 18.25–18.95 ms, 2.9% fewer
+instructions.
+
 ## 2026-12-30 — Handler sync looks up shared handlers and globals once
 
 area: `mesh-core-scripting`
