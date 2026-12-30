@@ -595,7 +595,7 @@ pub(super) struct PendingProfileSwitch {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PointerWrite {
     Unsaved,
-    /// A worker is writing it; see `Shell::start_profile_pointer_write`.
+    /// A worker is writing it; see `Shell::profile_pointer_write_pending`.
     Writing,
     Saved,
 }
@@ -3150,8 +3150,21 @@ impl Shell {
             && let Some(pending) = self.pending_profile_switch.as_mut()
         {
             pending.pointer = PointerWrite::Writing;
+            self.mark_candidate_backends_ready();
         }
         started.is_ok()
+    }
+
+    fn mark_candidate_backends_ready(&mut self) {
+        let Some(backends) = self.profile_candidates.as_ref() else {
+            return;
+        };
+        let label = format!(
+            "{} of {} candidate backends ready",
+            backends.slots.len() - backends.waiting.len(),
+            backends.slots.len()
+        );
+        self.mark_switch(&label);
     }
 
     /// Commits the switch whose pointer is now durable, or aborts it when the
@@ -3189,14 +3202,10 @@ impl Shell {
         let Some(mut pending) = self.pending_profile_switch.take() else {
             return VecDeque::new();
         };
-        let mut backends = self.profile_candidates.take();
-        if let Some(backends) = backends.as_ref() {
-            self.mark_switch(&format!(
-                "{} of {} candidate backends ready",
-                backends.slots.len() - backends.waiting.len(),
-                backends.slots.len()
-            ));
+        if pending.pointer != PointerWrite::Saved {
+            self.mark_candidate_backends_ready();
         }
+        let mut backends = self.profile_candidates.take();
         let plan = pending.plan.clone();
         let paths = match ProfilePaths::from_root_graph(&self.installed_module_graph_path()) {
             Ok(paths) => paths,
