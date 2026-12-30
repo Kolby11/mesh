@@ -196,3 +196,64 @@ function same() catalog = table.freeze({ catalog[1], catalog[2] }) end
         Some(serde_json::json!([{ "name": "b" }, { "name": "c" }]))
     );
 }
+
+#[test]
+fn a_cleared_global_is_published_again_when_it_is_reassigned() {
+    for initial in ["{ id = 1 }", "1"] {
+        for (assigned, expected) in [
+            ("{ id = 2 }", serde_json::json!({ "id": 2 })),
+            ("'again'", serde_json::json!("again")),
+            ("computed(function() return base + 1 end)", serde_json::json!(5)),
+        ] {
+            let mut ctx =
+                ScriptContext::new("@test/cleared-global", CapabilitySet::default()).unwrap();
+            ctx.load_script(&format!(
+                "base = 4\nitem = {initial}\n\
+                 function clear() item = nil end\n\
+                 function noop() end\n\
+                 function assign() item = {assigned} end",
+            ))
+            .unwrap();
+            ctx.call_handler("clear", &[]).unwrap();
+            assert_eq!(ctx.state().get("item"), None);
+            ctx.call_handler("noop", &[]).unwrap();
+            assert_eq!(ctx.state().get("item"), None);
+            ctx.call_handler("assign", &[]).unwrap();
+            assert_eq!(ctx.state().get("item"), Some(expected), "{initial} -> {assigned}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "release profile for handler synchronization of unchanged globals"]
+fn unchanged_global_sync_profile() {
+    let globals = |value: &str| {
+        (0..12).map(|index| format!("t{index} = {value}\n")).collect::<String>()
+    };
+    for (label, initial) in [
+        ("12 small tables", "{ id = 1, name = 'x' }"),
+        ("12 cleared globals", "{ id = 1 }"),
+        ("12 scalars", "1"),
+    ] {
+        let mut context =
+            ScriptContext::new("@test/sync-profile", CapabilitySet::default()).unwrap();
+        context
+            .load_script(&format!(
+                "{}function clear()\n{}end\nfunction noop() end",
+                globals(initial),
+                globals("nil"),
+            ))
+            .unwrap();
+        if label.contains("cleared") {
+            context.call_handler("clear", &[]).unwrap();
+        }
+        for _ in 0..5 {
+            let started = crate::policy::thread_cpu_us();
+            for _ in 0..5_000 {
+                context.call_handler("noop", &[]).unwrap();
+            }
+            let spent = crate::policy::thread_cpu_us() - started;
+            println!("{label}: {:.2} us per handler", spent as f64 / 5_000.0);
+        }
+    }
+}

@@ -417,17 +417,34 @@ impl ScriptContext {
                 {
                     continue;
                 }
-                if let Ok(lua_value) = self.env().raw_get::<LuaValue>(key.as_str())
+                let raw = self.env().raw_get::<LuaValue>(key.as_str());
+                if let Ok(lua_value) = &raw
                     && self
                         .computeds
                         .as_ref()
-                        .and_then(|computeds| computeds.handle_id(&lua_value))
+                        .and_then(|computeds| computeds.handle_id(lua_value))
                         .is_some()
                 {
-                    adopted.push((key.clone(), lua_value));
+                    adopted.push((key.clone(), lua_value.clone()));
                     continue;
                 }
-                if let Ok(lua_value) = self.env().get::<LuaValue>(key.as_str()) {
+                // Only an absent raw value needs the `__index` lookup, and not
+                // when the state already lacks the member: an assignment since
+                // then would have left a raw value.
+                let current = match raw {
+                    Ok(LuaValue::Nil)
+                        if !self.state.variables.contains_key(key)
+                            && self
+                                .computeds
+                                .as_ref()
+                                .is_none_or(|computeds| computeds.global(key).is_none()) =>
+                    {
+                        continue;
+                    }
+                    Ok(LuaValue::Nil) => self.env().get::<LuaValue>(key.as_str()),
+                    raw => raw,
+                };
+                if let Ok(lua_value) = current {
                     if matches!(lua_value, LuaValue::Nil) {
                         if self.state.remove(key) {
                             record_changed_public_member(
