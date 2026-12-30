@@ -914,6 +914,9 @@ fn find_block_close(source: &str, start: usize, name: &str, javascript: bool) ->
         }
         return (None, None);
     }
+    // `<props>` holds a Luau table, so both blocks follow Luau's comment and
+    // string rules; `/* */` is a comment in `<style>` alone.
+    let luau = matches!(name, "script" | "props");
     let mut cursor = start;
     let mut nested = 0usize;
     let mut quote = None;
@@ -966,12 +969,12 @@ fn find_block_close(source: &str, start: usize, name: &str, javascript: bool) ->
             }
             return (None, None);
         }
-        if source[cursor..].starts_with("/*") {
+        if name == "style" && source[cursor..].starts_with("/*") {
             block_comment = true;
             cursor += 2;
             continue;
         }
-        if name == "script" && source[cursor..].starts_with("--") {
+        if luau && source[cursor..].starts_with("--") {
             if source[cursor..].starts_with("--[") {
                 if let Some(delimiter) = long_bracket_delimiter(source, cursor + 2) {
                     long_delimiter = Some(delimiter);
@@ -983,7 +986,7 @@ fn find_block_close(source: &str, start: usize, name: &str, javascript: bool) ->
             cursor += 2;
             continue;
         }
-        if name == "script"
+        if luau
             && source.as_bytes()[cursor] == b'['
             && let Some(delimiter) = long_bracket_delimiter(source, cursor)
         {
@@ -1029,6 +1032,10 @@ fn find_block_close(source: &str, start: usize, name: &str, javascript: bool) ->
         match source.as_bytes()[cursor] {
             b'"' | b'\'' => {
                 quote = Some(source.as_bytes()[cursor]);
+                cursor = advance_char(source, cursor);
+            }
+            b'`' if luau => {
+                quote = Some(b'`');
                 cursor = advance_char(source, cursor);
             }
             b'<' if source[cursor..].starts_with("</") => {
@@ -3445,5 +3452,24 @@ local Devices = require("./devices.mesh")
             let error = parse_component(source).unwrap_err().to_string();
             assert!(error.contains(expected), "{source}: {error}");
         }
+    }
+
+    #[test]
+    fn slash_star_is_text_outside_a_style_block() {
+        let source = "<template>\n<text>glob /* here</text>\n<input placeholder=\"/home/*\" />\n</template>\n<style>\n/* don't */\ntext { opacity: 1; }\n</style>\n";
+        let file = parse_component(source).unwrap();
+
+        assert_eq!(file.blocks.len(), 2);
+        assert_eq!(file.style.unwrap().rules.len(), 1);
+    }
+
+    #[test]
+    fn luau_comments_and_interpolated_strings_do_not_open_a_quote() {
+        let source = "<props>\n{\n    -- don't widen\n    width = { type = \"size\", default = \"10px\" },\n}\n</props>\n<template><text>{label}</text></template>\n<script lang=\"luau\">\nlabel = `it's {1}`\n</script>\n<style>\ntext { opacity: 1; }\n</style>\n";
+        let file = parse_component(source).unwrap();
+
+        assert_eq!(file.blocks.len(), 4);
+        assert_eq!(file.props.unwrap().props.len(), 1);
+        assert!(file.script.unwrap().source.contains("`it's {1}`"));
     }
 }
