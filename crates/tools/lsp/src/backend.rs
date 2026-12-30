@@ -316,6 +316,9 @@ impl Backend {
     }
 
     async fn update_document(&self, uri: Url, source: String, version: i32) {
+        if is_unsupported_json_uri(&uri) {
+            return;
+        }
         let _update_guard = self.document_update_lock.lock().await;
         if !self.commit_document_version(&uri, version).await {
             return;
@@ -392,6 +395,16 @@ fn component_diagnostics(doc: &Document, registry: &ModuleRegistry) -> Vec<Diagn
         })
         .unwrap_or_default();
     diagnostics::from_document_with_theme_context(doc, &local_tokens, independent)
+}
+
+/// Editors register this server for JSON so manifests and settings get
+/// support, and then send it every JSON file they open. One that is neither
+/// is not a MESH document and must not be read as a component.
+fn is_unsupported_json_uri(uri: &Url) -> bool {
+    let path = uri.path();
+    (path.ends_with(".json") || path.ends_with(".jsonc"))
+        && !manifest::is_manifest_uri(uri)
+        && !settings::is_settings_uri(uri)
 }
 
 fn workspace_root_from_initialize(params: &InitializeParams) -> Option<PathBuf> {
@@ -557,6 +570,34 @@ mod tests {
 
         assert_eq!(backend.documents.read().await[&uri].source, updated);
         assert_eq!(*backend.refresh_generation.read().await, generation);
+    }
+
+    #[tokio::test]
+    async fn unrecognised_json_files_are_not_read_as_components() {
+        let (service, _) = LspService::new(Backend::new);
+        let backend = service.inner();
+        let open = |uri: &Url| DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: uri.clone(),
+                language_id: "json".into(),
+                version: 1,
+                text: "{}".into(),
+            },
+        };
+
+        for name in [".vscode/settings.json", "package.json", "tsconfig.jsonc"] {
+            let uri = Url::parse(&format!("file:///workspace/{name}")).unwrap();
+            backend.did_open(open(&uri)).await;
+            assert!(!backend.documents.read().await.contains_key(&uri), "{name}");
+            assert!(!backend.document_versions.read().await.contains_key(&uri));
+        }
+
+        let manifest = Url::parse("file:///workspace/module.json").unwrap();
+        backend.did_open(open(&manifest)).await;
+        assert!(backend.manifests.read().await.contains_key(&manifest));
+        let component = Url::parse("file:///workspace/main.mesh").unwrap();
+        backend.did_open(open(&component)).await;
+        assert!(backend.documents.read().await.contains_key(&component));
     }
 
     #[tokio::test]
