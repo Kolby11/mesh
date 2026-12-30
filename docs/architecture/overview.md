@@ -290,7 +290,8 @@ A settings commit that changes the theme, mode, tokens, font family, icon pack
 or wallpaper first keeps each visible surface's current frame: a copy of the
 CPU pixels, or the last complete GPU scene, which already pins its resources.
 At present time the shell mixes that frame into the newly painted one with a
-weight falling over `--animation-duration-appearance`, presents full damage
+weight falling over `--animation-duration-appearance`, counted from the first
+new frame that has every resource it asked for (at most 250 ms), presents full damage
 and asks for a repaint from the retained display list, since the mix replaced
 retained pixels. The frame after the fade is presented unmixed, the old frame
 is dropped and heap reclaim is scheduled. Reduced motion, a size change and

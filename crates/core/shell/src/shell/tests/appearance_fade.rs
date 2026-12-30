@@ -208,6 +208,68 @@ fn mode_switch_crossfades_from_the_old_frame_and_ends_on_the_new_one() {
     );
 }
 
+fn rewind(shell: &mut Shell, by: Duration) {
+    runtime(shell)
+        .parent
+        .appearance_fade
+        .as_mut()
+        .unwrap()
+        .rewind(by);
+}
+
+#[test]
+fn the_fade_waits_for_the_resources_of_the_new_frame() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let mut shell = mode_theme_shell(dir.path());
+
+    shell.apply_set_theme_mode("light").unwrap();
+    let icon_job = runtime(&mut shell).parent.resource_paints.hold_pending_request();
+    shell.render_components().unwrap();
+    rewind(&mut shell, Duration::from_millis(100));
+    shell.render_components().unwrap();
+    assert_eq!(
+        pixel(&shell),
+        0x10,
+        "the old frame stays up while the new one lacks a resource"
+    );
+    assert!(runtime(&mut shell).component.wants_render());
+
+    drop(icon_job);
+    shell.render_components().unwrap();
+    assert_eq!(pixel(&shell), 0x10, "the fade starts from the old frame");
+    rewind(&mut shell, Duration::from_millis(100));
+    shell.render_components().unwrap();
+    let mid = pixel(&shell);
+    assert!(mid > 0x10 + 8 && mid < 0xf0 - 8, "mid-fade pixel {mid:#x}");
+    rewind(&mut shell, Duration::from_millis(100));
+    shell.render_components().unwrap();
+    assert_eq!(pixel(&shell), 0xf0);
+    assert!(runtime(&mut shell).parent.appearance_fade.is_none());
+}
+
+#[test]
+fn a_resource_that_never_arrives_delays_the_fade_by_a_bounded_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    let mut shell = mode_theme_shell(dir.path());
+
+    shell.apply_set_theme_mode("light").unwrap();
+    let _icon_job = runtime(&mut shell).parent.resource_paints.hold_pending_request();
+    shell.render_components().unwrap();
+    rewind(&mut shell, Duration::from_millis(150));
+    shell.render_components().unwrap();
+    assert!(!runtime(&mut shell).parent.appearance_fade.as_ref().unwrap().started());
+    rewind(&mut shell, Duration::from_millis(100));
+    shell.render_components().unwrap();
+    assert!(runtime(&mut shell).parent.appearance_fade.as_ref().unwrap().started());
+    assert_eq!(pixel(&shell), 0x10);
+    rewind(&mut shell, Duration::from_millis(200));
+    shell.render_components().unwrap();
+    assert_eq!(pixel(&shell), 0xf0);
+    assert!(!runtime(&mut shell).component.wants_render());
+}
+
 #[test]
 fn reduced_motion_swaps_appearance_at_once() {
     let dir = tempfile::tempdir().unwrap();

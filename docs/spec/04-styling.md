@@ -392,7 +392,10 @@ else.
   the same transition. When a surface changes size, the old frame stays
   at its natural resolution, aligned with its pinned edges or popup
   trigger. Newly exposed space fades in from transparent. Hidden, closing
-  or unpresented popups do not start a fade. Reduced motion, a duration
+  or unpresented popups do not start a fade. While the new frame still
+  waits for a resource it asked for, such as an icon of the new pack, the
+  old frame stays up and the fade starts when the resource arrives, at most
+  250 ms later, so the icon fades in with the rest. Reduced motion, a duration
   of `0` and theme source hot reload keep the instant swap. A profile
   switch hands off between outgoing and incoming shells separately.
 - The base shell defaults pack is the template and recovery point: creating a

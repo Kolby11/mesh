@@ -206,6 +206,17 @@ impl ResourcePaintConsumer {
         scope
     }
 
+    /// Count one request against this consumer until the guard is dropped,
+    /// as a paint that queued a resource job does. For tests of hosts that
+    /// read [`Self::pending_requests`].
+    #[doc(hidden)]
+    pub fn hold_pending_request(&self) -> PendingResourceRequest {
+        let _scope = self.enter();
+        let mut waiters = ResourceWaiters::default();
+        waiters.subscribe_current();
+        PendingResourceRequest(waiters)
+    }
+
     pub fn is_ready(&self) -> bool {
         self.0.ready.load(Ordering::Acquire)
     }
@@ -215,6 +226,10 @@ impl ResourcePaintConsumer {
         self.0.ready.swap(false, Ordering::AcqRel)
     }
 }
+
+#[doc(hidden)]
+#[must_use = "the request is outstanding only while the guard lives"]
+pub struct PendingResourceRequest(#[allow(dead_code)] ResourceWaiters);
 
 #[must_use = "keep the resource paint scope alive while painting"]
 pub struct ResourcePaintScope(

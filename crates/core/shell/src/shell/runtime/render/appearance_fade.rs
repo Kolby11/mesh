@@ -8,12 +8,18 @@ use std::time::{Duration, Instant};
 
 const DURATION_TOKEN: &str = "animation.duration.appearance";
 const FALLBACK_DURATION: Duration = Duration::from_millis(180);
+/// The longest the old frame stays up while the new one waits for resources.
+const RESOURCE_HOLD: Duration = Duration::from_millis(250);
 
 /// A surface's retained pre-change frame and its fade clock.
 pub(in crate::shell) struct AppearanceFade {
     snapshot: CrossfadeSnapshot,
-    /// Started by the first frame that draws the fade, so a slow rebuild
-    /// after the change does not consume the fade.
+    /// When the first frame drew the fade.
+    first_drawn: Option<Instant>,
+    /// Started by the first frame that draws the fade with every resource it
+    /// asked for, so neither a slow rebuild after the change nor an icon
+    /// rastered for the new appearance consumes the fade: one that arrived
+    /// after it would appear at once on the settled frame.
     clock: Option<(Instant, Duration, Easing)>,
 }
 
@@ -25,9 +31,17 @@ impl AppearanceFade {
 
     #[cfg(test)]
     pub(in crate::shell) fn rewind(&mut self, by: Duration) {
+        if let Some(first_drawn) = self.first_drawn.as_mut() {
+            *first_drawn -= by;
+        }
         if let Some((started, _, _)) = self.clock.as_mut() {
             *started -= by;
         }
+    }
+
+    #[cfg(test)]
+    pub(in crate::shell) fn started(&self) -> bool {
+        self.clock.is_some()
     }
 }
 
@@ -70,6 +84,7 @@ fn captured(target: &mut SurfaceTarget) -> Option<AppearanceFade> {
     }
     Some(AppearanceFade {
         snapshot: target.paint_buffer.as_mut()?.crossfade_snapshot()?,
+        first_drawn: None,
         clock: None,
     })
 }
@@ -153,15 +168,28 @@ impl Shell {
             return;
         };
         let now = Instant::now();
-        let (started, duration, easing) = *fade.clock.get_or_insert_with(|| {
+        let first_drawn = *fade.first_drawn.get_or_insert(now);
+        if fade.clock.is_none() {
             let (duration, easing) = fade_timing(self.theme.active());
-            (now, duration, easing)
-        });
-        let progress = if duration.is_zero() || self.settings.motion.reduced {
-            1.0
-        } else {
-            now.saturating_duration_since(started).as_secs_f32() / duration.as_secs_f32()
+            let instant = duration.is_zero() || self.settings.motion.reduced;
+            let waiting = self.components[index]
+                .target_mut(target)
+                .resource_paints
+                .pending_requests()
+                .is_some_and(|pending| pending > 0)
+                && now.saturating_duration_since(first_drawn) < RESOURCE_HOLD;
+            if instant || !waiting {
+                fade.clock = Some((now, duration, easing));
+            }
+        }
+        let progress = match fade.clock {
+            None => 0.0,
+            Some((_, duration, _)) if duration.is_zero() || self.settings.motion.reduced => 1.0,
+            Some((started, duration, _)) => {
+                now.saturating_duration_since(started).as_secs_f32() / duration.as_secs_f32()
+            }
         };
+        let easing = fade.clock.map_or(Easing::Linear, |(_, _, easing)| easing);
         let full = DamageRect {
             x: 0,
             y: 0,
