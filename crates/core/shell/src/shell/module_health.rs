@@ -307,6 +307,12 @@ impl ModuleHealthAuthority {
     }
 
     pub(in crate::shell) fn published_modules(&self) -> serde_json::Value {
+        self.module_records(MAX_PUBLISHED_HEALTH)
+    }
+
+    /// The records of at most `limit` modules that are not healthy,
+    /// unavailable first.
+    fn module_records(&self, limit: usize) -> serde_json::Value {
         let mut records = self.published_modules.values().collect::<Vec<_>>();
         records.sort_by(|left, right| {
             right
@@ -318,7 +324,7 @@ impl ModuleHealthAuthority {
         serde_json::Value::Array(
             records
                 .into_iter()
-                .take(MAX_PUBLISHED_HEALTH)
+                .take(limit)
                 .map(|record| record.json.clone())
                 .collect(),
         )
@@ -511,6 +517,26 @@ impl Shell {
         {
             self.apply_module_graph_health(&graph);
         }
+    }
+
+    /// The report `mesh-shell doctor --health` prints: every module that is
+    /// not healthy and the interfaces that follow them, as of this turn.
+    pub(in crate::shell) fn module_health_report(&mut self) -> serde_json::Value {
+        match self.sync_diagnostics_service_state() {
+            Ok(requests) => self.enqueue_effects(requests),
+            Err(error) => tracing::warn!("module health could not be projected: {error}"),
+        }
+        let active = self
+            .modules
+            .values()
+            .filter(|module| module.state != ModuleState::Unloaded)
+            .count();
+        serde_json::json!({
+            "active_modules": active,
+            "unhealthy_count": self.module_health.unhealthy_module_count(),
+            "modules": self.module_health.module_records(usize::MAX),
+            "interfaces": self.module_health.published_interfaces(),
+        })
     }
 
     /// Take a provider's own report off the interface event queue. It applies

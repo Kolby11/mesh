@@ -894,6 +894,10 @@ pub(super) enum ShellMessage {
     IpcRenderPath {
         response: oneshot::Sender<mesh_core_presentation::RenderPathReport>,
     },
+    /// Answered with the module health report as of this shell turn.
+    IpcHealth {
+        response: oneshot::Sender<serde_json::Value>,
+    },
     ThemePreparationFinished {
         result: Result<(super::runtime::ControlPlaneSettingsCandidate, super::surface_layout::PreparedThemeState), String>,
     },

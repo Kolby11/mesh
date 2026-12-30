@@ -65,7 +65,7 @@ mesh profile enable|disable <profile> <module#instance>  # works on inherited ro
 mesh list                        # installed modules, kinds, versions, health
 mesh providers [<interface>]     # implementers + active provider; set with:
 mesh providers <profile> <interface> <module-id>
-mesh doctor                      # full health + dependency report (§5)
+mesh doctor --health [--json]    # health records of the running shell (§5.8)
 mesh doctor --grain [--json]     # how modules are cut and shared (§5.4)
 mesh doctor --contracts [--json] # required state fields without a default (§5.5)
 mesh doctor --runtime [--json]   # runtime revisions and modules that need a newer one (§5.6)
@@ -625,8 +625,9 @@ completed) by the next `diff` or `rebase` of that fork.
 
 **Status: shipped** for the runtime contract: the three-state record, the
 load-time dependency probe and its periodic re-check, provider runtime reports,
-propagation to interface health, and change-only publication. **Target:** the
-install-time probe, the `mesh-shell doctor` report over these records, probes
+propagation to interface health, change-only publication, and the `mesh-shell
+doctor --health` report over these records ([§5.8](#58-health-report)).
+**Target:** the install-time probe, a report without a running shell, probes
 of native libraries, fonts and binary versions, runtime reports from frontend
 components, and `unsupported_operation` reporting `degraded` on its own.
 
@@ -838,6 +839,22 @@ report a running shell reads from a replaced binary.
 **Status: shipped** as `mesh-shell doctor --accessibility [profile...]
 [--json]`: the accessibility check of [09 §6](09-accessibility.md#6-diagnostics)
 over the named profiles, or all of them. It never touches a running shell.
+
+### 5.8 Health report
+
+**Status: shipped** as `mesh-shell doctor --health [--json]`. It asks the
+running shell (`shell:health` on the control socket) for its health records
+as of that turn and prints every module that is not healthy with its state,
+reason, missing dependencies, features that do not work and fix suggestion,
+then the interfaces those modules leave degraded or unavailable. `--json`
+prints `{ active_modules, unhealthy_count, modules, interfaces }`, with the
+records of [§5.3](#53-where-health-is-published): every unhealthy module,
+unavailable first, and up to 50 interfaces.
+
+It exits 1 when a module or interface is `unavailable` and 0 otherwise;
+`degraded` is reported without failing. Health is the state of a running
+shell, so without one the command says so and exits 1; a report computed from
+the files alone waits for the install-time probe.
 
 ## 6. The module library
 

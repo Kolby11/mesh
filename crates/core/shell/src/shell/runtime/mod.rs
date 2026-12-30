@@ -1178,6 +1178,7 @@ impl Shell {
             | ShellMessage::IpcAutomationGrant { .. }
             | ShellMessage::IpcAutomationRevoke { .. } => "ipc_automation",
             ShellMessage::IpcRenderPath { .. } => "ipc_render_path",
+            ShellMessage::IpcHealth { .. } => "ipc_health",
             ShellMessage::ThemePreparationFinished { .. } => "theme_preparation_finished",
             ShellMessage::ControlPlaneSettingsCommitFinished { .. } => {
                 "control_plane_settings_commit_finished"
@@ -1531,6 +1532,9 @@ impl Shell {
             }
             ShellMessage::IpcRenderPath { response } => {
                 let _ = response.send(self.presentation_engine.render_path_report());
+            }
+            ShellMessage::IpcHealth { response } => {
+                let _ = response.send(self.module_health_report());
             }
             ShellMessage::ThemePreparationFinished { result } => {
                 let Some(preparing) = self.pending_control_plane_commit.take() else {

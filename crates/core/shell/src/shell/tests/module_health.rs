@@ -606,3 +606,30 @@ fn a_module_that_needs_a_newer_runtime_has_a_health_record() {
         assert_eq!(last["state"], "healthy", "{module_id}");
     }
 }
+
+#[test]
+fn the_health_report_is_current_and_lists_every_unhealthy_module() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let tools = tempfile::tempdir().unwrap();
+    let tool = tools.path().join("test-tool");
+    let (mut shell, _rx, _primary_dir, _fallback_dir) = blocked_audio_shell(&runtime, &tool, false);
+
+    // Asked before any turn projected health: the report projects it itself.
+    let report = shell.module_health_report();
+    let (record, interface) = audio_health(&report);
+    let (record, interface) = (record.unwrap(), interface.unwrap());
+    assert_eq!(record["state"], "unavailable");
+    assert_eq!(record["missing"][0]["name"], tool.display().to_string());
+    assert!(record["fix_suggestion"].as_str().unwrap().contains("arch: test-tool"));
+    assert_eq!(interface["provider_id"], AUDIO_PRIMARY);
+    assert_eq!(report["unhealthy_count"], report["modules"].as_array().unwrap().len());
+    assert!(report["active_modules"].as_u64().unwrap() >= 1);
+    assert_eq!(
+        report["modules"],
+        published(&mut shell)["modules"],
+        "the report and mesh.diagnostics read the same records"
+    );
+}

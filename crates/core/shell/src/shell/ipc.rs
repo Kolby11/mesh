@@ -390,6 +390,18 @@ async fn handle_ipc_client(
                 .await?;
             continue;
         }
+        if command == "shell:health" {
+            let (response, answered) = oneshot::channel();
+            tx.send(ShellMessage::IpcHealth { response }).map_err(|_| {
+                std::io::Error::new(std::io::ErrorKind::BrokenPipe, "shell is not running")
+            })?;
+            wake.wake();
+            let report = answered
+                .await
+                .map_err(|_| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "shell closed"))?;
+            writer.write_all(format!("{report}\n").as_bytes()).await?;
+            continue;
+        }
         match request {
             Some(request) => {
                 tx.send(ShellMessage::Ipc(request)).map_err(|_| {
@@ -1199,6 +1211,38 @@ mod tests {
                     expected
                 );
             }
+        });
+    }
+
+    #[test]
+    fn health_ipc_answers_with_the_shell_threads_report_on_one_line() {
+        let runtime = Runtime::new().unwrap();
+        runtime.block_on(async {
+            let (mut client, server) = tokio::net::UnixStream::pair().unwrap();
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let task = tokio::spawn(handle_ipc_client(server, tx, test_wake_handle()));
+
+            client.write_all(b"shell:health\n").await.unwrap();
+            client.shutdown().await.unwrap();
+            let Some(ShellMessage::IpcHealth { response }) = rx.recv().await else {
+                panic!("expected a health IPC message");
+            };
+            let report = serde_json::json!({
+                "active_modules": 1,
+                "unhealthy_count": 1,
+                "modules": [{ "module_id": "@test/a", "reason": "line one\nline two" }],
+                "interfaces": [],
+            });
+            response.send(report.clone()).unwrap();
+
+            let mut answer = String::new();
+            client.read_to_string(&mut answer).await.unwrap();
+            task.await.unwrap().unwrap();
+            assert_eq!(answer.lines().count(), 1);
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(answer.trim()).unwrap(),
+                report
+            );
         });
     }
 

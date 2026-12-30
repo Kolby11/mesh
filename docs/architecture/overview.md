@@ -497,7 +497,8 @@ is missing a binary, and a returned required binary starts the blocked
 provider under supervision. Graph findings about binaries are read through the
 latest probe, so the inspector's graph view follows it without a graph commit.
 A module held or left out for needing a newer runtime has a dependency-layer
-record. See [02 §5](../spec/02-installation.md#5-health).
+record, and `mesh-shell doctor --health` prints the records of the running
+shell. See [02 §5](../spec/02-installation.md#5-health).
 
 An active backend that terminates, or one that fails while starting with the
 shell, enters bounded recovery. The shell stages each

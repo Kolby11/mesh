@@ -1312,6 +1312,105 @@ fn format_runtime_doctor_report(report: &RuntimeDoctorReport) -> String {
     out
 }
 
+/// The running shell's health records ([02 §5](../../../docs/spec/02-installation.md)).
+/// Health is runtime state, so without a shell there is nothing to report.
+fn running_shell_health() -> Result<serde_json::Value, String> {
+    match try_send_ipc_command("shell:health") {
+        Ok(response) => serde_json::from_str::<serde_json::Value>(response.trim())
+            .ok()
+            .filter(|report| report["modules"].is_array() && report["interfaces"].is_array())
+            .ok_or_else(|| format!("invalid health response: {}", response.trim())),
+        Err(IpcCommandError::Rejected(response)) if response.contains("unknown-command") => Err(
+            "the running shell predates `doctor --health`; restart it (`mesh-shell ipc shell:restart`)"
+                .into(),
+        ),
+        Err(IpcCommandError::Connect { .. }) => Err(
+            "no running shell: module health is the state of a running shell. `mesh-shell doctor --runtime` and `mesh-shell config doctor` check an installation without one."
+                .into(),
+        ),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn health_report_has_unavailable(report: &serde_json::Value) -> bool {
+    ["modules", "interfaces"].iter().any(|list| {
+        report[list]
+            .as_array()
+            .is_some_and(|records| records.iter().any(|record| record["state"] == "unavailable"))
+    })
+}
+
+fn format_health_doctor_report(report: &serde_json::Value) -> String {
+    use std::fmt::Write as _;
+    let records = |list: &str| report[list].as_array().cloned().unwrap_or_default();
+    let (modules, interfaces) = (records("modules"), records("interfaces"));
+    let mut out = String::new();
+    let active = report["active_modules"].as_u64().unwrap_or(0);
+    if modules.is_empty() {
+        let _ = writeln!(out, "All {active} active modules are healthy.");
+    } else {
+        let _ = writeln!(
+            out,
+            "{} of {active} active modules are not healthy:",
+            modules.len()
+        );
+    }
+    for record in &modules {
+        let _ = writeln!(
+            out,
+            "\n{} — {}{}",
+            record["module_id"].as_str().unwrap_or("?"),
+            record["state"].as_str().unwrap_or("?"),
+            if record["recoverable"] == false {
+                " (until MESH restarts or its configuration changes)"
+            } else {
+                ""
+            }
+        );
+        if let Some(reason) = record["reason"].as_str() {
+            let _ = writeln!(out, "  reason: {reason}");
+        }
+        for missing in record["missing"].as_array().into_iter().flatten() {
+            let _ = writeln!(
+                out,
+                "  missing {}{}: {}",
+                if missing["optional"] == true { "optional " } else { "" },
+                missing["kind"].as_str().unwrap_or("dependency"),
+                missing["name"].as_str().unwrap_or("?")
+            );
+        }
+        let features = record["degraded_features"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_str)
+            .collect::<Vec<_>>();
+        if !features.is_empty() {
+            let _ = writeln!(out, "  not working: {}", features.join(", "));
+        }
+        if let Some(fix) = record["fix_suggestion"].as_str() {
+            let _ = writeln!(out, "  fix: {fix}");
+        }
+    }
+    if !interfaces.is_empty() {
+        let _ = writeln!(out, "\nInterfaces affected:");
+    }
+    for record in &interfaces {
+        let _ = writeln!(
+            out,
+            "  {} — {} (provider {}){}",
+            record["interface"].as_str().unwrap_or("?"),
+            record["state"].as_str().unwrap_or("?"),
+            record["provider_id"].as_str().unwrap_or("none"),
+            record["reason"]
+                .as_str()
+                .map(|reason| format!(": {reason}"))
+                .unwrap_or_default()
+        );
+    }
+    out
+}
+
 fn root_module_graph_path() -> std::path::PathBuf {
     mesh_core_config::default_module_graph_path()
 }
@@ -2883,13 +2982,14 @@ fn cmd_config_reset(namespace: &str) {
     println!("cleared overrides for {namespace}; declared defaults apply again");
 }
 
-const DOCTOR_USAGE: &str = "usage: mesh-shell doctor <--grain|--contracts|--profiles|--runtime|--accessibility [profile...]> [--json]";
+const DOCTOR_USAGE: &str = "usage: mesh-shell doctor <--health|--grain|--contracts|--profiles|--runtime|--accessibility [profile...]> [--json]";
 
 fn cmd_doctor(args: &[String]) {
     let mut grain = false;
     let mut contracts = false;
     let mut profiles = false;
     let mut runtime = false;
+    let mut health = false;
     let mut accessibility = false;
     let mut only = Vec::new();
     let mut json = false;
@@ -2897,6 +2997,7 @@ fn cmd_doctor(args: &[String]) {
         match arg.as_str() {
             "--accessibility" => accessibility = true,
             "--runtime" => runtime = true,
+            "--health" => health = true,
             "--grain" => grain = true,
             "--contracts" => contracts = true,
             "--profiles" => profiles = true,
@@ -2905,7 +3006,7 @@ fn cmd_doctor(args: &[String]) {
             other => exit_error(format!("unknown doctor option: {other}\n{DOCTOR_USAGE}")),
         }
     }
-    let selected = [grain, contracts, profiles, runtime, accessibility]
+    let selected = [grain, contracts, profiles, runtime, health, accessibility]
         .into_iter()
         .filter(|selected| *selected)
         .count();
@@ -2914,6 +3015,21 @@ fn cmd_doctor(args: &[String]) {
     }
     if accessibility {
         doctor_accessibility(&only, json);
+        return;
+    }
+    if health {
+        let report = running_shell_health().unwrap_or_else(|error| exit_error(error));
+        if json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&report).expect("health report serializes")
+            );
+        } else {
+            print!("{}", format_health_doctor_report(&report));
+        }
+        if health_report_has_unavailable(&report) {
+            std::process::exit(1);
+        }
         return;
     }
     if runtime {
@@ -3647,6 +3763,8 @@ fn cmd_help() {
         "            flags: --dry-run, --available-only, --profile <id>, --allow-elevated, --allow-high"
     );
     println!("  status    Show shell status");
+    println!("  doctor --health [--json]     Health of every active module of the running shell:");
+    println!("                               state, reason, missing dependencies and the fix");
     println!("  doctor --grain [--json]  Report how modules are cut: single-consumer modules,");
     println!("            UI modules by rooting compositions, capability counts, and");
     println!("            domain interfaces read without a shared model");
@@ -3733,6 +3851,58 @@ mod tests {
                     .any(|d| d.suggested_action.contains("wide_spectrum"))
             );
         }
+    }
+
+    #[test]
+    fn health_report_lists_each_record_with_its_fix_and_fails_on_unavailable() {
+        let healthy = serde_json::json!({ "active_modules": 12, "modules": [], "interfaces": [] });
+        assert_eq!(
+            format_health_doctor_report(&healthy),
+            "All 12 active modules are healthy.\n"
+        );
+        assert!(!health_report_has_unavailable(&healthy));
+
+        let degraded = serde_json::json!({
+            "active_modules": 12,
+            "modules": [{
+                "module_id": "@mesh/mpris-media", "state": "degraded", "recoverable": true,
+                "reason": "'playerctl' was not found on PATH",
+                "fix_suggestion": "Install 'playerctl' (arch: playerctl)",
+                "missing": [{ "kind": "binary", "name": "playerctl", "optional": true }],
+                "degraded_features": ["seek"],
+            }],
+            "interfaces": [],
+        });
+        let text = format_health_doctor_report(&degraded);
+        assert!(text.starts_with("1 of 12 active modules are not healthy:"), "{text}");
+        assert!(text.contains("@mesh/mpris-media — degraded\n"), "{text}");
+        assert!(text.contains("  missing optional binary: playerctl\n"), "{text}");
+        assert!(text.contains("  not working: seek\n"), "{text}");
+        assert!(text.contains("  fix: Install 'playerctl' (arch: playerctl)\n"), "{text}");
+        assert!(!health_report_has_unavailable(&degraded));
+
+        let unavailable = serde_json::json!({
+            "active_modules": 12,
+            "modules": [{
+                "module_id": "@mesh/pipewire-audio", "state": "unavailable",
+                "recoverable": false, "reason": "quarantined", "missing": [],
+                "degraded_features": [],
+            }],
+            "interfaces": [{
+                "interface": "mesh.audio", "provider_id": "@mesh/pipewire-audio",
+                "state": "unavailable", "reason": "quarantined",
+            }],
+        });
+        let text = format_health_doctor_report(&unavailable);
+        assert!(
+            text.contains("unavailable (until MESH restarts or its configuration changes)"),
+            "{text}"
+        );
+        assert!(
+            text.contains("  mesh.audio — unavailable (provider @mesh/pipewire-audio): quarantined\n"),
+            "{text}"
+        );
+        assert!(health_report_has_unavailable(&unavailable));
     }
 
     #[test]
