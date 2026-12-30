@@ -408,6 +408,11 @@ impl Shell {
         payload: &serde_json::Value,
     ) -> serde_json::Value {
         let mut documents = self.theme_detail_documents.borrow_mut();
+        if let Some(published) = &documents.published
+            && payload["revision"] == published.descriptor()["revision"]
+        {
+            return published.read(payload);
+        }
         let snapshot =
             prepared_theme_details(&mut documents.snapshot, self.theme_payload_inputs(), || {
                 mesh_core_theme::transport::PreparedDetails::new(&self.full_theme_service_payload())
@@ -1695,11 +1700,14 @@ impl Shell {
         let modes = full_payload.state["modes"].clone();
         let (payload, prepared) = mesh_core_theme::transport::prepare_snapshot(full_payload);
         // Subscribers page through the details as soon as the state arrives.
-        remember_theme_details(
-            &mut self.theme_detail_documents.borrow_mut().snapshot,
-            self.theme_payload_inputs(),
-            &prepared,
-        );
+        {
+            let mut documents = self.theme_detail_documents.borrow_mut();
+            remember_theme_details(&mut documents.snapshot, self.theme_payload_inputs(), &prepared);
+            documents.published = documents
+                .snapshot
+                .as_ref()
+                .map(|(_, retained)| retained.clone());
+        }
         #[cfg(test)]
         profile_theme_phase!("bound_snapshot");
         let durable_revision = self.control_plane_revision.as_string();
@@ -2275,6 +2283,58 @@ impl Shell {
 #[cfg(test)]
 mod part_tests {
     use super::*;
+
+    #[test]
+    fn a_commit_without_a_theme_effect_keeps_the_published_details_readable() {
+        let mut shell = Shell::new();
+        shell.sync_theme_service_state().unwrap();
+        let published = shell.latest_service_state["mesh.theme"].state["details"].clone();
+        let read_all = |shell: &Shell| {
+            let mut text = String::new();
+            loop {
+                let page = shell.read_theme_details(&serde_json::json!({
+                    "revision": published["revision"], "offset": text.len()
+                }));
+                assert_eq!(page["ok"], true, "{page}");
+                text.push_str(page["data"].as_str().unwrap());
+                if page["next_offset"].is_null() {
+                    return text;
+                }
+            }
+        };
+        let before = read_all(&shell);
+        let builds = THEME_PAYLOAD_BUILDS.with(std::cell::Cell::get);
+
+        shell
+            .commit_control_plane_batch(
+                ControlPlaneSettingsCommit {
+                    store: SettingsStore::default(),
+                    revision: DurableControlPlaneRevision::new(7, None),
+                    profile_authoring: None,
+                },
+                None,
+                None,
+                false,
+                false,
+            )
+            .unwrap();
+
+        assert_eq!(
+            shell.latest_service_state["mesh.theme"].state["details"],
+            published,
+            "a commit with no theme effect publishes no theme state"
+        );
+        assert_eq!(read_all(&shell), before);
+        assert_eq!(THEME_PAYLOAD_BUILDS.with(std::cell::Cell::get), builds);
+
+        shell.sync_theme_service_state().unwrap();
+        assert_eq!(
+            shell.read_theme_details(&serde_json::json!({ "revision": published["revision"] }))
+                ["error"],
+            "stale_revision",
+            "the next publication retires the document"
+        );
+    }
 
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     #[test]

@@ -1646,6 +1646,12 @@ fn large_theme_snapshot_details_are_authorized_revisioned_and_lossless() {
         );
     });
     assert_eq!(
+        shell.read_theme_details(&request)["ok"],
+        true,
+        "the published document stays readable until the change is published"
+    );
+    shell.sync_theme_service_state().unwrap();
+    assert_eq!(
         shell.read_theme_details(&request)["error"],
         "stale_revision"
     );

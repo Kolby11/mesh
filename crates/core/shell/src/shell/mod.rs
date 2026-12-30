@@ -729,6 +729,10 @@ fn update_modifiers_for_key_release(modifiers: &mut KeyModifiers, key: &str) {
 
 #[derive(Default)]
 struct ThemeDetailDocuments {
+    /// The document behind the `details` of the state subscribers hold. It
+    /// answers that revision until the next publication, whatever facts moved
+    /// since: a settings commit with no theme effect publishes no theme state.
+    published: Option<mesh_core_theme::transport::PreparedDetails>,
     snapshot: Option<(
         runtime::ThemePayloadInputs,
         mesh_core_theme::transport::PreparedDetails,

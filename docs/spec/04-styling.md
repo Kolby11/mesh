@@ -706,8 +706,12 @@ offset or null), `total_bytes` and `revision`. Concatenate fragments, then parse
 JSON to recover the complete original state, including every token value and
 provenance entry. Limits clamp to 4–4096 source bytes; escaping still leaves
 each response below 25 KiB. Invalid byte boundaries return `invalid_offset`.
-A changed document returns `stale_revision` and the current descriptor; restart
-from offset zero. No truncated token is presented as a complete value.
+The revision a published state carries stays readable until the next
+`mesh.theme` publication, even when a fact outside the theme moved meanwhile:
+a settings commit with no theme effect advances `durable_revision` without
+publishing a theme state. Any other revision returns `stale_revision` and the
+current descriptor; restart from offset zero. No truncated token is presented
+as a complete value.
 
 The shared `@mesh/theme-catalog` reader checks each page against the
 requested revision, byte offset and total length. It discards partial data
@@ -717,8 +721,9 @@ first visit cannot replace the current list or fire its completion handler.
 
 The shell reuses immutable serialized detail documents after checking their
 complete source values, including catalog, resource and settings facts. It
-retains at most the current snapshot and latest change, each capped at 8 MiB
-of serialized source; larger documents remain readable without retention.
+retains at most the published snapshot, the current one when its facts have
+moved since, and the latest change, each capped at 8 MiB of serialized source;
+larger documents remain readable without retention, from the current facts only.
 Profile recovery revalidates these sources before serving cached fragments.
 
 `ThemeChanged` retains its full delta, including removals and provenance-only
