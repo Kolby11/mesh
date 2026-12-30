@@ -232,6 +232,12 @@ consumers, including when the final result selects the missing-icon fallback.
 Obsolete resource generations are discarded. If no worker/completion path is
 available, the renderer retains its synchronous availability fallback.
 
+Host icon directories are not watched. A host lookup that finds nothing
+compares the theme directories its plan depended on with the disk, at most
+once a second, and parses the themes again when one changed: a profile
+generation swapped behind a symlink, a theme installed, or a size or context
+directory created by the first icon installed into it.
+
 Rendered size is always the layout box; the `size` attribute is only an XDG
 resolution hint.
 
@@ -289,7 +295,8 @@ font's own default. These transitions respect reduced motion. Size tokens
 ## 8. Caching
 
 Resolver caches: the parsed host theme index (every theme's
-`index.theme` under the icon directories) per resource revision, so a cold
+`index.theme` under the icon directories) per resource revision and until a
+miss finds its directories changed (§7), so a cold
 lookup only probes files; resolution per `(module, name, chain)`; decoded raster per
 file path; glyph raster per `(font, codepoint, size, color, axes)`. Flushed
 on pack load/reload/remove, icon settings change, and theme change.

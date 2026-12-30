@@ -226,7 +226,9 @@ Cold semantic/XDG icon lookups use a private snapshot of shared binding maps
 on the resource worker; filesystem search does not hold the committed registry
 lock. A host-theme lookup probes only the theme directories that existed when
 the theme index was parsed, each physical directory once through its
-canonical path, and a name no size finds is cached for every size.
+canonical path, and a name no size finds is cached for every size. A lookup
+that finds nothing checks, at most once a second, whether those directories
+are still the ones on disk, and parses the themes again when they are not.
 Painting uses nonblocking prepared lookups, respecting unresolved
 higher-priority candidates and showing no false missing marker while pending.
 Asynchronous icon, glyph and image jobs track their requesting component instances,
