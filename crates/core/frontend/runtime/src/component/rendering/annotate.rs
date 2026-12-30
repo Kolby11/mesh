@@ -103,8 +103,14 @@ pub(super) fn apply_runtime_attribute_state_for_ids(
         return true;
     }
     let mut descendant_affected = false;
+    let promoted_wrapper = node.is_promoted_popover();
     for child in &mut node.children {
-        descendant_affected |= apply_runtime_attribute_state_for_ids(child, affected_ids);
+        if apply_runtime_attribute_state_for_ids(child, affected_ids) {
+            descendant_affected = true;
+            if promoted_wrapper {
+                keep_promoted_popover_root_size(child);
+            }
+        }
     }
     descendant_affected
 }
@@ -128,10 +134,15 @@ pub(super) fn apply_runtime_node_state_by_path(
             continue;
         };
         let mut node = &mut *tree;
+        let mut under_promoted_wrapper = false;
         for &index in path {
+            under_promoted_wrapper = node.is_promoted_popover();
             node = &mut node.children[index];
         }
         apply_runtime_node_state(node);
+        if under_promoted_wrapper {
+            keep_promoted_popover_root_size(node);
+        }
     }
 }
 
@@ -158,10 +169,17 @@ fn collapse_promoted_popover_node(node: &mut WidgetNode) {
         // wrapper. Wrapping lets the popup measure its intrinsic cross size.
         node.computed_style.flex_wrap = mesh_core_elements::style::FlexWrap::Wrap;
         for child in &mut node.children {
-            child.computed_style.flex_shrink = 0.0;
-            child.computed_style.align_self = mesh_core_elements::style::AlignSelf::Start;
+            keep_promoted_popover_root_size(child);
         }
     }
+}
+
+/// The constraints a promoted popover wrapper puts on its root. A restyle of
+/// the root alone resolves them away again, and a root that clips its
+/// overflow then shrinks into the zero-size wrapper.
+fn keep_promoted_popover_root_size(root: &mut WidgetNode) {
+    root.computed_style.flex_shrink = 0.0;
+    root.computed_style.align_self = mesh_core_elements::style::AlignSelf::Start;
 }
 
 fn collapse_promoted_window_node(node: &mut WidgetNode) {

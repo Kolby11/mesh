@@ -130,7 +130,6 @@ end
     drawer: square against the bar, rounded toward the desktop, with concave
     fillets joining the bar above and below. */
     .shell {
-        flex-shrink: 0;
         width: fit;
         height: fit;
         overflow: hidden;

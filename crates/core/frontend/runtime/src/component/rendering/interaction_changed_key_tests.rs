@@ -226,6 +226,44 @@ fn targeted_attribute_state_only_updates_affected_subtrees() {
     );
 }
 
+/// A scoped restyle resolves the popover root from CSS alone. The wrapper is
+/// not restyled with it, so the root's protection has to be restored there.
+#[test]
+fn a_restyled_popover_root_keeps_the_size_its_promoted_wrapper_gives_it() {
+    let mut wrapper = keyed_node("root/0", vec![keyed_node("root/0/0", vec![])]);
+    wrapper.mark_promoted_popover();
+    let mut tree = keyed_node("root", vec![wrapper]);
+    apply_runtime_attribute_state(&mut tree);
+    assert_eq!(tree.children[0].children[0].computed_style.flex_shrink, 0.0);
+
+    let restyle = |tree: &mut WidgetNode| {
+        let root = &mut tree.children[0].children[0];
+        root.computed_style.flex_shrink = 1.0;
+        root.computed_style.align_self = mesh_core_elements::style::AlignSelf::Auto;
+    };
+    let affected =
+        HashSet::from([crate::component::runtime_tree::stable_runtime_node_id("root/0/0")]);
+
+    restyle(&mut tree);
+    apply_runtime_attribute_state_for_ids(&mut tree, &affected);
+    let root = &tree.children[0].children[0];
+    assert_eq!(root.computed_style.flex_shrink, 0.0);
+    assert_eq!(
+        root.computed_style.align_self,
+        mesh_core_elements::style::AlignSelf::Start
+    );
+
+    let snapshot = mesh_core_elements::FrameSnapshot::complete(&tree, 1, None).unwrap();
+    restyle(&mut tree);
+    apply_runtime_node_state_by_path(&mut tree, &snapshot, &affected);
+    let root = &tree.children[0].children[0];
+    assert_eq!(root.computed_style.flex_shrink, 0.0);
+    assert_eq!(
+        root.computed_style.align_self,
+        mesh_core_elements::style::AlignSelf::Start
+    );
+}
+
 #[test]
 fn keyed_selection_annotation_only_marks_selectable_text_target() {
     let target = "root/0".to_string();
