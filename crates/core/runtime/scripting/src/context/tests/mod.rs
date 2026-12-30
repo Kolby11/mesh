@@ -8,6 +8,7 @@ mod interface_proxy;
 mod javascript;
 mod lifecycle;
 mod refs;
+mod service_load;
 mod shared_vm;
 mod state;
 mod storage;

@@ -1008,4 +1008,115 @@ mod tests {
             "@alice/lmsensors"
         );
     }
+
+    /// Contracts and providers of the shape the shipped interfaces have.
+    fn workload_builder(interfaces: usize) -> InterfaceCatalog {
+        let mut builder = InterfaceCatalog::default();
+        for index in 0..interfaces {
+            let interface = format!("bench.service{index}");
+            let mut contract = test_contract(&interface, 8);
+            contract.state_fields = (0..8)
+                .map(|field| crate::contract::ContractStateField {
+                    name: format!("field_{field}"),
+                    field_type: "int".into(),
+                    ..Default::default()
+                })
+                .collect();
+            builder.register_contract(contract);
+            builder.register_provider(InterfaceProvider {
+                interface,
+                version: Some("1.0".into()),
+                base_module: None,
+                provider_module: format!("@bench/provider{index}"),
+                backend_name: "Bench".into(),
+                priority: 100,
+            });
+        }
+        builder
+    }
+
+    #[test]
+    fn a_published_snapshot_resolves_like_its_builder() {
+        let builder = workload_builder(12);
+        let handle = ResolvedServiceCatalogHandle::from_catalog(builder.clone());
+        let snapshot = handle.snapshot();
+        assert!(Arc::ptr_eq(&snapshot, &handle.snapshot()));
+        for index in 0..12 {
+            let interface = format!("bench.service{index}");
+            for version in [None, Some(">=1.0"), Some("2.0")] {
+                assert_eq!(
+                    builder.resolve(&interface, version),
+                    snapshot.resolve(&interface, version)
+                );
+            }
+        }
+    }
+
+    // mbench cargo test -p mesh-core-service --release --lib -- service_catalog_lookup_profile --ignored --nocapture
+    #[test]
+    #[ignore = "release-only catalog build, copy and lookup workload"]
+    fn service_catalog_lookup_profile() {
+        assert!(!cfg!(debug_assertions), "run with --release");
+        // Wall time and allocations of one call, as (p50 ns, p95 ns, allocations).
+        fn sample(run: &mut dyn FnMut()) -> (u128, u128, u64) {
+            let before = crate::test_alloc::allocations();
+            run();
+            let allocations = crate::test_alloc::allocations() - before;
+            let mut samples = (0..41)
+                .map(|_| {
+                    let started = std::time::Instant::now();
+                    run();
+                    started.elapsed().as_nanos()
+                })
+                .collect::<Vec<_>>();
+            samples.sort_unstable();
+            (samples[20], samples[38], allocations)
+        }
+
+        for interfaces in [10, 100, 1000] {
+            let builder = workload_builder(interfaces);
+            let handle = ResolvedServiceCatalogHandle::from_catalog(builder.clone());
+            let snapshot = handle.snapshot();
+            let names = (0..interfaces)
+                .map(|index| format!("bench.service{index}"))
+                .collect::<Vec<_>>();
+
+            let (p50, p95, allocations) = sample(&mut || {
+                std::hint::black_box(builder.build());
+            });
+            eprintln!(
+                "service catalog: interfaces={interfaces} build p50={p50}ns p95={p95}ns allocations={allocations}"
+            );
+            let (p50, p95, allocations) = sample(&mut || {
+                std::hint::black_box(handle.resolved_catalog());
+            });
+            eprintln!(
+                "service catalog: interfaces={interfaces} copy snapshot p50={p50}ns p95={p95}ns allocations={allocations}"
+            );
+            let (p50, p95, allocations) = sample(&mut || {
+                std::hint::black_box(handle.snapshot());
+            });
+            eprintln!(
+                "service catalog: interfaces={interfaces} share snapshot p50={p50}ns p95={p95}ns allocations={allocations}"
+            );
+            for lookups in [1, 10, 100] {
+                let (p50, p95, allocations) = sample(&mut || {
+                    for name in names.iter().cycle().take(lookups) {
+                        std::hint::black_box(builder.resolve(name, Some(">=1.0")));
+                    }
+                });
+                eprintln!(
+                    "service catalog: interfaces={interfaces} lookups={lookups} builder p50={p50}ns p95={p95}ns allocations={allocations}"
+                );
+                let (p50, p95, allocations) = sample(&mut || {
+                    for name in names.iter().cycle().take(lookups) {
+                        std::hint::black_box(snapshot.resolve(name, Some(">=1.0")));
+                    }
+                });
+                eprintln!(
+                    "service catalog: interfaces={interfaces} lookups={lookups} snapshot p50={p50}ns p95={p95}ns allocations={allocations}"
+                );
+            }
+        }
+    }
 }
