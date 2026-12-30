@@ -217,7 +217,9 @@ end
         color: var(--footnote-ink);
     }
 
-    .fn-notes-side { flex-grow: 1; flex-basis: 0; min-width: 0; gap: 18px; align-items: center; }
+    /* Equal sides keep the page numbers in the middle; a side wider than
+    its half keeps its own width and pushes them aside. */
+    .fn-notes-side { flex-grow: 1; flex-basis: 0; flex-shrink: 0; gap: 18px; align-items: center; }
     .fn-notes-right { justify-content: flex-end; gap: 12px; }
 
     .fn-note {
@@ -257,6 +259,9 @@ end
     }
 
     .fn-note-clip { max-width: 220px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+    /* The note carries the bound as well: its side's least width counts the
+    text in full, not at the text's own max-width. */
+    .fn-notes-left .fn-note-wide { max-width: 232px; overflow-x: hidden; }
     .fn-note-alert { color: var(--footnote-active); }
     .fn-note-struck { color: var(--footnote-ink-soft); }
 
@@ -349,12 +354,36 @@ end
 
     .fn-switcher { width: 30px; height: 30px; justify-content: center; align-items: center; }
 
-    @container (max-width: 1700px) {
+    @container (max-width: 1900px) {
         .fn-note-optional { display: none; }
     }
 
-    @container (max-width: 1500px) {
+    @container (max-width: 1700px) {
+        .fn-note-clip { max-width: 90px; }
+        .fn-notes-left .fn-note-wide { max-width: 102px; }
+    }
+
+    @container (max-width: 1560px) {
         .fn-note-wide { display: none; }
         .fn-notes { padding: 0 40px; }
+    }
+
+    @container (max-width: 1280px) {
+        .fn-notes { padding: 0 16px; column-gap: 12px; }
+    }
+
+    /* The notes take a line of their own, as footnotes do. */
+    @container (max-width: 1210px) {
+        .fn-notes { height: fit; flex-wrap: wrap; row-gap: 0; }
+        .fn-notes-left { flex-basis: 100%; flex-wrap: wrap; row-gap: 0; }
+        .fn-pages { height: 44px; flex-shrink: 1; min-width: 0; }
+        .fn-page { flex-shrink: 1; min-width: 0; }
+    }
+
+    @container (max-width: 600px) {
+        .fn-notes { padding: 0 8px; column-gap: 8px; }
+        .fn-pages { gap: 0; }
+        .fn-pages-dash { display: none; }
+        .fn-notes-right { gap: 4px; }
     }
 </style>
