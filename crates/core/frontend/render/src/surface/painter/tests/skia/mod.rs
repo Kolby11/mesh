@@ -6,4 +6,5 @@ mod rounded_damage;
 mod scroll;
 mod selection;
 mod shapes;
+mod transforms;
 mod vector_shape;

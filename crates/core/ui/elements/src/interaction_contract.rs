@@ -715,8 +715,8 @@ fn node_transform_effect(node: &WidgetNode, rect: LayoutRect) -> AffineTransform
         .then(AffineTransform::rotation(transform.rotation))
         .then(AffineTransform::skew(transform.skew_x, transform.skew_y))
         .then(AffineTransform::scale(
-            transform.scale_x.max(0.0),
-            transform.scale_y.max(0.0),
+            transform.scale_x,
+            transform.scale_y,
         ))
         .then(AffineTransform::translation(-origin_x, -origin_y));
     AffineTransform::translation(transform.translate_x, transform.translate_y).then(geometric)
@@ -869,8 +869,8 @@ pub fn transformed_layout_for(
             style_transform.skew_y,
         ))
         .then(AffineTransform::scale(
-            style_transform.scale_x.max(0.0),
-            style_transform.scale_y.max(0.0),
+            style_transform.scale_x,
+            style_transform.scale_y,
         ))
         .then(AffineTransform::translation(-origin_x, -origin_y));
     let transform = AffineTransform::translation(offset_x + layout.x, offset_y + layout.y)
@@ -1050,6 +1050,24 @@ mod tests {
         assert!((rect.y - 21.0).abs() < f32::EPSILON);
         assert!((rect.width - 40.0).abs() < f32::EPSILON);
         assert!((rect.height - 30.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn a_negative_scale_mirrors_the_box_about_its_transform_origin() {
+        let mut node = WidgetNode::new("box");
+        node.layout = LayoutRect {
+            x: 10.0,
+            y: 20.0,
+            width: 20.0,
+            height: 10.0,
+        };
+        node.computed_style.transform.scale_y = -1.0;
+        let world = node_transform(root_transform(0.0, 0.0), &node);
+        assert_eq!(world.transform_point(0.0, 0.0), (10.0, 30.0));
+        assert_eq!(world.transform_point(20.0, 10.0), (30.0, 20.0));
+        assert_eq!(world.inverse().unwrap().transform_point(12.0, 29.0), (2.0, 1.0));
+        assert_eq!(node_layout_bounds(&node, world), node.layout);
+        assert_eq!(transformed_layout_at(&node, 0.0, 0.0), node.layout);
     }
 
     #[test]

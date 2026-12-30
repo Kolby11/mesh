@@ -1621,7 +1621,8 @@ stretched over the duration, and an underdamped one (`damping² <
 `skewY(...)`; paint, clipping and hit-testing share one affine matrix. The
 functions compose in a fixed order regardless of how they are written:
 translation, then rotation, skew and scale about `transform-origin`. Repeated
-functions accumulate. A child skewed opposite to an `overflow: hidden` parent
+functions accumulate. A negative scale mirrors the element about that origin
+(`scaleY(-1)` flips it upside down); a scale of zero paints nothing. A child skewed opposite to an `overflow: hidden` parent
 about the same centre stays upright while clipped to the parent's
 parallelogram.
 
