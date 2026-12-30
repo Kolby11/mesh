@@ -79,3 +79,59 @@ test("the forest volume opens the mixer under the status island",function(h)
     h.expect(calls[3].args.percent).equals(85)
     h.expect(ui:diagnostics()).count(0)
 end)
+
+local function busy_services()
+    local tray = {}
+    for id = 1, 6 do
+        tray[id] = { id = "tray-" .. id, application_id = "demo", title = "Tray " .. id, status = "Active",
+            icon_name = "settings", category = "ApplicationStatus", attention_icon_name = "", overlay_icon_name = "",
+            tooltip_title = "", tooltip_text = "", icon_theme_path = "", menu = "", item_is_menu = false }
+    end
+    return {
+        ["mesh.audio"] = { available = true, percent = 100, muted = false },
+        ["mesh.audio-devices"] = { available = true, sinks = { { id = 1, name = "Speakers", default = true, volume = 43, muted = false } }, sources = {}, streams = {} },
+        ["mesh.power"] = { available = true, level = 100, charging = true },
+        ["mesh.wm"] = { available = true, active_workspace = 3, workspaces = {} },
+        ["mesh.tray"] = { available = true, items = tray },
+        ["mesh.media"] = { available = true, title = "A title far longer than the bar has room for", artist = "Band", player = "p", playback_state = "playing" },
+    }
+end
+
+for _, variant in { "forest", "lickintosh" } do
+    for _, width in { 380, 600, 800, 1001, 1151, 1280, 1440 } do
+        test(variant .. " keeps its controls apart and on a " .. width .. " px bar", function(h)
+            local ui = h.mount({ width = width, output = { width = width, height = 800 }, props = { variant = variant },
+                services = busy_services(), settings = { shell = { i18n = { locale = "de" } } } })
+            h.advance(500)
+            local buttons = {}
+            for _, button in ui:all({ role = "button" }) do
+                if button.visible and button.surface == nil then buttons[#buttons + 1] = button end
+            end
+            h.expect(#buttons).above(8)
+            for index, button in buttons do
+                local rect = button.rect
+                h.expect(rect.x >= 0 and rect.x + rect.width <= width).equals(true)
+                for other = index + 1, #buttons do
+                    local next_rect = buttons[other].rect
+                    local across = math.min(rect.x + rect.width, next_rect.x + next_rect.width) - math.max(rect.x, next_rect.x)
+                    local down = math.min(rect.y + rect.height, next_rect.y + next_rect.height) - math.max(rect.y, next_rect.y)
+                    h.expect(across <= 1 or down <= 1).equals(true)
+                end
+            end
+            h.expect(ui:diagnostics()).count(0)
+        end)
+    end
+end
+
+test("the forest mixer is no wider than a 380 px bar", function(h)
+    local ui = h.mount({ width = 380, output = { width = 380, height = 800 }, props = { variant = "forest" }, services = busy_services() })
+    h.advance(500)
+    ui:find({ ref = "audio" }):hover()
+    ui:find({ ref = "audio" }):tap()
+    h.advance(500)
+    h.expect(ui:popups()).count(1)
+    h.expect(ui:find({ class = "panel" }).rect.width).below(381)
+    local island = ui:find({ ref = "status" }).rect
+    h.expect(island.x >= 0 and island.x + island.width <= 380).equals(true)
+    h.expect(ui:diagnostics()).count(0)
+end)

@@ -2,7 +2,7 @@
 { variant = { type = "enum", options = { "minimal", "lickintosh", "forest" }, default = "minimal" } }
 </props>
 <template>
-    <row class="bar" class:forest={props.variant == "forest"} class:mac={props.variant == "lickintosh"}>
+    <row class="bar" ref="bar" class:forest={props.variant == "forest"} class:mac={props.variant == "lickintosh"}>
         {#if props.variant == "minimal"}
             <button class="capsule" title={t("dashboard")} onclick={dashboard} aria-label={recording and t("recording").." "..elapsed or t("dashboard")}>
                 <box class="dot" class:recording={recording} />
@@ -34,14 +34,14 @@
                 {/if}
             </row>
             {#if props.variant == "forest"}
-                <button class="island stamp" ref="clock" onclick={dashboard} aria-label={t("dashboard")}><text>{day}</text><text class="now">{time}</text></button>
+                <button class="island stamp" ref="clock" onclick={dashboard} aria-label={t("dashboard")}><text class="figure">{day}</text><text class="now">{time}</text></button>
             {:else}
                 <button class="notch" ref="clock" onclick={dashboard} aria-label={t("dashboard")}>
                     <icon name={song.has_track and song.icon or volume.icon} size="16" />
                     <text class="song">{song.has_track and song.title or time}</text>
                 </button>
             {/if}
-            <row class="side right">
+            <row class="side right" class:unfolded={mixer_open}>
                 <row class="island" ref="status" class:joined={mixer_open}>
                     <PrivacyIndicator />
                     {#if props.variant == "forest"}
@@ -68,14 +68,14 @@
                         <button onclick={launcher} aria-label={t("search")}><icon name="system-search" size="19" /></button>
                     {/if}
                     {#if props.variant == "forest"}
-                    <button ref="audio" class="sound" aria-haspopup="true" disabled={not volume.available} onpointerenter={alignMixer} onfocus={alignMixer} aria-label={t("sound") .. ", " .. volume.text}><icon class="output-glyph" name={volume.icon} size="18" /><text aria-hidden="true">{volume.text}</text></button>
+                    <button ref="audio" class="sound" aria-haspopup="true" disabled={not volume.available} onpointerenter={alignMixer} onfocus={alignMixer} aria-label={t("sound") .. ", " .. volume.text}><icon class="output-glyph" name={volume.icon} size="18" /><text class="figure level" aria-hidden="true">{volume.text}</text></button>
                     <AudioFlyout anchor_ref="audio" width={mixer_width} offset_x={mixer_offset} onopen={onMixer} />
                     {:else}
-                    <button ref="outputMute" onclick={mute} disabled={not volume.available} aria-pressed={volume.muted} title={t(volume.muted and "unmute" or "mute")} aria-label={t(volume.muted and "unmute" or "mute") .. (volume.available and ", " .. volume.text or "")}><icon class="output-glyph" name={volume.icon} size="18" /><text aria-hidden="true">{volume.text}</text></button>
+                    <button ref="outputMute" onclick={mute} disabled={not volume.available} aria-pressed={volume.muted} title={t(volume.muted and "unmute" or "mute")} aria-label={t(volume.muted and "unmute" or "mute") .. (volume.available and ", " .. volume.text or "")}><icon class="output-glyph" name={volume.icon} size="18" /><text class="figure level" aria-hidden="true">{volume.text}</text></button>
                     {/if}
                     <button aria-label={t("power") .. (battery.present and ", " .. battery.text or "")} ref="power" aria-haspopup="true">
                         <icon name={batteryIcon()} size="19" />
-                        <text aria-hidden="true" hidden={not battery.present}>{battery.text}</text>
+                        <text class="figure level" aria-hidden="true" hidden={not battery.present}>{battery.text}</text>
                         <Power />
                     </button>
                     {#if props.variant ~= "forest"}
@@ -84,7 +84,7 @@
                     <button onclick={settings} title={t("settings")} aria-label={t("settings")}><icon name="settings" size="18" /></button>
                     {/if}
                     <button class="bell" onclick={dashboard} aria-label={t("notices") .. ", " .. tostring(inbox.count)}>
-                        <text aria-hidden="true" hidden={props.variant == "forest"}>{date}</text>
+                        <text class="figure" aria-hidden="true" hidden={props.variant == "forest"}>{date}</text>
                         <icon name={bellIcon()} size="18" />
                         <text class="count" aria-hidden="true">{tostring(inbox.count)}</text>
                     </button>
@@ -183,7 +183,9 @@ mixer_offset = 0
 function alignMixer()
     local island, button = refs.status, refs.audio
     if not island.present or not button.present then return end
-    mixer_width = math.max(MIXER_WIDTH, math.round(island.width)) .. "px"
+    local bar = refs.bar
+    local room = bar.present and math.round(bar.width) - 16 or MIXER_WIDTH
+    mixer_width = math.min(room, math.max(MIXER_WIDTH, math.round(island.width))) .. "px"
     mixer_offset = math.round(island.left + island.width - button.left - button.width)
 end
 function onMixer(open) mixer_open = open end
@@ -208,6 +210,7 @@ function nextSong() media.next() end
     .side { flex-basis: 0; flex-grow: 1; min-width: 0; }
     .right { justify-content: flex-end; }
     .island { height: 30px; border-radius: 15px; padding-inline: 8px; align-items: center; }
+    .side .island { min-width: 0; flex-shrink: 1; }
     .dot, .led { width: 9px; height: 9px; border-radius: 6px; background: #e2e1d6; }
     .led { width: 12px; height: 12px; background: #f4ada8; }
     .recording { background: #fa4848; }
@@ -246,5 +249,33 @@ function nextSong() media.next() end
     .lamp { width: 28px; padding: 0; margin-left: 4px; }
     .forest .led { width: 14px; height: 14px; border-radius: 7px; background: #ffb5b1; }
     .forest .recording { background: #fa4848; }
-    @container (max-width: 1150px) { .spectrum, .title { display: none; } .slot { width: 19px; } .underline { left: 1px; } }
+    /* Equal sides centre the clock only while the wider side fits half the
+    bar. The song title, the spectrum and the level figures give way first;
+    below that the sides take their own width and drop the date, then leave
+    the first row to the status island. */
+    .title, .title .song { min-width: 0; flex-shrink: 1; }
+    @container (max-width: 1320px) { .spectrum { display: none; } }
+    @container (max-width: 1330px) { .mac .level { display: none; } }
+    @container (max-width: 1150px) {
+        .title, .level { display: none; }
+        .slot { width: 19px; }
+        .underline { left: 1px; }
+    }
+    @container (max-width: 1110px) {
+        .mac { justify-content: space-between; }
+        .mac .side { flex-basis: auto; flex-grow: 0; flex-shrink: 0; }
+    }
+    @container (max-width: 940px) {
+        .figure { display: none; }
+        .forest { justify-content: space-between; }
+        .forest .side { flex-basis: auto; flex-grow: 0; flex-shrink: 0; }
+    }
+    /* The open mixer's header is wider than the island; it grows over the
+    clock, as it does while the sides are equal. */
+    .forest .unfolded { flex-shrink: 1; }
+    @container (max-width: 720px) {
+        .forest, .mac { height: fit; flex-wrap: wrap; row-gap: 4px; padding-block: 2px; }
+        .right { flex-basis: 100%; }
+        .forest .joined { min-width: 100%; }
+    }
 </style>
