@@ -1,5 +1,11 @@
 use crate::policy::RuntimePolicy;
+use mesh_core_runtime::SandboxConfig;
 use mlua::Lua;
+
+/// Shared frontend realms host every loaded UI module (and both profiles
+/// during a profile switch), so the VM-wide ceiling is sized above a single
+/// module's `SandboxConfig::default().memory_limit`.
+const SHARED_REALM_MEMORY_LIMIT: u64 = 256 * 1024 * 1024;
 
 #[derive(Clone)]
 struct ThreadRealm {
@@ -9,7 +15,10 @@ struct ThreadRealm {
 
 fn new_sandboxed_realm() -> ThreadRealm {
     let lua = Lua::new();
-    let policy = RuntimePolicy::default();
+    let policy = RuntimePolicy::new(SandboxConfig {
+        memory_limit: SHARED_REALM_MEMORY_LIMIT,
+        ..SandboxConfig::default()
+    });
     policy.install(&lua).expect("sandbox policy init failed");
     ThreadRealm { lua, policy }
 }
@@ -121,5 +130,6 @@ mod tests {
         assert!(!first.same_counters(&second));
         assert!(!first.same_counters(&realm.budget()));
         assert!(first.heap_limit() < realm.budget().heap_limit());
+        assert!(realm.budget().heap_limit() > SandboxConfig::default().memory_limit);
     }
 }

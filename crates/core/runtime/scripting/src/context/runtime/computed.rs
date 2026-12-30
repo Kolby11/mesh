@@ -679,9 +679,9 @@ impl Computeds {
         node.services = services;
         node.sources = sources;
         node.revision = revision;
-        node.dirty = false;
         match result {
             Ok(value) => {
+                node.dirty = false;
                 let unchanged = node.error.is_none()
                     && node.value.as_ref().is_some_and(|key| {
                         match (&node.data, &value_data) {
@@ -701,6 +701,8 @@ impl Computeds {
                 node.error = None;
             }
             Err(error) => {
+                let transient = is_transient_resource_error(&error);
+                node.dirty = transient;
                 node.error = Some(computed_error(&label, error));
                 node.version += 1;
             }
@@ -788,5 +790,14 @@ fn computed_error(label: &str, error: mlua::Error) -> ScriptError {
             ScriptError::LuaError(format!("computed {label}: {message}"))
         }
         error => error,
+    }
+}
+
+fn is_transient_resource_error(error: &mlua::Error) -> bool {
+    match error {
+        mlua::Error::MemoryError(_) => true,
+        mlua::Error::CallbackError { cause, .. } => is_transient_resource_error(cause),
+        mlua::Error::ExternalError(err) => err.is::<crate::policy::ResourceLimit>(),
+        _ => false,
     }
 }

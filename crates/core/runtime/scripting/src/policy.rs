@@ -17,6 +17,7 @@ use std::time::Duration;
 /// `memory_limit`, so one leaking component trips its local budget before
 /// exhausting the shared VM for unrelated components.
 const CONTEXT_HEAP_LIMIT_DIVISOR: u64 = 4;
+const MAX_CONTEXT_HEAP_LIMIT: u64 = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResourceKind {
@@ -992,7 +993,9 @@ impl RuntimePolicy {
     /// realm, with a soft heap ceiling below the VM-wide `memory_limit`.
     pub(crate) fn new_context_budget(&self) -> ResourceBudget {
         let mut config = self.budget.config().clone();
-        config.memory_limit = (config.memory_limit / CONTEXT_HEAP_LIMIT_DIVISOR).max(1);
+        config.memory_limit = (config.memory_limit / CONTEXT_HEAP_LIMIT_DIVISOR)
+            .min(MAX_CONTEXT_HEAP_LIMIT)
+            .max(1);
         let mut budget = ResourceBudget::new(config);
         budget.realm_heap = Some(self.heap.clone());
         self.heap

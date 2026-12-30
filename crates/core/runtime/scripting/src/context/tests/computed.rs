@@ -419,3 +419,30 @@ end
     );
     ctx.call_handler("check", &[]).unwrap();
 }
+
+#[test]
+fn computed_recovers_after_transient_resource_limit() {
+    let mut ctx = context(
+        "@test/computed-transient-limit",
+        r#"
+local fail_once = true
+local view = computed(function()
+    if fail_once then
+        fail_once = false
+        while true do end
+    end
+    return "ok"
+end)
+function read_view()
+    result = view()
+end
+"#,
+    );
+    let err = ctx.call_handler("read_view", &[]).unwrap_err();
+    assert!(
+        matches!(err, crate::ScriptError::ResourceLimit(_)),
+        "expected ResourceLimit on first read, got: {err:?}"
+    );
+    ctx.call_handler("read_view", &[]).unwrap();
+    assert_eq!(ctx.state().get("result"), Some(json!("ok")));
+}
