@@ -253,10 +253,12 @@ impl ProfileSettings {
                 .merge_namespace(namespace, &self.fallback.namespace(namespace));
             had
         } else {
-            let had = self.shared.has_namespace(namespace);
+            // An instance key also reads its base module's overrides, which
+            // resetting the instance leaves alone.
+            let before = self.shared.to_value();
             self.shared.reset_namespace(namespace);
             self.effective = self.shared.clone();
-            had
+            self.shared.to_value() != before
         }
     }
 
@@ -395,6 +397,33 @@ mod tests {
                 .unwrap()
                 .settings
                 .contains_key("@me/widget")
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn resetting_an_instance_without_its_own_overrides_clears_nothing() {
+        let (root, _paths, shared) = fixture();
+        let mut preferences =
+            ProfileSettings::load(&root.join("module.json"), shared.clone()).unwrap();
+        assert!(
+            !preferences.reset_namespace("@me/widget#top"),
+            "only the base module holds overrides"
+        );
+        assert_eq!(
+            preferences.effective().namespace("@me/widget#top"),
+            serde_json::json!({"size":10})
+        );
+        assert!(preferences.reset_namespace("@me/widget"));
+        assert_eq!(
+            preferences.effective().namespace("@me/widget"),
+            serde_json::json!({})
+        );
+        preferences.save().unwrap();
+        assert!(
+            !SettingsStore::load_from(shared.path())
+                .unwrap()
+                .has_namespace("@me/widget")
         );
         fs::remove_dir_all(root).unwrap();
     }
