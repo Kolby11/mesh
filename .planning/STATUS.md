@@ -1,13 +1,13 @@
 # Status
 
-**Updated:** 2026-12-29
+**Updated:** 2026-12-30
 
 Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurements live in [`log/`](log/README.md).
 
 ## Now
 - Desktop integration continues in an isolated worktree. All 47 profile graphs match the earlier provider selections under a shared host preset. A private Hyprland session with GPU rendering covers title bars, the calendar, same-app window selection and output hot-plug during session lock. Grouped package review, update and rollback cover local sources and Git.
-- **Runtime revision 9** is built and installed in the main checkout, but the live Island shell started on 2026-12-27 still runs revision 4. The owner has to restart it; until then it keeps reloading the module graph on unrelated file writes ([log](log/performance-log.md)).
-- **Performance work** continues in a worktree: file watching, the worker pool and script budget checks landed 2026-12-29. Settings page switches are being profiled next.
+- **The installed build** in the main checkout is newer, but the live Island shell started on 2026-12-27 still runs revision 4. The owner has to restart it; until then it keeps reloading the module graph on unrelated file writes ([log](log/performance-log.md)).
+- **Parallel sweep:** 24 areas of the shell are being fixed and measured in separate worktrees and merged in batches; the first batch is in the [2026-12-30 log](log/2026-12.md). Runtime revision 10 adds `timeout_ms` to `mesh.exec`.
 - Idle requests restore within the compositor session. Two independent 15 minute checks with hypridle and three dual-output restart runs passed. Revision 9 adds a shared first weekday, keyboard calendars, scrolled pointer and accessibility bounds, and a mixer that reveals the output choices.
 - **Module library:** on `main`; the public site waits for the owner to enable Pages.
 - **Verification** in a private nested Hyprland session covered layout and style rollback, shortcuts, text and file drops, presentation feedback and a local package registry.

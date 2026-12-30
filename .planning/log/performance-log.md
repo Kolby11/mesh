@@ -1,5 +1,72 @@
 # MESH Performance Log
 
+## 2026-12-30 — Idle reclaim after panels opened by a command
+
+area: shell heap reclaim
+
+**Problem.** Island shows Settings and its panels inside a surface that stays visible. Idle reclaim followed a
+visibility change or input, so a panel opened by an IPC command or a global shortcut kept its freed heap until the next
+click or key.
+
+**Change.** Those commands schedule the same reclaim as input, 10 s after the last one.
+
+**Workload.** Headless Island, release build, Settings opened and closed ten times over IPC, RssAnon. Before (4 sessions):
+123–127 MiB fresh, 188–194 after. After (3 sessions): 123–126 fresh, 150, 152 and 170 after; why the third kept more is
+unknown. No leak: 20 Settings cycles on Desk stay flat after the first, and live heap levels off near 170 MB over 24
+Desk↔Glass trips.
+
+## 2026-12-30 — Profile switches read their candidate and save the pointer on workers
+
+area: profile activation
+
+**Problem.** A switch read the candidate graph, settings, locale and theme on the shell thread, and its commit waited
+there for the active-profile `fsync`.
+
+**Change.** A worker reads the candidate, again if the graph epoch or control-plane revision moved. The pointer is an
+ordinary durable write on the profile-write worker; an abort during the write restores the previous one. Package
+transactions still write it through their journal.
+
+**Workload.** Release, headless sway 1920x1080, software GL, desk↔glass, 6 switches per process, three before/after pairs.
+Stall is the longest round trip of a 2 ms `shell:render_path` probe until the switch is acknowledged.
+
+| | before | after |
+| --- | ---: | ---: |
+| longest stall, busy disk (1 pair) | 759–1337 ms | 140–209 ms |
+| longest stall, quieter disk (2 pairs) | 195–372 ms | 131–169 ms |
+| pointer save on the shell thread | 56–97 ms | 0.1 ms |
+| request to painted, quieter disk | 305–470 ms | 310–366 ms |
+
+The switch is not reliably faster; it no longer blocks the shell while it saves.
+
+## 2026-12-30 — Settings page switches build less
+
+area: `mesh-core-frontend-runtime`, `@mesh/settings`
+
+**Change.** Components in different `{#if}` branches have their own identity, so a new page does not animate from the
+previous page's boxes, and folded rows are not built.
+
+**Workload.** `settings_page_walk_cpu_profile` (20 pages, 3 rounds, release, LTO off, 16 CGU, CPU raster 1100x900),
+user instructions of the process. Identity: 48.05–48.07 G → 45.92 G (−4.4%), and Display and Keyboard settle in 1 frame
+instead of 16. Folded rows: 46.76 G → 45.10–45.12 G (−3.5%), 245 → 205 component instances. Thread CPU per page is
+within noise.
+
+Where a switch goes, before the changes: creating the page's runtimes 14.8%, finalization 13.4%, the main template with
+its sidebar about 11%, page expressions 6.5%, page style 2.7%, page accessibility 1.2%.
+
+## 2026-12-30 — Pointer lookups follow known paths
+
+area: `mesh-core-interaction`
+
+**Problem.** Crossing a hover boundary searched the whole tree for nodes whose key paths were known, and each input
+event searched it for the focus, press, gesture and scroll owners.
+
+**Change.** Both follow the recorded path and search only when a node has moved.
+
+**Workload.** Temporary release benchmark, old and new in one binary, three processes of three medians of 300, machine
+in use. At 1,101 nodes: hover lookup 62.9–104.7 → 1.59–2.70 µs, owner check 5.48–8.47 → 0.13–0.14 µs. At 11,001:
+846–3,778 → 11.6–20.0 µs and 92.5–96.8 → 0.13–0.23 µs. About 0.06 ms per crossing on a surface of 1,000 nodes, so it
+matters mostly for very large trees.
+
 ## 2026-12-29 — No brightness polling without a backlight
 
 area: `@mesh/backlight-brightness`
@@ -2075,6 +2142,12 @@ section noted.
 
 | Date | Experiment | Section | Result |
 | --- | --- | --- | --- |
+| 2026-12-30 | `glReleaseShaderCompiler` at idle to free Mesa's GLSL built-ins | memory | Freed 8.8 MB in a standalone EGL test. In the shell (LD_PRELOAD shim, release, one session each way) the next shader compile took 5.8, 10.8 and 36.1 ms against at most 0.02 ms, on the GPU worker during a first open or profile switch. |
+| 2026-12-30 | 1 or 4 malloc arenas, or a 64 KiB mapping threshold | memory | Desk → Glass → Desk ×3, one session each, final Desk RssAnon: current 209.4 MiB, 1 arena 210.1, 4 arenas 208.5, 64 KiB 217.0. No gain. |
+| 2026-12-30 | Evaluate `item.field == "text"` on `{#for}` locals in Rust instead of Luau | frontend expressions | Settings page walk: −0.3 G of 48 G instructions (−0.65%), CPU time within noise, about 90 more lines. Reverted. |
+| 2026-12-30 | Skip accessibility normalization of each embedded component root | frontend compiler | −0.2 G of 48 G (−0.45%), CPU time within noise. That pass also records the authored baseline, so skipping it can freeze runtime state. Reverted. |
+| 2026-12-30 | Compile animation timelines further (S09-PERF-002) | animation | Not attempted: all animation code is about 0.04 ms of a 0.65 ms shell-thread frame on a full-screen surface animating every frame (release, headless, `perf`, 2,000 samples). |
+| 2026-12-30 | Mix two retained frames for the appearance fade instead of repainting each step | appearance fade | Not attempted: the fade costs about 150 ms CPU per switch, a rare action, and a frozen new frame stops live content under it. |
 | 2026-12-16 | Compile every local component's Luau bytecode on rayon at mount, ahead of the first paint | startup | Headless glass, profiling build: glass-bar first `component.paint` 161–192 ms vs 135–186 ms without. See "Switch candidates start at request; GPU worker starts at connect" |
 | 2026-12-16 | Lift the two-arena malloc cap, or pad the heap top (`M_TOP_PAD` 64 MiB), for the first paint | startup | Headless glass, profiling build, 3 alternating runs: bar paint 145–180 vs 135–175 ms (default arenas) and 123–172 vs 150–162 ms (top pad); within noise |
 | 2026-12-16 | Run deferred declared-icon checks on a thread spawned at mount | startup | Headless glass, profiling build, interleaved: exec → all visible painted 1188–1232 ms vs 1040–1114 ms when the checks start after the first paint; the cold XDG lookups compete with the first frames' resource jobs. See "Declared-icon checks … leave startup and switch paths" |

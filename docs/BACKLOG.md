@@ -12,16 +12,18 @@ item lands, delete it from this file and write its record in
 Verify an older item against the source before starting it; later work
 sometimes lands without updating a checkbox.
 
-
 Section letters (A–V) refer to
 [`.planning/log/sections.md`](../.planning/log/sections.md); `→ vX.Y` markers
 are from the retired milestone scheme and are kept only as rough sequencing.
 
 ---
 
-- [ ] Prevent the clock and timer from overlapping on narrow Glass bars using the `islands` layout. Make the calendar reachable at 380 px.
-- [ ] Check whether a clipped fit-width host can shrink to one pixel while its child enters with a horizontal transform. Zenith now protects its own host from flex shrink.
-- [ ] Check the desktop controls across profiles for consistent focus, placement, legibility, empty states and feedback. Cover the missing interaction cases with component tests.
+- [ ] Decide whether the platform stylesheet dims `:disabled` controls by default. 59 `.mesh` files disable controls without such a rule; a blanket one would also dim buttons that carry content (`glass-dashboard` `item-copy`) and modules that restyle by colour twice.
+- [ ] Disabled controls still look active in `compact-bar`, `atlas-bar`, `atlas-desktop`, `meridian-console`, `prism-shelf`, `kiln-workspace` and `folio-footnotes`, and in `volume-mixer`'s route buttons while routing. Without their service, `glass-dashboard` meters read "0%", Zenith prints "Notifications unavailable" twice and the Lickintosh deck says "Offline".
+- [ ] `@mesh/keybind-help` Close is 23×22 px on the Vector profile. Calendar days outside the month fail AA on Tokyo Night in `glass-bar` and `zenith-bar`.
+- [ ] Bars and docks at 380 px: the resting dynamic island is 610 px wide on any output, and Amber status, Amber console, Prism shelf and Meridian ribbon overflow (Meridian also at 800 px with twelve apps). So do the Glass bar's `floating`, `paper`, `tapedeck` and `rail` layouts, which no shipped composition mounts that narrow.
+- [ ] The workspaces widget's focus ring is cut top and bottom by its 24 px clipped strip in the navigation bar.
+- [ ] A text with `max-width` and an ellipsis still counts at its full width in its flex ancestor's automatic minimum width.
 
 - [ ] Continue manual review outside the source sample in the [16-section audit](../.planning/codebase/audits/2026-12-26-whole-codebase/FINAL.md). Automated coverage alone cannot establish correctness.
 - [ ] The module library's public site is off: the repository owner has to enable GitHub Pages and set `MESH_LIBRARY` ([guide](guides/publishing-modules.md#turn-on-the-public-site)). Until then `mesh-shell search`, `info` and `install @scope/name` need `MESH_REGISTRY`.
@@ -36,12 +38,12 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] Nothing checks that a commit adding module-facing runtime surface raises `RUNTIME_REVISION` (01 §3.5); decide whether a CI check over the manifest schema, host API table and built-in contracts is worth it.
 - [ ] Settings → Display arrangement: unverified on live Hyprland (harness `ui:drag` tests and `shell.outputs` config/settings plumbing landed 2026-12-20).
 - [ ] Settings → Display orientation needs hardware verification of session restoration and timed reversion on multiple physical displays.
-- [ ] Decide whether `mesh-shell start` should set `AMD_DEBUG=useaco` on radeonsi (before threads, beside the EGL vendor choice): it saved about 31–40 MB RSS in headless Glass by keeping LLVM's shader compiler out of the process (2026-12-14 performance log), but it is a Mesa debug flag and needs live checks on the owner's GPU.
+- [ ] Decide whether `mesh-shell start` should set `AMD_DEBUG=useaco` on radeonsi (before threads, beside the EGL vendor choice): it kept LLVM's shader compiler out of the process and saved about 31–40 MB RSS in headless Glass (2026-12-14) and 16–39 MiB on an RX 6800 (2026-12-30), but it is a Mesa debug flag and needs live checks on the owner's GPU.
 - [ ] `shell.fonts.ui_family` replaces every typography token, so a theme cannot keep a separate display face; decide whether the user's family should apply to body text only.
 - [ ] Re-check after the 2026-12-16 overflow-copy placement fix (copies were drawn one box size up-left of their node); if these are gone, delete this item. Content-changing children of absolutely positioned boxes leave stale copies on screen (kiln shelf plank painted twice, a sorbet bubble that grew past its box), sometimes outside the surface's own area; the damage apparently misses their old bounds. Not reproduced on 2026-12-14 (see that day's log): CPU parity tests and headless sway sessions (GPU, scale 1 and 1.5) show no stale pixels; reproduce on Hyprland before changing damage.
 - [ ] Full-screen background/bottom-layer surfaces sometimes take over 7 s to appear after a profile switch; the 1px-strip variant was fixed on 2026-12-15 (configure answered within the first frame), but the slow variant was not reproduced. Check on live Hyprland.
 - [ ] Decide whether a root surface may ask for the keyboard once when the shell starts. Today none does, so Tab and keybinds need a pointer press or a compositor bind to `mesh-shell focus` (spec 10 §3); taking it at start would pull it from the window the user is typing in.
-- [ ] Memory next: Luau per-VM size-class pages (~15 MB over 17 VMs at Desk) and mlua's default `require` in every VM (1.15 MB, needs an mlua option); mesh-shell `.text` 37.8 MiB private.
+- [ ] Memory next: mlua's default `require` in every VM (1.15 MB, needs an mlua option); mesh-shell `.text` 37.8 MiB private.
 - [ ] Detect newly started external recordings without polling. A scoped process watch sees exits, but a new external process still needs periodic discovery.
 - [ ] Confirm on Hyprland that the launcher title no longer reads "Applicatio…" and that typed search text appears at once: stale text widths after a font change and popups painted with another module's font aliases were fixed on 2026-12-22 from tests, without a live reproduction.
 - [ ] Text inside a `row` never becomes narrower than its unwrapped width, even in a row of definite width, because its min-content is measured unwrapped; siblings shrink to nothing instead. Wrapping it there needs a visual pass over the shipped modules (109 `min-width: 0`, 28 `nowrap` uses).
@@ -52,7 +54,8 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] Observatory Tab order (UX report 2b): the report's "jumps between unrelated controls" did not reproduce headless (instruments card walks tools, B/s, bit/s, Pause, minus, Today, plus; the shelf walks dots, status, Apps, Shell). Re-test with the Network transfer sample steps visible before closing.
 - [ ] Liquid Glass "placeholder bar for about 4 s after a profile switch" (UX report 2a) does not reproduce headless (desk to liquid-glass settles in about 1.3 s; see the 2026-12-18 log entry). It is probably a provider with a slow first snapshot (PipeWire, UPower, weather) adopted after the 250 ms wait and showing contract defaults; check on real hardware with `mesh_timeline` provider snapshot lines.
 - [ ] Continue extending the theme and component collection and improving shell interactions after the first ten themes and fifty components.
-- [ ] Verify the core-held password input with the owner on a physical multi-output session. A `transform` on the lock screen's wallpaper `<image>` paints the missing-image marker instead of the image, so its edges stay blur-faded (no oversize/scale workaround works; `calc()` widths paint nothing).
+- [ ] Verify the core-held password input with the owner on a physical multi-output session. The lock screen's wallpaper edges stay blur-faded: `calc()` widths paint nothing, and an oversized or scaled `<image>` has not been tried there since it stopped painting the missing-image marker.
+- [ ] `object-fit` is parsed nowhere in core; `<image>` always stretches to its box. `@mesh/lock-screen` declares `object-fit: cover` on its wallpaper. Implement it or remove the declaration.
 - [ ] Measure per-target resource-tracking overhead on unchanged, idle frames. The dock profile covers hover during Settings preview loading.
 - [ ] Measure end-to-end theme, font-family and size changes across visible surfaces and resource readiness, including compositor presentation feedback; preserve valid retained work and final-value correctness.
 - [ ] Isolate hyprglass/compositor GPU cost during widget resize; native-namespace replay confirms plugin draws and removes parent rebuilds, but plugin stage timers remain disabled and display latency is unmeasured.
@@ -62,13 +65,11 @@ are from the retired milestone scheme and are kept only as rough sequencing.
 - [ ] Build interchangeable shell compositions, configurable `.mesh` components and independently switchable themes that can realize the diverse [shell references](reference/shells/); the full range is not yet available.
       Support live shell and theme switching and hot reload with a polished transition effect, respecting reduced-motion preferences.
       Plan, shell list and order: [reference shells](../.planning/todos/pending/2026-10-27-reference-shells.md).
-- [ ] Avoid a late icon snap when its new raster arrives after the appearance transition. Investigate mixing retained frames to avoid repainting the full surface on each step.
 - [ ] Patch changed props through retained child bindings; parent-preserving child-subtree refresh is shipped, but the child template and conservative surface finalization still run.
 - [ ] Verify keyboard reassignment and hints on live GPU surfaces and promoted popups. [Design](../.planning/todos/pending/2026-10-28-keybind-system.md).
 - [ ] Verify `@mesh/hyprland-config` on a live Hyprland session: `hyprctl eval` of the generated binds, `hl.unbind` replacing earlier binds, the guarded include across `hyprctl reload`, and theme switches regenerating it. Also verify the window looks every shell now applies: square windows in Amber CRT/Paper/Tapedeck, `decoration.shadow.sharp` accepted by `hl.config`, shadow/blur turning off and back on across a shell switch, and Settings → Appearance → Windows writing the `window` overrides. Also the typed window rules on XWayland, fullscreen and multi-monitor windows. Checked only in nested Hyprland 0.57.2.
 - [ ] Verify the `glass` part on live Hyprland: `hyprctl plugin load`/`unload` of hyprglass (unload was never run), `hl.plugin.load` from the include at startup, `MESH_GLASS_APPLY()` with Glass-bar strength, and switching Glass → another shell → Glass. Then drop `~/.config/hypr/custom/hyprglass.lua` from the owner's dotfiles.
 - [ ] Verify keyed layer motion on live Hyprland and shortcut re-registration across a real compositor reconnect.
-
 
 - [ ] Investigate intermittent fractional retained-layout parity: the full shell matrix can disagree
       with full layout at `fractional/1024/1024/0`, while an isolated rerun passes.
@@ -116,10 +117,10 @@ criteria and the items folded in here:
 - [ ] **Layout-animation ghosts on layer surfaces:** re-check after the 2026-12-16 overflow-copy placement fix; absolutely placed component roots whose position
       fields arrived after mount left stable stale copies of the cards on the live `glass-widgets`
       surface (headless sway, not with reduced motion). Reproduce with a field-positioned child; since 2026-12-22 such a root is laid out by its parent, so check whether it still happens.
-- [ ] **Click headless controls by accessible name:** testers hunt pixel coordinates. A
-      `headless-shell click-text` needs a raw `tree.find` ([11 §3.1](spec/11-automation-ipc.md))
-      returning output-space geometry; the shell knows surface-local bounds but not where the
-      compositor placed layer surfaces (anchors, margins, exclusive zones) or popups.
+- [ ] **Output-space geometry for semantic nodes:** `tree.find` reports surface-local boxes, so `headless-shell click-text` activates a control without a pointer (no hover, press styles or hit test). Clicks at the real place need where the compositor put each layer surface and popup.
+- [ ] **Automation socket slots:** 16 connections that never say hello hold every slot; a further client waits without an answer. Decide between a deadline for the first hello and slots per granted client.
+- [ ] **`node_ref` of unkeyed list items** is positional, so an old ref can name the item that moved into that place instead of answering `stale_node` ([11 §3.1](spec/11-automation-ipc.md)). Needs a tree revision or node identity in the ref.
+- [ ] **Bare `masked` on an `<input>`** is masked for assistive technology and automation, but the painter and `text_input_state` look at `type="password"` only. Shipped `<password>` sets both.
 - [ ] **Module health, the rest of [02 §5](spec/02-installation.md#5-health):** the install-time probe, a `mesh-shell doctor` report over the health records, probes of native libraries, fonts and binary versions, and `unsupported_operation` reporting `degraded`. The runtime record, reports and re-checks are shipped.
 - [ ] **Health reports from frontend components:** `mesh.diagnostics.healthy()/degraded()/unavailable()` exists for backend providers only; a component's health comes from supervision. Needs a typed frontend effect through the ABI and a report that ends with the instance.
 - [ ] **Refresh graph findings after a dependency returns:** the committed graph keeps its build-time `missing_required_binary` diagnostics, so the debug inspector's graph view and `unmet_backend_requirement` statuses stay stale until the next graph commit; module health itself follows the probe.
@@ -205,7 +206,6 @@ experiences, adds out-of-process native providers, and adds typed bulk channels.
       wire protocol, SDK runtime or native tier does.
 - [ ] Confirm DMA-BUF negotiation and fallback to shared memory with a portal-selected window on an incompatible layout. Exercise picker cancellation and early exit in the same session.
 
-
 ## 2026-09-01 whole-codebase audit — new open tasks
 
 New findings from the 2026-09-01 audit synthesis, sorted by audit section and
@@ -258,12 +258,6 @@ evidence and test workloads are in the linked reports.
       text measurement caching, and semantic/layout snapshot traversal for
       localized changes while preserving stale-geometry safety. [Audit](../.planning/codebase/audits/2026-09-01-whole-codebase/sections/08-ui-element-core.md)
 
-### Section 09 — Interaction and motion
-
-- [ ] **S09-PERF-001 / S09-PERF-002 / S09-PERF-003:** Measure repeated hit-test/dispatch traversal,
-      compiled animation timelines, and reduced-motion/visibility invalidation;
-      share dirty revisions with rendering. [Audit](../.planning/codebase/audits/2026-09-01-whole-codebase/sections/09-interaction-and-motion.md)
-
 ### Section 10 — Frontend compiler and host
 
 - [ ] **S10-PERF-001 / S10-PERF-002 / S10-PERF-003:** Cache tree/style preparation and recursive imports by
@@ -278,7 +272,6 @@ evidence and test workloads are in the linked reports.
 
 ### Section 12 — Rendering and paint
 
-- [ ] A negative-scale transform (`scaleY(-1)`) on `<shape type="bars">` paints nothing; `@mesh/atlas-desktop` still mirrors its spectrum that way. `rotate(180deg)` works.
 - [ ] **S12-PERF-002 / S12-DEAD-001:** Measure sparse retained display-list
       invalidation and consolidate proof, profiling, and production frame
       evidence into one bounded metrics model. [Audit](../.planning/codebase/audits/2026-09-01-whole-codebase/sections/12-rendering-and-paint.md)
@@ -288,12 +281,6 @@ evidence and test workloads are in the linked reports.
 - [ ] **S13-PERF-001 / S13-PERF-002:** Compile effective surface policy by
       revision and expose field-group diffs so geometry-only changes do not
       trigger unrelated downstream work; measure merge, commit, and damage cost. [Audit](../.planning/codebase/audits/2026-09-01-whole-codebase/sections/13-surface-policy-and-configuration.md)
-
-### Section 14 — Wayland platform and presentation
-
-- [ ] **S14-PERF-002 / S14-PERF-003:** Separate region/geometry-only protocol
-      work from paint and measure bounded input conversion/queue behavior while
-      preserving ordering, damage, and acknowledgement semantics. [Audit](../.planning/codebase/audits/2026-09-01-whole-codebase/sections/14-wayland-platform-and-presentation.md)
 
 ### Section 15 — Shell core and orchestration
 
@@ -311,7 +298,6 @@ evidence and test workloads are in the linked reports.
       provider identities, ready hidden replacements, atomic commit, and
       post-commit retirement. [Audit](../.planning/log/sections/15-shell-core-and-orchestration/improvements.md).
 
-
 ## Performance
 
 Full history, baselines, and the **rejected-experiments table** are in
@@ -327,7 +313,9 @@ The items below are local fixes. The large wins are the
 at the top of this file; prefer it over further single-pass scoping.
 
 - [ ] Confirm on the owner's Hyprland session that the shell stays on the GPU: after restarting it on a build with GPU fault recovery, run `mesh-shell debug render-path` at rest and after a compile-heavy stretch. The 2026-12-16 fault-recovery entry (performance log) explains the old permanent fallback but the live cause was never read from its log. A worker stuck forever in a driver call still leaves the path suspended and blocks shell exit on the join.
-- [ ] CPU/SHM mode repaints a whole in-surface glass panel for a small change inside it: one Amber console cursor blink costs about 37 ms of raster-worker time at 2880x1800 with Liquid Glass (SkSL lens on the CPU, 2026-12-16 idle entry). Bound blur-expanded damage to the changed node's sampling radius, or cache the lens output per panel.
+- [ ] CPU/SHM mode repaints a whole in-surface glass pane for a small change above it: hovering a Settings sidebar row damages the whole sidebar (about 9 ms a frame at 2880x1800), because blur damage expansion does not know the change is above the pane. A turn in which several surfaces paint also replays without the blur cache or lens tiles. Two designs are in the [2026-12-30 log](../.planning/log/2026-12.md).
+- [ ] GPU only: a box with a border on some sides inside a `scale` transform shows a one-pixel frame on the others (Cyanotype's `PLAN` title), and Amber CRT's 320-stop scanline gradient has uneven bands. Two attempted fixes did not pass or did not reproduce it ([2026-12-30 log](../.planning/log/2026-12.md)).
+- [ ] A module `material` that hashes with `fract(sin(x) * 43758.5453)` (Cyanotype's paper) differs between CPU and GPU by up to 17 levels: decide whether core offers materials a stable noise helper.
 - [ ] Meters fed by `mesh.system` no longer glide in Frost, Material and Observatory. Check the same in Prism, and re-measure what Observatory costs at rest now that its charts are single shapes (2026-12-24 performance log). Layout-animation stage 4 above would make gliding affordable again.
 - [ ] A theme's `node { transition: none }` does not override Material's default transition in a running shell, though it does in the component harness (`@mesh/prompt`, probably `@mesh/amber-crt`), so every state change there animates for about 240 ms.
 - [ ] Diagnose the intermittent launcher scroll pixel change outside the viewport. Capture header resources and animation state when the comparison fails.
@@ -339,21 +327,14 @@ at the top of this file; prefer it over further single-pass scoping.
       the process-wide resource revision, which repaints every surface, is the likely one.
 - [ ] The build that merged the December 22 sweep keeps about 14 MB more RssAnon after six profile switches than the one before it, and returns
       about 40 MB of freed heap later. Find both causes (2026-12-25 performance log).
-- [ ] Profile round trips keep about 65 MB RssAnon after the first Glass visit (Desk 98 → 163 MiB, 2026-12-14 performance log). Live heap grows only ~21 MB once and does not leak per trip; the rest is glibc retention from Glass allocations interleaved with long-lived ones. Try building the replacement profile's components after the old ones are dropped, or a separate allocator region for the shared Luau realm.
+- [ ] Profile round trips keep about 80 MB RssAnon at Desk (133 → 217 MiB after three trips) without a leak: about 20 MB is radeonsi's LLVM compilers (see the `useaco` decision) and about 28 MB resident free heap ([2026-12-30](../.planning/log/performance-log.md)). Untried: building the replacement profile after the old one is dropped, or a separate allocator region for the shared Luau realm.
+- [ ] Fresh Desk RssAnon is 132–138 MiB on an RX 6800 where the 2026-12-14 log has 98–104 on another setup; find out whether that is the GPU or growth.
 - [ ] Diagnose intermittent missing Appearance navigation in Settings on battery during the GPU replay. The translated tab was present with zero layout bounds after presentation.
 - [ ] Reduce retained CPU copies for small wallpaper blurs on large interior panes and transformed surfaces. Evaluate GPU-only reuse after upload.
 - [ ] A launcher keystroke that narrows 300 results to 111 costs ~8 ms (`launcher_typing_profile`, `MESH_TYPING_QUERY="n 2"`): 19 of the 20 results shown are new, so row reuse saves little. The rest is per-row build cost (~110 µs), the rest of the dock (1.4 ms) and restyling the reused rows (2026-12-11 and 2026-12-22 performance log).
 - [ ] Demand-driven providers idle only when nothing reads them, but hidden Glass surfaces read `mesh.system` (glass-dashboard), `mesh.wallpapers` (glass-wallpapers) and `mesh.time` plus visited pages' services (Settings `prefs-page`) inside effects, which count as demand, and recorded reads never expire. Decide how display-only effects of hidden surfaces stop holding demand without breaking OSD-style surfaces, and let recorded reads expire. [Design](../.planning/todos/pending/2026-12-10-demand-driven-providers.md).
-- [ ] A wheel notch scrolls `dy * 28` px, and Wayland's continuous axis value for one notch is usually 15, so one notch may move ~420 px. Check against a real mouse and use `value120`/discrete steps if so.
-- [ ] The live Island shell held 354 MB RssAnon where a headless session at the same output size reaches 150–173 MiB after heavy panel use. Compare again after a restart on the 2026-12-24 build, which reclaims after interaction.
+- [ ] The live Island shell held 354 MB RssAnon; headless reached 188–194 MiB after ten Settings opens over IPC. Compare again after restarting on a build that reclaims after IPC commands.
 - [ ] Capture the reported shell memory peak in its original workload. The release Glass replay covers startup and short surface-visibility cycles.
-- [ ] Sibling `{#if}` branches that each produce a node sit at the same child position and so share node identity
-      (id, key, transitions, hover, focus, caches). In Settings, swapping lazily built pages made the engine animate
-      the old page's laid-out size into the new, not-yet-laid-out nodes: a 435 → 0 width transition read its own
-      collapsed layout back as the target, so text stayed zero-wide and the surface asked for frames forever.
-      Settings is fixed by giving each page its own slot column. A minimal pair of swapped branches does not
-      reproduce it, so find the smallest trigger (embedded components laid out a frame after mount) and decide
-      whether `{#if}` branches should carry their own identity, as `{#for}` blocks do.
 - [ ] Measure the shipped lists under automatic windowing with real data sets. By reading the markup: the dock
       launcher's list mode (`app-list`, one `button` per app) and its wrapping grid window;
       the Settings font list is a paged `<scroll>` ("show more"), so it rarely reaches 100 rows; the inspector
@@ -366,9 +347,7 @@ at the top of this file; prefer it over further single-pass scoping.
       unsettled first frame. Check that a second scene submission in one `paint` is safe, then drop the raster
       restriction in `paint_settled`.
 
-- [ ] The per-turn wallpaper eligibility check still costs about 3.3 µs per idle turn against 0.2 µs without it
-      (`backdrop_eligibility_turn_cost`): placement identity clones the output name and re-hashes geometry rows each call.
-      Key the whole `BackdropFrame` on geometry-snapshot, placement and visibility revisions.
+- [ ] The per-turn wallpaper eligibility check still costs about 3.3 µs per idle turn against 0.2 µs without it (`backdrop_eligibility_turn_cost`): placement identity clones the output name and re-hashes geometry rows each call. Surface records need a mutation revision before the result can be cached safely.
 - [ ] Raster lens tiles skip grain, transformed panes and panes over about 390k px; measure large wallpaper-glass panels on CPU.
 
 - [ ] A `transition` declaration in the platform stylesheet (`platform-defaults.css`, spliced ahead of the theme's
@@ -376,16 +355,10 @@ at the top of this file; prefer it over further single-pass scoping.
       reads 20 px instead of 36 px; an `opacity`-only rule does not. Find why before giving the profile hand-off a
       platform-wide fade; today only themes that declare it (`liquid-glass`, `glossy-glass`) fade the old shell.
 
-- [ ] A frontend component that recovers from quarantine through a later hot reload comes back without its
-      root surface styles until it is re-shown: `@mesh/glass-widgets` reserved its 320 px height at the top edge
-      (margin and `exclusive-zone: none` lost), pushing every window down. Re-apply the surface's resolved
-      placement when a quarantined component recompiles.
-
 - [ ] Under compositor-drawn glass (Hyprland), a fading node's glass does not follow its opacity: toasts entering or
       leaving show full-strength, sometimes square-cornered glass for 2–3 frames. In-shell glass fades correctly
       (slowed Glass toasts, headless, 2026-12-23); reproduce on Hyprland.
-- [ ] Component tests that set `motion_policy.reduced_motion` directly do not run with reduced motion: the first paint
-      refreshes the policy from settings. Give them one helper that sets the setting.
+- [ ] Some component tests still set `motion_policy.reduced_motion` directly, which does not run them with reduced motion; move them to `tests/common.rs::reduce_motion`.
 - [ ] Verify popup moves and growth under Sway 1.11 on non-spanning layer axes. The parent lacks output-relative coordinates for those axes.
 - [ ] A popup's gap is part of the positioner's anchor rectangle (`with_mirrored_offset`, and promoted tooltips), so for
       a trigger near its surface's edge the rectangle reaches outside the parent's window geometry. xdg-shell forbids
@@ -476,9 +449,6 @@ of payoff.
 - [ ] Direct Skia paint into the mapped SHM canvas for full-present frames,
       keeping `PixelBuffer` as the retained compare copy (H). Design:
       [`.planning/todos/pending/2026-08-02-direct-shm-paint.md`](../.planning/todos/pending/2026-08-02-direct-shm-paint.md).
-- [ ] Rotation transforms allocate a temp `PixelBuffer` and repaint the subtree
-      per frame. Low priority until rotation ships; scratch-buffer reuse was
-      measured and rejected (see log).
 
 ### Startup and catalog
 
@@ -487,9 +457,7 @@ of payoff.
       helper-spawn and resource threads. Tree builds share one Luau realm, so
       they cannot move off the shell thread as they are (2026-12-16 log).
 - [ ] A surface's first paint resolves every node's style a second time to find animation diagnostics (`record_runtime_style_diagnostics_for_node`). Resolve only declarations that can produce one; a custom property can carry an animation token, so the filter must follow `var()`.
-- [ ] A profile switch loads the candidate graph on the shell thread, and its
-      commit publishes theme and packages state and waits for the active-profile
-      `fsync` there. Move them off it.
+- [ ] A profile switch's commit still publishes theme and package state on the shell thread (about 10 and 8 ms), and a package transaction still waits there for the active-profile `fsync`.
 - [ ] Narrow frontend catalog index rebuilds to graph deltas. Compiled sources
       now survive live graph changes by manifest/source fingerprint, but slot
       and validation indexes still rebuild across the catalog.
@@ -516,7 +484,6 @@ of payoff.
 - [ ] Map `edit-redo` in `@mesh/icons-material-symbols` for the Material toolbar.
 - [ ] Material widget grid toward the 08 artboard: drag a widget back to the picker to remove it; device and photo widgets; a session widget needs new grants. On-grid buttons shrink to about 23 px next to the open picker at 1366 px. [Design](../.planning/todos/pending/2026-10-27-reference-shells.md).
 - [ ] `ics-calendar` publishes nothing when its files exceed 64 KB together; reading them in pieces needs a changed exact `sh` grant (owner decision).
-- [ ] Frontend `self.storage` flushes only on unmount, so notes written since then are lost if the shell is killed; flush dirty storage on an idle turn.
 - [ ] Backend host API has no scoped file write or directory listing; `xdg-autostart` writes through a fixed `sh` script.
 - [ ] Eleven profiles name wallpapers missing from `~/Pictures/Wallpapers/`; ship them or drop the paths. Profiles are owner state.
 - [ ] Scripting test that a `.mesh` script sees global `t` without importing it; only component tests cover it.
@@ -528,9 +495,7 @@ From source review only; nothing here was reproduced.
 - [ ] Continue the whole-codebase audit: every section now has a report, but 10 (compiler, host machinery, frontend modules), 11 (backend supervisor), 12 (GPU scene path, backdrop), 14 (state, input, popups), 15 and 16 (tests) have unread slices, and the cross-section review and inventory reconciliation remain. [Coverage](../.planning/codebase/audits/2026-11-06-whole-codebase/00-coverage.md).
 - [ ] **S11-LOGIC-35:** The owner has to approve the `exec.stdin` grants (and the "MESH Hotspot" `connection add` grant) of `@mesh/nmcli-network-details` and `@mesh/wl-clipboard-history`. Until then Wi-Fi passphrases and copied-back text stay readable in the process list; afterwards remove the older grants and the `plain_args`/`PLAIN_COPY` fallbacks.
 - [ ] Check the masked settings row of a `"secret"` prop in a release build; the component harness cannot stand in for `mesh.packages`.
-- [ ] `mesh.http_request` does not notice a public name that resolves to a private address; check the resolved address before connecting.
 - [ ] Many UI manifests request `theme.read` or `locale.read` without naming the service in their source; confirm and trim.
-- [ ] `@mesh/nmcli-network-details` cuts off a connection attempt that takes longer than the 5 s exec limit.
 - [ ] **S11-LOGIC-33:** `modern-insights` runs `collect.py` by a path relative to the shell's working directory, and its exec grant names that relative path. The host does not know a backend's directory: fixing it means passing the module root through `mesh-core-backend` and the shell's backend lifecycle into the script context, resolving a module-relative argument in `exec`, `exec_stream` and `can_exec`, and an `exec.argv` grant form that names the path relative to the module and rejects escapes. Default off. [Audit](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/11-luau-runtime-and-sandbox.md)
 - [ ] Owner approval for the optional wallpaper directory cache-check script. Without it, the backend uses its process fallback.
 - [ ] Verify the 2026-12-24 provider fixes on hardware: non-UTF-8 SSIDs, a real Bluetooth scan, `cm` presets on live Hyprland, volume limits. They ran only against a mocked host.
@@ -546,9 +511,8 @@ From source review only; nothing here was reproduced.
 - [ ] A material or primitive change on a surface with a scroll viewport is excluded from the sparse display-list path and rebuilds the batch index; find out why the guard exists and measure. [Audit S12-PERF-31](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/12-rendering-and-paint.md)
 - [ ] Decide whether an explicit MESH_BACKEND=layer-shell should fail instead of falling back to the dev window. [Audit S14-LOGIC-32](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/14-wayland-platform-and-presentation.md)
 - [ ] Surface transition plans, policy provenance and the per-resolution SurfacePolicyCompiler have no production reader, and the policy crate's role-change predicate lacks the lock rule the config crate enforces. Adopt them or delete them. [Audit S13-DEAD-31/32](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/13-surface-policy-and-configuration.md)
-- [ ] Remove unused presentation and platform items (CompositorCapabilities, StubCompositor, StubClipboard, take_dismissed_popups, tests of local closures in backend/tests/scale.rs) and rename StubSurface, which is the shell's live surface record. [Audit S14-DEAD-31..33](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/14-wayland-platform-and-presentation.md)
 - [ ] Decide the fate of the optional renderer adapters, RenderObjectTree and other test-only public API. [Audit S12-DEAD-31..33](../.planning/codebase/audits/2026-11-06-whole-codebase/sections/12-rendering-and-paint.md)
-- [ ] An input bound to a script value keeps its typed text when the script sets and resets the value within one frame, because the reset is detected by comparing painted values. Modules must call `set_value`; fix it in the input projection.
+- [ ] An input keeps its typed text when a single handler (or `bind:value` with its `onchange`) stores and resets the bound value in one call and the value was already the reset one. The script's net state is unchanged, so detecting it needs write tracking; modules call `set_value` meanwhile.
 - [ ] `hovered_absolute_bubbles_damage_every_frame_they_leave` failed once in two full runs (`music/1`, 10 stale pixels at x=142). Hold its wall clock and find out whether the damage is really missing.
 - [ ] Sounds: listen to the six packs on real speakers, and check battery, Bluetooth, recorder and lock cues against real services. `screen-capture` never plays because no shipped service takes screenshots, and failed administrator authentication has no cue because reading `mesh.auth-agent` would need its elevated grant.
 - [ ] Sounds: Bluetooth cues play only while something shows Bluetooth state, because observing creates no demand.
@@ -586,3 +550,19 @@ From source review only; nothing here was reproduced.
 - [ ] Owner: approve or decline @mesh/xdg-places' optional xdg-open grant (High) in config/module.json; until then Tapedeck's tapes list and manage shortcuts but open answers open_not_permitted. Then try it on live Hyprland: right-click, focus return, a real open.
 - [ ] Host API to open a path with its default application (exec.open-path → mesh.open_path, or file arguments for mesh.launch_app). @mesh/xdg-places uses a fixed sh script around xdg-open because launch_app takes no files and mesh.dbus_call cannot pass the fd the portal's OpenFile needs.
 - [ ] Move the remaining hand-drawn confirmations and menus (Tapedeck session menu, the other shells' power menus, tray drill-down, Settings keep/revert) onto @mesh/overlay-kit and give Paper and Liquid Glass a first consumer.
+
+## 2026-12-30 parallel sweep — follow-ups
+
+- [ ] **Package previews hold the control-plane lock while fetching.** `plan_install` keeps a `PackageTransaction` open during Git fetches, so a settings write waits for the download.
+- [ ] **Interrupted fork rebase cleanup.** `roll_back_rebase` deletes its staging directory in directory order; a crash after `originals` but before the journal makes `recover_fork` fail for good. Delete the journal first. Rebase takes no package lock, so two rebases of one fork can undo each other. Found by reading.
+- [ ] **Default rollback after a branch.** After 2 → 1 and a new change 3, `rollback` selects 2 rather than 1. Needs the parent generation in `mesh.lock`. Found by reading.
+- [ ] **Settings repair and a pending graph candidate.** A settings-only file event does not reconcile when the profile is unchanged, so a graph candidate rejected for broken settings waits for another graph event. Found by reading.
+- [ ] **A revisited Settings page recreates every keyed row runtime**, about 15% of a page switch. `docs/spec/03-components.md` unmounts keyed children missing from the new tree; `docs/frontend/elements.md` says only an item leaving a keyed `{#for}` unmounts. Decide whether a hidden page keeps its rows (memory, live effects, service demand) and align the two documents.
+- [ ] `continuous` axis motion (trackpoint, button scrolling) is scaled like a wheel; check on hardware whether it should be 1:1. The dev-window backend passes minifb's wheel delta through without inverting it, so it seems to scroll backwards.
+- [ ] Negative `animation-delay` and `transition-delay` are clamped to 0, and a fractional `animation-iteration-count` parses as 1. Both need the style types in `mesh-core-elements` to carry them.
+- [ ] A transition with zero duration and a positive delay applies at once; CSS holds the old value for the delay. Following CSS would delay state changes in themes that zero the duration tokens but keep authored delays (`@mesh/glass-bar`). Owner decision.
+- [ ] Under reduced motion each style animation pass clears every keyframe instance, so a restyle of an animated node recompiles its stops. Keep the finished instances instead.
+- [ ] `hyprland-input` and `hyprland-display` drop events that arrive while `on_poll` reads. Clearing `dirty` first needs a live Hyprland check that their own restores do not re-trigger it.
+- [ ] `hyprland-wm`, `hyprland-surface-geometry` and `hyprland-display` publish empty state after one failed socket query; keep the last state and retry as `hyprland-apps` does.
+- [ ] `status-notifier-tray` re-reads every item over D-Bus each 10 s although its signal subscriptions are live. `mpris-media` never restarts a `playerctl --follow` that exits and reads `prefer_spotify` only at start. `networkmanager-network` maps unknown connectivity to "none".
+- [ ] Verify on hardware: long Wi-Fi, VPN and Bluetooth attempts, a PipeWire restart, a returning backlight.
