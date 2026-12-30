@@ -171,7 +171,9 @@ end)
 effect(function()
     local output = audio.volume()
     volume_icon = output.icon
-    volume_label = output.muted and t("event.muted") or t("face.volume", { value = output.percent })
+    volume_label = if not output.available then t("face.volume_unavailable")
+        elseif output.muted then t("event.muted")
+        else t("face.volume", { value = output.percent })
 end)
 
 effect(function()

@@ -16,6 +16,7 @@
   "face.weather": "Počasie {value}",
   "face.bluetooth": "Bluetooth",
   "face.volume": "Hlasitosť {value} %",
+  "face.volume_unavailable": "Zvuk nie je dostupný",
   "face.battery": "Batéria {value}",
   "panel.home": "Domov",
   "panel.workspaces": "Pracovné plochy",

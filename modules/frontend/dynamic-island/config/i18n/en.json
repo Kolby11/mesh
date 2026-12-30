@@ -16,6 +16,7 @@
   "face.weather": "Weather {value}",
   "face.bluetooth": "Bluetooth",
   "face.volume": "Volume {value}%",
+  "face.volume_unavailable": "Sound unavailable",
   "face.battery": "Battery {value}",
   "panel.home": "Home",
   "panel.workspaces": "Workspaces",

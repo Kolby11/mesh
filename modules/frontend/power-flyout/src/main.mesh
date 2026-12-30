@@ -18,7 +18,7 @@
                     </button>
                 {/for}
             </row>
-            <row class="summary"><text>{t("battery")}</text><text>{battery.present and battery.text or t("mains")}</text></row>
+            <row class="summary"><text>{t("battery")}</text><text>{battery.present and battery.text or battery.available and t("mains") or "—"}</text></row>
             {#if battery.present}
                 <box class="track"><box class="charge" style:width={battery.text} /></box>
                 {#for row in rows key={row.label}}

@@ -11,6 +11,7 @@
   "light": "Brightness",
   "notices": "Notifications",
   "empty": "No notifications",
+  "unavailable": "Notifications unavailable",
   "dismiss": "Dismiss",
   "quiet": "Do not disturb",
   "awake": "Keep awake",

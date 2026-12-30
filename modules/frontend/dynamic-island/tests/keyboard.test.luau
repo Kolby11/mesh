@@ -31,7 +31,7 @@ test("Tab visits only the visible controls of the compact island", function(h)
     h.expect(names[3]).equals("Workspaces")
     h.expect(names[4]).equals("Caffeine")
     h.expect(names[5]).equals("Offline")
-    h.expect(names[6]).equals("Volume 0%")
+    h.expect(names[6]).equals("Sound unavailable")
     for _, name in tab_names(h, ui, 8) do h.expect(name).differs("Clock").differs("Now playing: ") end
 end)
 
@@ -40,7 +40,7 @@ test("Tab skips Caffeine when inhibition is unavailable", function(h)
     local names = tab_names(h, ui, 5)
     h.expect(names[3]).equals("Workspaces")
     h.expect(names[4]).equals("Offline")
-    h.expect(names[5]).equals("Volume 0%")
+    h.expect(names[5]).equals("Sound unavailable")
     h.expect(ui:query({ name = "Caffeine" })).missing()
 end)
 

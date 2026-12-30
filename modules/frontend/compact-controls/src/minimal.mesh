@@ -43,7 +43,7 @@
             </column>
         </row>
         <column class="mn-inbox">
-            <row class="mn-headline"><text class="mn-title">{t("notices")}</text><box class="mn-space" /><text class="mn-muted">{tostring(count)}</text></row>
+            <row class="mn-headline"><text class="mn-title">{t("notices")}</text><box class="mn-space" /><text class="mn-muted">{available and tostring(count) or ""}</text></row>
             {#if count > 0}
                 <row class="mn-notice">
                     <icon name="notifications" size="19" />
@@ -51,7 +51,7 @@
                     <button class="mn-btn mn-dismiss" onclick={dismiss} aria-label={t("dismiss")} title={t("dismiss")}><icon name="window-close" size="17" /></button>
                 </row>
             {:else}
-                <text class="mn-empty">{t("empty")}</text>
+                <text class="mn-empty">{t(available and "empty" or "unavailable")}</text>
             {/if}
         </column>
         {#if mixer_open}
