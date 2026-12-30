@@ -909,15 +909,19 @@ fn liquid_glass_launcher_keeps_results_viewport_with_many_apps() {
         .unwrap();
     paint(&mut component, 1920, 180);
     let mut popup_pixels = PixelBuffer::new(popup_size.0, popup_size.1);
-    component
-        .paint_child_surface_raster(
-            &request.node_key,
-            &mut popup_pixels,
-            1.0,
-            content_offset,
-            false,
-        )
-        .unwrap();
+    paint_until_resources_settle(|| {
+        component.request_paint();
+        paint(&mut component, 1920, 180);
+        component
+            .paint_child_surface_raster(
+                &request.node_key,
+                &mut popup_pixels,
+                1.0,
+                content_offset,
+                false,
+            )
+            .unwrap();
+    });
     let baseline = popup_pixels.data().to_vec();
     let mut previous = 0.0;
     for step in 0..24 {

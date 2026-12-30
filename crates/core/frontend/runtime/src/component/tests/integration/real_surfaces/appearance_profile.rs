@@ -517,7 +517,8 @@ fn static_appearance(theme: &Theme) -> (FrontendSurfaceComponent, PixelBuffer) {
             &[serde_json::json!("appearance")],
         )
         .unwrap();
-    for _ in 0..2 {
+    paint_until_resources_settle(|| {
+        surface.request_paint();
         surface
             .paint_raster(theme, extent, &mut pixels, 1.0)
             .unwrap();
