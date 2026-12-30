@@ -297,6 +297,18 @@ In a coroutine the call suspends on the bounded host worker pool like
 private bus connection, so it suits occasional reads and controls rather than
 per-frame polling.
 
+## Commands that take long
+
+`mesh.exec` kills its child after 5 seconds. A command that waits on another
+device passes its own deadline, up to two minutes:
+
+```lua
+local result = mesh.exec("nmcli", { "connection", "up", "id", name }, { timeout_ms = 100000 })
+```
+
+Commands, polls and signals keep running while the call is suspended. Prefer
+`mesh.exec_stream` for a process with no natural end.
+
 ## Commands that read a secret
 
 Every local process can read another's arguments, so pass secrets and private

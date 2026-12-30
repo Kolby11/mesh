@@ -73,6 +73,9 @@ const EXEC_STDIN_PREFIX: &str = "exec.stdin:";
 /// document, not for streaming.
 const MAX_STDIN_BYTES: usize = 64 * 1024;
 
+/// Longest deadline a call may ask for with `timeout_ms`.
+pub(super) const MAX_TIMEOUT_MS: u64 = 120_000;
+
 /// Bytes for a child's standard input. They may be a passphrase, so they are
 /// overwritten when dropped and never formatted.
 pub(super) struct ExecInput(Vec<u8>);
@@ -108,6 +111,8 @@ impl Drop for ExecInput {
 pub(super) struct ExecOptions {
     pub(super) locale: ExecLocale,
     pub(super) stdin: Option<ExecInput>,
+    /// Replaces the module's default child deadline.
+    pub(super) timeout: Option<Duration>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -499,7 +504,9 @@ fn command_outcome(
         args,
         options,
         resources.output_limit() as usize,
-        resources.child_process_timeout(),
+        options
+            .timeout
+            .unwrap_or_else(|| resources.child_process_timeout()),
     ) {
         Ok(outcome) => Ok(outcome),
         Err(ExecRunError::Resource(error)) => Err(error.to_string()),
@@ -889,7 +896,7 @@ mod tests {
                 "sh",
                 "sh",
                 &print_lc_all,
-                &ExecOptions { locale: ExecLocale::parse("sk_SK.UTF-8").unwrap(), stdin: None },
+                &ExecOptions { locale: ExecLocale::parse("sk_SK.UTF-8").unwrap(), ..ExecOptions::default() },
                 1024,
                 Duration::from_secs(2),
             )
@@ -901,7 +908,7 @@ mod tests {
                 "sh",
                 "sh",
                 &print_lc_all,
-                &ExecOptions { locale: ExecLocale::Inherit, stdin: None },
+                &ExecOptions { locale: ExecLocale::Inherit, ..ExecOptions::default() },
                 1024,
                 Duration::from_secs(2),
             )
@@ -944,6 +951,24 @@ mod tests {
             );
         }
         service.shutdown();
+    }
+
+    #[test]
+    fn a_call_can_outlast_or_undercut_the_default_deadline() {
+        let run = |default_ms: u64, timeout_ms: u64| {
+            let mut config = SandboxConfig::default();
+            config.child_process_timeout_ms = default_ms;
+            let service = service(config);
+            let options = ExecOptions {
+                timeout: Some(Duration::from_millis(timeout_ms)),
+                ..ExecOptions::default()
+            };
+            command_outcome("sleep", "sleep", &["0.3".into()], &options, &service).unwrap()
+        };
+        assert!(run(25, 10_000).success);
+        let cut = run(10_000, 25);
+        assert!(!cut.success);
+        assert!(cut.stderr.contains("timed out"), "{}", cut.stderr);
     }
 
     #[test]
@@ -1162,8 +1187,8 @@ mod tests {
                 "sh",
                 &["-c".into(), script.into()],
                 &ExecOptions {
-                    locale: ExecLocale::Neutral,
                     stdin: Some(ExecInput::new(input).unwrap()),
+                    ..ExecOptions::default()
                 },
                 256 * 1024,
                 timeout,
@@ -1196,8 +1221,8 @@ mod tests {
     #[test]
     fn input_is_not_formatted() {
         let options = ExecOptions {
-            locale: ExecLocale::Neutral,
             stdin: Some(ExecInput::new(b"hunter2").unwrap()),
+            ..ExecOptions::default()
         };
         assert!(!format!("{options:?}").contains("hunter2"));
     }

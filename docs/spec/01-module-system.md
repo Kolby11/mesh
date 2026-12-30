@@ -2155,6 +2155,12 @@ without the grant.
   by the command deadline. `mesh.service.can_exec(program, args, { stdin =
   true })` asks whether such a call is granted. `mesh.exec_stream` takes no
   input.
+- **Shipped — exec deadline.** A `mesh.exec` child is killed after 5 seconds
+  and the call returns `success = false`. Since runtime revision 10,
+  `{ timeout_ms = n }` (1–120,000) sets another deadline for that call, for
+  commands that wait on something outside this machine, such as joining a
+  network. It needs no grant and older runtimes ignore it. Outside a coroutine
+  the backend blocks for as long.
 - **Shipped — scoped D-Bus calls.** `dbus.call:<bus>:<destination>:<interface>`
   permits `mesh.dbus_call` to one interface at one bus name, or at any name with
   `*` (for per-client services such as StatusNotifier items). `<bus>` is

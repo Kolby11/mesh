@@ -5,7 +5,7 @@ use super::command::{
 };
 use super::event::BackendEventRegistry;
 use super::exec::{
-    EXEC_LOCALE_CAPABILITY, ExecInput, ExecLocale, ExecOptions, ExecService, ExecutableCapabilityPolicy,
+    EXEC_LOCALE_CAPABILITY, ExecInput, ExecLocale, ExecOptions, ExecService, ExecutableCapabilityPolicy, MAX_TIMEOUT_MS,
     exec_denied_to_lua, run_exec,
 };
 use super::exec_stream::{
@@ -237,9 +237,19 @@ fn exec_options(options: Option<&Table>, locale_granted: bool) -> mlua::Result<E
         .map(|input| ExecInput::new(&input.as_bytes()))
         .transpose()
         .map_err(mlua::Error::external)?;
+    let timeout_ms = options
+        .map(|options| options.get::<Option<u64>>("timeout_ms"))
+        .transpose()?
+        .flatten();
+    if timeout_ms.is_some_and(|ms| !(1..=MAX_TIMEOUT_MS).contains(&ms)) {
+        return Err(mlua::Error::runtime(format!(
+            "exec timeout_ms must be between 1 and {MAX_TIMEOUT_MS}"
+        )));
+    }
     Ok(ExecOptions {
         locale: exec_locale_option(options, locale_granted)?,
         stdin,
+        timeout: timeout_ms.map(std::time::Duration::from_millis),
     })
 }
 

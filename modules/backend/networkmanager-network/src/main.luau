@@ -5,6 +5,9 @@
 
 local IDLE_POLL_MS = 60000
 local DIRTY_POLL_MS = 400
+local UNMONITORED_POLL_MS = 5000
+-- nmcli gives up on an activation after 90 s and reports why.
+local ACTIVATION_TIMEOUT_MS = 100000
 
 local NM = "org.freedesktop.NetworkManager"
 local NM_PATH = "/org/freedesktop/NetworkManager"
@@ -231,8 +234,8 @@ function on_poll(self)
     end
 end
 
-local function control(args)
-    local result = nmcli(args)
+local function control(args, options)
+    local result = mesh.exec("nmcli", args, options)
     refresh()
     return { ok = result.success, error = result.stderr }
 end
@@ -251,5 +254,5 @@ function on_command_connect(self)
     if id == "" then
         return { ok = false, error = "missing network id" }
     end
-    return control({ "device", "wifi", "connect", escaped_address[id] or id })
+    return control({ "device", "wifi", "connect", escaped_address[id] or id }, { timeout_ms = ACTIVATION_TIMEOUT_MS })
 end

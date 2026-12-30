@@ -1,0 +1,105 @@
+//! Shipped providers against a scripted host: devices, daemons and tools that
+//! are missing, fail, come back or change while a read is suspended.
+
+use super::bundled_backend_script;
+
+/// `poll` holds the last requested interval, `runs` every command line. A test
+/// answers commands through `answer(line, args, options)` and moves `clock`.
+const HOST: &str = r#"
+clock, poll, runs, subscriptions, payload = 1000, nil, {}, 0, {}
+os = { time = function() return clock end, date = os.date, clock = os.clock }
+answer = function() return nil end
+local function silent() end
+local function open(program)
+    subscriptions += 1
+    return { program = program, id = subscriptions }
+end
+mesh = {
+    log = { info = silent, warn = silent, debug = silent },
+    diagnostics = { healthy = silent, degraded = silent, unavailable = silent },
+    json = { decode = function(value) return value end },
+    config = function() return {} end,
+    service = {
+        set_poll_interval = function(ms) poll = ms end,
+        has_consumers = function() return true end,
+        has_capability = function() return false end,
+        can_exec = function() return true end,
+        payload = function() return payload end,
+    },
+    exec = function(program, args, options)
+        local line = program .. " " .. table.concat(args, " ")
+        table.insert(runs, line)
+        local reply = answer(line, args, options) or {}
+        return {
+            success = reply.success ~= false, code = reply.code,
+            stdout = reply.stdout or "", stderr = reply.stderr or "",
+        }
+    end,
+    exec_stream = function(program) return open(program) end,
+    dbus_call = function() return { success = false, error = "no answer" } end,
+    dbus_subscribe = function() return open("dbus") end,
+    pipewire_subscribe = function() return open("pipewire") end,
+    watch_path = function(path) return open("watch " .. path) end,
+    close_stream = function() return true end,
+}
+function current() return subscriptions end
+"#;
+
+fn provider(module: &str, script: &str) {
+    let lua = mlua::Lua::new();
+    lua.load(HOST).set_name("host").exec().unwrap();
+    lua.load(bundled_backend_script(&format!(
+        "../../../../modules/backend/{module}/src/main.luau"
+    )))
+    .set_name(module)
+    .exec()
+    .unwrap();
+    lua.load(script)
+        .set_name("test")
+        .exec()
+        .unwrap_or_else(|error| panic!("{module}: {error}"));
+}
+
+#[test]
+fn commands_that_wait_for_another_device_outlast_the_default_deadline() {
+    let check = |module: &str, cases: &str| {
+        provider(
+            module,
+            &format!(
+                r#"
+local deadline
+answer = function(line, args, options)
+    if line:find(waiting, 1, true) then deadline = options and options.timeout_ms end
+    if line:find("device status", 1, true) then return {{ stdout = "wlan0:wifi:connected\n" }} end
+end
+for _, case in {cases} do
+    waiting, payload, deadline = case[2], case[3], nil
+    _G["on_command_" .. case[1]]({{}})
+    assert(deadline and deadline > case[4], case[2] .. ": " .. tostring(deadline))
+end
+"#
+            ),
+        );
+    };
+    check(
+        "nmcli-network-details",
+        r#"{
+    { "connect", "wifi connect Cafe", { ssid = "Cafe" }, 90000 },
+    { "connect", "--ask device wifi connect", { ssid = "Cafe", password = "secret" }, 90000 },
+    { "connection_up", "connection up id Work", { name = "Work" }, 90000 },
+    { "set_hotspot", "connection up id", { enabled = true, ssid = "Mine", password = "12345678" }, 90000 },
+}"#,
+    );
+    check(
+        "networkmanager-network",
+        r#"{ { "connect", "wifi connect Cafe", { id = "Cafe" }, 90000 } }"#,
+    );
+    check(
+        "bluetoothctl-bluetooth",
+        r#"{
+    { "pair", "bluetoothctl pair", { id = "00:11:22:33:44:55" }, 60000 },
+    { "pair", "bluetoothctl connect", { id = "00:11:22:33:44:55" }, 60000 },
+    { "connect", "bluetoothctl connect", { id = "00:11:22:33:44:55" }, 60000 },
+}"#,
+    );
+}

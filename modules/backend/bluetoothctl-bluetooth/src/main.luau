@@ -22,6 +22,9 @@ state = {
 local IDLE_POLL_MS = 60000
 local DIRTY_POLL_MS = 2000
 local UNMONITORED_POLL_MS = 4000
+-- Pairing waits for the user and connecting pages a device that may be
+-- asleep; BlueZ gives up on either within a minute.
+local REMOTE = { timeout_ms = 70000 }
 local SCAN_SECONDS = "12"
 local MAX_NEARBY = 25
 local ADAPTER = "org.bluez.Adapter1"
@@ -270,8 +273,8 @@ function on_stream_closed(self, program, _success, id)
     end
 end
 
-local function run(args)
-    local result = mesh.exec("bluetoothctl", args)
+local function run(args, options)
+    local result = mesh.exec("bluetoothctl", args, options)
     if not result.success then
         log_warn("bluetoothctl " .. tostring(args[1]) .. " failed: " .. (result.stderr or result.stdout or "unknown error"))
     end
@@ -297,10 +300,10 @@ end
 function on_command_pair(self)
     local id = mesh.service.payload().id
     if not valid_id(id) then return { ok = false, error = "invalid device id" } end
-    local paired = mesh.exec("bluetoothctl", { "pair", id })
+    local paired = mesh.exec("bluetoothctl", { "pair", id }, REMOTE)
     if paired.success then
         mesh.exec("bluetoothctl", { "trust", id })
-        mesh.exec("bluetoothctl", { "connect", id })
+        mesh.exec("bluetoothctl", { "connect", id }, REMOTE)
     else
         log_warn("pairing failed: " .. (paired.stderr or paired.stdout or "unknown error"))
     end
@@ -311,7 +314,7 @@ end
 function on_command_connect(self)
     local id = mesh.service.payload().id
     if not valid_id(id) then return { ok = false, error = "invalid device id" } end
-    return run({ "connect", id })
+    return run({ "connect", id }, REMOTE)
 end
 
 function on_command_disconnect(self)

@@ -32,6 +32,8 @@ local HOTSPOT = "MESH Hotspot"
 -- The profile `nmcli device wifi hotspot` creates.
 local PLAIN_HOTSPOT = "Hotspot"
 local HOTSPOT_SECRET = "802-11-wireless-security.psk"
+-- nmcli gives up on an activation after 90 s and reports why.
+local ACTIVATION_TIMEOUT_MS = 100000
 local NOT_PERMITTED = "sending Wi-Fi passwords to nmcli is not permitted; review this module's permissions"
 local SAVED_KINDS = {
     ["802-11-wireless"] = "wifi", ["802-3-ethernet"] = "ethernet", vpn = "vpn", wireguard = "vpn",
@@ -69,6 +71,10 @@ local function is_hotspot(name)
     return name == HOTSPOT or name == PLAIN_HOTSPOT
 end
 
+local function activate(args)
+    return mesh.exec("nmcli", args, { timeout_ms = ACTIVATION_TIMEOUT_MS })
+end
+
 -- A passphrase goes through a pipe: every local user can read a process's
 -- arguments. Where only the older grants with the passphrase in the arguments
 -- are approved, `plain_args` keeps Wi-Fi working until the user reviews them.
@@ -77,10 +83,10 @@ end
 local function nmcli_with_secret(args, input, plain_args)
     local result
     if mesh.service.can_exec("nmcli", args, { stdin = true }) then
-        result = mesh.exec("nmcli", args, { stdin = input })
+        result = mesh.exec("nmcli", args, { stdin = input, timeout_ms = ACTIVATION_TIMEOUT_MS })
     elseif plain_args and mesh.service.can_exec("nmcli", plain_args) then
         log_warn("a Wi-Fi password is passed to nmcli in its arguments; approve this module's exec.stdin permissions")
-        result = mesh.exec("nmcli", plain_args)
+        result = activate(plain_args)
     else
         return { success = false, stdout = "", stderr = NOT_PERMITTED }
     end
@@ -608,7 +614,7 @@ function on_command_connect(self)
         local plain = password:sub(1, 1) ~= "-" and { "device", "wifi", "connect", ssid, "password", password } or nil
         return finish(nmcli_with_secret({ "--ask", "device", "wifi", "connect", ssid }, password .. "\n", plain))
     end
-    return finish(nmcli({ "device", "wifi", "connect", ssid }))
+    return finish(activate({ "device", "wifi", "connect", ssid }))
 end
 
 function on_command_disconnect(self)
@@ -632,7 +638,7 @@ end
 function on_command_connection_up(self)
     local name = mesh.service.payload().name
     if not safe_arg(name) then return { ok = false, error = "invalid name" } end
-    return finish(nmcli({ "connection", "up", "id", name }))
+    return finish(activate({ "connection", "up", "id", name }))
 end
 
 function on_command_connection_down(self)

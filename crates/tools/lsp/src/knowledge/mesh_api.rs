@@ -375,8 +375,8 @@ pub static MESH_API_ENTRIES: &[MeshApiEntry] = &[
     // Exec (backend)
     MeshApiEntry {
         path: "exec",
-        signature: "mesh.exec(program: string, args: {string}?, options: {locale: string?, stdin: string?}?) -> {success, stdout, stderr, code}",
-        description: "Run an external program and return its output. The child runs in LC_ALL=C.UTF-8 unless options.locale names another locale (requires exec.locale). options.stdin is sent through a pipe and keeps a secret out of the arguments (requires an exec.stdin grant).",
+        signature: "mesh.exec(program: string, args: {string}?, options: {locale: string?, stdin: string?, timeout_ms: number?}?) -> {success, stdout, stderr, code}",
+        description: "Run an external program and return its output. The child runs in LC_ALL=C.UTF-8 unless options.locale names another locale (requires exec.locale). options.stdin is sent through a pipe and keeps a secret out of the arguments (requires an exec.stdin grant). options.timeout_ms (1-120000) replaces the default 5 second deadline.",
         backend_only: true,
     },
     // Log

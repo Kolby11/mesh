@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod desktop_controls;
+mod provider_recovery;
 mod storage_handoff;
 
 fn temp_storage_root(name: &str) -> std::path::PathBuf {
