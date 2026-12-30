@@ -1593,8 +1593,8 @@ pub fn format_duration(locale: &str, seconds: f64) -> Result<String, LocaleForma
         return Err(LocaleFormatError::NonFiniteNumber);
     }
     let locale = normalized_icu_locale(locale)?;
-    let sign = if seconds.is_sign_negative() { "-" } else { "" };
     let mut remaining = seconds.abs().trunc() as u64;
+    let sign = if seconds < 0.0 && remaining > 0 { "-" } else { "" };
     let hours = remaining / 3_600;
     remaining %= 3_600;
     let minutes = remaining / 60;
@@ -2465,17 +2465,39 @@ fn complete_fallback_chain(active: &str, fallback: &str) -> Vec<String> {
 /// module, after its own `defaultLocale` (07 §5).
 const LAST_RESORT_LOCALE: &str = "en";
 
+/// Direction of a canonical tag: its script when it names one, otherwise the
+/// script CLDR's likely subtags give its language.
 fn direction_for(locale: &str) -> LocaleDirection {
-    let language = locale.split('-').next().unwrap_or_default();
-    let script = locale
-        .split('-')
-        .find(|part| part.len() == 4)
-        .unwrap_or_default();
-    if matches!(
-        language,
-        "ar" | "dv" | "fa" | "he" | "ku" | "ps" | "sd" | "ug" | "ur" | "yi"
-    ) || matches!(script, "Arab" | "Hebr" | "Nkoo" | "Rohg" | "Syrc" | "Thaa")
-    {
+    let mut subtags = locale.split('-');
+    let language = subtags.next().unwrap_or_default();
+    let script = subtags
+        .next()
+        .filter(|subtag| subtag.len() == 4 && subtag.chars().all(|ch| ch.is_ascii_alphabetic()));
+    let rtl = match script {
+        Some(script) => matches!(
+            script,
+            "Adlm" | "Arab" | "Hebr" | "Mand" | "Nkoo" | "Rohg" | "Samr" | "Syrc" | "Thaa"
+        ),
+        None => matches!(
+            language,
+            "ar" | "ckb"
+                | "dv"
+                | "fa"
+                | "he"
+                | "iw"
+                | "ks"
+                | "lrc"
+                | "mzn"
+                | "nqo"
+                | "ps"
+                | "sd"
+                | "syr"
+                | "ug"
+                | "ur"
+                | "yi"
+        ),
+    };
+    if rtl {
         LocaleDirection::Rtl
     } else {
         LocaleDirection::Ltr
@@ -2966,6 +2988,19 @@ mod tests {
     }
 
     #[test]
+    fn direction_follows_an_explicit_script_before_the_language() {
+        let direction =
+            |tag: &str| LocaleSelection::try_new(tag, "en", 1).unwrap().direction();
+        for tag in ["ar", "he-IL", "fa", "ur-PK", "ckb", "ckb-IQ", "ks", "az-Arab", "pa-Arab-PK", "uz-Arab", "ff-Adlm"] {
+            assert_eq!(direction(tag), LocaleDirection::Rtl, "{tag}");
+        }
+        // Kurmanji is written in Latin; Sorani (`ckb`) is the Arabic-script one.
+        for tag in ["ku", "ku-TR", "ar-Latn", "sd-Deva", "ug-Cyrl", "az", "pa", "en-u-nu-arab", "sk"] {
+            assert_eq!(direction(tag), LocaleDirection::Ltr, "{tag}");
+        }
+    }
+
+    #[test]
     fn locale_extensions_keep_the_base_catalog_in_both_fallback_chains() {
         let selection = LocaleSelection::try_new("en-GB-u-hc-h12", "sk-u-nu-latn", 1).unwrap();
         assert_eq!(
@@ -3330,6 +3365,10 @@ mod tests {
             "1 234 567,89"
         );
         assert_eq!(format_duration("en", 3_675.0).unwrap(), "1 h 1 min");
+        assert_eq!(format_duration("en", -90.0).unwrap(), "-1 min");
+        for under_a_second in [-0.4, -0.0, 0.4] {
+            assert_eq!(format_duration("en", under_a_second).unwrap(), "0 s");
+        }
         assert!(matches!(
             format_date("en", 0, "weekday"),
             Err(LocaleFormatError::InvalidDateStyle { .. })
