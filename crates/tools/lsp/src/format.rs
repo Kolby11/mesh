@@ -454,7 +454,17 @@ fn scan_template(t: &str) -> TagScan {
 
         if c == b'{' {
             match bytes.get(i + 1) {
-                Some(b'#') => net += 1,
+                // `{#items}` is a Luau length expression; only `#if` and
+                // `#for` followed by whitespace open a block.
+                Some(b'#') => {
+                    if ["if", "for"].iter().any(|keyword| {
+                        t[i + 2..]
+                            .strip_prefix(keyword)
+                            .is_some_and(|rest| rest.starts_with(char::is_whitespace))
+                    }) {
+                        net += 1;
+                    }
+                }
                 Some(b'/') => {
                     if is_first {
                         lead_close = true;
@@ -753,6 +763,22 @@ mod tests {
             <text>{a}</text>
         {:else}
             <text>{b}</text>
+        {/if}
+    </box>
+</template>
+";
+        assert_eq!(fmt(src), expected);
+    }
+
+    #[test]
+    fn a_length_expression_does_not_open_a_block() {
+        let src = "<template>\n<box>\n<text>{#items}</text>\n{#if #items > 0}\n<text>some</text>\n{/if}\n</box>\n</template>\n";
+        let expected = "\
+<template>
+    <box>
+        <text>{#items}</text>
+        {#if #items > 0}
+            <text>some</text>
         {/if}
     </box>
 </template>
