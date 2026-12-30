@@ -141,6 +141,7 @@ end
     .md-seek::track { height: 6px; border-radius: 3px; background-color: var(--island-tile-hover); }
     .md-seek::fill { height: 6px; border-radius: 3px; background-color: var(--island-accent); }
     .md-seek::thumb { width: 18px; height: 18px; border-radius: 9px; background-color: var(--island-text); }
+    .md-seek:disabled, .md-control:disabled { opacity: 0.4; }
     .md-times { justify-content: space-between; }
     .md-time { font-size: 12px; color: var(--island-text-muted); }
     .md-controls { gap: 18px; justify-content: center; align-items: center; padding-bottom: 6px; }

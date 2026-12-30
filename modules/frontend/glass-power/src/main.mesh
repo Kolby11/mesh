@@ -137,6 +137,10 @@ function onPoweroff() confirm("poweroff", session.poweroff) end
         transform: scale(0.94);
     }
 
+    .action:disabled {
+        opacity: 0.55;
+    }
+
     .action-danger:hover {
         color: var(--glass-control-text-danger);
     }

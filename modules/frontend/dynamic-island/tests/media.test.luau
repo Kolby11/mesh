@@ -198,3 +198,20 @@ test("the seek slider is named in Slovak", function(h)
     local ui = open(h, nil, { shell = { i18n = { locale = "sk" } } })
     h.expect(slider(ui).name).equals("Pozícia prehrávania")
 end)
+
+test("the transport and the seek slider dim while nothing is playing", function(h)
+    local ui = open(h, { available = false })
+    local idle = {}
+    for _, name in { "Previous track", "Play", "Next track", "Playback position" } do
+        local control = ui:find({ name = name })
+        h.expect(control.disabled).truthy()
+        idle[name] = control.opacity
+    end
+    h.service("mesh.media", track(h))
+    h.advance(200)
+    for name, opacity in idle do
+        local control = ui:find({ name = if name == "Play" then "Pause" else name })
+        h.expect(control.disabled).falsy()
+        h.expect(opacity).below(control.opacity)
+    end
+end)

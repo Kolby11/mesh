@@ -57,6 +57,7 @@ end
 .inbox-dnd:hover { color: var(--color-on-surface); border-color: var(--color-outline); }
 .inbox-dnd-on { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-primary); }
 .inbox-dnd-on:hover { color: var(--color-on-primary); }
+.inbox-dnd:disabled { opacity: 0.5; }
 .inbox-list { width: 100%; flex-grow: 1; min-height: 0; gap: 6px; overflow-y: hidden; }
 .inbox-item { width: 100%; gap: 10px; align-items: center; }
 .inbox-app { width: 96px; flex-shrink: 0; font-size: 11px; color: var(--color-on-surface-variant); text-overflow: ellipsis; }

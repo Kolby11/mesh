@@ -89,3 +89,20 @@ test("arrow keys walk the notification list", function(h)
     end
     h.expect(ui:all({ class = "item-dismiss" })[9].focused).equals(true)
 end)
+
+test("the player's controls dim while nothing is playing", function(h)
+    local ui = mount(h, {})
+    local idle = {}
+    for _, name in { "Previous track", "Play", "Next track", "Seek" } do
+        local control = ui:find({ name = name })
+        h.expect(control.disabled).truthy()
+        idle[name] = control.opacity
+    end
+    h.service("mesh.media", track(h))
+    h.advance(200)
+    for name, opacity in idle do
+        local control = ui:find({ name = if name == "Play" then "Pause" else name })
+        h.expect(control.disabled).falsy()
+        h.expect(opacity).below(control.opacity)
+    end
+end)

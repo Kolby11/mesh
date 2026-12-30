@@ -311,6 +311,7 @@ end
     elapsed time near the start of a track. */
     .media-seek::thumb { width: 18px; height: 18px; border-radius: var(--glass-radius-thumb); }
     .media-seek::track { background-color: var(--glass-fill-subtle); }
+    .media-seek:disabled, .media-ctl:disabled { opacity: 0.55; }
 
     .media-controls {
         height: 45px;

@@ -178,6 +178,50 @@ test("Shortcuts says when the window manager reports none", function(h)
     h.expect(ui:diagnostics()).count(0)
 end)
 
+test("Controls dims the sliders and the tiles of services that are missing", function(h)
+    local ui = open(h, "Controls")
+    local volume = ui:find({ role = "slider", name = "Volume" })
+    local mute = ui:find({ role = "button", name = "Mute" })
+    h.expect(volume.disabled).truthy()
+    h.expect(mute.disabled).truthy()
+    local off = 0
+    for _, tile in ui:all({ class = "ct-tile-hit" }) do
+        if tile.disabled then
+            off += 1
+            h.expect(tile.opacity).below(0.6)
+        end
+    end
+    h.expect(off).above(0)
+    h.service("mesh.audio", { percent = 40, muted = false })
+    h.advance(200)
+    local live = ui:find({ role = "slider", name = "Volume" })
+    h.expect(live.disabled).falsy()
+    h.expect(volume.opacity).below(live.opacity)
+    h.expect(mute.opacity).below(ui:find({ role = "button", name = "Mute" }).opacity)
+end)
+
+test("Notifications dims Clear all while the list is empty", function(h)
+    local ui = open(h, "Notifications", { services = { ["mesh.notifications"] = { notifications = {} } } })
+    local clear = ui:find({ class = "nt-clear" })
+    h.expect(clear.disabled).truthy()
+    h.service("mesh.notifications", { notifications = { { id = 1, app_name = "Files", summary = "Copy complete" } } })
+    h.advance(200)
+    local live = ui:find({ class = "nt-clear" })
+    h.expect(live.disabled).falsy()
+    h.expect(clear.opacity).below(live.opacity)
+end)
+
+test("Calendar dims Today on the current month", function(h)
+    local ui = open(h, "Calendar")
+    local today = ui:find({ class = "cl-nav-today" })
+    h.expect(today.disabled).truthy()
+    ui:all({ class = "cl-nav-button" })[1]:click()
+    h.advance(600)
+    local live = ui:find({ class = "cl-nav-today" })
+    h.expect(live.disabled).falsy()
+    h.expect(today.opacity).below(live.opacity)
+end)
+
 test("Controls shows a dash instead of a level for a missing sound service or backlight", function(h)
     local ui = open(h, "Controls")
     local values = texts(ui:all({ class = "ct-level-value" }))

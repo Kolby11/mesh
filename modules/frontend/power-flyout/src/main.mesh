@@ -71,6 +71,7 @@ function adjust(value) brightness.set(value) end
     .backlight::thumb { width: 11px; height: 11px; background: #cecb79; border-radius: 6px; }
     .mode { width: 158px; height: 36px; border-radius: 0; justify-content: center; background: transparent; color: #e8e5d7; }
     .mode:disabled { opacity: 0.5; }
+    .backlight:disabled { opacity: 0.5; }
     .mode:hover { background: #3a3b2b; }
     .chosen { color: #cecb79; border-bottom: 2px solid #cecb79; }
     .summary { border-top: 1px solid #414136; padding-top: 15px; }

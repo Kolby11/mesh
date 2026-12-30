@@ -412,6 +412,7 @@ end
     .ct-level::track { height: 6px; border-radius: 3px; background-color: var(--island-tile-hover); }
     .ct-level::fill { height: 6px; border-radius: 3px; background-color: var(--island-accent); }
     .ct-level::thumb { width: 18px; height: 18px; border-radius: 9px; background-color: var(--island-text); }
+    .ct-level:disabled, .ct-slider-icon:disabled, .ct-tile-hit:disabled { opacity: 0.4; }
     .ct-level-value { width: 44px; font-size: 13px; text-align: right; color: var(--island-text-muted); }
     .ct-page-head { height: 40px; gap: 10px; align-items: center; }
 

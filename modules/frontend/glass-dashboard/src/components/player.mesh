@@ -231,6 +231,7 @@ function onNext() media.next() end
     }
     .seek::thumb { width: 18px; height: 18px; border-radius: var(--glass-radius-thumb); }
     .seek::track { background-color: var(--glass-fill-subtle); }
+    .seek:disabled, .control:disabled { opacity: 0.55; }
 
     .controls {
         align-items: center;

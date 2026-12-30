@@ -67,3 +67,23 @@ test("a paused player that ignores a seek returns to its position", function(h)
     h.advance(3000)
     h.expect(shown(ui)).equals(10)
 end)
+
+test("the media card's controls dim while nothing is playing", function(h)
+    local ui = open(h, { available = false })
+    local idle = {}
+    for _, name in { "Previous track", "Play", "Next track" } do
+        local control = ui:find({ role = "button", name = name })
+        h.expect(control.disabled).truthy()
+        idle[name] = control.opacity
+    end
+    local seek = slider(ui)
+    h.expect(seek.disabled).truthy()
+    h.service("mesh.media", { available = true, playback_state = "playing", title = "Song", position = 10, length = 300, updated_at = h.now() })
+    h.advance(200)
+    for name, opacity in idle do
+        local control = ui:find({ role = "button", name = if name == "Play" then "Pause" else name })
+        h.expect(control.disabled).falsy()
+        h.expect(opacity).below(control.opacity)
+    end
+    h.expect(seek.opacity).below(slider(ui).opacity)
+end)

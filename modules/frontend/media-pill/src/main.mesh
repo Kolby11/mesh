@@ -92,6 +92,10 @@ function dispatch(action: "toggle"): void {
         color: var(--color-on-primary);
     }
 
+    .media-toggle:disabled {
+        opacity: 0.5;
+    }
+
     .media-text {
         gap: 0;
         max-width: 260px;

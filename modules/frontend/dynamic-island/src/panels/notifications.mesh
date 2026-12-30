@@ -128,6 +128,7 @@ end
     }
 
     .nt-clear:hover, .nt-card-close:hover { background: var(--island-tile-hover); }
+    .nt-clear:disabled { opacity: 0.4; }
     .nt-clear-glyph { width: 20px; height: 20px; color: inherit; }
     .nt-empty { flex-grow: 1; gap: 6px; align-items: center; justify-content: center; }
     .nt-empty-glyph { width: 40px; height: 40px; color: var(--island-text-muted); }

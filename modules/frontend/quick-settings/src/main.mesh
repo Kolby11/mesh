@@ -292,6 +292,10 @@ exit accelerates so it stays visible instead of vanishing in its first frame. */
     height: 4px;
 }
 
+.qs-slider:disabled {
+    opacity: 0.38;
+}
+
 .qs-row-value {
     font-size: var(--typography-size-xs);
     font-weight: 600;

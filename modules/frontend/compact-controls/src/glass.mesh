@@ -112,6 +112,7 @@ function search() show("@mesh/launchpad") end
     .li-enabled { background: var(--tile-active); color: var(--tile-active-ink); }
     .li-btn:hover { background: var(--tile-hover); }
     .li-btn:disabled { opacity: 0.55; }
+    .li-slider:disabled { opacity: 0.55; }
     .li-name, .li-sub, .li-track { max-width: 140px; height: 24px; font-size: 16px; font-weight: 650; text-wrap: none; text-overflow: ellipsis; }
     .li-sub { max-width: 106px; font-size: 13px; font-weight: 450; color: var(--tile-dim); }
     .li-player { flex-shrink: 0; width: 198px; height: 198px; padding: 18px; gap: 7px; }

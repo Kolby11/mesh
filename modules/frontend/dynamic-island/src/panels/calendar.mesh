@@ -86,6 +86,7 @@ end
 
     .cl-nav-button { padding: 0; }
     .cl-nav-button:hover, .cl-nav-today:hover { background: var(--island-tile-hover); }
+    .cl-nav-today:disabled { opacity: 0.4; }
     .cl-nav-glyph { width: 20px; height: 20px; color: inherit; }
     .cl-nav-text { font-size: 13px; font-weight: 600; color: inherit; }
     .cl-weekdays { height: 28px; gap: 0; }
