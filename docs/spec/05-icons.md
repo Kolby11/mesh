@@ -309,6 +309,8 @@ Replacing the source file invalidates its cached pixels and mipmaps.
 File-backed SVG rasters share the bounded icon cache. A paint checks the
 metadata of the local images resolved by the SVG decoder before reusing its
 pixels. Replacing a linked image refreshes the raster on the next paint.
+An SVG source larger than 16 MiB, or one that is not a regular file, is not
+read; it paints the missing-icon marker and is reported once.
 Translucent multicolor SVG pixels retain their source color and coverage.
 
 ## 9. Tooling

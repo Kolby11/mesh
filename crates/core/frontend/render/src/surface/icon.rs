@@ -53,6 +53,8 @@ const MAX_ICON_RASTER_BYTES: usize = 16 * 1024 * 1024;
 const MAX_TRANSFORM_RASTER_SCALE: f32 = 4.0;
 const MAX_SOURCE_IMAGE_DIMENSION: u32 = 8192;
 const MAX_SOURCE_IMAGE_BYTES: usize = 64 * 1024 * 1024;
+/// The SVG parser holds the text and a tree several times its size.
+const MAX_SVG_SOURCE_BYTES: usize = 16 * 1024 * 1024;
 #[cfg(test)]
 thread_local! {
     /// Per thread, so tests running beside a counting one do not add to it.
@@ -2052,6 +2054,29 @@ fn icon_raster_job_pending(key: &RasterCacheKey) -> bool {
         .is_ok_and(|queue| queue.pending.contains(key))
 }
 
+/// Read an SVG no larger than [`MAX_SVG_SOURCE_BYTES`]. Only a regular file
+/// is read: a device or pipe under an icon's name has no end to wait for.
+fn read_svg_source(path: &Path) -> Result<String, String> {
+    use std::io::Read;
+    let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+    let metadata = file.metadata().map_err(|error| error.to_string())?;
+    if !metadata.is_file() {
+        return Err("it is not a regular file".into());
+    }
+    let limit = MAX_SVG_SOURCE_BYTES as u64;
+    let mut source = String::new();
+    if metadata.len() > limit
+        || file
+            .take(limit + 1)
+            .read_to_string(&mut source)
+            .map_err(|error| error.to_string())? as u64
+            > limit
+    {
+        return Err(format!("it exceeds the {limit}-byte SVG size limit"));
+    }
+    Ok(source)
+}
+
 fn raster_file_variant(
     path: &Path,
     kind: IconFileKind,
@@ -2063,7 +2088,7 @@ fn raster_file_variant(
     match kind {
         IconFileKind::Bitmap => raster_bitmap_variant(path, width, height, tint, multicolor),
         IconFileKind::Svg => {
-            let svg = std::fs::read_to_string(path).ok()?;
+            let svg = reported(path, read_svg_source(path))?;
             raster_svg_variant_from_data(path, &svg, width, height, tint, multicolor)
         }
     }
@@ -3696,6 +3721,29 @@ mod tests {
             .save(&source)
             .unwrap();
         assert!(decode_raster_image(&source).is_some());
+    }
+
+    #[test]
+    fn svg_sources_are_bounded_regular_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let svg = |padding: usize| {
+            format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><!--{}--><rect width="8" height="8"/></svg>"#,
+                " ".repeat(padding)
+            )
+        };
+        let small = temp.path().join("small.svg");
+        std::fs::write(&small, svg(64)).unwrap();
+        let raster = |path: &Path| raster_file_variant(path, IconFileKind::Svg, 8, 8, tint(), false);
+        assert!(raster(&small).is_some());
+
+        let huge = temp.path().join("huge.svg");
+        std::fs::write(&huge, svg(MAX_SVG_SOURCE_BYTES)).unwrap();
+        assert!(raster(&huge).is_none(), "an oversized SVG is not parsed");
+
+        let endless = temp.path().join("endless.svg");
+        std::os::unix::fs::symlink("/dev/zero", &endless).unwrap();
+        assert!(read_svg_source(&endless).unwrap_err().contains("regular file"));
     }
 
     #[test]
