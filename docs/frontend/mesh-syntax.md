@@ -366,6 +366,10 @@ The runtime tracks the referenced variable and re-renders the text node when it 
 Braces inside an XML comment (`<!-- … -->`) or a CDATA section (`<![CDATA[ … ]]>`)
 are literal: a comment is discarded, and CDATA renders as text.
 
+Text and attribute values accept the five XML entities (`&amp;`, `&lt;`, `&gt;`,
+`&quot;`, `&apos;`) and character references (`&#160;`, `&#xA0;`); any other
+entity is a compile error. Whitespace written as a character reference is kept.
+
 Tags named `mesh-root`, `mesh-expr`, `mesh-if`, `mesh-ifthen`, `mesh-else` and
 `mesh-for` are reserved for the compiler's own template lowering and are
 rejected in authored markup.

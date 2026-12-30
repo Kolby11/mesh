@@ -280,8 +280,21 @@ fn parse_markup_impl(
     let mut root = Vec::new();
     let mut source_cursor = 0usize;
 
+    let mut text_run = TextRun::default();
+
     loop {
-        match reader.read_event() {
+        let event = reader.read_event();
+        // Interpolations are synthetic empty XML elements at this stage.
+        let before_expr = matches!(
+            &event,
+            Ok(Event::Empty(next)) if next.name().as_ref() == b"mesh-expr"
+        );
+        if !matches!(&event, Ok(Event::Text(_) | Event::GeneralRef(_)))
+            && let Some(node) = text_run.take(&stack, before_expr)
+        {
+            push_template_node(&mut stack, &mut root, node);
+        }
+        match event {
             Ok(Event::Start(event)) => {
                 let tag = decode_name(event.name().as_ref());
                 if tag == "mesh-root" {
@@ -359,30 +372,29 @@ fn parse_markup_impl(
                         ),
                     })?
                     .into_owned();
-                let previous = stack.last().and_then(|parent| parent.children.last());
-                let after_expr = matches!(previous, Some(TemplateNode::Expr(_)));
-                // Interpolations are synthetic empty XML elements at this stage.
-                let before_expr =
-                    wrapped[reader.buffer_position() as usize..].starts_with("<mesh-expr ");
-                let trimmed = text.trim();
-                let leading = after_expr && text.starts_with(char::is_whitespace);
-                let trailing = before_expr && text.ends_with(char::is_whitespace);
-                if !trimmed.is_empty() || (leading && trailing) {
-                    let span = locate_text_span(source, &text, &mut source_cursor, source_base);
-                    let mut content = String::new();
-                    if leading {
-                        content.push(' ');
+                let span = locate_text_span(source, &text, &mut source_cursor, source_base);
+                text_run.push(&text, span, false);
+                continue;
+            }
+            Ok(Event::GeneralRef(event)) => {
+                let name = String::from_utf8_lossy(&event).into_owned();
+                let authored = format!("&{name};");
+                let span = locate_text_span(source, &authored, &mut source_cursor, source_base);
+                match resolve_reference(&name) {
+                    Some(character) => {
+                        text_run.push(character.encode_utf8(&mut [0; 4]), span, true);
                     }
-                    content.push_str(trimmed);
-                    if trailing && !trimmed.is_empty() {
-                        content.push(' ');
+                    None if recover => text_run.push(&authored, span, true),
+                    None => {
+                        return Err(ParseError::InvalidTemplate {
+                            message: format!(
+                                "unknown entity `{authored}`; use `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;` or a character reference such as `&#160;`"
+                            ),
+                            span,
+                        });
                     }
-                    push_template_node(
-                        &mut stack,
-                        &mut root,
-                        TemplateNode::Text(TextNode { content, span }),
-                    );
                 }
+                continue;
             }
             Ok(Event::CData(event)) => {
                 let text = event
@@ -461,8 +473,7 @@ fn parse_markup_impl(
             Ok(Event::Comment(_))
             | Ok(Event::Decl(_))
             | Ok(Event::PI(_))
-            | Ok(Event::DocType(_))
-            | Ok(Event::GeneralRef(_)) => {}
+            | Ok(Event::DocType(_)) => {}
             Err(_err) if recover => break,
             Err(err) => {
                 return Err(ParseError::InvalidTemplate {
@@ -1487,6 +1498,79 @@ fn push_template_node(stack: &mut [OpenNode], root: &mut Vec<TemplateNode>, node
         parent.children.push(node);
     } else {
         root.push(node);
+    }
+}
+
+/// Adjacent text and entity references between two tags, joined into the one
+/// text node the author wrote. quick-xml reports each reference on its own.
+#[derive(Default)]
+struct TextRun {
+    content: String,
+    span: Option<SourceSpan>,
+    /// Bytes of `content` that came from references. Trimming stops at them:
+    /// `&#160;` is whitespace the author asked for.
+    references: Option<(usize, usize)>,
+}
+
+impl TextRun {
+    fn push(&mut self, text: &str, span: SourceSpan, reference: bool) {
+        if reference {
+            let start = self.references.map_or(self.content.len(), |(start, _)| start);
+            self.references = Some((start, self.content.len() + text.len()));
+        }
+        self.content.push_str(text);
+        self.span = Some(match self.span {
+            Some(run) => SourceSpan::new(run.start, span.end.max(run.end)),
+            None => span,
+        });
+    }
+
+    /// The text node for the run, if it holds more than layout whitespace. A
+    /// space beside an interpolation is kept, as one space.
+    fn take(&mut self, stack: &[OpenNode], before_expr: bool) -> Option<TemplateNode> {
+        let run = std::mem::take(self);
+        let span = run.span?;
+        let text = run.content.as_str();
+        let (first_kept, last_kept) = run.references.unwrap_or((text.len(), 0));
+        let start = (text.len() - text.trim_start().len()).min(first_kept);
+        let kept_end = text.trim_end().len().max(last_kept);
+        let trimmed = &text[start..kept_end.max(start)];
+
+        let previous = stack.last().and_then(|parent| parent.children.last());
+        let after_expr = matches!(previous, Some(TemplateNode::Expr(_)));
+        let leading = after_expr && start > 0;
+        let trailing = before_expr && kept_end < text.len();
+        if trimmed.is_empty() && !(leading && trailing) {
+            return None;
+        }
+        let mut content = String::new();
+        if leading {
+            content.push(' ');
+        }
+        content.push_str(trimmed);
+        if trailing && !trimmed.is_empty() {
+            content.push(' ');
+        }
+        Some(TemplateNode::Text(TextNode { content, span }))
+    }
+}
+
+/// The character an XML predefined entity or character reference stands for.
+fn resolve_reference(name: &str) -> Option<char> {
+    if let Some(number) = name.strip_prefix('#') {
+        let code = match number.strip_prefix('x') {
+            Some(hex) => u32::from_str_radix(hex, 16).ok()?,
+            None => number.parse().ok()?,
+        };
+        return char::from_u32(code).filter(|character| *character != '\0');
+    }
+    match name {
+        "amp" => Some('&'),
+        "lt" => Some('<'),
+        "gt" => Some('>'),
+        "quot" => Some('"'),
+        "apos" => Some('\''),
+        _ => None,
     }
 }
 

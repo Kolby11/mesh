@@ -801,6 +801,15 @@ mod tests {
     }
 
     #[test]
+    fn entities_stay_as_authored() {
+        let src = "<template>\n<text title=\"a &amp; b\">&lt;a&gt; &#160;&amp; b</text>\n</template>\n";
+        assert_eq!(
+            fmt(src),
+            "<template>\n    <text title=\"a &amp; b\">&lt;a&gt; &#160;&amp; b</text>\n</template>\n"
+        );
+    }
+
+    #[test]
     fn reindents_style_braces() {
         let src = "<style>\n.btn {\nwidth: 40px;\n}\n@container (max-width: 720px) {\n.btn {\nwidth: 36px;\n}\n}\n</style>\n";
         let expected = "\

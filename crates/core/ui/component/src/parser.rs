@@ -3604,4 +3604,91 @@ local Devices = require("./devices.mesh")
             TemplateNode::Component(_)
         ));
     }
+
+    fn template_nodes(source: &str) -> Vec<TemplateNode> {
+        match &parse_component(source).unwrap().template.unwrap().root[0] {
+            TemplateNode::Element(element) => element.children.clone(),
+            other => panic!("expected element, got {other:?}"),
+        }
+    }
+
+    fn text_of(node: &TemplateNode) -> (&str, SourceSpan) {
+        match node {
+            TemplateNode::Text(text) => (text.content.as_str(), text.span),
+            other => panic!("expected text, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn entities_in_template_text_join_the_text_around_them() {
+        let source = "<template><text>a &amp; b</text></template>";
+        let nodes = template_nodes(source);
+        assert_eq!(nodes.len(), 1, "{nodes:?}");
+        let (content, span) = text_of(&nodes[0]);
+        assert_eq!(content, "a & b");
+        assert_eq!(&source[span.start..span.end], "a &amp; b");
+
+        for (authored, expected) in [
+            ("&lt;a&gt;", "<a>"),
+            ("&quot;q&quot; &apos;s&apos;", "\"q\" 's'"),
+            ("&#65;&#x42;&#x1F642;", "AB🙂"),
+            ("&amp;", "&"),
+            ("  &amp;amp; end  ", "&amp; end"),
+            ("x&#160;", "x\u{a0}"),
+            ("&#32;x", " x"),
+        ] {
+            let source = format!("<template><text>{authored}</text></template>");
+            let nodes = template_nodes(&source);
+            assert_eq!(nodes.len(), 1, "{authored}: {nodes:?}");
+            let (content, span) = text_of(&nodes[0]);
+            assert_eq!(content, expected, "{authored}");
+            assert_eq!(&source[span.start..span.end], authored, "{authored}");
+        }
+    }
+
+    #[test]
+    fn entities_beside_interpolations_keep_spacing_and_spans() {
+        let source = "<template><text>{a} &amp; {b}&lt;</text></template>\n<script lang=\"luau\">\na = 1\nb = 2\n</script>\n";
+        let nodes = template_nodes(source);
+        assert_eq!(nodes.len(), 4, "{nodes:?}");
+        let (content, span) = text_of(&nodes[1]);
+        assert_eq!(content, " & ");
+        assert_eq!(&source[span.start..span.end], " &amp; ");
+        let TemplateNode::Expr(second) = &nodes[2] else {
+            panic!("expected an interpolation, got {:?}", nodes[2]);
+        };
+        assert_eq!(&source[second.span.start..second.span.end], "{b}");
+        let (content, span) = text_of(&nodes[3]);
+        assert_eq!(content, "<");
+        assert_eq!(&source[span.start..span.end], "&lt;");
+    }
+
+    #[test]
+    fn entities_in_attribute_values_are_decoded() {
+        let source = "<template><text title=\"a &amp; b &lt;&gt; &quot;&apos; &#65;&#x42;\">x</text></template>";
+        let element = first_element(source);
+        assert!(
+            matches!(
+                &element.attributes[0].value,
+                AttributeValue::Static(value) if value == "a & b <> \"' AB"
+            ),
+            "{:?}",
+            element.attributes[0].value
+        );
+    }
+
+    #[test]
+    fn an_unknown_entity_is_a_template_error_at_its_source() {
+        let source = "<template><text>a &nbsp; b</text></template>";
+        let error = parse_component(source).unwrap_err();
+        assert!(error.to_string().contains("unknown entity `&nbsp;`"), "{error}");
+        let span = error.span();
+        assert_eq!(&source[span.start..span.end], "&nbsp;");
+
+        let recovered = parse_component_for_tooling(source).unwrap();
+        let TemplateNode::Element(element) = &recovered.template.unwrap().root[0] else {
+            panic!("expected the element");
+        };
+        assert_eq!(text_of(&element.children[0]).0, "a &nbsp; b");
+    }
 }
