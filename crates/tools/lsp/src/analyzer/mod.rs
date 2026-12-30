@@ -746,6 +746,26 @@ local value = "🙂"; sel$0ect_item()
     }
 
     #[test]
+    fn template_attr_completion_follows_an_earlier_attribute() {
+        for earlier in [
+            "class=\"primary\"",
+            "class='primary'",
+            "disabled={busy}",
+            "visible={count < 3}",
+            "title=\"a > b\"",
+        ] {
+            let (source, position) = fixture_with_cursor(&format!(
+                "<template>\n  <button {earlier} $0 />\n</template>\n"
+            ));
+            let doc = Document::new(Url::parse("file:///test.mesh").unwrap(), source);
+            let labels = completion_labels(&doc, position);
+
+            assert!(labels.contains(&"onclick".to_string()), "{earlier}: {labels:?}");
+            assert!(labels.contains(&"class".to_string()), "{earlier}: {labels:?}");
+        }
+    }
+
+    #[test]
     fn template_attr_value_completion_offers_popover_anchor_enum() {
         let (source, position) = fixture_with_cursor(
             r#"<template>

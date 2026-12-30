@@ -5,7 +5,10 @@ use crate::{
     document::Document,
     knowledge::{css::CSS_PROPERTIES, mesh_api::{DEMAND_DESCRIPTION, DEMAND_HOOK, MESH_API_ENTRIES, REACTIVE_GLOBALS}, tags::TAG_DEFS},
     module_registry::ModuleRegistry,
-    util::{Block, StyleContext, block_at_offset, position_to_offset, style_context_at},
+    util::{
+        Block, StyleContext, TemplateContext, block_at_offset, position_to_offset,
+        style_context_at, template_context_at,
+    },
 };
 
 pub fn hover(doc: &Document, position: Position, registry: &ModuleRegistry) -> Option<Hover> {
@@ -30,21 +33,29 @@ pub fn hover(doc: &Document, position: Position, registry: &ModuleRegistry) -> O
 }
 
 fn hover_template(content: &str, offset: usize) -> Option<String> {
-    let word = word_at(content, offset);
+    let (word_start, word_end) = word_span_at(content, offset);
+    let word = &content[word_start..word_end];
     if word.is_empty() {
         return None;
     }
 
-    if let Some(tag) = TAG_DEFS.iter().find(|t| t.name == word) {
-        let inherits = tag.inherited_base_names();
-        let inherits_line = if inherits.is_empty() {
-            String::new()
-        } else {
-            format!("\n\nInherits: `{}`", inherits.join("`, `"))
-        };
+    // A word is a tag or an attribute only where the markup puts one: text,
+    // attribute values and expressions are full of the same words.
+    let tag = match template_context_at(content, word_start) {
+        TemplateContext::TagName { .. } => return tag_markdown(word),
+        TemplateContext::AttrName { tag } => tag,
+        _ if content[..word_start].ends_with("</") => return tag_markdown(word),
+        _ => return None,
+    };
+
+    if let Some(attr) = TAG_DEFS
+        .iter()
+        .find(|def| def.name == tag)
+        .and_then(|def| def.all_attributes().into_iter().find(|attr| attr.name == word))
+    {
         return Some(format!(
-            "**`<{}>`** — {}\n\nCategory: `{}`{}",
-            tag.name, tag.description, tag.category, inherits_line,
+            "**`{}`** — {}\n\nUsed by: `<{tag}>`",
+            attr.name, attr.description
         ));
     }
 
@@ -89,6 +100,20 @@ fn hover_template(content: &str, offset: usize) -> Option<String> {
     }
 
     None
+}
+
+fn tag_markdown(name: &str) -> Option<String> {
+    let tag = TAG_DEFS.iter().find(|tag| tag.name == name)?;
+    let inherits = tag.inherited_base_names();
+    let inherits_line = if inherits.is_empty() {
+        String::new()
+    } else {
+        format!("\n\nInherits: `{}`", inherits.join("`, `"))
+    };
+    Some(format!(
+        "**`<{}>`** — {}\n\nCategory: `{}`{}",
+        tag.name, tag.description, tag.category, inherits_line,
+    ))
 }
 
 fn hover_style(doc: &Document, content: &str, offset: usize) -> Option<String> {
@@ -327,10 +352,29 @@ mod tests {
     #[test]
     fn gesture_and_touch_hover_uses_event_documentation() {
         for handler in ["onswipe", "onpinch", "ontouchstart", "ontap", "onlongpress"] {
-            let markdown = hover_template(handler, handler.len() / 2)
+            let source = format!("<box {handler}={{handle}} />");
+            let markdown = hover_template(&source, source.find(handler).unwrap() + handler.len() / 2)
                 .unwrap_or_else(|| panic!("missing hover for {handler}"));
             assert!(markdown.contains(handler));
             assert!(markdown.contains("InteractiveElement"));
+        }
+    }
+
+    #[test]
+    fn template_hover_names_tags_and_attributes_only_where_markup_has_them() {
+        let source = "<button label=\"text\" class=\"row icon\" title={label}>text label</button>";
+        let at = |needle: &str, nth: usize| {
+            let offset = source.match_indices(needle).nth(nth).unwrap().0 + 1;
+            hover_template(source, offset)
+        };
+
+        assert!(at("button", 0).unwrap().starts_with("**`<button>`**"));
+        assert!(at("button", 1).unwrap().starts_with("**`<button>`**"));
+        let attribute = at("label", 0).unwrap();
+        assert!(attribute.starts_with("**`label`**"), "{attribute}");
+        assert!(at("class", 0).is_some());
+        for (word, nth) in [("text", 0), ("row", 0), ("icon", 0), ("label", 1), ("text", 1), ("label", 2)] {
+            assert_eq!(at(word, nth), None, "{word} #{nth}");
         }
     }
 

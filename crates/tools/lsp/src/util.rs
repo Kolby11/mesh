@@ -251,6 +251,53 @@ mod tests {
     }
 
     #[test]
+    fn template_context_follows_the_tag_the_cursor_is_in() {
+        let context = |source: &str| template_context_at(source, source.len());
+
+        for source in [
+            "<box class=\"a\" ",
+            "<box class='a' on",
+            "<box visible={a < b} ",
+            "<box title=\"a > b\" ",
+            "<box title={t(\"}\")} hid",
+            "<box disabled ",
+            "<!-- <text x=\" --><box ",
+            "<text>a</text><box class=\"{x}\" ",
+        ] {
+            assert!(
+                matches!(context(source), TemplateContext::AttrName { ref tag } if tag == "box"),
+                "{source}: {:?}",
+                context(source)
+            );
+        }
+        for (source, name) in [
+            ("<box class=\"a\" title=\"", "title"),
+            ("<box class=\"a\" title=\"x y", "title"),
+            ("<box visible={shown} class=", "class"),
+            ("<box class = 'a b", "class"),
+        ] {
+            assert!(
+                matches!(
+                    context(source),
+                    TemplateContext::AttrValue { ref tag, ref attr } if tag == "box" && attr == name
+                ),
+                "{source}: {:?}",
+                context(source)
+            );
+        }
+        for source in ["<box title={", "<box title=\"{a", "<text>{label", "<box class=\"a\" title={t(\"}\""] {
+            assert!(matches!(context(source), TemplateContext::Expr), "{source}");
+        }
+        for source in ["<box>", "<box class=\"a\" />", "<text>a</te", "<!-- <box ", "<text>{a}"] {
+            assert!(matches!(context(source), TemplateContext::Content), "{source}");
+        }
+        assert!(matches!(
+            context("<text>🙂</text><bo"),
+            TemplateContext::TagName { ref partial } if partial == "bo"
+        ));
+    }
+
+    #[test]
     fn luau_tokens_retain_an_incomplete_member_path() {
         let tokens = significant_lua_tokens("mesh.locale.");
         assert_eq!(
@@ -325,88 +372,179 @@ pub fn block_at_offset(doc: &Document, offset: usize) -> BlockLocation<'_> {
 }
 
 /// Classify the cursor position within a template block.
+///
+/// The block is read forward from its start, because a `<`, `>`, `=` or quote
+/// inside an attribute value, an expression or a comment says nothing about
+/// the tag the cursor is in.
 pub fn template_context_at(block_content: &str, offset: usize) -> TemplateContext {
     let before = &block_content[..offset.min(block_content.len())];
+    let bytes = before.as_bytes();
+    let mut cursor = 0;
 
-    // Inside { expr }?
-    let last_open_brace = before.rfind('{');
-    let last_close_brace = before.rfind('}');
-    let last_lt = before.rfind('<');
-    let last_gt = before.rfind('>');
-
-    if let Some(ob) = last_open_brace {
-        let after_brace_closed = last_close_brace.is_some_and(|cb| cb > ob);
-        // An unclosed `{` is an expression context whether it appears in template
-        // content (`{state}`) or inside a tag as an attribute value
-        // (`value={state}`, `bind:this={ref}`). The brace must be the innermost
-        // open construct: it has to come after the most recent `<`.
-        let brace_after_tag_start = last_lt.is_none_or(|lt| ob > lt);
-        if !after_brace_closed && brace_after_tag_start {
-            return TemplateContext::Expr;
+    while cursor < bytes.len() {
+        let literal = [("<!--", "-->"), ("<![CDATA[", "]]>")]
+            .into_iter()
+            .find(|(open, _)| bytes[cursor..].starts_with(open.as_bytes()));
+        if let Some((open, close)) = literal {
+            match before[cursor + open.len()..].find(close) {
+                Some(end) => cursor += open.len() + end + close.len(),
+                None => return TemplateContext::Content,
+            }
+            continue;
         }
-    }
-
-    // Inside an open tag?
-    if let Some(lt) = last_lt {
-        if last_gt.is_none_or(|gt| gt < lt) {
-            let inside = &before[lt + 1..];
-            // Closing tag?
-            if inside.trim_start().starts_with('/') {
-                return TemplateContext::Content;
-            }
-            // Split tag name and rest
-            let after_lt = inside.trim_start_matches('!');
-            let ws_pos = after_lt.find(|c: char| c.is_ascii_whitespace());
-            let (tag_name, after_tag) = if let Some(p) = ws_pos {
-                (&after_lt[..p], &after_lt[p..])
-            } else {
-                (after_lt, "")
-            };
-
-            if after_tag.is_empty() {
-                return TemplateContext::TagName {
-                    partial: tag_name.to_string(),
-                };
-            }
-
-            // Find the most recently started attribute name in after_tag
-            // Scan for the last attribute-like token
-            let trimmed = after_tag.trim_start();
-            let last_eq = trimmed.rfind('=');
-            let last_ws_or_start = trimmed
-                .char_indices()
-                .rev()
-                .find(|(_, c)| c.is_ascii_whitespace())
-                .map(|(i, _)| i + 1)
-                .unwrap_or(0);
-            let _attr_partial = trimmed[last_ws_or_start..]
-                .split('=')
-                .next()
-                .unwrap_or("")
-                .trim();
-
-            if let Some(eq_pos) = last_eq {
-                let after_eq = trimmed[eq_pos + 1..].trim_start_matches(['"', '\'']);
-                if !after_eq.ends_with('"') && !after_eq.ends_with('\'') {
-                    let attr_name = trimmed[..eq_pos]
-                        .rsplit(|c: char| c.is_ascii_whitespace())
-                        .next()
-                        .unwrap_or("")
-                        .to_string();
-                    return TemplateContext::AttrValue {
-                        tag: tag_name.to_string(),
-                        attr: attr_name,
-                    };
-                }
-            }
-
-            return TemplateContext::AttrName {
-                tag: tag_name.to_string(),
-            };
+        match bytes[cursor] {
+            b'{' => match skip_template_braces(before, cursor) {
+                Some(end) => cursor = end,
+                None => return TemplateContext::Expr,
+            },
+            b'<' => match skip_template_tag(before, cursor) {
+                Ok(end) => cursor = end,
+                Err(context) => return context,
+            },
+            _ => cursor += 1,
         }
     }
 
     TemplateContext::Content
+}
+
+/// The offset after the tag opened at `open`, or the context of a cursor at
+/// the end of `before` when the tag is still being typed there.
+fn skip_template_tag(before: &str, open: usize) -> Result<usize, TemplateContext> {
+    let bytes = before.as_bytes();
+    let skip_whitespace = |mut cursor: usize| {
+        while bytes.get(cursor).is_some_and(u8::is_ascii_whitespace) {
+            cursor += 1;
+        }
+        cursor
+    };
+    let mut cursor = open + 1;
+    if bytes.get(cursor) == Some(&b'/') {
+        return before[cursor..]
+            .find('>')
+            .map(|end| cursor + end + 1)
+            .ok_or(TemplateContext::Content);
+    }
+
+    let name_start = cursor;
+    while bytes
+        .get(cursor)
+        .is_some_and(|byte| !byte.is_ascii_whitespace() && !matches!(byte, b'>' | b'/'))
+    {
+        cursor += 1;
+    }
+    let tag = &before[name_start..cursor];
+    if cursor == bytes.len() {
+        return Err(TemplateContext::TagName {
+            partial: tag.to_string(),
+        });
+    }
+
+    loop {
+        cursor = skip_whitespace(cursor);
+        let attr_start = cursor;
+        match bytes.get(cursor) {
+            None => break,
+            Some(b'>') => return Ok(cursor + 1),
+            Some(b'/') => {
+                cursor += 1;
+                continue;
+            }
+            Some(b'{') => match skip_template_braces(before, cursor) {
+                Some(end) => {
+                    cursor = end;
+                    continue;
+                }
+                None => return Err(TemplateContext::Expr),
+            },
+            Some(_) => {}
+        }
+        while bytes.get(cursor).is_some_and(|byte| {
+            !byte.is_ascii_whitespace() && !matches!(byte, b'=' | b'>' | b'/' | b'{')
+        }) {
+            cursor += 1;
+        }
+        if cursor == bytes.len() {
+            break;
+        }
+        let attr = &before[attr_start..cursor];
+        let value_context = || TemplateContext::AttrValue {
+            tag: tag.to_string(),
+            attr: attr.to_string(),
+        };
+        let after_name = skip_whitespace(cursor);
+        if bytes.get(after_name) != Some(&b'=') {
+            continue;
+        }
+        let mut value = skip_whitespace(after_name + 1);
+        match bytes.get(value) {
+            None => return Err(value_context()),
+            Some(&quote) if matches!(quote, b'"' | b'\'') => {
+                value += 1;
+                loop {
+                    match bytes.get(value) {
+                        None => return Err(value_context()),
+                        Some(byte) if *byte == quote => break,
+                        Some(b'{') => match skip_template_braces(before, value) {
+                            Some(end) => value = end,
+                            None => return Err(TemplateContext::Expr),
+                        },
+                        Some(_) => value += 1,
+                    }
+                }
+                cursor = value + 1;
+            }
+            Some(b'{') => match skip_template_braces(before, value) {
+                Some(end) => cursor = end,
+                None => return Err(TemplateContext::Expr),
+            },
+            Some(_) => {
+                while bytes
+                    .get(value)
+                    .is_some_and(|byte| !byte.is_ascii_whitespace() && *byte != b'>')
+                {
+                    value += 1;
+                }
+                if value == bytes.len() {
+                    return Err(value_context());
+                }
+                cursor = value;
+            }
+        }
+    }
+
+    Err(TemplateContext::AttrName {
+        tag: tag.to_string(),
+    })
+}
+
+/// The offset after the `}` matching the `{` at `open`, skipping braces in
+/// Luau short strings. `None` when the expression is still open.
+fn skip_template_braces(source: &str, open: usize) -> Option<usize> {
+    let bytes = source.as_bytes();
+    let mut depth = 0usize;
+    let mut quote = None;
+    let mut cursor = open;
+    while let Some(&byte) = bytes.get(cursor) {
+        cursor += 1;
+        match quote {
+            Some(_) if byte == b'\\' => cursor += 1,
+            Some(active) if byte == active => quote = None,
+            Some(_) => {}
+            None => match byte {
+                b'"' | b'\'' => quote = Some(byte),
+                b'{' => depth += 1,
+                b'}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(cursor);
+                    }
+                }
+                _ => {}
+            },
+        }
+    }
+    None
 }
 
 /// Classify the cursor position within a style block.
