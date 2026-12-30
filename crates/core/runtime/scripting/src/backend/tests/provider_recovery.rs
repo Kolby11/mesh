@@ -61,6 +61,79 @@ fn provider(module: &str, script: &str) {
 }
 
 #[test]
+fn a_change_during_a_suspended_read_schedules_another_read() {
+    for (module, event, delay) in [
+        ("bluetoothctl-bluetooth", "on_stream_line({}, 'dbus', '', current())", 2000),
+        (
+            "networkmanager-network",
+            "on_stream_line({}, 'dbus', { member = 'StateChanged' }, current())",
+            400,
+        ),
+        (
+            "nmcli-network-details",
+            "on_stream_batch({}, 'dbus', { { member = 'StateChanged' } }, current())",
+            1500,
+        ),
+        ("wpctl-audio-devices", "on_stream_batch({}, 'pipewire', {}, current())", 250),
+    ] {
+        provider(
+            module,
+            &format!(
+                r#"
+local function change() {event} end
+answer = function(line)
+    if line == "wpctl status" then return {{ stdout = "Audio\n" }} end
+end
+start({{}})
+on_poll({{}})
+change()
+assert(poll == {delay}, "the first change is read soon")
+local during = true
+local exec, call = mesh.exec, mesh.dbus_call
+local function interrupted(read)
+    return function(...)
+        if during then during = false; change() end
+        return read(...)
+    end
+end
+mesh.exec, mesh.dbus_call = interrupted(exec), interrupted(call)
+on_poll({{}})
+assert(not during)
+assert(poll == {delay}, "a change during the read was dropped: " .. tostring(poll))
+on_poll({{}})
+assert(poll == 60000, "a quiet provider settles: " .. tostring(poll))
+"#
+            ),
+        );
+    }
+}
+
+#[test]
+fn a_closed_signal_subscription_is_reopened() {
+    for module in [
+        "bluetoothctl-bluetooth",
+        "networkmanager-network",
+        "nmcli-network-details",
+        "timedatectl-time",
+    ] {
+        provider(
+            module,
+            r#"
+start({})
+local first = current()
+on_stream_closed({}, "dbus", false, first)
+assert(poll < 60000)
+on_poll({})
+assert(current() == first + 1, "not subscribed again")
+assert(poll == 60000, "still polling quickly: " .. tostring(poll))
+on_poll({})
+assert(current() == first + 1)
+"#,
+        );
+    }
+}
+
+#[test]
 fn commands_that_wait_for_another_device_outlast_the_default_deadline() {
     let check = |module: &str, cases: &str| {
         provider(

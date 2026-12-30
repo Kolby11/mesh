@@ -247,11 +247,14 @@ function on_demand(self, active)
 end
 
 function on_poll(self)
-    refresh()
+    if not monitor then subscribe() end
+    -- Cleared before the read suspends, so a signal that arrives during it
+    -- schedules another one.
     if dirty then
         dirty = false
         mesh.service.set_poll_interval(IDLE_POLL_MS)
     end
+    refresh()
 end
 
 function on_stream_line(self, program, _line, id)

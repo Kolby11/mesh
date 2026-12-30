@@ -25,10 +25,6 @@ state = {
     ssid = "", signal = 0, interface_name = "", networks = {},
 }
 
-local function nmcli(args)
-    return mesh.exec("nmcli", args)
-end
-
 local function properties(path, interface)
     local reply = mesh.dbus_call("system", {
         destination = NM,
@@ -172,13 +168,16 @@ local function refresh()
     }
 end
 
-function start(self)
-    mesh.service.set_poll_interval(IDLE_POLL_MS)
+local function subscribe()
     monitor = mesh.dbus_subscribe("system", {
         sender = NM,
         path_namespace = NM_PATH,
-    })
-    if not monitor then mesh.service.set_poll_interval(5000) end
+    }) or nil
+    mesh.service.set_poll_interval(monitor and IDLE_POLL_MS or UNMONITORED_POLL_MS)
+end
+
+function start(self)
+    subscribe()
     refresh()
 end
 
@@ -223,15 +222,19 @@ end
 function on_stream_closed(self, program, _success)
     if monitor == nil or program ~= monitor.program then return end
     monitor = nil
-    mesh.service.set_poll_interval(5000)
+    dirty = false
+    mesh.service.set_poll_interval(UNMONITORED_POLL_MS)
 end
 
 function on_poll(self)
-    refresh()
+    if not monitor then subscribe() end
+    -- Cleared before the read suspends, so a signal that arrives during it
+    -- schedules another one.
     if dirty then
         dirty = false
         mesh.service.set_poll_interval(IDLE_POLL_MS)
     end
+    refresh()
 end
 
 local function control(args, options)

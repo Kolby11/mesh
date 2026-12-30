@@ -218,15 +218,17 @@ function on_poll(self)
     -- A native monitor that closed (PipeWire restarted, a connection error)
     -- is retried here; polling every POLL_MS without it spawns wpctl forever.
     if monitor == nil then subscribe() end
+    -- Cleared before the read suspends, so a change that arrives during it
+    -- schedules another one.
+    if dirty then
+        dirty = false
+        mesh.service.set_poll_interval(IDLE_POLL_MS)
+    end
     refresh()
     if state.available then
         retry_ms = POLL_MS
     elseif monitor == nil then
         backoff()
-    end
-    if dirty then
-        dirty = false
-        mesh.service.set_poll_interval(IDLE_POLL_MS)
     end
 end
 

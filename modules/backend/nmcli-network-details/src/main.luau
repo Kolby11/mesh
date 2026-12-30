@@ -32,12 +32,12 @@ local NOISE_DELAY_MS = 10000
 local NOISE = { Strength = true, LastSeen = true, LastScan = true, Bitrate = true }
 local subscription = nil
 local pending_ms = nil
+-- nmcli gives up on an activation after 90 s and reports why.
+local ACTIVATION_TIMEOUT_MS = 100000
 local HOTSPOT = "MESH Hotspot"
 -- The profile `nmcli device wifi hotspot` creates.
 local PLAIN_HOTSPOT = "Hotspot"
 local HOTSPOT_SECRET = "802-11-wireless-security.psk"
--- nmcli gives up on an activation after 90 s and reports why.
-local ACTIVATION_TIMEOUT_MS = 100000
 local NOT_PERMITTED = "sending Wi-Fi passwords to nmcli is not permitted; review this module's permissions"
 local SAVED_KINDS = {
     ["802-11-wireless"] = "wifi", ["802-3-ethernet"] = "ethernet", vpn = "vpn", wireguard = "vpn",
@@ -71,12 +71,12 @@ local function nmcli(args)
     return mesh.exec("nmcli", args)
 end
 
-local function is_hotspot(name)
-    return name == HOTSPOT or name == PLAIN_HOTSPOT
-end
-
 local function activate(args)
     return mesh.exec("nmcli", args, { timeout_ms = ACTIVATION_TIMEOUT_MS })
+end
+
+local function is_hotspot(name)
+    return name == HOTSPOT or name == PLAIN_HOTSPOT
 end
 
 -- A passphrase goes through a pipe: every local user can read a process's
@@ -559,15 +559,15 @@ function on_demand(self, active)
 end
 
 function on_poll(self)
-    if pending_ms == NOISE_DELAY_MS and state.available then
-        refresh_scan()
-    else
-        refresh()
-    end
+    if not subscription then subscribe() end
+    local scan_only = pending_ms == NOISE_DELAY_MS and state.available
+    -- Cleared before the read suspends, so a signal that arrives during it
+    -- schedules another one.
     if pending_ms ~= nil then
         pending_ms = nil
         mesh.service.set_poll_interval(IDLE_POLL_MS)
     end
+    if scan_only then refresh_scan() else refresh() end
 end
 
 local function delay_for(line)

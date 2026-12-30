@@ -68,6 +68,7 @@ function on_demand(self, active)
 end
 
 function on_poll(self)
+    if not subscription then subscribe() end
     refresh()
 end
 
