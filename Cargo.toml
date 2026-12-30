@@ -36,6 +36,11 @@ members = [
     "crates/tools/mcp",
 ]
 
+# Script callbacks have a CPU budget sized for an optimized interpreter. An
+# unoptimized one spends most of it on ordinary module work.
+[profile.dev.package.mlua-sys]
+opt-level = 3
+
 # The shell is CPU-bound in paint/layout/style hot loops; cross-crate inlining
 # matters because the pipeline is split across many small workspace crates.
 [profile.release]
