@@ -609,6 +609,8 @@ fn format_script(lines: &[String], unit: &str) -> Vec<String> {
         .collect()
 }
 
+const FORMATTER_STACK_BYTES: usize = 16 * 1024 * 1024;
+
 /// Format a Luau chunk with stylua, honoring the editor's indent preference.
 /// Returns `None` if stylua cannot parse the source.
 fn stylua_format(source: &str, unit: &str) -> Option<String> {
@@ -628,7 +630,19 @@ fn stylua_format(source: &str, unit: &str) -> Option<String> {
         ..Config::default()
     };
 
-    let formatted = stylua_lib::format_code(source, config, None, OutputVerification::None).ok()?;
+    // stylua parses and prints by recursion over the syntax tree, and a few
+    // nested blocks exhaust the 2 MiB stack of the server's worker threads.
+    let formatted = std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(FORMATTER_STACK_BYTES)
+            .spawn_scoped(scope, || {
+                stylua_lib::format_code(source, config, None, OutputVerification::None)
+            })
+            .ok()?
+            .join()
+            .ok()?
+            .ok()
+    })?;
     Some(formatted.trim_end_matches('\n').to_string())
 }
 
@@ -888,6 +902,26 @@ local bb = 2
 </script>
 ";
         assert_eq!(fmt(src), expected);
+    }
+
+    #[test]
+    fn deeply_nested_script_blocks_format_without_exhausting_the_stack() {
+        let depth = 12;
+        let script = format!(
+            "function nested()\n{}value = 1\n{}end",
+            "if ready then\n".repeat(depth),
+            "end\n".repeat(depth)
+        );
+        let src = format!(
+            "<template>\n<box />\n</template>\n<script lang=\"luau\">\n{script}\n</script>\n"
+        );
+        let formatted = fmt(&src);
+
+        assert!(
+            formatted.contains(&format!("\n{UNIT}{UNIT}if ready then\n")),
+            "{formatted}"
+        );
+        assert_eq!(fmt(&formatted), formatted);
     }
 
     #[test]
