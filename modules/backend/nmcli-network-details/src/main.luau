@@ -4,17 +4,21 @@
 -- Names that reach nmcli as arguments are rejected when they could be read
 -- as options.
 
-state = {
-    available = false,
-    connection = {
+local function no_connection()
+    return {
         kind = "none", name = "", ssid = "", bssid = "", frequency_mhz = 0, channel = 0, band = "", security = "",
         signal = 0, rate_mbps = 0, interface = "", mac = "", ip4 = "", gateway = "", dns = "", ip6 = "", mtu = 0, speed_mbps = 0,
-    },
-    networks = {},
-    saved = {},
-    hotspot_active = false,
-    can_configure_ipv4 = false,
-}
+    }
+end
+
+local function unavailable()
+    return {
+        available = false, connection = no_connection(), networks = {}, saved = {},
+        hotspot_active = false, can_configure_ipv4 = false,
+    }
+end
+
+state = unavailable()
 
 local POLL_MS = 10000
 -- NetworkManager signals schedule the re-read. Access-point strength and
@@ -286,15 +290,16 @@ local function read_networks(by_name)
     return networks
 end
 
+-- Also returns whether NetworkManager answered.
 local function device_status()
     local devices = {}
     local result = nmcli({ "-t", "-f", "DEVICE,TYPE,STATE", "device", "status" })
-    if not result.success then return devices end
+    if not result.success then return devices, false end
     for line in (result.stdout or ""):gmatch("[^\n]+") do
         local f = split_terse(line)
         devices[#devices + 1] = { device = f[1], kind = f[2], state = f[3] }
     end
-    return devices
+    return devices, true
 end
 
 local function read_device(device)
@@ -312,13 +317,9 @@ local function read_device(device)
     return values, dns
 end
 
-local function read_connection(networks)
-    local empty = {
-        kind = "none", name = "", ssid = "", bssid = "", frequency_mhz = 0, channel = 0, band = "", security = "",
-        signal = 0, rate_mbps = 0, interface = "", mac = "", ip4 = "", gateway = "", dns = "", ip6 = "", mtu = 0, speed_mbps = 0,
-    }
+local function read_connection(networks, devices)
     local connected = {}
-    for _, d in ipairs(device_status()) do
+    for _, d in ipairs(devices) do
         if d.state == "connected" and d.kind == "ethernet" then table.insert(connected, 1, d) end
         if d.state == "connected" and d.kind == "wifi" then connected[#connected + 1] = d end
     end
@@ -330,7 +331,7 @@ local function read_connection(networks)
             break
         end
     end
-    if not chosen then return empty end
+    if not chosen then return no_connection() end
     local connection = {
         kind = chosen.kind, name = values["GENERAL.CONNECTION"] or "", ssid = "", bssid = "", frequency_mhz = 0, channel = 0, band = "",
         security = "", signal = 0, rate_mbps = 0, interface = chosen.device, mac = values["GENERAL.HWADDR"] or "",
@@ -475,11 +476,16 @@ function on_command_set_ipv4(self)
 end
 
 local function refresh()
+    local devices, answered = device_status()
+    if not answered then
+        state = unavailable()
+        return
+    end
     local saved, by_name, hotspot_active = read_saved()
     local networks = read_networks(by_name)
     state = {
         available = true,
-        connection = read_connection(networks),
+        connection = read_connection(networks, devices),
         networks = networks,
         saved = saved,
         hotspot_active = hotspot_active,

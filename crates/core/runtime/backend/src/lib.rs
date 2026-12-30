@@ -4612,8 +4612,8 @@ mod demand_tests {
         provider.stop().await;
     }
 
-    /// Without capabilities every helper is denied, but a refresh still
-    /// publishes `available = true`, so state shows whether one ran.
+    /// Every helper answers with empty output, so `available` turns true with
+    /// the first refresh.
     #[tokio::test]
     async fn bundled_network_details_provider_idles_until_a_consumer_arrives() {
         let source = std::fs::read_to_string(
@@ -4621,6 +4621,12 @@ mod demand_tests {
                 .join("../../../../modules/backend/nmcli-network-details/src/main.luau"),
         )
         .unwrap();
+        let source = format!(
+            r#"local mesh = setmetatable({{
+                exec = function() return {{ success = true, stdout = "", stderr = "" }} end,
+            }}, {{ __index = mesh }})
+            {source}"#
+        );
         let (demand, demand_rx) = tokio::sync::watch::channel(false);
         let mut provider = spawn_source(source, Some(demand_rx));
         let initial = provider.next_update("initial state").await;

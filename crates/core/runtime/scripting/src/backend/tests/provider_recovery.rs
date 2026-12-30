@@ -103,3 +103,28 @@ end
 }"#,
     );
 }
+
+#[test]
+fn network_details_are_unavailable_while_networkmanager_does_not_answer() {
+    provider(
+        "nmcli-network-details",
+        r#"
+local running = false
+answer = function(line)
+    if not running then return { success = false, code = 8, stderr = "Error: NetworkManager is not running." } end
+    if line:find("device status", 1, true) then return { stdout = "eth0:ethernet:connected\n" } end
+    if line:find("connection show", 1, true) then return { stdout = "Wired:u1:802-3-ethernet:yes:yes\n" } end
+    if line:find("device show", 1, true) then return { stdout = "GENERAL.CONNECTION:Wired\n" } end
+end
+start({})
+assert(state.available == false)
+assert(#runs == 1, "nothing else is asked of a daemon that is not there")
+running = true
+on_poll({})
+assert(state.available and state.connection.name == "Wired" and #state.saved == 1)
+running = false
+on_poll({})
+assert(state.available == false and #state.saved == 0 and state.connection.kind == "none")
+"#,
+    );
+}
