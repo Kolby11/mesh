@@ -878,7 +878,9 @@ contract-less binding.
   shell updates that field in the interface's canonical shared state,
   publishes it to every observer, retains it across stale provider snapshots,
   and releases the pending binding when the provider confirms the value or
-  completes the call. After completion the provider's own value wins, so a
+  completes the call. A written number is clamped into the field's
+  `minimum`/`maximum` first, as a provider's value is; the provider still
+  receives the argument the caller passed. After completion the provider's own value wins, so a
   volume the device rounds or clamps shows what the device took. A value that
   only repeats what the field held before the write may predate it, so the
   written value stays until the provider's next snapshot.

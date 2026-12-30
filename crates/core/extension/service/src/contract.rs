@@ -285,14 +285,23 @@ impl CompiledContract {
                         object.insert(field.name.clone(), default.clone());
                     }
                 }
-                Some(value) => {
-                    if (field.minimum.is_some() || field.maximum.is_some())
-                        && field.type_expr.matches(value)
-                    {
-                        clamp_number(value, field);
-                    }
-                }
+                Some(value) => clamp_into_range(value, field),
             }
+        }
+    }
+
+    /// Clamp a value about to be written to state field `name` into the
+    /// field's `minimum`/`maximum`, as [`Self::repair_state`] does for a
+    /// provider's value. A value of another type, and one for an unknown or
+    /// unbounded field, is left as it is.
+    pub fn clamp_state_value(&self, name: &str, value: &mut JsonValue) {
+        if let Some(field) = self
+            .schemas
+            .state_fields
+            .iter()
+            .find(|field| field.name == name)
+        {
+            clamp_into_range(value, field);
         }
     }
 
@@ -981,6 +990,12 @@ fn integer_range(
     let high = i128::from(u64::MAX);
     minimum.map_or(low, |n| integer_bound(n, true).max(low))
         ..=maximum.map_or(high, |n| integer_bound(n, false).min(high))
+}
+
+fn clamp_into_range(value: &mut JsonValue, field: &CompiledStateField) {
+    if (field.minimum.is_some() || field.maximum.is_some()) && field.type_expr.matches(value) {
+        clamp_number(value, field);
+    }
 }
 
 fn clamp_number(value: &mut JsonValue, field: &CompiledStateField) {
@@ -2940,6 +2955,22 @@ mod tests {
             .collect::<Vec<_>>();
         names.sort_unstable();
         assert_eq!(names, ["level", "percent"]);
+    }
+
+    #[test]
+    fn a_written_state_value_is_clamped_like_a_published_one() {
+        let contract = ranged_contract();
+        let clamped = |field: &str, mut value: JsonValue| {
+            contract.clamp_state_value(field, &mut value);
+            value
+        };
+        assert_eq!(clamped("percent", serde_json::json!(250)), serde_json::json!(100.0));
+        assert_eq!(clamped("percent", serde_json::json!(-0.5)), serde_json::json!(0.0));
+        assert_eq!(clamped("percent", serde_json::json!(42.5)), serde_json::json!(42.5));
+        assert_eq!(clamped("level", serde_json::json!(11)), serde_json::json!(10));
+        assert_eq!(clamped("level", serde_json::json!("high")), serde_json::json!("high"));
+        assert_eq!(clamped("muted", serde_json::json!(7)), serde_json::json!(7));
+        assert_eq!(clamped("unknown", serde_json::json!(7)), serde_json::json!(7));
     }
 
     #[test]

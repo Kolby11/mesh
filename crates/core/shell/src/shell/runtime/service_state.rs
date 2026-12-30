@@ -604,7 +604,13 @@ impl Shell {
         payload: &serde_json::Value,
     ) -> Option<serde_json::Value> {
         match &binding.from_arg {
-            Some(arg) => payload.get(arg).cloned(),
+            Some(arg) => {
+                let mut value = payload.get(arg).cloned()?;
+                if let Some(contract) = self.interfaces.resolve(interface, None).compiled_contract {
+                    contract.clamp_state_value(&binding.field, &mut value);
+                }
+                Some(value)
+            }
             None if binding.toggle => {
                 let current = self
                     .latest_service_state

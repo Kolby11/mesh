@@ -752,8 +752,28 @@ fn shell_with_volume_write_in_flight(
     mesh_core_backend::CallId,
     tokio::sync::mpsc::Receiver<ServiceCommandMsg>,
 ) {
+    shell_with_volume_write(runtime, serde_json::json!(53))
+}
+
+/// A shell with an 'audio' provider, whose `percent` is declared as 0 to 100,
+/// and a write of `percent` in flight.
+fn shell_with_volume_write(
+    runtime: &Runtime,
+    percent: serde_json::Value,
+) -> (
+    Shell,
+    mesh_core_backend::CallId,
+    tokio::sync::mpsc::Receiver<ServiceCommandMsg>,
+) {
     let mut shell = Shell::new();
     let mut contract = test_contract("mesh.audio");
+    let field = contract
+        .state_fields
+        .iter_mut()
+        .find(|field| field.name == "percent")
+        .unwrap();
+    field.minimum = Some(0.into());
+    field.maximum = Some(100.into());
     contract.methods[0].args = [("device_id", "string"), ("percent", "float")]
         .map(|(name, arg_type)| mesh_core_service::InterfaceArgument {
             name: name.into(),
@@ -776,13 +796,31 @@ fn shell_with_volume_write_in_flight(
     let response = shell.dispatch_service_command(
         "mesh.audio",
         "set_volume",
-        &serde_json::json!({ "device_id": "default", "percent": 53 }),
+        &serde_json::json!({ "device_id": "default", "percent": percent }),
         "@mesh/settings",
         &mesh_core_capability::CapabilitySet::from_ids(["service.audio.control"]),
     );
     assert_eq!(response["state_bound"], true, "{response}");
     let call_id = rx.try_recv().unwrap().call_id;
     (shell, call_id, rx)
+}
+
+#[test]
+fn a_bound_write_outside_the_field_range_shows_the_clamped_value() {
+    let runtime = Runtime::new().unwrap();
+    let (mut shell, _call_id, _commands) = shell_with_volume_write(&runtime, serde_json::json!(250));
+    assert_eq!(
+        shown_volume(&shell),
+        Some(100.0),
+        "observers never see a value the contract rules out"
+    );
+
+    report_volume(&mut shell, 100.0);
+    assert_eq!(shown_volume(&shell), Some(100.0));
+    assert!(
+        shell.pending_bound_service_state.is_empty(),
+        "the provider's clamped value confirms the write"
+    );
 }
 
 fn report_volume(shell: &mut Shell, percent: f64) {
