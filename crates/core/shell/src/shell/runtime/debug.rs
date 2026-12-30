@@ -306,7 +306,7 @@ impl Shell {
 
         let module_instances = self.module_object_entries();
 
-        let catalog = self.interfaces.resolved_catalog();
+        let catalog = self.interfaces.snapshot();
         let mut interfaces: Vec<InterfaceEntry> = catalog
             .list_interfaces()
             .into_iter()
@@ -1211,7 +1211,7 @@ impl Shell {
             });
         }
 
-        let catalog = self.interfaces.resolved_catalog();
+        let catalog = self.interfaces.snapshot();
         for interface in catalog.list_interfaces() {
             let providers = catalog.providers_for(&interface);
             for provider in providers {

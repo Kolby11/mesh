@@ -465,7 +465,7 @@ impl Shell {
             tracing::warn!(root, output, "no mountable entry for an output instance");
             return VecDeque::new();
         };
-        let interface_catalog = Arc::new(self.interfaces.resolved_catalog());
+        let interface_catalog = self.interfaces.snapshot();
         let mut component = FrontendSurfaceComponent::new(
             entry.compiled.clone(),
             entry.module_dir.clone(),
