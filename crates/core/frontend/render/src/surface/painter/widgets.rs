@@ -92,10 +92,74 @@ impl FrontendRenderEngine {
             });
 
         let inset = style.padding.plus(style.border_width);
-        let tx = x + (inset.left * scale) as i32;
+        let content_x = x + (inset.left * scale) as i32;
         let (text_width, text_height) = self
             .text_renderer
             .measure_text_style(text, text_style, None);
+
+        let caret_part_width = style
+            .paint_parts
+            .get("caret")
+            .and_then(|part| match part.width {
+                mesh_core_elements::Dimension::Px(width) => {
+                    Some((width * scale).round().max(1.0) as i32)
+                }
+                _ => None,
+            })
+            .unwrap_or(2);
+        let caret_offset = input.focused.then(|| {
+            preedit
+                .map(|preedit| {
+                    self.text_renderer
+                        .measure_text_style(&display_text[..preedit.cursor_end], text_style, None)
+                        .0
+                })
+                .unwrap_or_else(|| {
+                    input
+                        .cursor
+                        .and_then(|cursor| {
+                            input_display_offset(&input.value, input.mask_text, cursor)
+                        })
+                        .filter(|cursor| {
+                            *cursor <= display_text.len() && display_text.is_char_boundary(*cursor)
+                        })
+                        .map_or(
+                            if display_text.is_empty() {
+                                0.0
+                            } else {
+                                text_width
+                            },
+                            |cursor| {
+                                self.text_renderer
+                                    .measure_text_style(&display_text[..cursor], text_style, None)
+                                    .0
+                            },
+                        )
+                })
+        });
+        // A value wider than the field is clipped to the content box, and
+        // scrolled just far enough that the caret stays inside it.
+        let content_width = ((node.paint_width() - inset.horizontal()) * scale).floor() as i32;
+        let overflows = content_width > 0 && text_width > content_width as f32;
+        let scroll = caret_offset
+            .filter(|_| overflows)
+            .map_or(0, |caret| {
+                (caret.round() as i32 + caret_part_width - content_width).max(0)
+            });
+        let tx = content_x - scroll;
+        let clip = if overflows {
+            intersect_clip(
+                clip,
+                ClipRect {
+                    x: content_x,
+                    y: clip.y,
+                    width: content_width,
+                    height: clip.height,
+                },
+            )
+        } else {
+            clip
+        };
         let line_height = text_height.max((style.font_size * scale).max(8.0));
         let glyph_height = line_height as i32;
         let ty = y + line_box_top(node.paint_height(), inset, line_height, scale).round() as i32;
@@ -200,47 +264,10 @@ impl FrontendRenderEngine {
                 );
             }
 
-            let cursor = input
-                .cursor
-                .and_then(|cursor| input_display_offset(&input.value, input.mask_text, cursor));
-            let caret_width = preedit
-                .map(|preedit| {
-                    self.text_renderer
-                        .measure_text_style(&display_text[..preedit.cursor_end], text_style, None)
-                        .0
-                })
-                .unwrap_or_else(|| {
-                    cursor
-                        .filter(|cursor| {
-                            *cursor <= display_text.len() && display_text.is_char_boundary(*cursor)
-                        })
-                        .map_or(
-                            if display_text.is_empty() {
-                                0.0
-                            } else {
-                                text_width
-                            },
-                            |cursor| {
-                                self.text_renderer
-                                    .measure_text_style(&display_text[..cursor], text_style, None)
-                                    .0
-                            },
-                        )
-                });
-            let caret_x = tx + caret_width.round() as i32;
             let caret_rect = ClipRect {
-                x: caret_x,
+                x: tx + caret_offset.unwrap_or(0.0).round() as i32,
                 y: ty,
-                width: style
-                    .paint_parts
-                    .get("caret")
-                    .and_then(|part| match part.width {
-                        mesh_core_elements::Dimension::Px(width) => {
-                            Some((width * scale).round().max(1.0) as i32)
-                        }
-                        _ => None,
-                    })
-                    .unwrap_or(2),
+                width: caret_part_width,
                 height: glyph_height,
             };
             self.execute_painter_commands_in_session(

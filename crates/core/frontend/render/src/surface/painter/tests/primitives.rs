@@ -849,6 +849,84 @@ fn input_selection_and_caret_parts_control_paint_and_retained_invalidation() {
     assert!(!list.damage_rects().is_empty(), "cursor and selection-only changes invalidate retained input paint");
 }
 
+#[test]
+fn a_masked_input_paints_the_mask_whichever_attribute_masks_it() {
+    let paint = |attribute: Option<(Prop, &str)>| {
+        let mut root = node("input", LayoutRect { x: 0.0, y: 0.0, width: 120.0, height: 32.0 }, Color::TRANSPARENT);
+        root.attributes.insert(Prop::Value, "mesh".into());
+        root.computed_style.color = Color::WHITE;
+        if let Some((prop, value)) = attribute {
+            root.attributes.insert(prop, value.into());
+        }
+        let mut pixels = PixelBuffer::new(120, 32);
+        FrontendRenderEngine::new().render_tree(&root, &mut pixels, 1.0);
+        (0..32).flat_map(|y| (0..120).map(move |x| (x, y))).map(|(x, y)| pixel(&pixels, x, y)).collect::<Vec<_>>()
+    };
+    let clear = paint(None);
+    let password = paint(Some((Prop::Type, "password")));
+    assert_ne!(clear, password);
+    assert!(paint(Some((Prop::Masked, "true"))) == password, "`masked` paints the mask, not the text");
+}
+
+#[test]
+fn a_value_wider_than_its_field_scrolls_to_keep_the_caret_inside() {
+    use mesh_core_elements::style::ComputedStyle;
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+    let blue = Color::from_hex("#0000ff").unwrap();
+    let value = "W".repeat(40);
+    let caret_and_ink = |cursor: Option<usize>, focused: bool| {
+        let mut root = node("input", LayoutRect { x: 0.0, y: 0.0, width: 120.0, height: 32.0 }, Color::TRANSPARENT);
+        root.attributes.insert(Prop::Value, value.as_str().into());
+        root.computed_style.color = Color::WHITE;
+        root.computed_style.padding = Edges { top: 0.0, bottom: 0.0, left: 10.0, right: 10.0 };
+        root.computed_style.paint_parts = Arc::new(BTreeMap::from([(
+            "caret".into(),
+            ComputedStyle { color: blue, ..Default::default() },
+        )]));
+        if focused {
+            root.state.insert(mesh_core_elements::NodeState::FOCUSED);
+        }
+        root.input_cursor = cursor;
+        let backend = RecordingPaintBackend::default();
+        let recorded = backend.clone();
+        let engine = FrontendRenderEngine::with_paint_backend(Box::new(backend));
+        let mut pixels = PixelBuffer::new(120, 32);
+        engine.render_tree(&root, &mut pixels, 1.0);
+        let caret = recorded.recorded_commands().into_iter().find_map(|command| match command {
+            PainterCommand::DrawRect { rect, paint, .. } if paint.color == blue => Some(rect),
+            _ => None,
+        });
+        let ink: Vec<u32> = (0..120)
+            .filter(|&x| (0..32).any(|y| { let p = pixel(&pixels, x, y); p.a > 40 && p != blue }))
+            .collect();
+        (caret, ink)
+    };
+
+    let (caret, ink) = caret_and_ink(Some(value.len()), true);
+    let caret = caret.expect("a focused field paints its caret");
+    assert!(
+        caret.x >= 10 && caret.x + caret.width <= 110,
+        "caret at the end of a long value stays in the content box: {caret:?}"
+    );
+    assert!(
+        *ink.first().unwrap() >= 10 && *ink.last().unwrap() < 110,
+        "scrolled text stays out of the padding: {:?}..={:?}",
+        ink.first(),
+        ink.last()
+    );
+
+    let (caret, _) = caret_and_ink(Some(0), true);
+    assert_eq!(caret.unwrap().x, 10, "a caret at the start shows the start of the value");
+
+    let (caret, resting_ink) = caret_and_ink(Some(value.len()), false);
+    assert_eq!(caret, None);
+    assert!(
+        *resting_ink.first().unwrap() >= 10 && *resting_ink.last().unwrap() < 110,
+        "an unfocused field clips its value to the content box"
+    );
+}
+
 /// Rows holding ink when "gjpqy Hg" is painted into a text box `height` tall
 /// at y=10 with `padding` above and below.
 fn text_ink_rows(height: f32, padding: f32) -> (u32, u32) {

@@ -267,10 +267,7 @@ pub(super) fn build_paint_content_with_previous(
                 selection: node.input_selection,
                 value,
                 placeholder,
-                mask_text: node
-                    .attributes
-                    .get(Prop::Type)
-                    .is_some_and(|value| value == "password"),
+                mask_text: node.is_masked_input(),
                 focused: node.state.contains(mesh_core_elements::NodeState::FOCUSED),
             })
         }
