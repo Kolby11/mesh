@@ -261,10 +261,9 @@ fn phase88_button_aliases_preserve_source_semantics_without_icon_shortcuts() {
     assert_eq!(button.accessibility.label.as_deref(), Some("Play"));
     assert!(button.accessibility.state.pressed);
     assert!(button.accessibility.state.busy);
-    assert_eq!(
-        button.accessibility.keyboard_shortcut.as_deref(),
-        Some("media.play")
-    );
+    // The runtime resolves the action to a chord; its id is never announced.
+    assert_eq!(button.attributes.get(Prop::Keybind).map(String::as_str), Some("media.play"));
+    assert_eq!(button.accessibility.keyboard_shortcut, None);
     assert!(button.children.iter().any(|child| child.tag == "icon"));
 }
 
@@ -419,10 +418,8 @@ fn phase89_choice_menu_source_semantics_survive_lowering() {
         item.event_handlers.get("activate"),
         Some(&"onCommand".into())
     );
-    assert_eq!(
-        item.accessibility.keyboard_shortcut.as_deref(),
-        Some("ctrl+k")
-    );
+    assert_eq!(item.attributes.get(Prop::Keybind).map(String::as_str), Some("ctrl+k"));
+    assert_eq!(item.accessibility.keyboard_shortcut, None);
 }
 
 #[test]

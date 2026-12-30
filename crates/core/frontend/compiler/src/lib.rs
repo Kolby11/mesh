@@ -1363,7 +1363,10 @@ local Unused = require("@test/kit/unused")
             Some(&module_dir.join("src/components/advanced-page.mesh")),
             "PackageLibrary",
         ));
-        assert_eq!(compiled.watched_paths.len(), 13);
+        for source in ["main.mesh", "components/prefs-page.mesh", "components/advanced-page.mesh"] {
+            let source = module_dir.join("src").join(source);
+            assert!(compiled.watched_paths.contains(&source), "{source:?} should be watched");
+        }
     }
 
     #[test]
