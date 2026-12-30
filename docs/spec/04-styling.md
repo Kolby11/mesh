@@ -1335,6 +1335,14 @@ every other timing change starts the animation again. Reduced motion drops
 delays with durations, so items appear together at once. Pattern in the
 [syntax guide](../frontend/mesh-syntax.md#staggered-lists).
 
+An animation without a duration ends at once, however often it repeats: the
+element shows its `forwards` fill, or else its own style, and asks for no
+frames. Reduced motion makes every animation one of these, so a looping
+animation rests on the element's own style, which should be its static form.
+An `animation-iteration-count` of `0` fills with the first frame. A looping
+animation whose stops all hold the element's own values asks for no frames
+either.
+
 **Show and hide — shipped.** Hiding a surface or popover applies its exit
 styles while it stays mapped. Showing it again before it unmaps cancels the
 exit: transitions reverse from the pose on screen, and entrance keyframes do

@@ -1017,7 +1017,14 @@ impl FrontendSurfaceComponent {
                     .insert(slot, AnimationLifecycle::Completed);
             }
 
-            if !self.motion_policy.reduced_motion && running && !finished {
+            // Stops that all hold the underlying values sample to them at
+            // every instant, so such an animation asks for no frames; a
+            // restyle that moves the underlying values samples it again.
+            let moves = render_rule
+                .stops
+                .iter()
+                .any(|stop| stop.style.differs(&base, stop.properties));
+            if !self.motion_policy.reduced_motion && running && !finished && moves {
                 *has_active_keyframe_animation = true;
                 node_is_live = true;
                 *active_keyframe_bucket =

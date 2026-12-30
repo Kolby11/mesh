@@ -12,6 +12,10 @@ struct Panel {
 
 impl Panel {
     fn open(style: &str) -> Self {
+        Self::open_with_motion(style, false)
+    }
+
+    fn open_with_motion(style: &str, reduced: bool) -> Self {
         let clock = ManualClock::hold();
         let mut panel = Self {
             component: test_frontend_component(&format!(
@@ -23,6 +27,9 @@ impl Panel {
             theme: default_theme(),
             buffer: PixelBuffer::new(120, 40),
         };
+        if reduced {
+            super::super::common::reduce_motion(&mut panel.component);
+        }
         panel.frame(0);
         panel.frame(0);
         panel
@@ -341,5 +348,90 @@ fn a_running_animation_leaves_the_properties_it_does_not_animate_to_transitions(
         assert_shown(panel.node().computed_style.transform.translate_x, 5.0, style);
         assert_shown(panel.frame(100), 0.6, style);
         assert_shown(panel.node().computed_style.transform.translate_x, 10.0, style);
+    }
+}
+
+const BLINK: &str = "@keyframes blink { 0% { opacity: 1; } 50% { opacity: 0; } 100% { opacity: 0; } }";
+
+#[test]
+fn an_infinite_animation_without_a_duration_shows_the_authored_style_and_rests() {
+    let mut panel = Panel::open(&format!(
+        ".panel {{ opacity: 0.8; animation: blink infinite; }}\n{BLINK}"
+    ));
+    assert_eq!(panel.frame(16), 0.8);
+    assert_eq!(panel.frame(16), 0.8);
+    assert!(
+        !panel.component.wants_render(),
+        "an animation that takes no time asks for no frames"
+    );
+    assert_eq!(
+        panel.keyframe_lifecycle(),
+        Some(AnimationLifecycle::Completed)
+    );
+}
+
+#[test]
+fn reduced_motion_leaves_a_looping_animation_at_the_authored_style() {
+    let mut panel = Panel::open_with_motion(
+        &format!(".panel {{ opacity: 1; animation: blink 1000ms step-end infinite; }}\n{BLINK}"),
+        true,
+    );
+    assert!(panel.component.motion_policy.reduced_motion);
+    assert_eq!(
+        panel.frame(16),
+        1.0,
+        "a loop that cannot run must not stop on its last stop"
+    );
+    assert_eq!(panel.frame(600), 1.0);
+    assert!(!panel.component.wants_render());
+}
+
+#[test]
+fn reduced_motion_still_jumps_a_filling_entrance_to_its_end() {
+    let mut panel = Panel::open_with_motion(
+        ".panel { opacity: 0.2; animation: enter 300ms linear 100ms both; }\n\
+         @keyframes enter { 0% { opacity: 0; } 100% { opacity: 1; } }",
+        true,
+    );
+    assert_eq!(panel.frame(0), 1.0);
+    assert!(!panel.component.wants_render());
+}
+
+#[test]
+fn a_looping_animation_that_holds_the_authored_values_asks_for_no_frames() {
+    let mut panel = Panel::open(
+        ".panel { opacity: 1; animation: hold 1000ms linear infinite; }\n\
+         .panel:hover { opacity: 0.5; }\n\
+         @keyframes hold { 0% { opacity: 1; } 100% { opacity: 1; } }",
+    );
+    assert_eq!(panel.frame(16), 1.0);
+    assert_eq!(panel.frame(16), 1.0);
+    assert!(
+        !panel.component.wants_render(),
+        "every sample equals the style already painted"
+    );
+
+    panel.hover(true);
+    assert_eq!(panel.frame(0), 1.0, "the animation still owns its property");
+    assert_eq!(panel.frame(16), 1.0);
+    panel.hover(false);
+    assert_eq!(panel.frame(16), 1.0);
+    assert_eq!(panel.frame(16), 1.0);
+    assert!(!panel.component.wants_render());
+}
+
+#[test]
+fn finished_and_filling_animations_ask_for_no_frames() {
+    for fill in ["none", "forwards", "both"] {
+        let mut panel = Panel::open(&format!(
+            ".panel {{ opacity: 0.8; animation: enter 100ms linear 2 alternate {fill}; }}\n\
+             @keyframes enter {{ 0% {{ opacity: 0; }} 100% {{ opacity: 0.4; }} }}"
+        ));
+        assert!(panel.component.wants_render(), "{fill}: running");
+        panel.frame(260);
+        panel.frame(16);
+        assert!(!panel.component.wants_render(), "{fill}: finished");
+        let rest = if fill == "none" { 0.8 } else { 0.0 };
+        assert_eq!(panel.node().computed_style.opacity, rest, "{fill}");
     }
 }

@@ -201,7 +201,7 @@ impl ActiveKeyframeAnimation {
         if elapsed < self.delay {
             return NextChange::At(self.started_at + self.delay);
         }
-        if self.duration.is_zero() || rule.stops.is_empty() {
+        if rule.stops.is_empty() {
             return NextChange::EveryFrame;
         }
         let mut counts = Vec::new();
@@ -303,7 +303,14 @@ impl ActiveKeyframeAnimation {
         }
     }
 
+    /// `None` while the animation never ends. An iteration without duration
+    /// makes the whole animation instantaneous however often it repeats (CSS
+    /// Animations §4.3), so it ends instead of sampling its last frame for
+    /// ever.
     fn total_active_duration(&self) -> Option<Duration> {
+        if self.duration.is_zero() {
+            return Some(Duration::ZERO);
+        }
         match self.iteration_count {
             AnimationIterationCount::Infinite => None,
             AnimationIterationCount::Number(count) => {
@@ -326,11 +333,12 @@ impl ActiveKeyframeAnimation {
     }
 
     fn final_progress(&self) -> f32 {
-        let last_iteration = match self.iteration_count {
-            AnimationIterationCount::Infinite => 0,
-            AnimationIterationCount::Number(count) => count.saturating_sub(1),
-        };
-        self.direct_progress(1.0, last_iteration)
+        match self.iteration_count {
+            AnimationIterationCount::Infinite => self.direct_progress(1.0, 0),
+            // An animation that never iterates ends where it would begin.
+            AnimationIterationCount::Number(0) => self.direct_progress(0.0, 0),
+            AnimationIterationCount::Number(count) => self.direct_progress(1.0, count - 1),
+        }
     }
 
     fn direct_progress(&self, progress: f32, iteration_index: u32) -> f32 {
@@ -824,6 +832,56 @@ mod tests {
         let mut animation = animation();
         animation.iteration_count = AnimationIterationCount::Infinite;
         assert!(!animation.finished(animation.started_at + Duration::from_secs(60)));
+    }
+
+    #[test]
+    fn an_infinite_animation_without_duration_ends_at_once() {
+        let registry = registry();
+        let base = style(0.4, 3.0);
+        let mut animation = animation();
+        animation.duration = Duration::ZERO;
+        animation.iteration_count = AnimationIterationCount::Infinite;
+        animation.direction = AnimationDirection::Alternate;
+        let now = animation.started_at;
+
+        assert!(animation.finished(now));
+        assert!(!animation.in_effect(now));
+        assert_eq!(animation.current(&registry, base, now), None);
+        assert_eq!(
+            animation.next_change(registry.get("pulse").unwrap(), now),
+            NextChange::Never
+        );
+
+        animation.fill_mode = AnimationFillMode::Forwards;
+        let held = animation
+            .current(&registry, base, now + Duration::from_secs(5))
+            .expect("forwards fill");
+        assert_eq!(held.opacity, 1.0);
+
+        animation.delay = Duration::from_millis(200);
+        assert!(!animation.finished(now + Duration::from_millis(199)));
+        assert!(animation.finished(now + Duration::from_millis(200)));
+    }
+
+    #[test]
+    fn an_animation_that_never_iterates_fills_with_its_first_frame() {
+        let registry = registry();
+        let mut animation = animation();
+        animation.iteration_count = AnimationIterationCount::Number(0);
+        animation.fill_mode = AnimationFillMode::Forwards;
+        let now = animation.started_at;
+
+        assert!(animation.finished(now));
+        let filled = animation
+            .current(&registry, style(0.4, 3.0), now)
+            .expect("forwards fill");
+        assert_eq!(filled.opacity, 0.0);
+
+        animation.direction = AnimationDirection::Reverse;
+        let filled = animation
+            .current(&registry, style(0.4, 3.0), now)
+            .expect("forwards fill");
+        assert_eq!(filled.opacity, 1.0);
     }
 
     #[test]
