@@ -301,3 +301,31 @@ fn a_read_only_directory_in_an_installed_module_does_not_block_packages() {
     assert!(!target.exists());
     fs::remove_dir_all(&config).unwrap();
 }
+
+/// Once the journal says committed the new state is final, so a caller must
+/// not hear of a failure and undo its half.
+#[test]
+fn a_failed_cleanup_after_the_commit_is_not_a_failed_commit() {
+    let config = temp_dir("commit-cleanup");
+    let graph = config.join("module.json");
+    fs::write(&graph, "before").unwrap();
+    let mut tx =
+        PackageTransaction::begin(&config, PackageOwner::Shell, PackageOperation::Update).unwrap();
+    tx.protect(&graph).unwrap();
+    fs::write(&graph, "after").unwrap();
+    {
+        let _failure = inject_failure_at("cleanup.before");
+        tx.commit().unwrap();
+    }
+    assert!(config.join(JOURNAL_FILE).exists());
+
+    PackageTransaction::recover(&config).unwrap();
+    assert_eq!(fs::read_to_string(&graph).unwrap(), "after");
+    let left = fs::read_dir(&config)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.starts_with(WORKSPACE_PREFIX) || name == JOURNAL_FILE)
+        .collect::<Vec<_>>();
+    assert!(left.is_empty(), "{left:?}");
+    fs::remove_dir_all(&config).unwrap();
+}

@@ -1071,7 +1071,12 @@ impl PackageTransaction {
             return Err(error);
         }
         self.finished = true;
-        cleanup_workspace(&self.journal_path, &self.workspace)
+        // The new state is durable, so an error here would make the caller
+        // undo its half. The next transaction or start retries the cleanup.
+        if let Err(error) = cleanup_workspace(&self.journal_path, &self.workspace) {
+            tracing::warn!("committed package transaction left files behind: {error}");
+        }
+        Ok(())
     }
 
     /// Restore every protected target in reverse order.
@@ -1429,6 +1434,7 @@ fn restore_journal(
 }
 
 fn cleanup_workspace(journal_path: &Path, workspace: &Path) -> Result<(), ModuleManifestError> {
+    maybe_inject_failure("cleanup.before")?;
     if fs::symlink_metadata(workspace).is_ok() {
         remove_workspace(workspace)?;
         sync_directory(workspace.parent()).map_err(|source| ModuleManifestError::Io {
