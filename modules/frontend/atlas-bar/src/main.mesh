@@ -2,13 +2,13 @@
 { variant = { type = "enum", options = { "drift", "macshell", "eidos", "pocket-dots", "anserin", "rammi", "blackbox", "cyberpunk", "bnsplit" }, default = "drift" } }
 </props>
 <template>
-    <row class="sky" class:edge={full} class:drift={props.variant == "drift"} class:mac={mac} class:cyber={cyber} class:paper={paper} class:retro={retro}>
+    <row class="sky" class:edge={full} class:island={island} class:drift={props.variant == "drift"} class:mac={mac} class:cyber={cyber} class:paper={paper} class:retro={retro}>
         {#if full}
             <row class="wing">
                 <button onclick={launcher} title={t("search")} aria-label={t("search")}><icon name="system-search" size="17" /></button>
                 {#if mac}
                     <button onclick={launcher}><text class="bold">{window.app ~= "" and window.app or t("desktop")}</text></button>
-                    <button onclick={wallpaper}><text>{t("walls")}</text></button>
+                    <button class="walls" onclick={wallpaper}><text>{t("walls")}</text></button>
                     <button class="extra" onclick={dashboard}><text>{t("dashboard")}</text></button>
                 {:else}
                     {#for desk in desks key={desk.id}}
@@ -33,7 +33,7 @@
                 {:else if pocket}
                     <button onclick={wallpaper} title={t("walls")}><text class="pixel">{time}</text></button>
                 {:else if full or retro or paper}
-                    <button onclick={dashboard} title={t("dashboard")}><text>{date}</text></button>
+                    <button class="date" onclick={dashboard} title={t("dashboard")}><text>{date}</text></button>
                 {/if}
                 {#if island or pocket}
                     <button class="album" onclick={launcher} title={t("search")} aria-label={t("search")}>
@@ -42,9 +42,9 @@
                     {#if pocket}
                         <button class="transport" onclick={play} title={t("play")} aria-label={t("play")} disabled={not song.has_track}><shape class="wave" type="bars" values={visual.bars} min="0.15" /></button>
                     {:else if eidos or props.variant == "drift"}
-                        <button class="transport" onclick={prev} title={t("previous")} aria-label={t("previous")} disabled={not song.has_track}><icon name="media-skip-backward" size="16" /></button>
+                        <button class="transport skip" onclick={prev} title={t("previous")} aria-label={t("previous")} disabled={not song.has_track}><icon name="media-skip-backward" size="16" /></button>
                         <button class="transport" onclick={play} title={t("play")} aria-label={t("play")} disabled={not song.has_track}><icon name={song.icon} size="18" /></button>
-                        <button class="transport" onclick={nextSong} title={t("next")} aria-label={t("next")} disabled={not song.has_track}><icon name="media-skip-forward" size="16" /></button>
+                        <button class="transport skip" onclick={nextSong} title={t("next")} aria-label={t("next")} disabled={not song.has_track}><icon name="media-skip-forward" size="16" /></button>
                     {/if}
                     {#if not pocket}
                         <button onclick={dashboard} title={t("dashboard")}><text class="bold title">{space and song.has_track and song.title or time}</text></button>
@@ -173,4 +173,16 @@ function nextSong() media.next() end
     .paper .capsule { background: #f2efe4; color: #282724; border: 1px solid #47443c; border-radius: 3px; margin-top: 10px; }
     @container (max-width: 1000px) { .extra { display: none; } }
     @container (max-width: 750px) { .wing .title, .mac .wing .extra { display: none; } .wire { width: 45px; } }
+    /* A wing that keeps half the bar is narrower than its own controls here. */
+    @container (max-width: 560px) {
+        .wing { flex-basis: auto; flex-shrink: 0; }
+        .mac .walls, .island.edge .date, .edge .album, .edge .skip { display: none; }
+    }
+    @container (max-width: 430px) {
+        .skip { display: none; }
+        .edge { padding: 0 4px; }
+        .edge .line { gap: 0; }
+        .edge button { padding: 0 4px; }
+        .edge .slot { width: 13px; padding: 0; }
+    }
 </style>
