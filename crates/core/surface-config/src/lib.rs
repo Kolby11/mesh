@@ -216,20 +216,18 @@ fn auth_prompt_layout() -> SurfaceLayoutSettings {
 
 /// Whether a live role request is authorized by the module declaration.
 ///
-/// A surface may always repeat its current role, but crossing between layer
-/// shell and toplevel roles is an author opt-in. Keeping this policy here lets
-/// settings resolution and the shell's request path enforce the same rule.
+/// The rule is [`mesh_core_surface_policy::role_change_allowed`], so settings
+/// resolution, the shell's request path and the policy compiler agree.
 pub fn surface_role_change_allowed(
     current: SurfaceRole,
     requested: SurfaceRole,
     promotable: bool,
 ) -> bool {
-    // A lock surface is shown only by the session-lock authority; no setting
-    // or request may move a surface into or out of that role.
-    if current == SurfaceRole::Lock || requested == SurfaceRole::Lock {
-        return current == requested;
-    }
-    current == requested || promotable
+    mesh_core_surface_policy::role_change_allowed(
+        surface_role_kind(current),
+        surface_role_kind(requested),
+        promotable,
+    )
 }
 
 fn surface_role_kind(role: SurfaceRole) -> SurfaceRoleKind {

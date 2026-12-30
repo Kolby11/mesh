@@ -315,8 +315,25 @@ impl DeclaredSurfaceContract {
     }
 
     pub fn role_change_allowed(&self, requested: SurfaceRoleKind) -> bool {
-        self.snapshot.role == requested || self.promotable
+        role_change_allowed(self.snapshot.role, requested, self.promotable)
     }
+}
+
+/// Whether a surface in role `current` may take `requested`.
+///
+/// Repeating the current role is always allowed, and crossing between the
+/// layer and window roles is an author opt-in (`promotable`). A lock surface
+/// is shown only by the session-lock authority, so nothing moves into or out
+/// of that role.
+pub fn role_change_allowed(
+    current: SurfaceRoleKind,
+    requested: SurfaceRoleKind,
+    promotable: bool,
+) -> bool {
+    if current == SurfaceRoleKind::Lock || requested == SurfaceRoleKind::Lock {
+        return current == requested;
+    }
+    current == requested || promotable
 }
 
 /// Sparse normalized settings/runtime values layered over a declared
@@ -1221,5 +1238,49 @@ mod tests {
         );
         let plan = SurfacePolicyCompiler::plan(None, &effective);
         assert_eq!(plan.action, SurfaceTransitionAction::Reject);
+    }
+
+    #[test]
+    fn a_promotable_surface_cannot_enter_or_leave_the_lock_role() {
+        let promotable = |role| {
+            DeclaredSurfaceContract::from_snapshot(SurfacePolicySnapshot {
+                role,
+                promotable: true,
+                ..SurfacePolicySnapshot::default()
+            })
+        };
+        let request = |declared: &DeclaredSurfaceContract, role| {
+            SurfacePolicyCompiler::new().compile(
+                declared,
+                &SurfacePolicyPatch {
+                    role: Some(role),
+                    ..SurfacePolicyPatch::default()
+                },
+            )
+        };
+
+        let layer = promotable(SurfaceRoleKind::Layer);
+        assert_eq!(
+            request(&layer, SurfaceRoleKind::Window).snapshot.role,
+            SurfaceRoleKind::Window
+        );
+        let locked = request(&layer, SurfaceRoleKind::Lock);
+        assert_eq!(locked.snapshot.role, SurfaceRoleKind::Layer);
+        assert_eq!(
+            locked.diagnostics,
+            vec![SurfacePolicyDiagnostic::RoleChangeRejected {
+                declared: SurfaceRoleKind::Layer,
+                requested: SurfaceRoleKind::Lock,
+            }]
+        );
+
+        let lock = promotable(SurfaceRoleKind::Lock);
+        assert_eq!(
+            request(&lock, SurfaceRoleKind::Lock).snapshot.role,
+            SurfaceRoleKind::Lock
+        );
+        for role in [SurfaceRoleKind::Layer, SurfaceRoleKind::Window] {
+            assert_eq!(request(&lock, role).snapshot.role, SurfaceRoleKind::Lock);
+        }
     }
 }
