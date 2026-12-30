@@ -122,8 +122,6 @@ criteria and the items folded in here:
 - [ ] **Module health, the rest of [02 §5](spec/02-installation.md#5-health):** the install-time probe, a health report without a running shell, probes of native libraries, fonts and binary versions, and `unsupported_operation` reporting `degraded`.
 - [ ] **Health reports from frontend components:** `mesh.diagnostics.healthy()/degraded()/unavailable()` exists for backend providers only; a component's health comes from supervision. Needs a typed frontend effect through the ABI and a report that ends with the instance.
 - [ ] **Refresh graph findings after a dependency returns:** the `unmet_backend_requirement` candidate status (`backend/candidates.rs`) still comes from the graph's build-time binary diagnostics; check whether it goes stale after a binary returns.
-- [ ] **Hot reload after a manifest gains an interface:** a manifest or source that lands before its capability approval leaves
-      `capability_resolution_failed` on the module and `profile_switch_rejected` on `@mesh/shell` after the approval arrives. Resolve both when a later candidate commits.
 - [ ] **Initial queries on differing outputs:** before Wayland reports placement,
       a new surface has no unambiguous output-size hint. Resolve first-paint
       container queries without guessing an output or sizing content from a placeholder.
@@ -297,9 +295,6 @@ at the top of this file; prefer it over further single-pass scoping.
 - [ ] A window resize on Settings still misses a 120 Hz frame on the shell thread (`live_scroll_resize_load`, performance log). Layout, annotation and retained sync are already scoped; profile again before choosing the next pass.
 - [ ] Settings scroll frames cost ~2 ms on the shell thread but present at most every vblank only while the GPU keeps up; display latency is 11–14 ms on the glass Settings surface. Measure GPU raster time per scene and what the glass backdrop costs while content scrolls.
 - [ ] The parallax wallpaper picker misses a 120 Hz vblank on about a quarter of its scroll frames (`live_parallax_scroll_load`) while the shell thread needs 3.6–3.9 ms; measure GPU raster of the skewed panoramas.
-- [ ] `child_surface_reuses_buffer_for_unchanged_authoritative_generation` fails in about half of the full parallel shell test runs and never
-      with one test thread; find the process-wide state another test changes. `a_lone_painting_surface_rasterizes_in_place` does it more rarely;
-      the process-wide resource revision, which repaints every surface, is the likely one.
 - [ ] The build that merged the December 22 sweep keeps about 14 MB more RssAnon after six profile switches than the one before it, and returns
       about 40 MB of freed heap later. Find both causes (2026-12-25 performance log).
 - [ ] Profile round trips keep about 80 MB RssAnon at Desk (133 → 217 MiB after three trips) without a leak: about 20 MB is radeonsi's LLVM compilers (see the `useaco` decision) and about 28 MB resident free heap ([2026-12-30](../.planning/log/performance-log.md)). Untried: building the replacement profile after the old one is dropped, or a separate allocator region for the shared Luau realm.
@@ -331,7 +326,6 @@ at the top of this file; prefer it over further single-pass scoping.
 - [ ] Under compositor-drawn glass (Hyprland), a fading node's glass does not follow its opacity: toasts entering or
       leaving show full-strength, sometimes square-cornered glass for 2–3 frames. In-shell glass fades correctly
       (slowed Glass toasts, headless, 2026-12-23); reproduce on Hyprland.
-- [ ] Some component tests still set `motion_policy.reduced_motion` directly, which does not run them with reduced motion; move them to `tests/common.rs::reduce_motion`.
 - [ ] Verify popup moves and growth under Sway 1.11 on non-spanning layer axes. The parent lacks output-relative coordinates for those axes.
 - [ ] A popup's gap is part of the positioner's anchor rectangle (`with_mirrored_offset`, and promoted tooltips), so for
       a trigger near its surface's edge the rectangle reaches outside the parent's window geometry. xdg-shell forbids
@@ -534,7 +528,6 @@ From source review only; nothing here was reproduced.
 - [ ] `hyprland-wm`, `hyprland-surface-geometry` and `hyprland-display` publish empty state after one failed socket query; keep the last state and retry as `hyprland-apps` does.
 - [ ] `status-notifier-tray` re-reads every item over D-Bus each 10 s although its signal subscriptions are live. `mpris-media` never restarts a `playerctl --follow` that exits and reads `prefer_spotify` only at start. `networkmanager-network` maps unknown connectivity to "none".
 - [ ] Verify on hardware: long Wi-Fi, VPN and Bluetooth attempts, a PipeWire restart, a returning backlight.
-- [ ] An entity in template text is lost: `<text>a &amp; b</text>` parses to two text nodes without the `&` (quick-xml reports `GeneralRef` separately and `parse_markup_impl` ignores it).
 - [ ] The LSP formatter changes `amber-console/src/main.mesh:212` again on a second pass; the long nested call comes back different from stylua.
 - [ ] While a new block name is being typed between two blocks, the tooling scanner drops every later block, so script symbols and completion vanish until the tag is complete.
 - [ ] Template go-to-definition resolves any word, also plain text, to a script symbol of the same name.
@@ -549,3 +542,5 @@ From source review only; nothing here was reproduced.
 - [ ] Text in a tight row does not shrink to its longest word. A fix existed and was left out: it added about 3 ms of layout to each Settings resize frame and no shipped profile visibly needed it.
 - [ ] Inherited `font-size`, `font-weight` and `line-height` still start from the core default instead of the theme's `node` rule, and colours from theme tag rules or a module's `node` rule are overridden by inheritance (04 §1).
 - [ ] Owner: `config/profiles/prompt.json` pins Tapedeck's theme and `amber-crt.json` pins Liquid Glass, not the themes they are named after. Intended?
+- [ ] Taffy's layout cache ignores parent size and sizing mode and accepts a known dimension that equals a cached result (diverged on 2 of 119 generated random-edit seeds; not observed on shipped surfaces). Exact and canonical cache keys added 21–24% to Settings resize layout ([performance log](../.planning/log/performance-log.md)).
+- [ ] `@mesh/theme-catalog` ignores the descriptor a `stale_revision` answer returns and waits for a new `theme.details` instead (04 says restart from the returned descriptor); on failure it sets `current = nil` without retrying or reporting.

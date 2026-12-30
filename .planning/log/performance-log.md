@@ -1,5 +1,31 @@
 # MESH Performance Log
 
+## 2026-12-30 — Retained display-list subtrees reuse unchanged paint spaces
+
+area: `mesh-core-render`, `mesh-core-elements`
+
+**Problem.** Partial display-list updates rebuilt subtrees whose inherited coordinate space and clips had not changed,
+kept a parallel `command_kinds` sequence beside `DisplayPaintCommand`, copied ancestor clip vectors on every push, and
+hashed node maps with the default SipHash.
+
+**Change.** Each `RetainedPaintSubtree` records its `PaintSpace` (transform, `Arc<[AffineClip]>` clip stack, axis clip,
+scroll-content flag) and is reused while clean in the same space; unchanged generations return before walking clean
+nodes; `SelectedDisplayListPaint` reads `command.kind` directly; `NodeMap` uses a fast integer hasher; `hash_primitive`
+includes `InteractionTarget::Paint` eligibility. Verified against fresh display lists over 400 random 60-turn page-edit
+seeds.
+
+**Workload.** `settings_page_update_cost` (1200×900 Settings window, 18 sidebar items, 8×8 scrolled card rows, 400 turns
+per case), release build, quiet machine, three interleaved rounds, median per turn:
+
+| Case | Before | After |
+| --- | ---: | ---: |
+| Sidebar hover | 555.0–561.8 µs | 5.4–8.5 µs |
+| Row hover | 586.2–604.1 µs | 51.8–83.6 µs |
+| Page enter fade | 600.1–610.6 µs | 351.1–362.1 µs |
+| Page switch | 1,380.8–1,390.7 µs | 1,013.5–1,018.9 µs |
+| Card resize | 1,447.0–1,450.0 µs | 1,074.4–1,085.9 µs |
+| Scroll | 6.0–6.5 µs | 5.8–9.3 µs |
+
 ## 2026-12-30 — First paint resolves each style once
 
 area: `mesh-core-elements`, `mesh-core-frontend-runtime`
@@ -2226,6 +2252,7 @@ section noted.
 | 2026-12-30 | Mix two retained frames for the appearance fade instead of repainting each step | appearance fade | Not attempted: the fade costs about 150 ms CPU per switch, a rare action, and a frozen new frame stops live content under it. |
 | 2026-12-30 | Stop resolving the font family that every `text_config` caller discards | text measuring | Release, thread CPU per warm measure: 2,156–2,237 → 2,068–2,073 ns in three quiet pairs, within noise in two busy ones. |
 | 2026-12-30 | Validate call arguments against compiled types to speed up service calls | service proxies | Release: 8.85–9.07 vs 8.82–8.90 µs with one argument, 17.5–17.9 vs 17.7–18.1 µs with 32. Kept for cheaper proxy acquisition only. |
+| 2026-12-30 | Canonical/exact layout cache key (parent size, sizing mode, reported leaf width reuse) | layout | Release, `settings_window_resize_frame_profile` (240 frames), quiet machine, three interleaved rounds: layout 5.76–5.98 → 7.14–7.26 ms per frame (7.28 ms with leaf width reuse), median frame 19.88–20.83 → 20.88–21.81 ms (+21–24% layout cost, above the ≤10% gate; Taffy parity mismatch only seen on generated random-edit trees). |
 | 2026-12-30 | Shrink wrapping text in tight rows to its longest word | layout | Release, Settings following a resize, 240 frames, three interleaved runs: together with a fuller layout cache key, layout 4.5–6.8 → 10.5–15.0 ms per frame, about 3 ms of it from this change; no shipped profile visibly gained. |
 | 2026-12-16 | Compile every local component's Luau bytecode on rayon at mount, ahead of the first paint | startup | Headless glass, profiling build: glass-bar first `component.paint` 161–192 ms vs 135–186 ms without. See "Switch candidates start at request; GPU worker starts at connect" |
 | 2026-12-16 | Lift the two-arena malloc cap, or pad the heap top (`M_TOP_PAD` 64 MiB), for the first paint | startup | Headless glass, profiling build, 3 alternating runs: bar paint 145–180 vs 135–175 ms (default arenas) and 123–172 vs 150–162 ms (top pad); within noise |
