@@ -3075,6 +3075,79 @@ mod tests {
         );
     }
 
+    /// Nanoseconds this thread has spent on a CPU.
+    fn thread_cpu_ns() -> u64 {
+        std::fs::read_to_string("/proc/thread-self/schedstat")
+            .ok()
+            .and_then(|stat| stat.split_whitespace().next()?.parse().ok())
+            .unwrap_or(0)
+    }
+
+    #[test]
+    #[ignore = "release-only cost of measuring a page of labels and a ticking list"]
+    fn label_page_and_ticking_list_profile() {
+        let _resources = crate::resource_state_test_lock();
+        const FAMILY: &str = "Inter, Noto Sans, sans-serif";
+        let renderer = TextRenderer::new();
+        let measure = |text: &str, size: f32, width: Option<f32>| {
+            std::hint::black_box(renderer.measure_styled(text, FAMILY, size, 400, 1.4, width));
+        };
+        measure("warm", 14.0, None);
+
+        // A settings page: 300 labels, each measured unwrapped and at the
+        // width of its column, as intrinsic sizing and layout both do.
+        let labels = (0..300)
+            .map(|i| format!("Preference row {i}: a label of ordinary length"))
+            .collect::<Vec<_>>();
+        let page = || {
+            for label in &labels {
+                measure(label, 14.0, None);
+                measure(label, 14.0, Some(420.0));
+            }
+        };
+        let start = thread_cpu_ns();
+        page();
+        let cold = thread_cpu_ns() - start;
+        let mut warm = Vec::new();
+        for _ in 0..15 {
+            let start = thread_cpu_ns();
+            for _ in 0..20 {
+                page();
+            }
+            warm.push((thread_cpu_ns() - start) / (20 * 600));
+        }
+        warm.sort_unstable();
+
+        // A list of 40 rows whose texts all change each second; every row is
+        // measured once new and twice more by layout and paint.
+        let mut tick_ns = Vec::new();
+        for tick in 0..200u32 {
+            let rows = (0..40u32)
+                .map(|row| format!("{:02}:{:02}:{:02}  {} %  {}.{} MB/s", tick % 24, row, tick % 60, (tick + row) % 100, row, tick % 10))
+                .collect::<Vec<_>>();
+            let start = thread_cpu_ns();
+            for row in &rows {
+                measure(row, 13.0, None);
+                measure(row, 13.0, None);
+                measure(row, 13.0, None);
+            }
+            tick_ns.push((thread_cpu_ns() - start) / 40);
+        }
+        tick_ns.sort_unstable();
+
+        println!(
+            "MESH_PERF label_page cold_us={} warm_ns_per_measure p50={} min={} max={}",
+            cold / 1000,
+            warm[7],
+            warm[0],
+            warm[14]
+        );
+        println!(
+            "MESH_PERF ticking_list ns_per_row p50={} p10={} p90={}",
+            tick_ns[100], tick_ns[20], tick_ns[180]
+        );
+    }
+
     #[test]
     fn interned_alias_sets_never_share_layouts() {
         let mono = HashMap::from([("Inter".to_string(), "DejaVu Sans Mono".to_string())]);
