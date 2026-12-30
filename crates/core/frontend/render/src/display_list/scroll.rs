@@ -7,15 +7,19 @@ use mesh_core_elements::{AffineTransform, WidgetNode};
 /// retain their existing geometry inside the outer content coordinate space.
 /// Everything else keeps the established cumulative-affine rebuild path.
 pub(super) fn can_retain_scroll_content(node: &WidgetNode, world: AffineTransform) -> bool {
+    may_retain_scroll_content(node, world) && plain_content(node)
+}
+
+/// The part of [`can_retain_scroll_content`] that `node` alone decides.
+pub(super) fn may_retain_scroll_content(node: &WidgetNode, world: AffineTransform) -> bool {
     let scroll = node.resolved_scroll_metrics();
     (scroll.max_x > f32::EPSILON || scroll.max_y > f32::EPSILON)
         && (node.computed_style.overflow_x.clips_contents()
             || node.computed_style.overflow_y.clips_contents())
         && is_translation(world)
-        && plain_content(node)
 }
 
-fn plain_content(node: &WidgetNode) -> bool {
+pub(super) fn plain_content(node: &WidgetNode) -> bool {
     super::build::node_is_explicitly_hidden(node)
         || (is_plain(node) && node.children.iter().all(plain_content))
 }

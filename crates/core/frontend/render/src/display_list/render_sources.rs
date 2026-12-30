@@ -1,11 +1,11 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use mesh_core_elements::style::{Dimension, Edges, Position};
 use mesh_core_elements::{LayoutEngine, NodeId, Prop, WidgetNode, node_eligibility};
 
 use super::batch_index::BatchIndex;
-use super::build::build_paint_subtree;
+use super::build::SubtreeBuild;
 use super::*;
 
 const MAX_SOURCES: usize = 16;
@@ -53,7 +53,7 @@ impl RenderSourceInputs {
         &self,
         root: &WidgetNode,
         commands: &PaintSequence<DisplayPaintCommand>,
-        subtrees: &HashMap<NodeId, Arc<RetainedPaintSubtree>>,
+        subtrees: &SubtreeMap,
         previous: &[NamedRenderSource],
     ) -> Arc<[NamedRenderSource]> {
         let mut sources = Vec::new();
@@ -204,23 +204,19 @@ fn build_offscreen_source(
         width: i32::from(width),
         height: i32::from(height),
     };
-    let subtree = build_paint_subtree(
-        &target,
-        0.0,
-        0.0,
-        clip,
-        clip,
-        true,
-        false,
-        &HashSet::new(),
-        &HashSet::new(),
-        &HashMap::new(),
-        &mut HashMap::new(),
-        &mut LocalReuseMetrics::default(),
-        BackdropBlurPolicy::InSurfaceFilter,
-        RefractionBackdrop::default(),
-        false,
-    );
+    let subtree = SubtreeBuild {
+        viewport_clip: clip,
+        dirty_node_ids: &HashSet::new(),
+        dirty_ancestors: &HashSet::new(),
+        previous_subtrees: &SubtreeMap::default(),
+        next_subtrees: &mut SubtreeMap::default(),
+        metrics: LocalReuseMetrics::default(),
+        backdrop_blur_policy: BackdropBlurPolicy::InSurfaceFilter,
+        refraction_source: RefractionBackdrop::default(),
+        scroll_only: false,
+        index: None,
+    }
+    .build(&target, 0.0, 0.0, true);
     let node = subtree
         .commands
         .iter()

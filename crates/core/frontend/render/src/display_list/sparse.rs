@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use mesh_core_elements::style::Position;
@@ -18,7 +18,7 @@ use super::sequence::PaintSequence;
 use super::subtree::{LocalReuseMetrics, RetainedPaintSubtree, RetainedSubtreeSpan};
 use super::types::{
     DamageRect, DisplayListClip, DisplayPaintCommand, DisplayPaintCommandKind, DisplayPaintNode,
-    RetainedDisplayList,
+    NodeMap, RetainedDisplayList, SubtreeMap,
 };
 
 #[derive(Debug)]
@@ -29,15 +29,13 @@ struct CommandLocation {
 
 #[derive(Debug, Default)]
 pub(super) struct SparsePaintIndex {
-    starts: HashMap<NodeId, CommandLocation>,
-    pub(super) has_scroll_viewports: bool,
+    starts: NodeMap<NodeId, CommandLocation>,
     pub(super) has_backdrop_filters: bool,
 }
 
 impl SparsePaintIndex {
     pub(super) fn rebuild(&mut self, commands: &PaintSequence<DisplayPaintCommand>) {
         self.starts.clear();
-        self.has_scroll_viewports = false;
         self.has_backdrop_filters = false;
         for (index, command) in commands.iter().enumerate() {
             let location = self
@@ -49,13 +47,12 @@ impl SparsePaintIndex {
                 });
             location.positions.push(index);
             self.has_backdrop_filters |= command.kind.is_backdrop_filter();
-            self.has_scroll_viewports |= command.kind == DisplayPaintCommandKind::PushScrollContent;
         }
     }
 }
 
 pub(super) struct SparsePaintPatch {
-    pub(super) subtrees: HashMap<NodeId, Arc<RetainedPaintSubtree>>,
+    pub(super) subtrees: SubtreeMap,
     pub(super) metrics: LocalReuseMetrics,
     pub(super) damage: Vec<DamageRect>,
     /// Bounds changed inside a retained scroll owner's content.
@@ -133,10 +130,10 @@ impl RetainedDisplayList {
                 .filter(|command| command.node.id == id)
                 .map(|command| &*command.node)
         };
-        let mut updated: HashMap<NodeId, RetainedPaintSubtree> = HashMap::new();
+        let mut updated: NodeMap<NodeId, RetainedPaintSubtree> = NodeMap::default();
         let mut moved = Vec::new();
         let mut scroll_content_moved = false;
-        let mut incoming_clips: HashMap<NodeId, DisplayListClip> = HashMap::new();
+        let mut incoming_clips: NodeMap<NodeId, DisplayListClip> = NodeMap::default();
         let mut stack: Vec<PathFrame<'_>> = Vec::new();
         let mut previous: &[usize] = &[];
         for (path, id) in targets {
@@ -226,7 +223,28 @@ impl RetainedDisplayList {
             {
                 return None;
             }
-            if node.style.material.is_some() != command.node.style.material.is_some() {
+            if node.style.material.is_some() != command.node.style.material.is_some()
+                || node.render_source != command.node.render_source
+                || node.render_export != command.node.render_export
+            {
+                return None;
+            }
+            // These choose the node's layers, those of its ancestors, or how
+            // far a layer reaches.
+            let (style, old) = (&node.style, &command.node.style);
+            if style.mix_blend_mode != old.mix_blend_mode
+                || style.filter != old.filter
+                || style.backdrop_filter != old.backdrop_filter
+            {
+                return None;
+            }
+            let clips_children = node_clips_children(live);
+            if !live.children.is_empty()
+                && (clips_children != subtree.clips_children
+                    || clips_children
+                        && (style.border_radius != old.border_radius
+                            || style.corner_shape != old.corner_shape))
+            {
                 return None;
             }
             if node.content.geometry_changes_child_clip(Some(&command.node.content)) {
@@ -393,12 +411,12 @@ impl RetainedDisplayList {
     fn update_moved_coverage(
         &self,
         moved: &[MovedCommand],
-        incoming_clips: &HashMap<NodeId, DisplayListClip>,
+        incoming_clips: &NodeMap<NodeId, DisplayListClip>,
         viewport: DisplayListClip,
-        updated: &mut HashMap<NodeId, RetainedPaintSubtree>,
+        updated: &mut NodeMap<NodeId, RetainedPaintSubtree>,
     ) -> Option<()> {
-        let mut depth_of: HashMap<NodeId, (usize, Option<NodeId>)> = HashMap::new();
-        let mut local: HashMap<NodeId, DamageRect> = HashMap::new();
+        let mut depth_of: NodeMap<NodeId, (usize, Option<NodeId>)> = NodeMap::default();
+        let mut local: NodeMap<NodeId, DamageRect> = NodeMap::default();
         for command in moved {
             local.insert(command.id, command.bounds);
             for (depth, &id) in command.ancestors.iter().enumerate() {
@@ -412,7 +430,7 @@ impl RetainedDisplayList {
             .collect();
         order.sort_unstable_by(|left, right| right.cmp(left));
         // Per parent: the IDs and new bounds of children that changed.
-        let mut changed_children: HashMap<NodeId, Vec<(NodeId, DamageRect)>> = HashMap::new();
+        let mut changed_children: NodeMap<NodeId, Vec<(NodeId, DamageRect)>> = NodeMap::default();
         for (_, id) in order {
             let subtree = updated.get_mut(&id)?;
             let span = subtree.command_span?;

@@ -911,7 +911,7 @@ fn broad_motion_preserves_material_runs_and_refreshes_the_next_sparse_viewport()
     fresh.update(&root, 100, 120, false, true);
     assert_eq!(list.entries, fresh.entries);
     let below = HashSet::from([root.children[3].children[2].id]);
-    let mut next = HashMap::new();
+    let mut next = EntryMap::default();
     assert!(
         list.batch_index
             .collect_dirty_entries(&root, &below, &mut next)
@@ -941,7 +941,7 @@ fn broad_motion_preserves_material_runs_and_refreshes_the_next_sparse_viewport()
 fn patched_batch_index_matches_a_full_ordered_scan() {
     fn scanned_metrics(root: &WidgetNode) -> DisplayListMetrics {
         let mut ordered = Vec::new();
-        let mut discard = HashMap::new();
+        let mut discard = EntryMap::default();
         collect_display_entries(root, 0.0, 0.0, Some(&mut ordered), None, &mut discard);
         compute_batch_metrics(&ordered)
     }
@@ -1016,16 +1016,15 @@ fn sparse_batch_metrics_beat_the_ordered_walk() {
     let dirty: HashSet<NodeId> = HashSet::from([3, 4, 5, 6]);
     let iterations = 2_000;
 
-    let mut entries = HashMap::new();
-    collect_display_entries(&tree, 0.0, 0.0, None, None, &mut entries);
+    let mut entries = EntryMap::default();
     let mut index = super::super::batch_index::BatchIndex::default();
-    index.rebuild(&tree, 0.0, 0.0, &entries);
+    index.collect_entries(&tree, 0.0, 0.0, None, &mut entries);
 
     let walk_start = std::time::Instant::now();
     let mut walked = DisplayListMetrics::default();
     for _ in 0..iterations {
         let mut ordered = Vec::new();
-        let mut next = HashMap::new();
+        let mut next = EntryMap::default();
         collect_display_entries(&tree, 0.0, 0.0, Some(&mut ordered), Some(&dirty), &mut next);
         walked = compute_batch_metrics(&ordered);
         std::hint::black_box(next.len());
@@ -1035,7 +1034,7 @@ fn sparse_batch_metrics_beat_the_ordered_walk() {
     let index_start = std::time::Instant::now();
     let mut patched = DisplayListMetrics::default();
     for _ in 0..iterations {
-        let mut next = HashMap::new();
+        let mut next = EntryMap::default();
         assert!(index.collect_dirty_entries(&tree, &dirty, &mut next));
         assert!(index.patch(&dirty, &entries));
         patched = index.metrics();
@@ -1274,7 +1273,7 @@ fn moving_subtrees_matches_a_full_collection() {
             "step {step}"
         );
         // A paint-only frame afterwards reads the recorded spaces.
-        let mut next = std::collections::HashMap::new();
+        let mut next = EntryMap::default();
         let below = std::collections::HashSet::from([root.children[3].children[2].id]);
         assert!(list.batch_index.collect_dirty_entries(&root, &below, &mut next));
         assert!(!next.is_empty());
@@ -1379,7 +1378,7 @@ fn changes_below_a_hidden_node_stay_sparse() {
     let before = list.entries.clone();
 
     let below = std::collections::HashSet::from([root.children[4].children[1].id]);
-    let mut next = std::collections::HashMap::new();
+    let mut next = EntryMap::default();
     assert!(list.batch_index.collect_dirty_entries(&root, &below, &mut next));
     assert!(next.is_empty());
 

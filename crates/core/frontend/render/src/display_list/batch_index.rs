@@ -13,12 +13,12 @@
 //! [`compute_batch_metrics`](super::signature::compute_batch_metrics) computes
 //! by scanning.
 //!
-//! Sparse changes repair the affected leaves. A broad layout animation can
-//! keep the entire segment tree if every slot emits the same material and
-//! the preorder is unchanged. Its path and viewport metadata still need the
-//! new coordinate spaces for subsequent sparse frames.
+//! Sparse changes repair the affected leaves. Any other frame has to visit
+//! every node for its display entries, and that same walk records positions,
+//! coordinate spaces and materials here. Its metrics come from one scan of the
+//! materials; the segment tree is built by the first sparse change after it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use mesh_core_elements::{
     AffineTransform, NodeId, WidgetNode, paint_child_transform, paint_node_transform, root_transform,
@@ -125,7 +125,7 @@ struct NodeLocation {
     path: Box<[usize]>,
     /// The node's parent transform at the last rebuild. Valid only while the
     /// dirty summary reports no transform change and geometry changes satisfy
-    /// [`BatchIndex::dirty_geometry_is_local`].
+    /// [`BatchIndex::changes_are_local`].
     parent_transform: AffineTransform,
     /// Index of this node's first slot leaf.
     start: usize,
@@ -138,7 +138,13 @@ struct NodeLocation {
     /// Whether the node itself allows a scroll container above it to retain
     /// its content.
     plain: bool,
+    /// Whether the node itself would retain content that is all plain.
+    may_retain: bool,
+    /// Orders the node among its siblings.
+    z_index: i32,
     border_bounds: mesh_core_elements::LayoutRect,
+    /// The walk that last recorded this node.
+    walk: u64,
 }
 
 /// A recorded node found again in the live tree.
@@ -153,24 +159,131 @@ struct LiveLocation<'s, 't> {
 /// Paint order within a node, matching `for_each_primitive_slot`. `Text` and
 /// `Icon` are mutually exclusive, and `Generic` is emitted only when no other
 /// slot is, so absent slots simply leave identity leaves behind.
-const SLOTS: [DisplayPrimitiveSlot; 5] = [
-    DisplayPrimitiveSlot::Background,
-    DisplayPrimitiveSlot::Border,
-    DisplayPrimitiveSlot::Text,
-    DisplayPrimitiveSlot::Icon,
-    DisplayPrimitiveSlot::Generic,
-];
+const SLOTS: [DisplayPrimitiveSlot; 5] = DISPLAY_PRIMITIVE_SLOTS;
 
 #[derive(Debug, Default)]
 pub(super) struct BatchIndex {
-    nodes: HashMap<NodeId, NodeLocation>,
-    /// Implicit segment tree; `summaries[1]` is the whole stream and the leaves
-    /// start at `base`.
+    nodes: NodeMap<NodeId, NodeLocation>,
+    /// The ordered stream: one item per `(node, slot)`, `None` for a slot the
+    /// node does not emit.
+    materials: Vec<Option<DisplayBatchMaterial>>,
+    /// Implicit segment tree over `materials`; `summaries[1]` is the whole
+    /// stream and the leaves start at `base`. Empty until a sparse change.
     summaries: Vec<Summary>,
     base: usize,
+    metrics: DisplayListMetrics,
+    walk: u64,
     root_id: Option<NodeId>,
     #[cfg(test)]
     pub(super) rebuilds: usize,
+}
+
+struct IndexWalk<'a, 'f> {
+    index: &'a mut BatchIndex,
+    path: Vec<usize>,
+    count: usize,
+    materials_changed: bool,
+    entries: &'a mut EntryMap,
+    fingerprints: Option<&'a super::RetainedFingerprintLookup<'f>>,
+}
+
+impl IndexWalk<'_, '_> {
+    fn visit(
+        &mut self,
+        node: &WidgetNode,
+        parent_transform: AffineTransform,
+        parent_visible: bool,
+        viewport: Option<DamageRect>,
+    ) {
+        if parent_visible {
+            mesh_core_elements::frame_work::visit(
+                mesh_core_elements::frame_work::Pass::DisplayEntries,
+            );
+        }
+        let hidden = node_is_explicitly_hidden(node);
+        let visible = parent_visible && !hidden;
+        let world = paint_node_transform(parent_transform, node);
+        let start = self.count * SLOTS.len();
+        self.count += 1;
+
+        let mut materials = [None; SLOTS.len()];
+        if visible {
+            let entries = &mut *self.entries;
+            node_entries(node, world, viewport, self.fingerprints, |slot, entry| {
+                materials[slot as usize] = Some(entry.material());
+                entries.insert(
+                    DisplayListKey {
+                        node_id: node.id,
+                        slot,
+                    },
+                    entry,
+                );
+            });
+        }
+        let stream = &mut self.index.materials;
+        if let Some(recorded) = stream.get_mut(start..start + SLOTS.len()) {
+            if *recorded != materials {
+                recorded.copy_from_slice(&materials);
+                self.materials_changed = true;
+            }
+        } else {
+            stream.extend(materials);
+            self.materials_changed = true;
+        }
+
+        let border_bounds = mesh_core_elements::paint_node_layout_bounds(node, world);
+        let may_retain = super::scroll::may_retain_scroll_content(node, world);
+        let retains_content =
+            viewport.is_none() && may_retain && super::scroll::plain_content(node);
+        let previous = self.index.nodes.get_mut(&node.id);
+        let location = |path| NodeLocation {
+            path,
+            parent_transform,
+            start,
+            visible,
+            hidden,
+            viewport,
+            retains_content,
+            plain: hidden || super::scroll::is_plain(node),
+            may_retain,
+            z_index: node.computed_style.z_index,
+            border_bounds,
+            walk: self.index.walk,
+        };
+        match previous {
+            Some(previous) if *previous.path == *self.path => {
+                let path = std::mem::take(&mut previous.path);
+                *previous = location(path);
+            }
+            Some(previous) => *previous = location(self.path.as_slice().into()),
+            None => {
+                let location = location(self.path.as_slice().into());
+                self.index.nodes.insert(node.id, location);
+            }
+        }
+
+        let scroll = node.resolved_scroll_metrics();
+        let child_transform = paint_child_transform(
+            world,
+            node,
+            if retains_content { 0.0 } else { scroll.x },
+            if retains_content { 0.0 } else { scroll.y },
+        );
+        let viewport = viewport.or_else(|| {
+            retains_content.then(|| {
+                crate::FractionalScale::identity()
+                    .device_layout_rect(border_bounds)
+                    .to_nonnegative_damage_rect()
+                    .unwrap_or_default()
+            })
+        });
+        for (index, child) in node.children.iter().enumerate() {
+            self.path.push(index);
+            let (space, viewport) = child_paint_space(child, child_transform, viewport, None);
+            self.visit(child, space, visible, viewport);
+            self.path.pop();
+        }
+    }
 }
 
 impl BatchIndex {
@@ -183,133 +296,74 @@ impl BatchIndex {
         self.nodes[&id].retains_content
     }
 
-    /// Whether this index still describes `root` and can be patched rather than
-    /// rebuilt. The caller is responsible for the dirty-summary conditions.
-    pub(super) fn matches_root(&self, root: &WidgetNode) -> bool {
-        self.root_id == Some(root.id) && !self.summaries.is_empty()
+    /// Whether `id`, which lies in no retained content, retains its own.
+    /// `None` for an unknown node or one inside retained content.
+    pub(super) fn scroll_retention(&self, id: NodeId) -> Option<bool> {
+        self.nodes
+            .get(&id)
+            .filter(|location| location.viewport.is_none())
+            .map(|location| location.retains_content)
     }
 
-    /// Record paint-order positions for every node under `root` and seed the
-    /// segment tree from a *complete* entry map.
-    pub(super) fn rebuild(
+    /// Whether this index still describes `root` and can be patched rather than
+    /// recorded again. The caller is responsible for the dirty-summary
+    /// conditions.
+    pub(super) fn matches_root(&self, root: &WidgetNode) -> bool {
+        self.root_id == Some(root.id) && !self.nodes.is_empty()
+    }
+
+    /// Collect the display entries of every visible node under `root` into
+    /// `entries`, and record each node's position, coordinate space and
+    /// materials in the same walk.
+    pub(super) fn collect_entries(
         &mut self,
         root: &WidgetNode,
         offset_x: f32,
         offset_y: f32,
-        entries: &HashMap<DisplayListKey, DisplayListEntry>,
+        fingerprints: Option<&super::RetainedFingerprintLookup<'_>>,
+        entries: &mut EntryMap,
     ) {
-        #[cfg(test)]
-        {
-            self.rebuilds += 1;
-        }
-        self.nodes.clear();
-        let mut path = Vec::new();
-        self.record::<false>(
-            root,
-            root_transform(offset_x, offset_y),
-            &mut path,
-            true,
-            None,
-            &mut 0,
-        );
+        self.walk += 1;
+        let mut walk = IndexWalk {
+            index: self,
+            path: Vec::new(),
+            count: 0,
+            materials_changed: false,
+            entries,
+            fingerprints,
+        };
+        walk.visit(root, root_transform(offset_x, offset_y), true, None);
+        let (count, mut materials_changed) = (walk.count, walk.materials_changed);
         self.root_id = Some(root.id);
-        self.base = (self.nodes.len() * SLOTS.len()).max(1).next_power_of_two();
-        self.summaries.clear();
-        self.summaries.resize(self.base * 2, Summary::default());
-        for (node_id, location) in &self.nodes {
-            for (offset, slot) in SLOTS.iter().enumerate() {
-                self.summaries[self.base + location.start + offset] =
-                    Summary::leaf(material(entries, *node_id, *slot));
+        if self.nodes.len() != count {
+            let walk = self.walk;
+            self.nodes.retain(|_, location| location.walk == walk);
+        }
+        if self.materials.len() > count * SLOTS.len() {
+            self.materials.truncate(count * SLOTS.len());
+            materials_changed = true;
+        }
+        if materials_changed {
+            self.summaries.clear();
+            self.metrics =
+                super::signature::compute_batch_metrics(self.materials.iter().flatten());
+            #[cfg(test)]
+            {
+                self.rebuilds += 1;
             }
+        }
+    }
+
+    fn build_summaries(&mut self) {
+        self.base = self.materials.len().max(1).next_power_of_two();
+        self.summaries.resize(self.base * 2, Summary::default());
+        for (index, material) in self.materials.iter().enumerate() {
+            self.summaries[self.base + index] = Summary::leaf(*material);
         }
         for index in (1..self.base).rev() {
             self.summaries[index] =
                 Summary::join(self.summaries[index * 2], self.summaries[index * 2 + 1]);
         }
-    }
-
-    /// Refresh the coordinate spaces of a stable material stream. A failed
-    /// check can leave a partial update, so the caller must rebuild on false.
-    pub(super) fn refresh_geometry(
-        &mut self,
-        root: &WidgetNode,
-        offset_x: f32,
-        offset_y: f32,
-    ) -> bool {
-        let mut count = 0;
-        self.matches_root(root)
-            && self.record::<true>(
-                root,
-                root_transform(offset_x, offset_y),
-                &mut Vec::new(),
-                true,
-                None,
-                &mut count,
-            )
-            && count == self.nodes.len()
-    }
-
-    fn record<const REFRESH: bool>(
-        &mut self,
-        node: &WidgetNode,
-        parent_transform: AffineTransform,
-        path: &mut Vec<usize>,
-        visible: bool,
-        viewport: Option<DamageRect>,
-        count: &mut usize,
-    ) -> bool {
-        let hidden = node_is_explicitly_hidden(node);
-        let visible = visible && !hidden;
-        let world = paint_node_transform(parent_transform, node);
-        let retained = viewport.is_none() && super::scroll::can_retain_scroll_content(node, world);
-        let start = *count * SLOTS.len();
-        *count += 1;
-        let location = |path| NodeLocation {
-            path,
-            parent_transform,
-            start,
-            visible,
-            hidden,
-            viewport,
-            retains_content: retained,
-            plain: hidden || super::scroll::is_plain(node),
-            border_bounds: mesh_core_elements::paint_node_layout_bounds(node, world),
-        };
-        if REFRESH {
-            let Some(old) = self.nodes.get_mut(&node.id) else {
-                return false;
-            };
-            if old.start != start || old.path.as_ref() != path.as_slice() {
-                return false;
-            }
-            *old = location(std::mem::take(&mut old.path));
-        } else {
-            self.nodes.insert(node.id, location(path.as_slice().into()));
-        }
-        let scroll = node.resolved_scroll_metrics();
-        let child_transform = paint_child_transform(
-            world,
-            node,
-            if retained { 0.0 } else { scroll.x },
-            if retained { 0.0 } else { scroll.y },
-        );
-        let viewport = viewport.or_else(|| {
-            retained.then(|| {
-                crate::FractionalScale::identity()
-                    .device_layout_rect(mesh_core_elements::paint_node_layout_bounds(node, world))
-                    .to_nonnegative_damage_rect()
-                    .unwrap_or_default()
-            })
-        });
-        for (index, child) in node.children.iter().enumerate() {
-            path.push(index);
-            let (space, viewport) = child_paint_space(child, child_transform, viewport, None);
-            if !self.record::<REFRESH>(child, space, path, visible, viewport, count) {
-                return false;
-            }
-            path.pop();
-        }
-        true
     }
 
     /// Resolve `ids` through retained paths in path order, stepping through
@@ -404,30 +458,39 @@ impl BatchIndex {
                 .is_some()
     }
 
-    /// Whether geometry changes among `dirty` leave every clean node's entries
-    /// and recorded parent transform valid: a changed node with children must
-    /// have a size-independent CSS transform, so its children's coordinate
-    /// space does not depend on its box.
-    pub(super) fn dirty_geometry_is_local(
+    /// Whether changes to `dirty` leave every clean node's entries and
+    /// recorded coordinate space valid. No node may be hidden or shown together
+    /// with clean descendants, whose entries come and go with it, and none may
+    /// change whether a scroll container retains its content, which decides
+    /// the bounds of every entry inside. A changed `z-index` reorders clean
+    /// siblings. With `geometry_changed`, a changed
+    /// node with children must also have a size-independent CSS transform, so
+    /// its children's coordinate space does not depend on its box.
+    pub(super) fn changes_are_local(
         &self,
         root: &WidgetNode,
         dirty: &HashSet<NodeId>,
+        geometry_changed: bool,
     ) -> bool {
-        self.matches_root(root)
-            && self
-                .live_locations(root, dirty, || {}, |_| {})
-                .is_some_and(|located| {
-                    located.iter().all(|live| {
-                        (!live.recorded.retains_content
-                            || live.recorded.border_bounds
-                                == mesh_core_elements::paint_node_layout_bounds(
-                                    live.node,
-                                    paint_node_transform(live.parent_space, live.node),
-                                ))
-                            && (live.node.children.is_empty()
-                                || size_independent_transform(live.node.computed_style.transform))
-                    })
+        self.live_locations(root, dirty, || {}, |_| {})
+            .is_some_and(|located| {
+                located.iter().all(|live| {
+                    let (recorded, node) = (live.recorded, live.node);
+                    let hidden = node_is_explicitly_hidden(node);
+                    let world = paint_node_transform(live.parent_space, node);
+                    (node.children.is_empty() || recorded.hidden == hidden)
+                        && recorded.z_index == node.computed_style.z_index
+                        && recorded.plain == (hidden || super::scroll::is_plain(node))
+                        && recorded.may_retain
+                            == super::scroll::may_retain_scroll_content(node, world)
+                        && (!geometry_changed
+                            || (!recorded.retains_content
+                                || recorded.border_bounds
+                                    == mesh_core_elements::paint_node_layout_bounds(node, world))
+                                && (node.children.is_empty()
+                                    || size_independent_transform(node.computed_style.transform)))
                 })
+            })
     }
 
     /// Re-record the coordinate spaces below every node of `dirty` after a
@@ -479,11 +542,13 @@ impl BatchIndex {
         if location.viewport.is_some()
             || location.retains_content
             || (plain && !location.plain)
+            || location.z_index != node.computed_style.z_index
             || super::scroll::can_retain_scroll_content(node, world)
         {
             return None;
         }
         location.plain = plain;
+        location.may_retain = super::scroll::may_retain_scroll_content(node, world);
         location.parent_transform = parent_transform;
         location.border_bounds = mesh_core_elements::paint_node_layout_bounds(node, world);
         let scroll = node.resolved_scroll_metrics();
@@ -495,18 +560,6 @@ impl BatchIndex {
         Some(())
     }
 
-    /// Whether no node in `dirty` was hidden or shown together with clean
-    /// descendants, whose entries come and go with it.
-    pub(super) fn keeps_visibility(&self, root: &WidgetNode, dirty: &HashSet<NodeId>) -> bool {
-        self.live_locations(root, dirty, || {}, |_| {})
-            .is_some_and(|located| {
-                located.iter().all(|live| {
-                    live.node.children.is_empty()
-                        || live.recorded.hidden == node_is_explicitly_hidden(live.node)
-                })
-            })
-    }
-
     /// Re-collect display entries for `dirty` alone, descending to each node by
     /// its recorded path instead of walking the tree. Returns `false` when any
     /// node has moved, disappeared, or flipped visibility, in which case the
@@ -516,7 +569,7 @@ impl BatchIndex {
         &self,
         root: &WidgetNode,
         dirty: &HashSet<NodeId>,
-        next: &mut HashMap<DisplayListKey, DisplayListEntry>,
+        next: &mut EntryMap,
     ) -> bool {
         self.collect_dirty_entries_with_fingerprints(root, dirty, next, None)
     }
@@ -525,7 +578,7 @@ impl BatchIndex {
         &self,
         root: &WidgetNode,
         dirty: &HashSet<NodeId>,
-        next: &mut HashMap<DisplayListKey, DisplayListEntry>,
+        next: &mut EntryMap,
         fingerprints: Option<&super::RetainedFingerprintLookup<'_>>,
     ) -> bool {
         let Some(located) = self.live_locations(root, dirty, || {}, |_| {}) else {
@@ -544,24 +597,16 @@ impl BatchIndex {
             // Nothing below a hidden node has entries. A promoted popup's
             // content is hidden like this on its parent surface.
             if visible {
-                collect_node_entries(
-                    node,
-                    paint_node_transform(parent_space, node),
-                    None,
-                    true,
-                    next,
-                    fingerprints,
-                );
-                if let Some(viewport) = location.viewport {
-                    for slot in SLOTS {
-                        if let Some(entry) = next.get_mut(&DisplayListKey {
+                let world = paint_node_transform(parent_space, node);
+                node_entries(node, world, location.viewport, fingerprints, |slot, entry| {
+                    next.insert(
+                        DisplayListKey {
                             node_id: node.id,
                             slot,
-                        }) {
-                            entry.bounds = viewport;
-                        }
-                    }
-                }
+                        },
+                        entry,
+                    );
+                });
             }
         }
         true
@@ -573,15 +618,25 @@ impl BatchIndex {
     pub(super) fn patch(
         &mut self,
         dirty: &HashSet<NodeId>,
-        entries: &HashMap<DisplayListKey, DisplayListEntry>,
+        entries: &EntryMap,
     ) -> bool {
+        if self.summaries.is_empty() {
+            self.build_summaries();
+        }
         for node_id in dirty {
             let Some(start) = self.nodes.get(node_id).map(|location| location.start) else {
                 return false;
             };
             for (offset, slot) in SLOTS.iter().enumerate() {
+                let material = entries
+                    .get(&DisplayListKey {
+                        node_id: *node_id,
+                        slot: *slot,
+                    })
+                    .map(DisplayListEntry::material);
+                self.materials[start + offset] = material;
                 let mut index = self.base + start + offset;
-                self.summaries[index] = Summary::leaf(material(entries, *node_id, *slot));
+                self.summaries[index] = Summary::leaf(material);
                 index /= 2;
                 while index > 0 {
                     self.summaries[index] =
@@ -590,35 +645,23 @@ impl BatchIndex {
                 }
             }
         }
-        true
-    }
-
-    pub(super) fn metrics(&self) -> DisplayListMetrics {
-        let summary = self.summaries.get(1).copied().unwrap_or_default();
-        DisplayListMetrics {
+        let summary = self.summaries[1];
+        self.metrics = DisplayListMetrics {
             batch_count: summary.batches,
             batched_primitives: summary.primitives,
             barrier_count: summary.barrier_count,
             barriers: summary.barriers,
             ..Default::default()
-        }
+        };
+        true
+    }
+
+    pub(super) fn metrics(&self) -> DisplayListMetrics {
+        self.metrics
     }
 }
 
 /// Scale, rotation and skew pivot on the node's box; translation alone does not.
 pub(super) fn size_independent_transform(transform: mesh_core_elements::Transform2D) -> bool {
     transform.is_translation_only()
-}
-
-fn material(
-    entries: &HashMap<DisplayListKey, DisplayListEntry>,
-    node_id: NodeId,
-    slot: DisplayPrimitiveSlot,
-) -> Option<DisplayBatchMaterial> {
-    entries
-        .get(&DisplayListKey { node_id, slot })
-        .map(|entry| DisplayBatchMaterial {
-            batch_signature: entry.batch_signature,
-            barrier: entry.barrier,
-        })
 }

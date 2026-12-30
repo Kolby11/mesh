@@ -603,9 +603,40 @@ fn display_list_reuses_clean_descendants_for_paint_only_dirty_parent() {
         "paint-only dirty parent should reuse clean child subtrees: {metrics:?}"
     );
     assert_eq!(
-        metrics.subtree_commands_rebuilt, 2,
-        "only root and the dirty parent should rebuild their local commands"
+        metrics.subtree_commands_rebuilt, 1,
+        "only the dirty parent should replace its command"
     );
+}
+
+#[test]
+fn hiding_a_node_removes_its_commands_from_a_retained_list() {
+    let mut root = node(1, "row", 0.0, 0.0, 160.0, 40.0);
+    let mut panel = node(2, "box", 0.0, 0.0, 120.0, 40.0);
+    panel.children.push(node(3, "text", 4.0, 4.0, 20.0, 12.0));
+    root.children.push(panel);
+    root.children.push(node(4, "box", 130.0, 0.0, 20.0, 40.0));
+    let mut objects = crate::RenderObjectTree::default();
+    let mut list = RetainedDisplayList::default();
+    let mut step = |root: &WidgetNode| {
+        let summary = objects.update(root);
+        list.update_with_dirty_nodes(
+            root,
+            summary,
+            objects.dirty_node_ids(),
+            160,
+            40,
+            false,
+            true,
+        );
+        list.paint_commands()
+            .iter()
+            .map(|command| command.node.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(step(&root), [1, 2, 3, 4]);
+    root.children[0].attributes.insert(Prop::Hidden, "true".into());
+    root.children[1].computed_style.background_color = Color::from_hex("#336699").unwrap();
+    assert_eq!(step(&root), [1, 4]);
 }
 
 #[test]
@@ -956,7 +987,7 @@ fn display_ancestors_visit_only_retained_paths() {
         branch.children.push(node(3, "box", 0.0, 0.0, 10.0, 10.0));
         root.children.push(branch);
         let mut index = super::super::batch_index::BatchIndex::default();
-        index.rebuild(&root, 0.0, 0.0, &HashMap::new());
+        index.collect_entries(&root, 0.0, 0.0, None, &mut EntryMap::default());
         let dirty = HashSet::from([3]);
         let expected = collect_dirty_ancestor_ids(&root, &dirty);
         let scope = mesh_core_elements::frame_work::Scope::new(true);

@@ -1,5 +1,6 @@
 use super::sequence::{PaintSequence, PaintSequenceCursor, PaintSequenceIter};
 use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::Arc;
 
 use mesh_core_elements::style::{
@@ -39,6 +40,37 @@ pub struct DisplayListKey {
     pub node_id: NodeId,
     pub slot: DisplayPrimitiveSlot,
 }
+
+/// Hashes node IDs and primitive slots, the only keys of a [`NodeMap`]. IDs
+/// come from a counter in this process, so no input can choose colliding ones,
+/// and one frame looks up several keys per node.
+#[derive(Debug, Default, Clone, Copy)]
+pub(super) struct NodeKeyHasher(u64);
+
+impl Hasher for NodeKeyHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write_u64(&mut self, value: u64) {
+        let mixed = (self.0.rotate_left(5) ^ value).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        self.0 = mixed ^ (mixed >> 32);
+    }
+
+    fn write_isize(&mut self, value: isize) {
+        self.write_u64(value as u64);
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.write_u64(u64::from(*byte));
+        }
+    }
+}
+
+pub(super) type NodeMap<K, V> = HashMap<K, V, BuildHasherDefault<NodeKeyHasher>>;
+pub(super) type EntryMap = NodeMap<DisplayListKey, DisplayListEntry>;
+pub(super) type SubtreeMap = NodeMap<NodeId, Arc<RetainedPaintSubtree>>;
 
 /// A backdrop-filter node's read region together with the blur kernel reach
 /// that produced it. The reach is what bounds damage expansion: a partial
@@ -274,7 +306,6 @@ impl FramePaintPlan {
             FramePaintTopology {
                 generation: 0,
                 commands: Arc::new(PaintSequence::default()),
-                kinds: Arc::new(PaintSequence::default()),
             },
             FramePaintEffects {
                 backdrop_regions: Vec::new().into(),
@@ -313,7 +344,6 @@ pub struct FramePaintInputs {
 pub struct FramePaintTopology {
     pub generation: u64,
     pub commands: Arc<PaintSequence<DisplayPaintCommand>>,
-    pub kinds: Arc<PaintSequence<DisplayPaintCommandKind>>,
 }
 
 #[derive(Debug, Clone)]
@@ -431,11 +461,10 @@ pub(super) enum DisplayBatchBarrier {
     Opacity,
     Clip,
     Translucency,
-    #[cfg(test)]
     MaterialChange,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct DisplayBatchMaterial {
     pub(super) batch_signature: u64,
     pub(super) barrier: Option<DisplayBatchBarrier>,
@@ -449,7 +478,6 @@ impl DisplayBatchBarrier {
             Self::Opacity => counts.opacity = counts.opacity.saturating_add(1),
             Self::Clip => counts.clip = counts.clip.saturating_add(1),
             Self::Translucency => counts.translucency = counts.translucency.saturating_add(1),
-            #[cfg(test)]
             Self::MaterialChange => {
                 counts.material_change = counts.material_change.saturating_add(1);
             }
@@ -487,8 +515,8 @@ pub struct RetainedDisplayList {
     pub(super) root_id: Option<NodeId>,
     pub(super) surface_size: Option<(u32, u32)>,
     pub(super) paint_origin: (u32, u32),
-    pub(super) entries: HashMap<DisplayListKey, DisplayListEntry>,
-    pub(super) subtrees: HashMap<NodeId, Arc<RetainedPaintSubtree>>,
+    pub(super) entries: EntryMap,
+    pub(super) subtrees: SubtreeMap,
     pub(super) render_sources: Arc<[NamedRenderSource]>,
     pub(super) render_source_inputs: super::render_sources::RenderSourceInputs,
     /// Ordered material metadata retained so release metrics describe the
@@ -498,13 +526,12 @@ pub struct RetainedDisplayList {
     /// rebuilt from a full ordered walk.
     pub(super) batch_index: super::batch_index::BatchIndex,
     pub(super) sparse_paint_index: super::sparse::SparsePaintIndex,
-    pub(super) next_entries_scratch: HashMap<DisplayListKey, DisplayListEntry>,
-    pub(super) next_subtrees_scratch: HashMap<NodeId, Arc<RetainedPaintSubtree>>,
+    pub(super) next_entries_scratch: EntryMap,
+    pub(super) next_subtrees_scratch: SubtreeMap,
     pub(super) dirty_ancestors_scratch: HashSet<NodeId>,
     pub(super) ancestor_path_scratch: Vec<NodeId>,
     pub(super) command_spans: Arc<PaintSpanSequence>,
     pub(super) paint_commands: Arc<PaintSequence<DisplayPaintCommand>>,
-    pub(super) command_kinds: Arc<PaintSequence<DisplayPaintCommandKind>>,
     /// In-surface read regions available to the renderer fallback.
     pub(super) backdrop_regions: Vec<BackdropRegion>,
     pub(super) refraction_corners: Arc<[RefractionCorner]>,
@@ -545,19 +572,18 @@ impl Default for RetainedDisplayList {
             root_id: None,
             surface_size: None,
             paint_origin: (0.0_f32.to_bits(), 0.0_f32.to_bits()),
-            entries: HashMap::new(),
-            subtrees: HashMap::new(),
+            entries: EntryMap::default(),
+            subtrees: SubtreeMap::default(),
             render_sources: Arc::default(),
             render_source_inputs: Default::default(),
             batch_index: super::batch_index::BatchIndex::default(),
             sparse_paint_index: super::sparse::SparsePaintIndex::default(),
-            next_entries_scratch: HashMap::new(),
-            next_subtrees_scratch: HashMap::new(),
+            next_entries_scratch: EntryMap::default(),
+            next_subtrees_scratch: SubtreeMap::default(),
             dirty_ancestors_scratch: HashSet::new(),
             ancestor_path_scratch: Vec::new(),
             command_spans: Arc::new(PaintSpanSequence::default()),
             paint_commands: Arc::new(PaintSequence::default()),
-            command_kinds: Arc::new(PaintSequence::default()),
             backdrop_regions: Vec::new(),
             refraction_corners: Arc::default(),
             blur_regions: Vec::new(),
@@ -1073,7 +1099,6 @@ impl From<DisplayListClip> for crate::DeviceRect {
 #[derive(Debug, Clone)]
 pub struct SelectedDisplayListPaint<'a> {
     pub(super) commands: &'a PaintSequence<DisplayPaintCommand>,
-    pub(super) kinds: &'a PaintSequence<DisplayPaintCommandKind>,
     pub(super) selection: SelectedDisplayListSelection,
     pub(super) metrics: DisplayListMetrics,
     pub(super) backdrop_regions: &'a [BackdropRegion],
@@ -1097,7 +1122,6 @@ pub struct SelectedDisplayListPaintIter<'a> {
 
 pub struct SelectedDisplayListPaintKindIter<'a> {
     pub(super) commands: PaintSequenceCursor<'a, DisplayPaintCommand>,
-    pub(super) kinds: PaintSequenceCursor<'a, DisplayPaintCommandKind>,
     pub(super) state: SelectedDisplayListPaintKindIterState<'a>,
 }
 
@@ -1175,10 +1199,8 @@ impl<'a> Iterator for SelectedDisplayListPaintKindIter<'a> {
                 }
                 let index = *command_index;
                 *command_index = (*command_index).saturating_add(1);
-                if let (Some(command), Some(kind)) =
-                    (self.commands.get(index), self.kinds.get(index))
-                {
-                    return Some((command, *kind));
+                if let Some(command) = self.commands.get(index) {
+                    return Some((command, command.kind));
                 }
             },
         }
@@ -1214,7 +1236,6 @@ impl<'a> SelectedDisplayListPaint<'a> {
     pub fn iter_with_kinds(&self) -> SelectedDisplayListPaintKindIter<'_> {
         SelectedDisplayListPaintKindIter {
             commands: PaintSequenceCursor::new(self.commands),
-            kinds: PaintSequenceCursor::new(self.kinds),
             state: match &self.selection {
                 SelectedDisplayListSelection::All => {
                     SelectedDisplayListPaintKindIterState::All(self.commands.iter())

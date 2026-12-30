@@ -18,7 +18,12 @@ enum PaintPart<T> {
 
 impl<T> Default for PaintSequence<T> {
     fn default() -> Self {
-        Self::from(Vec::new())
+        Self {
+            parts: Vec::new(),
+            ends: Vec::new(),
+            len: 0,
+            flat: OnceLock::new(),
+        }
     }
 }
 impl<T> From<Vec<T>> for PaintSequence<T> {
@@ -87,6 +92,12 @@ impl<T> PaintSequence<T> {
         iter
     }
     pub(super) fn assemble(local: Vec<T>, children: Vec<(usize, Arc<Self>)>) -> Self {
+        if local.is_empty() && children.is_empty() {
+            return Self::default();
+        }
+        if children.is_empty() {
+            return Self::from(local);
+        }
         let mut local = local.into_iter();
         let mut consumed = 0;
         let mut parts = Vec::with_capacity(children.len() * 2 + 1);

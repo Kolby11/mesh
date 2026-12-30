@@ -222,7 +222,7 @@ fn display_entries_skip_batch_signature_for_barriers() {
     text.computed_style.background_color.a = 0;
     text.attributes.insert(Prop::Content, "barrier".into());
     let mut out = Vec::new();
-    let mut next = HashMap::new();
+    let mut next = EntryMap::default();
 
     collect_display_entries(&text, 0.0, 0.0, Some(&mut out), None, &mut next);
 
@@ -240,9 +240,9 @@ fn display_entry_collection_can_patch_only_selected_nodes() {
     second.attributes.insert(Prop::Content, "second".into());
     root.children.extend([first, second]);
 
-    let mut full = HashMap::new();
+    let mut full = EntryMap::default();
     collect_display_entries(&root, 0.0, 0.0, None, None, &mut full);
-    let mut selected = HashMap::new();
+    let mut selected = EntryMap::default();
     collect_display_entries(
         &root,
         0.0,
@@ -286,21 +286,18 @@ fn retained_fingerprints_match_fresh_display_entries_and_reject_stale_resources(
                 fingerprint.paint.material = 123;
             }
         }
-        let mut expected = HashMap::new();
+        let mut expected = EntryMap::default();
         collect_display_entries(&tree, 0.0, 0.0, None, None, &mut expected);
-        let mut actual = HashMap::new();
-        collect_display_entries_with_fingerprints(
+        let mut actual = EntryMap::default();
+        let mut index = batch_index::BatchIndex::default();
+        index.collect_entries(
             &tree,
             0.0,
             0.0,
-            None,
-            None,
-            &mut actual,
             Some(&|id| fingerprints.get(&id)),
+            &mut actual,
         );
         assert_eq!(actual, expected, "stale resources: {stale}");
-        let mut index = batch_index::BatchIndex::default();
-        index.rebuild(&tree, 0.0, 0.0, &expected);
         actual.clear();
         assert!(index.collect_dirty_entries_with_fingerprints(
             &tree,
@@ -330,25 +327,24 @@ fn shared_retained_display_fingerprint_benchmark() {
         .chain(tree.children.iter())
         .map(|node| (node.id, RenderObjectFingerprint::for_node(node, None)))
         .collect();
-    let mut entries = HashMap::new();
+    let mut entries = EntryMap::default();
+    let mut index = batch_index::BatchIndex::default();
     let start = std::time::Instant::now();
     for _ in 0..100 {
         entries.clear();
-        collect_display_entries(&tree, 0.0, 0.0, None, None, &mut entries);
+        index.collect_entries(&tree, 0.0, 0.0, None, &mut entries);
         std::hint::black_box(&entries);
     }
     let fresh = start.elapsed();
     let start = std::time::Instant::now();
     for _ in 0..100 {
         entries.clear();
-        collect_display_entries_with_fingerprints(
+        index.collect_entries(
             &tree,
             0.0,
             0.0,
-            None,
-            None,
-            &mut entries,
             Some(&|id| fingerprints.get(&id)),
+            &mut entries,
         );
         std::hint::black_box(&entries);
     }

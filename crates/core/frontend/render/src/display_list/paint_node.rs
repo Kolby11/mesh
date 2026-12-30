@@ -62,7 +62,7 @@ pub(super) fn build_paint_node_with_previous_transform_and_clips(
                 painted.width != node.layout.width || painted.height != node.layout.height
             })
             .map(|_| (node.layout.width.max(0.0), node.layout.height.max(0.0))),
-        ancestor_clips: ancestor_clips.as_slice().into(),
+        ancestor_clips: ancestor_clips.shared(),
         style: DisplayPaintStyle {
             ui_scale: node.computed_style.ui_scale,
             paint_parts: node.computed_style.paint_parts.clone(),

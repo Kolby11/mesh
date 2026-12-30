@@ -12,18 +12,33 @@ pub(super) struct ChildCoverage(Option<Arc<CoverageNode>>);
 struct CoverageNode {
     last: NodeId,
     bounds: DamageRect,
-    children: Option<(Arc<CoverageNode>, Arc<CoverageNode>)>,
+    kind: CoverageKind,
+}
+
+#[derive(Debug, Clone)]
+enum CoverageKind {
+    /// At most [`LEAF_CHILDREN`] children, in ID order.
+    Leaf(Vec<(NodeId, DamageRect)>),
+    Branch(Arc<CoverageNode>, Arc<CoverageNode>),
+}
+
+const LEAF_CHILDREN: usize = 8;
+
+fn union(children: &[(NodeId, DamageRect)]) -> DamageRect {
+    children
+        .iter()
+        .fold(DamageRect::default(), |bounds, child| bounds.union(child.1))
 }
 
 impl ChildCoverage {
     pub(super) fn new(mut children: Vec<(NodeId, DamageRect)>) -> Self {
         fn build(children: &[(NodeId, DamageRect)]) -> Arc<CoverageNode> {
             let last = children.last().unwrap().0;
-            if children.len() == 1 {
+            if children.len() <= LEAF_CHILDREN {
                 return Arc::new(CoverageNode {
                     last,
-                    bounds: children[0].1,
-                    children: None,
+                    bounds: union(children),
+                    kind: CoverageKind::Leaf(children.to_vec()),
                 });
             }
             let middle = children.len() / 2;
@@ -31,7 +46,7 @@ impl ChildCoverage {
             Arc::new(CoverageNode {
                 last,
                 bounds: left.bounds.union(right.bounds),
-                children: Some((left, right)),
+                kind: CoverageKind::Branch(left, right),
             })
         }
         children.sort_unstable_by_key(|child| child.0);
@@ -46,11 +61,14 @@ impl ChildCoverage {
 
     pub(super) fn for_each_child(&self, mut visit: impl FnMut(NodeId)) {
         fn walk(node: &CoverageNode, visit: &mut impl FnMut(NodeId)) {
-            if let Some((left, right)) = &node.children {
-                walk(left, visit);
-                walk(right, visit);
-            } else {
-                visit(node.last);
+            match &node.kind {
+                CoverageKind::Branch(left, right) => {
+                    walk(left, visit);
+                    walk(right, visit);
+                }
+                CoverageKind::Leaf(children) => {
+                    children.iter().for_each(|child| visit(child.0));
+                }
             }
         }
         if let Some(root) = &self.0 {
@@ -61,19 +79,18 @@ impl ChildCoverage {
     pub(super) fn set(&mut self, id: NodeId, bounds: DamageRect) -> Option<()> {
         fn replace(node: &mut Arc<CoverageNode>, id: NodeId, bounds: DamageRect) -> Option<()> {
             frame_work::visit(frame_work::Pass::BoundsIndex);
-            if node.children.is_some() {
-                let node = Arc::make_mut(node);
-                let (left, right) = node.children.as_mut()?;
-                replace(if id <= left.last { left } else { right }, id, bounds)?;
-                node.bounds = left.bounds.union(right.bounds);
-            } else {
-                if node.last != id {
-                    return None;
+            let node = Arc::make_mut(node);
+            node.bounds = match &mut node.kind {
+                CoverageKind::Branch(left, right) => {
+                    replace(if id <= left.last { left } else { right }, id, bounds)?;
+                    left.bounds.union(right.bounds)
                 }
-                if node.bounds != bounds {
-                    Arc::make_mut(node).bounds = bounds;
+                CoverageKind::Leaf(children) => {
+                    let index = children.binary_search_by_key(&id, |child| child.0).ok()?;
+                    children[index].1 = bounds;
+                    union(children)
                 }
-            }
+            };
             Some(())
         }
         replace(self.0.as_mut()?, id, bounds)

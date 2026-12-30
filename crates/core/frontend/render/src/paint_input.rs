@@ -135,6 +135,11 @@ fn hash_material(style: &ComputedStyle) -> u64 {
 fn hash_primitive(node: &WidgetNode) -> u64 {
     let mut hasher = PaintInputHasher::default();
     node.tag.hash(&mut hasher);
+    // The `hidden` attribute removes the whole subtree's paint without a style
+    // change. A popover's content gets it on the parent surface once promoted.
+    mesh_core_elements::node_eligibility(node)
+        .allows(mesh_core_elements::InteractionTarget::Paint)
+        .hash(&mut hasher);
     if let Some(material) = node.attributes.get(Prop::Material) {
         material.hash(&mut hasher);
         hash_attributes(

@@ -252,7 +252,7 @@ impl AffineClip {
 pub struct AffineClipStack {
     // Shared so descending through a non-clipping node costs a refcount bump
     // rather than a copy of every ancestor clip.
-    clips: std::sync::Arc<Vec<AffineClip>>,
+    clips: std::sync::Arc<[AffineClip]>,
 }
 
 impl AffineClipStack {
@@ -261,12 +261,14 @@ impl AffineClipStack {
     }
 
     pub fn push(&self, clip: AffineClip) -> Self {
-        let mut clips = Vec::with_capacity(self.clips.len() + 1);
-        clips.extend_from_slice(&self.clips);
-        clips.push(clip);
         Self {
-            clips: std::sync::Arc::new(clips),
+            clips: self.clips.iter().cloned().chain([clip]).collect(),
         }
+    }
+
+    /// The clips in the order of [`Self::as_slice`], without copying them.
+    pub fn shared(&self) -> std::sync::Arc<[AffineClip]> {
+        std::sync::Arc::clone(&self.clips)
     }
 
     /// Return the ordered transformed clips accumulated from the surface root.

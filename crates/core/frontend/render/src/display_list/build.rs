@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::hash::Hasher;
 use std::sync::Arc;
 
@@ -10,7 +10,9 @@ use mesh_core_elements::{
 };
 
 use super::paint_node::*;
-use super::scroll::{CONTENT_CLIP, can_retain_scroll_content};
+#[cfg(test)]
+use super::scroll::can_retain_scroll_content;
+use super::scroll::{CONTENT_CLIP, may_retain_scroll_content, plain_content};
 use super::signature::*;
 use super::subtree::*;
 use super::types::*;
@@ -22,6 +24,15 @@ pub(super) struct DisplayListEntry {
     pub(super) signature: u64,
     pub(super) batch_signature: u64,
     pub(super) barrier: Option<DisplayBatchBarrier>,
+}
+
+impl DisplayListEntry {
+    pub(super) fn material(&self) -> DisplayBatchMaterial {
+        DisplayBatchMaterial {
+            batch_signature: self.batch_signature,
+            barrier: self.barrier,
+        }
+    }
 }
 
 pub(super) struct DisplaySignatureHasher(u64);
@@ -168,6 +179,9 @@ impl FloatBounds {
     }
 }
 
+/// Reference for [`BatchIndex::collect_entries`](super::batch_index::BatchIndex::collect_entries):
+/// a walk that keeps nothing between frames. `batch_entries` receives every
+/// node's materials in paint order, `next` the entries of the selected nodes.
 #[cfg(test)]
 pub(super) fn collect_display_entries(
     node: &WidgetNode,
@@ -175,27 +189,7 @@ pub(super) fn collect_display_entries(
     offset_y: f32,
     batch_entries: Option<&mut Vec<DisplayBatchMaterial>>,
     selected_node_ids: Option<&HashSet<NodeId>>,
-    next: &mut HashMap<DisplayListKey, DisplayListEntry>,
-) {
-    collect_display_entries_with_fingerprints(
-        node,
-        offset_x,
-        offset_y,
-        batch_entries,
-        selected_node_ids,
-        next,
-        None,
-    );
-}
-
-pub(super) fn collect_display_entries_with_fingerprints(
-    node: &WidgetNode,
-    offset_x: f32,
-    offset_y: f32,
-    batch_entries: Option<&mut Vec<DisplayBatchMaterial>>,
-    selected_node_ids: Option<&HashSet<NodeId>>,
-    next: &mut HashMap<DisplayListKey, DisplayListEntry>,
-    fingerprints: Option<&super::RetainedFingerprintLookup<'_>>,
+    next: &mut EntryMap,
 ) {
     collect_display_entries_with_transform(
         node,
@@ -203,21 +197,18 @@ pub(super) fn collect_display_entries_with_fingerprints(
         batch_entries,
         selected_node_ids,
         next,
-        fingerprints,
         None,
     );
 }
 
-/// Emit one node's primitive slots. `selected` decides whether the node's
-/// entries reach `next`; `batch_entries`, when present, always receives the
-/// node's materials so the ordered stream stays complete for batch metrics.
-pub(super) fn collect_node_entries(
+/// Emit one visible node's primitive slots in paint order. `viewport` is the
+/// box of the scroll container retaining the node, which bounds its damage.
+pub(super) fn node_entries(
     node: &WidgetNode,
     world_transform: AffineTransform,
-    mut batch_entries: Option<&mut Vec<DisplayBatchMaterial>>,
-    selected: bool,
-    next: &mut HashMap<DisplayListKey, DisplayListEntry>,
+    viewport: Option<DamageRect>,
     fingerprints: Option<&super::RetainedFingerprintLookup<'_>>,
+    mut emit: impl FnMut(DisplayPrimitiveSlot, DisplayListEntry),
 ) {
     let Some(bounds) = damage_rect_for_node_with_transform(node, world_transform) else {
         return;
@@ -227,41 +218,24 @@ pub(super) fn collect_node_entries(
         .filter(|fingerprint| {
             fingerprint.paint.resource_revision == mesh_core_resources::resource_revision()
         });
-    let fresh = (selected && retained.is_none())
+    let fresh = retained
+        .is_none()
         .then(|| crate::paint_input::PaintInput::for_node(node, None));
     let paint = retained
         .map(|fingerprint| &fingerprint.paint)
-        .or(fresh.as_ref());
+        .or(fresh.as_ref())
+        .expect("retained or fresh paint input");
+    let salt = geometry_salt(node, world_transform)
+        ^ content_size_salt(node)
+        ^ scrollbar_salt(node);
     for_each_primitive_slot(node, |slot| {
-        // Batch metrics need the full ordered material stream. A caller
-        // that does not request metrics may still skip unselected nodes.
-        if !selected && batch_entries.is_none() {
-            return;
-        }
-        let key = DisplayListKey {
-            node_id: node.id,
-            slot,
-        };
         let barrier = batch_barrier(node, slot);
-        let batch_signature = barrier.map_or_else(|| batch_signature(node, slot), |_| 0);
-        if let Some(entries) = batch_entries.as_deref_mut() {
-            entries.push(DisplayBatchMaterial {
-                batch_signature,
-                barrier,
-            });
-        }
-        if !selected {
-            return;
-        }
-        next.insert(
-            key,
+        emit(
+            slot,
             DisplayListEntry {
-                bounds,
-                signature: primitive_signature_for_paint(paint.expect("selected node paint"), slot)
-                    ^ geometry_salt(node, world_transform)
-                    ^ content_size_salt(node)
-                    ^ scrollbar_salt(node),
-                batch_signature,
+                bounds: viewport.unwrap_or(bounds),
+                signature: primitive_signature_for_paint(paint, slot) ^ salt,
+                batch_signature: barrier.map_or_else(|| batch_signature(node, slot), |_| 0),
                 barrier,
             },
         );
@@ -327,41 +301,35 @@ fn scrollbar_salt(node: &WidgetNode) -> u64 {
     hasher.finish() | 2
 }
 
+#[cfg(test)]
 fn collect_display_entries_with_transform(
     node: &WidgetNode,
     parent_transform: AffineTransform,
     mut batch_entries: Option<&mut Vec<DisplayBatchMaterial>>,
     selected_node_ids: Option<&HashSet<NodeId>>,
-    next: &mut HashMap<DisplayListKey, DisplayListEntry>,
-    fingerprints: Option<&super::RetainedFingerprintLookup<'_>>,
+    next: &mut EntryMap,
     scroll_viewport: Option<DamageRect>,
 ) {
-    mesh_core_elements::frame_work::visit(mesh_core_elements::frame_work::Pass::DisplayEntries);
     if node_is_explicitly_hidden(node) {
         return;
     }
 
     let world_transform = paint_node_transform(parent_transform, node);
-
     let selected = selected_node_ids.is_none_or(|node_ids| node_ids.contains(&node.id));
-    collect_node_entries(
-        node,
-        world_transform,
-        batch_entries.as_deref_mut(),
-        selected,
-        next,
-        fingerprints,
-    );
-    if let Some(viewport) = scroll_viewport {
-        for slot in DISPLAY_PRIMITIVE_SLOTS {
-            if let Some(entry) = next.get_mut(&DisplayListKey {
-                node_id: node.id,
-                slot,
-            }) {
-                entry.bounds = viewport;
-            }
+    node_entries(node, world_transform, scroll_viewport, None, |slot, entry| {
+        if let Some(entries) = batch_entries.as_deref_mut() {
+            entries.push(entry.material());
         }
-    }
+        if selected {
+            next.insert(
+                DisplayListKey {
+                    node_id: node.id,
+                    slot,
+                },
+                entry,
+            );
+        }
+    });
 
     let scroll = node.resolved_scroll_metrics();
     let retain_content =
@@ -390,7 +358,6 @@ fn collect_display_entries_with_transform(
             batch_entries.as_deref_mut(),
             selected_node_ids,
             next,
-            fingerprints,
             viewport,
         );
     }
@@ -458,390 +425,394 @@ pub(super) fn collect_dirty_ancestor_ids_inner(
     remaining_dirty
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn build_paint_subtree(
-    node: &WidgetNode,
-    offset_x: f32,
-    offset_y: f32,
-    clip: DisplayListClip,
-    viewport_clip: DisplayListClip,
-    force_rebuild: bool,
-    allow_clean_descendant_reuse: bool,
-    dirty_node_ids: &HashSet<NodeId>,
-    dirty_ancestors: &HashSet<NodeId>,
-    previous_subtrees: &HashMap<NodeId, Arc<RetainedPaintSubtree>>,
-    next_subtrees: &mut HashMap<NodeId, Arc<RetainedPaintSubtree>>,
-    metrics: &mut LocalReuseMetrics,
-    backdrop_blur_policy: BackdropBlurPolicy,
-    refraction_source: RefractionBackdrop,
-    scroll_only: bool,
-) -> Arc<RetainedPaintSubtree> {
-    build_paint_subtree_with_transform(
-        node,
-        root_transform(offset_x, offset_y),
-        &AffineClipStack::default(),
-        clip,
-        viewport_clip,
-        force_rebuild,
-        allow_clean_descendant_reuse,
-        dirty_node_ids,
-        dirty_ancestors,
-        previous_subtrees,
-        next_subtrees,
-        metrics,
-        backdrop_blur_policy,
-        refraction_source,
-        false,
-        scroll_only,
-    )
+/// What every node of one subtree build shares.
+pub(super) struct SubtreeBuild<'a> {
+    pub(super) viewport_clip: DisplayListClip,
+    pub(super) dirty_node_ids: &'a HashSet<NodeId>,
+    pub(super) dirty_ancestors: &'a HashSet<NodeId>,
+    pub(super) previous_subtrees: &'a SubtreeMap,
+    pub(super) next_subtrees: &'a mut SubtreeMap,
+    pub(super) metrics: LocalReuseMetrics,
+    pub(super) backdrop_blur_policy: BackdropBlurPolicy,
+    pub(super) refraction_source: RefractionBackdrop,
+    pub(super) scroll_only: bool,
+    /// Knows which scroll containers of this tree retain their content.
+    pub(super) index: Option<&'a super::batch_index::BatchIndex>,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn build_paint_subtree_with_transform(
-    node: &WidgetNode,
-    parent_transform: AffineTransform,
-    ancestor_clips: &AffineClipStack,
-    clip: DisplayListClip,
-    viewport_clip: DisplayListClip,
-    force_rebuild: bool,
-    allow_clean_descendant_reuse: bool,
-    dirty_node_ids: &HashSet<NodeId>,
-    dirty_ancestors: &HashSet<NodeId>,
-    previous_subtrees: &HashMap<NodeId, Arc<RetainedPaintSubtree>>,
-    next_subtrees: &mut HashMap<NodeId, Arc<RetainedPaintSubtree>>,
-    metrics: &mut LocalReuseMetrics,
-    backdrop_blur_policy: BackdropBlurPolicy,
-    refraction_source: RefractionBackdrop,
-    in_scroll_content: bool,
-    scroll_only: bool,
-) -> Arc<RetainedPaintSubtree> {
-    mesh_core_elements::frame_work::visit(mesh_core_elements::frame_work::Pass::DisplayBuild);
-    let node_is_dirty = dirty_node_ids.contains(&node.id);
-    let node_is_ancestor = dirty_ancestors.contains(&node.id);
-    if !force_rebuild
-        && !node_is_dirty
-        && !node_is_ancestor
-        && let Some(previous) = previous_subtrees.get(&node.id)
-    {
-        metrics.reused_segments = metrics.reused_segments.saturating_add(1);
-        let reused = Arc::clone(previous);
-        next_subtrees.insert(node.id, Arc::clone(&reused));
-        return reused;
+impl SubtreeBuild<'_> {
+    /// Build `root` at an offset, clipped to the viewport. `force_rebuild`
+    /// reuses no previous subtree.
+    pub(super) fn build(
+        &mut self,
+        root: &WidgetNode,
+        offset_x: f32,
+        offset_y: f32,
+        force_rebuild: bool,
+    ) -> Arc<RetainedPaintSubtree> {
+        let space = PaintSpace {
+            transform: root_transform(offset_x, offset_y),
+            ancestor_clips: AffineClipStack::default(),
+            clip: self.viewport_clip,
+            in_scroll_content: false,
+        };
+        self.build_node(root, space, force_rebuild)
     }
 
-    metrics.rebuilt_segments = metrics.rebuilt_segments.saturating_add(1);
-    let generation = previous_subtrees
-        .get(&node.id)
-        .map_or(1, |previous| previous.generation.saturating_add(1));
-
-    if node_is_explicitly_hidden(node) {
-        let mut subtree = RetainedPaintSubtree::default();
-        subtree.generation = generation;
-        subtree.pruning.record_omitted_subtree(
-            count_pruned_subtree_with_transform(node, parent_transform, true),
-            false,
-        );
-        let subtree = Arc::new(subtree);
-        next_subtrees.insert(node.id, Arc::clone(&subtree));
-        return subtree;
-    }
-
-    let world_transform = paint_node_transform(parent_transform, node);
-    let previous_paint_node = previous_subtrees
-        .get(&node.id)
-        .and_then(|subtree| subtree.commands.first())
-        .filter(|command| command.node.id == node.id)
-        .map(|command| &command.node);
-    // Rebuilding a clean ancestor's command topology does not change its own
-    // paint payload. Keep its identity when the inherited coordinate space agrees.
-    let mut paint_node = if !force_rebuild
-        && !node_is_dirty
-        && let Some(previous) = previous_paint_node
-        // Adding or removing the last child can move opacity between the fill and a group.
-        && (node.painted_opacity() >= 1.0
-            || (!node.children.is_empty() && previous.style.opacity == node.painted_opacity()))
-        && previous.transform == world_transform
-        && previous.local_layout.width == node.paint_layout().width.max(0.0)
-        && previous.local_layout.height == node.paint_layout().height.max(0.0)
-        && previous.ancestor_clips.len() == ancestor_clips.as_slice().len()
-        && previous
-            .ancestor_clips
-            .iter()
-            .zip(ancestor_clips.as_slice())
-            .all(|(a, b)| a == b)
-        && previous.in_scroll_content == in_scroll_content
-        && previous.style.resource_revision == mesh_core_resources::resource_revision()
-    {
-        Arc::clone(previous)
-    } else {
-        let mut paint_node = build_paint_node_with_previous_transform_and_clips(
-            node,
-            world_transform,
-            previous_paint_node.map(Arc::as_ref),
-            ancestor_clips,
-        );
-        paint_node.in_scroll_content = in_scroll_content;
-        Arc::new(paint_node)
-    };
-    let bounds = node_clip_for(&paint_node);
-    let visual_bounds = visual_clip_for(&paint_node);
-    let node_clip = intersect_display_clip(clip, visual_bounds);
-    let paint_self = node_clip.width > 0
-        && node_clip.height > 0
-        && node.paint_layout().width > 0.0
-        && node.paint_layout().height > 0.0;
-    let child_mask_changed = paint_node.content.geometry_changes_child_clip(
-        previous_paint_node.map(|previous| &previous.content),
-    );
-
-    let mut subtree = PaintSubtreeBuilder::default();
-    // Opacity, blend mode and masks apply to the element as a single compositing
-    // group, including all descendants and non-solid paint. `filter: blur()`
-    // likewise operates on the whole subtree, so its layer is nested inside
-    // the compositing group when both are present.
-    let compositing_layer = paint_node.needs_compositing_group();
-    let filter_layer = paint_node.style.filter.blur_radius > 0.0
-        || paint_node.style.material.is_some();
-    let backdrop = paint_node.style.backdrop_filter;
-    let group_backdrop = if paint_self
-        && compositing_layer
-        && !filter_layer
-        && paint_node.style.mix_blend_mode == BlendMode::Normal
-        && !paint_node.has_mask()
-        && (backdrop.blur_radius > 0.0 || backdrop.refraction_reach() > 0.0)
-        && !(backdrop.has_refraction() && refraction_source.source)
-        && backdrop_blur_policy != BackdropBlurPolicy::Rejected
-        && !node.children.iter().any(subtree_reads_backdrop)
-    {
-        Some(backdrop_command_kind(backdrop_blur_policy, &paint_node))
-    } else {
-        None
-    };
-    if paint_node.group_backdrop != group_backdrop {
-        Arc::make_mut(&mut paint_node).group_backdrop = group_backdrop;
-    }
-    if compositing_layer {
-        subtree.push_command(DisplayPaintCommand {
-            node: Arc::clone(&paint_node),
-            clip: intersect_display_clip(clip, visual_bounds),
-            kind: DisplayPaintCommandKind::PushCompositingLayer,
-        });
-        metrics.rebuilt_commands = metrics.rebuilt_commands.saturating_add(1);
-    }
-    if filter_layer {
-        subtree.push_command(DisplayPaintCommand {
-            node: Arc::clone(&paint_node),
-            clip: intersect_display_clip(clip, visual_bounds),
-            kind: DisplayPaintCommandKind::PushFilterLayer,
-        });
-        metrics.rebuilt_commands = metrics.rebuilt_commands.saturating_add(1);
-    }
-    if paint_self {
-        let backdrop = paint_node.style.backdrop_filter;
-        // Refraction samples the shell backdrop source only where that source is
-        // what lies beneath the surface. Elsewhere its blur takes the ordinary
-        // backdrop route so the compositor blurs the real backdrop (04 §11).
-        let samples_source = backdrop.has_refraction() && refraction_source.source;
-        if samples_source {
-            subtree.push_command(DisplayPaintCommand {
-                node: Arc::clone(&paint_node),
-                clip: node_clip,
-                kind: DisplayPaintCommandKind::ApplyBackdropRefraction,
-            });
-            metrics.rebuilt_commands = metrics.rebuilt_commands.saturating_add(1);
-        } else if backdrop.blur_radius > 0.0 || backdrop.refraction_reach() > 0.0 {
-            let kind = backdrop_command_kind(backdrop_blur_policy, &paint_node);
-            subtree.push_command(DisplayPaintCommand {
-                node: Arc::clone(&paint_node),
-                clip: node_clip,
-                kind,
-            });
-            metrics.rebuilt_commands = metrics.rebuilt_commands.saturating_add(1);
-        }
-        if !samples_source
-            && (backdrop.grain > 0.0
-                || (!refraction_source.compositor_glass
-                    && backdrop.has_refraction()
-                    && backdrop.refract_edge > 0.0))
+    fn build_node(
+        &mut self,
+        node: &WidgetNode,
+        space: PaintSpace,
+        force_rebuild: bool,
+    ) -> Arc<RetainedPaintSubtree> {
+        mesh_core_elements::frame_work::visit(mesh_core_elements::frame_work::Pass::DisplayBuild);
+        let node_is_dirty = self.dirty_node_ids.contains(&node.id);
+        let node_is_ancestor = self.dirty_ancestors.contains(&node.id);
+        if !force_rebuild
+            && !node_is_dirty
+            && !node_is_ancestor
+            && let Some(previous) = self.previous_subtrees.get(&node.id)
+            && previous.space.as_ref() == Some(&space)
         {
+            self.metrics.reused_segments = self.metrics.reused_segments.saturating_add(1);
+            let reused = Arc::clone(previous);
+            self.next_subtrees.insert(node.id, Arc::clone(&reused));
+            return reused;
+        }
+
+        let PaintSpace {
+            transform: parent_transform,
+            ref ancestor_clips,
+            clip,
+            in_scroll_content,
+        } = space;
+        self.metrics.rebuilt_segments = self.metrics.rebuilt_segments.saturating_add(1);
+        let generation = self.previous_subtrees
+            .get(&node.id)
+            .map_or(1, |previous| previous.generation.saturating_add(1));
+
+        if node_is_explicitly_hidden(node) {
+            let mut subtree = RetainedPaintSubtree::default();
+            subtree.generation = generation;
+            subtree.pruning.record_omitted_subtree(
+                count_pruned_subtree_with_transform(node, parent_transform, true),
+                false,
+            );
+            subtree.space = Some(space);
+            let subtree = Arc::new(subtree);
+            self.next_subtrees.insert(node.id, Arc::clone(&subtree));
+            return subtree;
+        }
+
+        let world_transform = paint_node_transform(parent_transform, node);
+        let previous_paint_node = self.previous_subtrees
+            .get(&node.id)
+            .and_then(|subtree| subtree.commands.first())
+            .filter(|command| command.node.id == node.id)
+            .map(|command| &command.node);
+        // Rebuilding a clean ancestor's command topology does not change its own
+        // paint payload. Keep its identity when the inherited coordinate space agrees.
+        let mut paint_node = if !force_rebuild
+            && !node_is_dirty
+            && let Some(previous) = previous_paint_node
+            // Adding or removing the last child can move opacity between the fill and a group.
+            && (node.painted_opacity() >= 1.0
+                || (!node.children.is_empty() && previous.style.opacity == node.painted_opacity()))
+            && previous.transform == world_transform
+            && previous.local_layout.width == node.paint_layout().width.max(0.0)
+            && previous.local_layout.height == node.paint_layout().height.max(0.0)
+            && *previous.ancestor_clips == *ancestor_clips.as_slice()
+            && previous.in_scroll_content == in_scroll_content
+            && previous.style.resource_revision == mesh_core_resources::resource_revision()
+        {
+            Arc::clone(previous)
+        } else {
+            let mut paint_node = build_paint_node_with_previous_transform_and_clips(
+                node,
+                world_transform,
+                previous_paint_node.map(Arc::as_ref),
+                ancestor_clips,
+            );
+            paint_node.in_scroll_content = in_scroll_content;
+            Arc::new(paint_node)
+        };
+        let bounds = node_clip_for(&paint_node);
+        let visual_bounds = visual_clip_for(&paint_node);
+        let node_clip = intersect_display_clip(clip, visual_bounds);
+        let paint_self = node_clip.width > 0
+            && node_clip.height > 0
+            && node.paint_layout().width > 0.0
+            && node.paint_layout().height > 0.0;
+        let child_mask_changed = paint_node.content.geometry_changes_child_clip(
+            previous_paint_node.map(|previous| &previous.content),
+        );
+
+        let mut subtree = PaintSubtreeBuilder::with_children(node.children.len());
+        // Opacity, blend mode and masks apply to the element as a single compositing
+        // group, including all descendants and non-solid paint. `filter: blur()`
+        // likewise operates on the whole subtree, so its layer is nested inside
+        // the compositing group when both are present.
+        let compositing_layer = paint_node.needs_compositing_group();
+        let filter_layer = paint_node.style.filter.blur_radius > 0.0
+            || paint_node.style.material.is_some();
+        let backdrop = paint_node.style.backdrop_filter;
+        let group_backdrop = if paint_self
+            && compositing_layer
+            && !filter_layer
+            && paint_node.style.mix_blend_mode == BlendMode::Normal
+            && !paint_node.has_mask()
+            && (backdrop.blur_radius > 0.0 || backdrop.refraction_reach() > 0.0)
+            && !(backdrop.has_refraction() && self.refraction_source.source)
+            && self.backdrop_blur_policy != BackdropBlurPolicy::Rejected
+            && !node.children.iter().any(subtree_reads_backdrop)
+        {
+            Some(backdrop_command_kind(self.backdrop_blur_policy, &paint_node))
+        } else {
+            None
+        };
+        if paint_node.group_backdrop != group_backdrop {
+            Arc::make_mut(&mut paint_node).group_backdrop = group_backdrop;
+        }
+        if compositing_layer {
+            subtree.push_command(DisplayPaintCommand {
+                node: Arc::clone(&paint_node),
+                clip: intersect_display_clip(clip, visual_bounds),
+                kind: DisplayPaintCommandKind::PushCompositingLayer,
+            });
+            self.metrics.rebuilt_commands = self.metrics.rebuilt_commands.saturating_add(1);
+        }
+        if filter_layer {
+            subtree.push_command(DisplayPaintCommand {
+                node: Arc::clone(&paint_node),
+                clip: intersect_display_clip(clip, visual_bounds),
+                kind: DisplayPaintCommandKind::PushFilterLayer,
+            });
+            self.metrics.rebuilt_commands = self.metrics.rebuilt_commands.saturating_add(1);
+        }
+        if paint_self {
+            let backdrop = paint_node.style.backdrop_filter;
+            // Refraction samples the shell backdrop source only where that source is
+            // what lies beneath the surface. Elsewhere its blur takes the ordinary
+            // backdrop route so the compositor blurs the real backdrop (04 §11).
+            let samples_source = backdrop.has_refraction() && self.refraction_source.source;
+            if samples_source {
+                subtree.push_command(DisplayPaintCommand {
+                    node: Arc::clone(&paint_node),
+                    clip: node_clip,
+                    kind: DisplayPaintCommandKind::ApplyBackdropRefraction,
+                });
+                self.metrics.rebuilt_commands = self.metrics.rebuilt_commands.saturating_add(1);
+            } else if backdrop.blur_radius > 0.0 || backdrop.refraction_reach() > 0.0 {
+                let kind = backdrop_command_kind(self.backdrop_blur_policy, &paint_node);
+                subtree.push_command(DisplayPaintCommand {
+                    node: Arc::clone(&paint_node),
+                    clip: node_clip,
+                    kind,
+                });
+                self.metrics.rebuilt_commands = self.metrics.rebuilt_commands.saturating_add(1);
+            }
+            if !samples_source
+                && (backdrop.grain > 0.0
+                    || (!self.refraction_source.compositor_glass
+                        && backdrop.has_refraction()
+                        && backdrop.refract_edge > 0.0))
+            {
+                subtree.push_command(DisplayPaintCommand {
+                    node: Arc::clone(&paint_node),
+                    clip: node_clip,
+                    kind: DisplayPaintCommandKind::ApplyBackdropRim,
+                });
+                self.metrics.rebuilt_commands = self.metrics.rebuilt_commands.saturating_add(1);
+            }
             subtree.push_command(DisplayPaintCommand {
                 node: Arc::clone(&paint_node),
                 clip: node_clip,
-                kind: DisplayPaintCommandKind::ApplyBackdropRim,
+                kind: DisplayPaintCommandKind::Node,
             });
-            metrics.rebuilt_commands = metrics.rebuilt_commands.saturating_add(1);
-        }
-        subtree.push_command(DisplayPaintCommand {
-            node: Arc::clone(&paint_node),
-            clip: node_clip,
-            kind: DisplayPaintCommandKind::Node,
-        });
-        metrics.rebuilt_commands = metrics.rebuilt_commands.saturating_add(1);
-    } else {
-        subtree
-            .pruning
-            .record_omitted_subtree(count_pruned_node(node), true);
-    }
-
-    let scroll = node.resolved_scroll_metrics();
-    let scroll_x = scroll.x;
-    let scroll_y = scroll.y;
-    let retain_content = paint_self
-        && !in_scroll_content
-        && if scroll_only {
-            previous_subtrees
-                .get(&node.id)
-                .is_some_and(|subtree| subtree.scroll_viewport.is_some())
+            self.metrics.rebuilt_commands = self.metrics.rebuilt_commands.saturating_add(1);
         } else {
-            can_retain_scroll_content(node, world_transform)
-        };
-    let child_transform = paint_child_transform(
-        world_transform,
-        node,
-        if retain_content { 0.0 } else { scroll_x },
-        if retain_content { 0.0 } else { scroll_y },
-    );
-    let clips_contents = node_clips_children(node);
-    let child_clip = if retain_content {
-        CONTENT_CLIP
-    } else if clips_contents {
-        intersect_display_clip(clip, bounds)
-    } else {
-        clip
-    };
-    let child_ancestor_clips = if retain_content {
-        AffineClipStack::default()
-    } else if clips_contents {
-        ancestor_clips.push(mesh_core_elements::paint_node_clip(node, world_transform))
-    } else {
-        ancestor_clips.clone()
-    };
-    let child_order = compute_child_order(node);
-    let scroll_viewport_clip = intersect_display_clip(clip, bounds);
-    let scope_node = retain_content.then(|| {
-        let mut scope_node = (*paint_node).clone();
-        scope_node.ancestor_clips = ancestor_clips
-            .push(mesh_core_elements::paint_node_clip(node, world_transform))
-            .as_slice()
-            .into();
-        Arc::new(scope_node)
-    });
-    if retain_content {
-        subtree.push_command(DisplayPaintCommand {
-            node: Arc::clone(scope_node.as_ref().unwrap()),
-            clip: scroll_viewport_clip,
-            kind: DisplayPaintCommandKind::PushScrollContent,
-        });
-        metrics.rebuilt_commands += 1;
-    }
-    let viewport_clips = AffineClipStack::default();
-    for_children_in_order(node, child_order.as_deref(), |child| {
-        let (child_parent_transform, (child_clip, child_clips)) = child_paint_space(
-            child,
-            child_transform,
-            (child_clip, &child_ancestor_clips),
-            (viewport_clip, &viewport_clips),
-        );
-        append_child_paint_subtree(
-            &mut subtree,
-            child,
-            child_parent_transform,
-            child_clips,
-            child_clip,
-            viewport_clip,
-            force_rebuild
-                || child_mask_changed
-                || previous_subtrees
+            subtree
+                .pruning
+                .record_omitted_subtree(count_pruned_node(node), true);
+        }
+
+        let scroll = node.resolved_scroll_metrics();
+        let scroll_x = scroll.x;
+        let scroll_y = scroll.y;
+        let retain_content = paint_self
+            && !in_scroll_content
+            && if self.scroll_only {
+                self.previous_subtrees
                     .get(&node.id)
-                    .is_some_and(|previous| previous.scroll_viewport.is_some() != retain_content)
-                || (node_is_dirty && !allow_clean_descendant_reuse),
-            allow_clean_descendant_reuse,
-            dirty_node_ids,
-            dirty_ancestors,
-            previous_subtrees,
-            next_subtrees,
-            metrics,
-            backdrop_blur_policy,
-            refraction_source,
-            in_scroll_content || retain_content,
-            scroll_only,
+                    .is_some_and(|subtree| subtree.scroll_viewport.is_some())
+            } else {
+                may_retain_scroll_content(node, world_transform)
+                    && self
+                        .index
+                        .and_then(|index| index.scroll_retention(node.id))
+                        .unwrap_or_else(|| plain_content(node))
+            };
+        let child_transform = paint_child_transform(
+            world_transform,
+            node,
+            if retain_content { 0.0 } else { scroll_x },
+            if retain_content { 0.0 } else { scroll_y },
         );
-    });
-
-    if retain_content {
-        subtree.push_command(DisplayPaintCommand {
-            node: Arc::clone(scope_node.as_ref().unwrap()),
-            clip: scroll_viewport_clip,
-            kind: DisplayPaintCommandKind::PopScrollContent,
-        });
-        metrics.rebuilt_commands += 1;
-        // Content bounds are in a different coordinate space; replay selection
-        // uses the anchored viewport, never the unsigned descendant AABBs.
-        let viewport = DamageRect {
-            x: scroll_viewport_clip.x.max(0) as u32,
-            y: scroll_viewport_clip.y.max(0) as u32,
-            width: scroll_viewport_clip.width.max(0) as u32,
-            height: scroll_viewport_clip.height.max(0) as u32,
+        let clips_contents = node_clips_children(node);
+        let child_clip = if retain_content {
+            CONTENT_CLIP
+        } else if clips_contents {
+            intersect_display_clip(clip, bounds)
+        } else {
+            clip
         };
-        subtree.bounds = command_bounds(&DisplayPaintCommand {
-            node: Arc::clone(&paint_node),
-            clip: node_clip,
-            kind: DisplayPaintCommandKind::Node,
-        })
-        .union(viewport);
-        subtree.child_bounds = viewport;
+        let child_ancestor_clips = if retain_content {
+            AffineClipStack::default()
+        } else if clips_contents {
+            ancestor_clips.push(mesh_core_elements::paint_node_clip(node, world_transform))
+        } else {
+            ancestor_clips.clone()
+        };
+        let child_order = compute_child_order(node);
+        let scroll_viewport_clip = intersect_display_clip(clip, bounds);
+        let scope_node = retain_content.then(|| {
+            let mut scope_node = (*paint_node).clone();
+            scope_node.ancestor_clips = ancestor_clips
+                .push(mesh_core_elements::paint_node_clip(node, world_transform))
+                .shared();
+            Arc::new(scope_node)
+        });
+        if retain_content {
+            subtree.push_command(DisplayPaintCommand {
+                node: Arc::clone(scope_node.as_ref().unwrap()),
+                clip: scroll_viewport_clip,
+                kind: DisplayPaintCommandKind::PushScrollContent,
+            });
+            self.metrics.rebuilt_commands += 1;
+        }
+        let viewport_clips = AffineClipStack::default();
+        let rebuild_children = force_rebuild
+            || child_mask_changed
+            || self
+                .previous_subtrees
+                .get(&node.id)
+                .is_some_and(|previous| previous.scroll_viewport.is_some() != retain_content);
+        for_children_in_order(node, child_order.as_deref(), |child| {
+            let (child_parent_transform, (child_clip, child_clips)) = child_paint_space(
+                child,
+                child_transform,
+                (child_clip, &child_ancestor_clips),
+                (self.viewport_clip, &viewport_clips),
+            );
+            let space = PaintSpace {
+                transform: child_parent_transform,
+                ancestor_clips: child_clips.clone(),
+                clip: child_clip,
+                in_scroll_content: in_scroll_content || retain_content,
+            };
+            self.append_child(&mut subtree, child, space, rebuild_children);
+        });
+
+        if retain_content {
+            subtree.push_command(DisplayPaintCommand {
+                node: Arc::clone(scope_node.as_ref().unwrap()),
+                clip: scroll_viewport_clip,
+                kind: DisplayPaintCommandKind::PopScrollContent,
+            });
+            self.metrics.rebuilt_commands += 1;
+            // Content bounds are in a different coordinate space; replay selection
+            // uses the anchored viewport, never the unsigned descendant AABBs.
+            let viewport = DamageRect {
+                x: scroll_viewport_clip.x.max(0) as u32,
+                y: scroll_viewport_clip.y.max(0) as u32,
+                width: scroll_viewport_clip.width.max(0) as u32,
+                height: scroll_viewport_clip.height.max(0) as u32,
+            };
+            subtree.bounds = command_bounds(&DisplayPaintCommand {
+                node: Arc::clone(&paint_node),
+                clip: node_clip,
+                kind: DisplayPaintCommandKind::Node,
+            })
+            .union(viewport);
+            subtree.child_bounds = viewport;
+        }
+
+        if paint_self && display_node_may_show_scrollbars(&paint_node) {
+            subtree.push_command(DisplayPaintCommand {
+                node: Arc::clone(&paint_node),
+                clip: node_clip,
+                kind: DisplayPaintCommandKind::Scrollbars,
+            });
+            self.metrics.rebuilt_commands = self.metrics.rebuilt_commands.saturating_add(1);
+        }
+        let layer_clip = if compositing_layer || filter_layer {
+            layer_clip_for_children(clip, self.viewport_clip, subtree.child_bounds)
+        } else {
+            clip
+        };
+        if filter_layer {
+            let blur_pad = paint_node.style.filter.blur_radius * 3.0;
+            subtree.grow_filter_layer_bounds(layer_clip, blur_pad);
+            subtree.push_command(DisplayPaintCommand {
+                node: Arc::clone(&paint_node),
+                clip: node_clip,
+                kind: DisplayPaintCommandKind::PopFilterLayer,
+            });
+            self.metrics.rebuilt_commands = self.metrics.rebuilt_commands.saturating_add(1);
+        }
+        if compositing_layer {
+            subtree.grow_compositing_layer_bounds(layer_clip);
+            subtree.push_command(DisplayPaintCommand {
+                node: paint_node,
+                clip: node_clip,
+                kind: DisplayPaintCommandKind::PopCompositingLayer,
+            });
+            self.metrics.rebuilt_commands = self.metrics.rebuilt_commands.saturating_add(1);
+        }
+        let mut retained = subtree.into_retained(
+            generation,
+            compositing_layer || filter_layer || retain_content,
+            node.id,
+        );
+        retained.clips_children = clips_contents;
+        retained.space = Some(space);
+        if retain_content {
+            retained.scroll_viewport = Some(DamageRect {
+                x: scroll_viewport_clip.x.max(0) as u32,
+                y: scroll_viewport_clip.y.max(0) as u32,
+                width: scroll_viewport_clip.width.max(0) as u32,
+                height: scroll_viewport_clip.height.max(0) as u32,
+            });
+            retained.scroll_offset = (scroll_x, scroll_y);
+        }
+        let subtree = Arc::new(retained);
+        self.next_subtrees.insert(node.id, Arc::clone(&subtree));
+        subtree
     }
 
-    if paint_self && display_node_may_show_scrollbars(&paint_node) {
-        subtree.push_command(DisplayPaintCommand {
-            node: Arc::clone(&paint_node),
-            clip: node_clip,
-            kind: DisplayPaintCommandKind::Scrollbars,
-        });
-        metrics.rebuilt_commands = metrics.rebuilt_commands.saturating_add(1);
+    fn append_child(
+        &mut self,
+        subtree: &mut PaintSubtreeBuilder,
+        child: &WidgetNode,
+        space: PaintSpace,
+        force_rebuild: bool,
+    ) {
+        if should_preclip_child_subtree_with_transform(
+            child,
+            space.transform,
+            space.clip,
+            self.viewport_clip,
+        ) {
+            subtree.pruning.record_omitted_subtree(
+                count_pruned_subtree_with_transform(child, space.transform, false),
+                true,
+            );
+            return;
+        }
+        let child_subtree = self.build_node(child, space, force_rebuild);
+        subtree.append_child(child.id, &child_subtree);
+        subtree.append_pruning(&child_subtree);
     }
-    let layer_clip = if compositing_layer || filter_layer {
-        layer_clip_for_children(clip, viewport_clip, subtree.child_bounds)
-    } else {
-        clip
-    };
-    if filter_layer {
-        let blur_pad = paint_node.style.filter.blur_radius * 3.0;
-        subtree.grow_filter_layer_bounds(layer_clip, blur_pad);
-        subtree.push_command(DisplayPaintCommand {
-            node: Arc::clone(&paint_node),
-            clip: node_clip,
-            kind: DisplayPaintCommandKind::PopFilterLayer,
-        });
-        metrics.rebuilt_commands = metrics.rebuilt_commands.saturating_add(1);
-    }
-    if compositing_layer {
-        subtree.grow_compositing_layer_bounds(layer_clip);
-        subtree.push_command(DisplayPaintCommand {
-            node: paint_node,
-            clip: node_clip,
-            kind: DisplayPaintCommandKind::PopCompositingLayer,
-        });
-        metrics.rebuilt_commands = metrics.rebuilt_commands.saturating_add(1);
-    }
-    let mut retained = subtree.into_retained(
-        generation,
-        compositing_layer || filter_layer || retain_content,
-        node.id,
-    );
-    retained.clips_children = clips_contents;
-    if retain_content {
-        retained.scroll_viewport = Some(DamageRect {
-            x: scroll_viewport_clip.x.max(0) as u32,
-            y: scroll_viewport_clip.y.max(0) as u32,
-            width: scroll_viewport_clip.width.max(0) as u32,
-            height: scroll_viewport_clip.height.max(0) as u32,
-        });
-        retained.scroll_offset = (scroll_x, scroll_y);
-    }
-    let subtree = Arc::new(retained);
-    next_subtrees.insert(node.id, Arc::clone(&subtree));
-    subtree
 }
 
 fn subtree_reads_backdrop(node: &WidgetNode) -> bool {
@@ -935,60 +906,6 @@ pub(super) fn push_sparse_damage_rect(
         rects.clear();
         rects.push(union);
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn append_child_paint_subtree(
-    subtree: &mut PaintSubtreeBuilder,
-    child: &WidgetNode,
-    child_parent_transform: AffineTransform,
-    child_ancestor_clips: &AffineClipStack,
-    child_clip: DisplayListClip,
-    viewport_clip: DisplayListClip,
-    force_rebuild: bool,
-    allow_clean_descendant_reuse: bool,
-    dirty_node_ids: &HashSet<NodeId>,
-    dirty_ancestors: &HashSet<NodeId>,
-    previous_subtrees: &HashMap<NodeId, Arc<RetainedPaintSubtree>>,
-    next_subtrees: &mut HashMap<NodeId, Arc<RetainedPaintSubtree>>,
-    metrics: &mut LocalReuseMetrics,
-    backdrop_blur_policy: BackdropBlurPolicy,
-    refraction_source: RefractionBackdrop,
-    in_scroll_content: bool,
-    scroll_only: bool,
-) {
-    if should_preclip_child_subtree_with_transform(
-        child,
-        child_parent_transform,
-        child_clip,
-        viewport_clip,
-    ) {
-        subtree.pruning.record_omitted_subtree(
-            count_pruned_subtree_with_transform(child, child_parent_transform, false),
-            true,
-        );
-        return;
-    }
-    let child_subtree = build_paint_subtree_with_transform(
-        child,
-        child_parent_transform,
-        child_ancestor_clips,
-        child_clip,
-        viewport_clip,
-        force_rebuild,
-        allow_clean_descendant_reuse,
-        dirty_node_ids,
-        dirty_ancestors,
-        previous_subtrees,
-        next_subtrees,
-        metrics,
-        backdrop_blur_policy,
-        refraction_source,
-        in_scroll_content,
-        scroll_only,
-    );
-    subtree.append_child(child.id, &child_subtree);
-    subtree.append_pruning(&child_subtree);
 }
 
 pub(super) fn for_children_in_order(

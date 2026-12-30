@@ -21,7 +21,6 @@ fn frame_paint_plan_contains_immutable_inputs_topology_geometry_replay_and_damag
     assert_eq!(first.inputs.root_id, Some(root.id));
     assert_eq!(first.inputs.surface_size, Some((160, 40)));
     assert_eq!(first.nodes().len(), 3);
-    assert_eq!(first.topology.commands.len(), first.topology.kinds.len());
     assert_eq!(first.topology.commands.len(), list.paint_commands().len());
     assert_eq!(first.transforms().len(), first.nodes().len());
     assert!(

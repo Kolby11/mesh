@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use mesh_core_elements::NodeId;
+use mesh_core_elements::{AffineClipStack, AffineTransform, NodeId};
 
 use super::blur::*;
 use super::build::*;
@@ -13,7 +13,6 @@ use super::types::*;
 pub(super) struct RetainedPaintSubtree {
     pub(super) generation: u64,
     pub(super) commands: Arc<PaintSequence<DisplayPaintCommand>>,
-    pub(super) kinds: Arc<PaintSequence<DisplayPaintCommandKind>>,
     pub(super) effect_overflow_count: u64,
     pub(super) pruning: PruningMetrics,
     pub(super) command_span: Option<RetainedSubtreeSpan>,
@@ -24,6 +23,9 @@ pub(super) struct RetainedPaintSubtree {
     pub(super) scroll_offset: (f32, f32),
     /// Whether the owner clips its children to its box.
     pub(super) clips_children: bool,
+    /// What the subtree inherited when it was built. A clean node paints the
+    /// same commands for as long as this is unchanged.
+    pub(super) space: Option<PaintSpace>,
 }
 
 impl Default for RetainedPaintSubtree {
@@ -31,7 +33,6 @@ impl Default for RetainedPaintSubtree {
         Self {
             generation: 0,
             commands: Arc::new(PaintSequence::default()),
-            kinds: Arc::new(PaintSequence::default()),
             effect_overflow_count: 0,
             pruning: PruningMetrics::default(),
             command_span: None,
@@ -40,7 +41,26 @@ impl Default for RetainedPaintSubtree {
             scroll_viewport: None,
             scroll_offset: (0.0, 0.0),
             clips_children: false,
+            space: None,
         }
+    }
+}
+
+/// The coordinate space and clips a node paints in.
+#[derive(Debug, Clone)]
+pub(super) struct PaintSpace {
+    pub(super) transform: AffineTransform,
+    pub(super) ancestor_clips: AffineClipStack,
+    pub(super) clip: DisplayListClip,
+    pub(super) in_scroll_content: bool,
+}
+
+impl PartialEq for PaintSpace {
+    fn eq(&self, other: &Self) -> bool {
+        self.transform == other.transform
+            && self.clip == other.clip
+            && self.in_scroll_content == other.in_scroll_content
+            && self.ancestor_clips.as_slice() == other.ancestor_clips.as_slice()
     }
 }
 
@@ -55,9 +75,7 @@ pub(super) struct RetainedSubtreeSpan {
 #[derive(Debug, Default)]
 pub(super) struct PaintSubtreeBuilder {
     pub(super) commands: Vec<DisplayPaintCommand>,
-    pub(super) kinds: Vec<DisplayPaintCommandKind>,
     command_children: Vec<(usize, Arc<PaintSequence<DisplayPaintCommand>>)>,
-    kind_children: Vec<(usize, Arc<PaintSequence<DisplayPaintCommandKind>>)>,
     child_command_count: usize,
     pub(super) effect_overflow_count: u64,
     pub(super) pruning: PruningMetrics,
@@ -75,8 +93,16 @@ pub(super) struct PaintSubtreeBuilder {
 }
 
 impl PaintSubtreeBuilder {
+    pub(super) fn with_children(count: usize) -> Self {
+        Self {
+            command_children: Vec::with_capacity(count),
+            child_spans: Vec::with_capacity(count),
+            child_coverage: Vec::with_capacity(count),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn push_command(&mut self, command: DisplayPaintCommand) {
-        let kind = command.kind;
         let bounds = command_bounds(&command);
         if command_has_effect_overflow(&command) {
             self.effect_overflow_count = self.effect_overflow_count.saturating_add(1);
@@ -97,7 +123,6 @@ impl PaintSubtreeBuilder {
         }
         self.local_command_count = self.local_command_count.saturating_add(1);
         self.commands.push(command);
-        self.kinds.push(kind);
     }
 
     pub(super) fn append_child(&mut self, id: NodeId, child_subtree: &RetainedPaintSubtree) {
@@ -130,8 +155,6 @@ impl PaintSubtreeBuilder {
         }
         self.command_children
             .push((self.commands.len(), Arc::clone(&child_subtree.commands)));
-        self.kind_children
-            .push((self.kinds.len(), Arc::clone(&child_subtree.kinds)));
         self.child_command_count += child_subtree.commands.len();
     }
 
@@ -295,7 +318,6 @@ impl PaintSubtreeBuilder {
                 self.commands,
                 self.command_children,
             )),
-            kinds: Arc::new(PaintSequence::assemble(self.kinds, self.kind_children)),
             effect_overflow_count: self.effect_overflow_count,
             pruning: self.pruning,
             command_span,
@@ -304,6 +326,7 @@ impl PaintSubtreeBuilder {
             scroll_viewport: None,
             scroll_offset: (0.0, 0.0),
             clips_children: false,
+            space: None,
         }
     }
 }

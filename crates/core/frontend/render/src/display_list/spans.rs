@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 use mesh_core_elements::{NodeId, WidgetNode, frame_work};
@@ -8,7 +7,7 @@ use super::types::*;
 
 pub(super) fn build_command_spans(
     root: &WidgetNode,
-    subtrees: &HashMap<NodeId, Arc<RetainedPaintSubtree>>,
+    subtrees: &SubtreeMap,
 ) -> Arc<PaintSpanSequence> {
     subtrees
         .get(&root.id)
@@ -122,22 +121,18 @@ impl PaintSpanSequence {
         children: Vec<SpanLink>,
         trailing: Vec<FramePaintReplaySpan>,
     ) -> Self {
-        fn leaves(spans: Vec<FramePaintReplaySpan>, links: &mut Vec<SpanLink>) {
-            let mut spans = spans.into_iter();
-            loop {
-                let leaf: Vec<_> = spans.by_ref().take(16).collect();
-                let Some(last) = leaf.last() else {
-                    break;
-                };
-                links.push(SpanLink {
-                    offset: 0,
-                    node: Arc::new(SpanNode {
-                        len: leaf.len(),
-                        last_start: last.start,
-                        kind: SpanKind::Leaf(leaf),
-                    }),
-                });
-            }
+        // An owner has at most a handful of spans of its own, so one leaf
+        // always holds them.
+        fn leaf(spans: Vec<FramePaintReplaySpan>) -> Option<SpanLink> {
+            let last_start = spans.last()?.start;
+            Some(SpanLink {
+                offset: 0,
+                node: Arc::new(SpanNode {
+                    len: spans.len(),
+                    last_start,
+                    kind: SpanKind::Leaf(spans),
+                }),
+            })
         }
         fn balance(mut links: Vec<SpanLink>) -> SpanLink {
             while links.len() > 1 {
@@ -174,12 +169,18 @@ impl PaintSpanSequence {
             links.pop().unwrap()
         }
 
-        let mut links = Vec::with_capacity(children.len() + 2);
-        leaves(leading, &mut links);
-        links.extend(children);
-        leaves(trailing, &mut links);
+        let (leading, trailing) = (leaf(leading), leaf(trailing));
+        let root = if children.is_empty() && trailing.is_none() {
+            leading
+        } else {
+            let mut links = Vec::with_capacity(children.len() + 2);
+            links.extend(leading);
+            links.extend(children);
+            links.extend(trailing);
+            (!links.is_empty()).then(|| balance(links))
+        };
         Self {
-            root: (!links.is_empty()).then(|| balance(links)),
+            root,
             flat: OnceLock::new(),
         }
     }

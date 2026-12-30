@@ -11,8 +11,9 @@ use crate::paint_input::{PaintInput, PaintPrimitiveSlot};
 use super::build::*;
 use super::types::*;
 
-#[cfg(test)]
-pub(super) fn compute_batch_metrics(entries: &[DisplayBatchMaterial]) -> DisplayListMetrics {
+pub(super) fn compute_batch_metrics<'a>(
+    entries: impl IntoIterator<Item = &'a DisplayBatchMaterial>,
+) -> DisplayListMetrics {
     let mut batch_count = 0u64;
     let mut batched_primitives = 0u64;
     let mut barrier_count = 0u64;

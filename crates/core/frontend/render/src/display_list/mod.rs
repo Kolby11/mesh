@@ -365,6 +365,29 @@ impl RetainedDisplayList {
                 || dirty_summary.reordered > 0
                 || (dirty_summary.any() && dirty_node_ids.is_empty()),
         );
+        let unchanged_inputs = self.root_id == Some(root.id)
+            && self.surface_size == Some((surface.width, surface.height))
+            && self.paint_origin == paint_origin
+            && !policy_changed
+            && !resource_revision_changed
+            && !generations_skipped
+            && !dirty_summary.any()
+            && self.render_source_inputs.is_empty()
+            && !self.render_sources.iter().any(render_sources::is_extended_source);
+        // The entries are derived from the fingerprints this summary compared.
+        if unchanged_inputs
+            && fingerprints.is_some()
+            && has_authoritative_dirty_summary
+            && !caller_lineage_changed
+        {
+            return self.accept_unchanged_generation(
+                root,
+                retained_tree_generation,
+                surface,
+                force_full_damage,
+                partial_present_supported,
+            );
+        }
         let scroll_only = dirty_summary.scroll > 0
             && !resource_revision_changed
             && !caller_lineage_changed
@@ -417,7 +440,7 @@ impl RetainedDisplayList {
             self.batch_index.move_subtrees(root, dirty_node_ids, limit)
         })
         .flatten();
-        let patch_sparse_entries = (sparse_inputs_valid || moved_node_ids.is_some())
+        let mut patch_sparse_entries = (sparse_inputs_valid || moved_node_ids.is_some())
             && (!cfg!(debug_assertions) || cfg!(test));
         let entry_node_ids = moved_node_ids.as_ref().unwrap_or(dirty_node_ids);
 
@@ -427,10 +450,8 @@ impl RetainedDisplayList {
         // are a property of the whole ordered stream. The retained index keeps
         // that stream summarized, so when it applies, neither the entry
         // collection nor the metrics has to touch a clean node. Anything the
-        // index cannot answer falls back to the tree walk below, which reseeds
-        // it from the reconciled map.
-        let collect_dirty_only = patch_sparse_entries || scroll_only;
-        let patch_batch_index = collect_dirty_only
+        // index cannot answer walks the tree, which also brings it up to date.
+        let collected_dirty_only = (patch_sparse_entries || scroll_only)
             && self.batch_index.matches_root(root)
             && self.batch_index.collect_dirty_entries_with_fingerprints(
                 root,
@@ -438,31 +459,18 @@ impl RetainedDisplayList {
                 &mut next,
                 fingerprints,
             );
-        if !patch_batch_index {
+        if !collected_dirty_only {
             next.clear();
-            collect_display_entries_with_fingerprints(
-                root,
-                offset_x,
-                offset_y,
-                None,
-                collect_dirty_only.then_some(entry_node_ids),
-                &mut next,
-                fingerprints,
-            );
+            self.batch_index
+                .collect_entries(root, offset_x, offset_y, fingerprints, &mut next);
+            patch_sparse_entries = false;
         }
-        if self.root_id == Some(root.id)
-            && self.surface_size == Some((surface.width, surface.height))
-            && self.paint_origin == paint_origin
-            && self.entries == next
-            && !policy_changed
-            && !resource_revision_changed
-            && !dirty_summary.any()
-            && self.render_source_inputs.is_empty()
-            && !self.render_sources.iter().any(render_sources::is_extended_source)
-        {
+        if unchanged_inputs && self.entries == next {
             next.clear();
             self.next_entries_scratch = next;
-            return self.update_metrics_without_rebuild(
+            return self.accept_unchanged_generation(
+                root,
+                retained_tree_generation,
                 surface,
                 force_full_damage,
                 partial_present_supported,
@@ -506,7 +514,6 @@ impl RetainedDisplayList {
             .unwrap_or_default();
         let (
             paint_commands,
-            command_kinds,
             command_spans,
             effect_overflow_count,
             pruning,
@@ -516,7 +523,6 @@ impl RetainedDisplayList {
             let subtree = &patch.subtrees[&root.id];
             (
                 Arc::clone(&subtree.commands),
-                Arc::clone(&subtree.kinds),
                 Arc::clone(&subtree.spans),
                 subtree.effect_overflow_count,
                 subtree.pruning,
@@ -545,41 +551,26 @@ impl RetainedDisplayList {
                     }
                     let mut next_subtrees = std::mem::take(&mut self.next_subtrees_scratch);
                     next_subtrees.clear();
-                    let mut local_metrics = LocalReuseMetrics::default();
-                    let vclip = surface_clip(surface);
-                    // A transform or overflow-clip change changes every
-                    // descendant's cumulative affine geometry even when their
-                    // own layout/material slots are clean. Reusing those child
-                    // subtrees would retain stale world transforms and clip
-                    // stacks.
-                    let allow_clean_descendant_reuse = (changed_layout_count(dirty_summary) == 0
-                        || scroll_only)
-                        && dirty_summary.transform == 0
-                        && dirty_summary.clip == 0;
-                    let subtree = build_paint_subtree(
-                        root,
-                        offset_x,
-                        offset_y,
-                        vclip,
-                        vclip,
-                        false,
-                        allow_clean_descendant_reuse,
+                    let mut build = SubtreeBuild {
+                        viewport_clip: surface_clip(surface),
                         dirty_node_ids,
-                        &rebuild_ancestors,
-                        &self.subtrees,
-                        &mut next_subtrees,
-                        &mut local_metrics,
-                        self.backdrop_blur_policy,
-                        self.refraction_source,
+                        dirty_ancestors: &rebuild_ancestors,
+                        previous_subtrees: &self.subtrees,
+                        next_subtrees: &mut next_subtrees,
+                        metrics: LocalReuseMetrics::default(),
+                        backdrop_blur_policy: self.backdrop_blur_policy,
+                        refraction_source: self.refraction_source,
                         scroll_only,
-                    );
+                        index: Some(&self.batch_index),
+                    };
+                    let subtree = build.build(root, offset_x, offset_y, false);
+                    let local_metrics = build.metrics;
                     self.dirty_ancestors_scratch = rebuild_ancestors;
                     self.ancestor_path_scratch = ancestor_path;
                     let command_spans = build_command_spans(root, &next_subtrees);
                     (
                         Arc::clone(&subtree.commands),
-                        Arc::clone(&subtree.kinds),
-                        command_spans,
+                                command_spans,
                         subtree.effect_overflow_count,
                         subtree.pruning,
                         next_subtrees,
@@ -589,30 +580,24 @@ impl RetainedDisplayList {
                 LocalReuseDecision::FallbackFull { .. } => {
                     let mut next_subtrees = std::mem::take(&mut self.next_subtrees_scratch);
                     next_subtrees.clear();
-                    let mut local_metrics = LocalReuseMetrics::default();
-                    let vclip = surface_clip(surface);
-                    let subtree = build_paint_subtree(
-                        root,
-                        offset_x,
-                        offset_y,
-                        vclip,
-                        vclip,
-                        true,
-                        false,
+                    let mut build = SubtreeBuild {
+                        viewport_clip: surface_clip(surface),
                         dirty_node_ids,
-                        &HashSet::new(),
-                        &HashMap::new(),
-                        &mut next_subtrees,
-                        &mut local_metrics,
-                        self.backdrop_blur_policy,
-                        self.refraction_source,
-                        false,
-                    );
+                        dirty_ancestors: &HashSet::new(),
+                        previous_subtrees: &SubtreeMap::default(),
+                        next_subtrees: &mut next_subtrees,
+                        metrics: LocalReuseMetrics::default(),
+                        backdrop_blur_policy: self.backdrop_blur_policy,
+                        refraction_source: self.refraction_source,
+                        scroll_only: false,
+                        index: Some(&self.batch_index),
+                    };
+                    let subtree = build.build(root, offset_x, offset_y, true);
+                    let local_metrics = build.metrics;
                     let command_spans = build_command_spans(root, &next_subtrees);
                     (
                         Arc::clone(&subtree.commands),
-                        Arc::clone(&subtree.kinds),
-                        command_spans,
+                                command_spans,
                         subtree.effect_overflow_count,
                         subtree.pruning,
                         next_subtrees,
@@ -778,31 +763,14 @@ impl RetainedDisplayList {
         } else {
             0
         };
-        // `reconcile_entries` has merged this frame's entries, so the retained
-        // index can be repaired from the authoritative map. A sparse frame
-        // patches the dirty nodes' leaves; anything else reseeds the index from
-        // the complete map it just built.
-        let mut batch_index = std::mem::take(&mut self.batch_index);
-        if scroll_only {
-            // Offsets cannot change the ordered material stream.
-        } else if patch_sparse_entries {
-            if !(patch_batch_index && batch_index.patch(entry_node_ids, &self.entries)) {
-                batch_index.rebuild(root, offset_x, offset_y, &self.entries);
-            }
-        } else if dirty_summary.geometry == 0
-            || self.entries.len() != next.len()
-            || !next.iter().all(|(key, entry)| {
-                self.entries.get(key).is_some_and(|previous| {
-                    previous.batch_signature == entry.batch_signature
-                        && previous.barrier == entry.barrier
-                })
-            })
-            || !batch_index.refresh_geometry(root, offset_x, offset_y)
-        {
-            batch_index.rebuild(root, offset_x, offset_y, &next);
+        // `reconcile_entries` has merged this frame's entries, so a sparse
+        // frame can repair the dirty nodes' materials from the retained map.
+        // Any other frame recorded them with its entries.
+        if patch_sparse_entries {
+            let patched = self.batch_index.patch(entry_node_ids, &self.entries);
+            debug_assert!(patched, "entries were collected through the same index");
         }
-        let batch_metrics = batch_index.metrics();
-        self.batch_index = batch_index;
+        let batch_metrics = self.batch_index.metrics();
 
         if resource_revision_changed
             || render_sources_changed
@@ -817,7 +785,7 @@ impl RetainedDisplayList {
         {
             self.generation = self.generation.saturating_add(1);
         }
-        if collect_dirty_only {
+        if patch_sparse_entries || scroll_only {
             next.clear();
             self.next_entries_scratch = next;
         } else {
@@ -865,7 +833,6 @@ impl RetainedDisplayList {
         }
         self.command_spans = command_spans;
         self.paint_commands = paint_commands;
-        self.command_kinds = command_kinds;
         self.resource_revision = resource_revision;
         self.built_backdrop_blur_policy = self.backdrop_blur_policy;
         self.built_refraction_source = self.refraction_source;
@@ -984,7 +951,7 @@ impl RetainedDisplayList {
 
     pub(in crate::display_list) fn reconcile_entries(
         &mut self,
-        next: &mut HashMap<DisplayListKey, DisplayListEntry>,
+        next: &mut EntryMap,
         patch_sparse_entries: bool,
         dirty_node_ids: &HashSet<NodeId>,
         surface: DamageRect,
@@ -1071,6 +1038,27 @@ impl RetainedDisplayList {
             (reused, rebuilt, removed)
         };
         (damage, damage_rects, reused, rebuilt, removed)
+    }
+
+    /// Record a generation that changed nothing painted. Left unrecorded, the
+    /// next generation would look as if this list had missed one, and rebuild
+    /// everything.
+    fn accept_unchanged_generation(
+        &mut self,
+        root: &WidgetNode,
+        retained_tree_generation: Option<u64>,
+        surface: DamageRect,
+        force_full_damage: bool,
+        partial_present_supported: bool,
+    ) -> DisplayListMetrics {
+        self.retained_tree_generation = retained_tree_generation;
+        #[cfg(debug_assertions)]
+        {
+            self.retained_caller_lineage = Some(caller_lineage_fingerprint(root));
+        }
+        #[cfg(not(debug_assertions))]
+        let _ = root;
+        self.update_metrics_without_rebuild(surface, force_full_damage, partial_present_supported)
     }
 
     pub(in crate::display_list) fn update_metrics_without_rebuild(
@@ -1200,7 +1188,6 @@ impl RetainedDisplayList {
             FramePaintTopology {
                 generation: self.generation,
                 commands: Arc::clone(&self.paint_commands),
-                kinds: Arc::clone(&self.command_kinds),
             },
             FramePaintEffects {
                 backdrop_regions: self.backdrop_regions.clone().into(),
@@ -1328,10 +1315,6 @@ impl RetainedDisplayList {
         self.frame_plan.effects.blur_regions.as_ref()
     }
 
-    pub fn paint_command_kinds(&self) -> &[DisplayPaintCommandKind] {
-        self.frame_plan.topology.kinds.as_slice()
-    }
-
     pub fn select_paint_commands(
         &self,
         damage: Option<DamageRect>,
@@ -1350,7 +1333,6 @@ impl RetainedDisplayList {
             metrics.filtered_commands_skipped = 0;
             return SelectedDisplayListPaint {
                 commands: plan.topology.commands.as_ref(),
-                kinds: plan.topology.kinds.as_ref(),
                 selection: SelectedDisplayListSelection::None,
                 metrics,
                 backdrop_regions: plan.effects.backdrop_regions.as_ref(),
@@ -1363,7 +1345,6 @@ impl RetainedDisplayList {
             metrics.filtered_commands_skipped = full_commands;
             return SelectedDisplayListPaint {
                 commands: plan.topology.commands.as_ref(),
-                kinds: plan.topology.kinds.as_ref(),
                 selection: SelectedDisplayListSelection::None,
                 metrics,
                 backdrop_regions: plan.effects.backdrop_regions.as_ref(),
@@ -1377,7 +1358,6 @@ impl RetainedDisplayList {
             metrics.filtered_fallback_count = u64::from(!plan.topology.commands.is_empty());
             return SelectedDisplayListPaint {
                 commands: plan.topology.commands.as_ref(),
-                kinds: plan.topology.kinds.as_ref(),
                 selection: self.select_all(),
                 metrics,
                 backdrop_regions: plan.effects.backdrop_regions.as_ref(),
@@ -1397,7 +1377,6 @@ impl RetainedDisplayList {
             metrics.filtered_fallback_count = u64::from(!plan.topology.commands.is_empty());
             return SelectedDisplayListPaint {
                 commands: plan.topology.commands.as_ref(),
-                kinds: plan.topology.kinds.as_ref(),
                 selection: self.select_all(),
                 metrics,
                 backdrop_regions: plan.effects.backdrop_regions.as_ref(),
@@ -1415,7 +1394,6 @@ impl RetainedDisplayList {
 
         SelectedDisplayListPaint {
             commands: plan.topology.commands.as_ref(),
-            kinds: plan.topology.kinds.as_ref(),
             selection: SelectedDisplayListSelection::Spans {
                 spans: selected_spans,
                 command_count: selected_command_count,
@@ -1453,7 +1431,6 @@ impl RetainedDisplayList {
             metrics.filtered_commands_skipped = 0;
             return SelectedDisplayListPaint {
                 commands: plan.topology.commands.as_ref(),
-                kinds: plan.topology.kinds.as_ref(),
                 selection: SelectedDisplayListSelection::None,
                 metrics,
                 backdrop_regions: plan.effects.backdrop_regions.as_ref(),
@@ -1466,7 +1443,6 @@ impl RetainedDisplayList {
             metrics.filtered_commands_skipped = full_commands;
             return SelectedDisplayListPaint {
                 commands: plan.topology.commands.as_ref(),
-                kinds: plan.topology.kinds.as_ref(),
                 selection: SelectedDisplayListSelection::None,
                 metrics,
                 backdrop_regions: plan.effects.backdrop_regions.as_ref(),
@@ -1480,7 +1456,6 @@ impl RetainedDisplayList {
             metrics.filtered_fallback_count = u64::from(!plan.topology.commands.is_empty());
             return SelectedDisplayListPaint {
                 commands: plan.topology.commands.as_ref(),
-                kinds: plan.topology.kinds.as_ref(),
                 selection: self.select_all(),
                 metrics,
                 backdrop_regions: plan.effects.backdrop_regions.as_ref(),
@@ -1498,7 +1473,6 @@ impl RetainedDisplayList {
 
         SelectedDisplayListPaint {
             commands: plan.topology.commands.as_ref(),
-            kinds: plan.topology.kinds.as_ref(),
             selection: SelectedDisplayListSelection::Spans {
                 spans: selected_spans,
                 command_count: selected_command_count,
@@ -1770,13 +1744,12 @@ impl RetainedDisplayList {
             && dirty_summary.reordered == 0
             && dirty_summary.transform == 0
             && dirty_summary.opacity == 0
-            && self.batch_index.keeps_visibility(root, dirty_node_ids)
-            && (dirty_summary.geometry == 0 && dirty_summary.clip == 0
-                || self
-                    .batch_index
-                    .dirty_geometry_is_local(root, dirty_node_ids))
-            && (!self.sparse_paint_index.has_scroll_viewports
-                || (dirty_summary.material == 0 && dirty_summary.primitive == 0))
+            && self.batch_index.matches_root(root)
+            && self.batch_index.changes_are_local(
+                root,
+                dirty_node_ids,
+                dirty_summary.geometry > 0 || dirty_summary.clip > 0,
+            )
             && (dirty_summary.scroll == 0 || self.scroll_metrics_are_local(root, dirty_node_ids))
     }
 }
@@ -1945,8 +1918,8 @@ pub fn visual_damage_rects_into(
 /// when reused. Missing child roots have been clipped out, hidden or removed.
 /// Descendants of an intact reused child keep their previous index entries.
 fn retired_subtree_ids(
-    previous: &HashMap<NodeId, Arc<RetainedPaintSubtree>>,
-    updated: &HashMap<NodeId, Arc<RetainedPaintSubtree>>,
+    previous: &SubtreeMap,
+    updated: &SubtreeMap,
 ) -> Vec<NodeId> {
     let mut retired = Vec::new();
     let append_missing = |subtree: &RetainedPaintSubtree, retired: &mut Vec<NodeId>| {
@@ -1976,8 +1949,8 @@ fn retired_subtree_ids(
 /// The areas painted before and after by every subtree whose group effects
 /// changed, or which started or stopped clipping its children.
 fn changed_group_bounds<'a>(
-    previous: &'a HashMap<NodeId, Arc<RetainedPaintSubtree>>,
-    next: &'a HashMap<NodeId, Arc<RetainedPaintSubtree>>,
+    previous: &'a SubtreeMap,
+    next: &'a SubtreeMap,
     surface: DamageRect,
 ) -> impl Iterator<Item = DamageRect> + 'a {
     fn group(id: NodeId, subtree: &RetainedPaintSubtree) -> Option<&DisplayPaintNode> {
@@ -2039,8 +2012,8 @@ fn changed_group_bounds<'a>(
 /// moved, scrolled, or changed geometry inside its content; a reused owner
 /// replays its content unchanged at the same anchor.
 fn changed_scroll_viewports<'a>(
-    previous: &'a HashMap<NodeId, Arc<RetainedPaintSubtree>>,
-    next: &'a HashMap<NodeId, Arc<RetainedPaintSubtree>>,
+    previous: &'a SubtreeMap,
+    next: &'a SubtreeMap,
     retired: &'a [NodeId],
 ) -> impl Iterator<Item = DamageRect> + 'a {
     let changed = next.iter().flat_map(move |(id, subtree)| {
