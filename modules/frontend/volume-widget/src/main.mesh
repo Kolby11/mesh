@@ -1,5 +1,6 @@
 <props>
 {
+    native_tooltip = { type = "bool", default = true, label = "Show the built-in tooltip on the trigger" },
     scroll_sensitivity = { type = "number", default = 5, min = 1, max = 100, step = 1 },
     side = { type = "enum", options = { "auto", "top", "bottom", "left", "right" }, default = "auto" },
     -- Popover card colour; an opaque colour for hosts without backdrop blur.
@@ -21,6 +22,7 @@
             ontwofingerscroll={onVolumeScroll}
             onkeybind={onMuteKeybind}
             aria-haspopup="true"
+            data-tooltip-disabled={not props.native_tooltip}
             title={tooltip(t(volume.state == 'unavailable' and 'nav.audio_service_unavailable' or volume.muted and 'nav.volume_muted_at' or 'nav.volume_level'))}
             aria-label={tooltip(t(volume.muted and 'nav.volume_muted_at' or 'nav.volume'))}
         >

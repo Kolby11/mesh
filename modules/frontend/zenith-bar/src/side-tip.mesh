@@ -1,0 +1,107 @@
+<props>
+{
+    side = { type = "enum", options = { "left", "right" }, default = "right" },
+    anchor_ref = { type = "string", default = "" },
+    text = { type = "string", default = "" },
+    gap = { type = "number", default = 0 },
+    open = { type = "bool", default = false },
+}
+</props>
+
+<template>
+    <popover class="tip-shell" open={props.open and props.anchor_ref ~= ""} anchor-ref={props.anchor_ref}
+        anchor={props.side} gravity={props.side} offset-x={props.side == "left" and -props.gap or props.gap}
+        aria-label={props.text}>
+        <column class="tip" class:tip-left={props.side == "left"}>
+            <box class="fillet"><box class="fillet-cut fillet-cut-top" /></box>
+            <row class="body"><text class="label">{props.text}</text></row>
+            <box class="fillet"><box class="fillet-cut fillet-cut-bottom" /></box>
+        </column>
+    </popover>
+</template>
+
+<script lang="luau">
+-- A label that grows out of the bar beside the hovered control: the same
+-- surface as the bar, square against it, joined above and below by concave
+-- fillets, so it reads as the bar bulging rather than a floating tooltip.
+-- The bar owns hover timing and passes the anchor, text and gap to its edge.
+</script>
+
+<style>
+    .tip-shell {
+        width: fit;
+        height: fit;
+        overflow: hidden;
+        background: transparent;
+        pointer-events: none;
+        open-origin: none;
+    }
+
+    .tip {
+        gap: 0;
+        align-items: flex-start;
+        background: transparent;
+    }
+
+    .body {
+        height: 34px;
+        padding: 0 16px 0 12px;
+        align-items: center;
+        border-radius: 0 17px 17px 0;
+        background: var(--color-surface);
+        transform: translateX(0px);
+        transition: transform var(--animation-duration-medium) cubic-bezier(0.38, 1.21, 0.22, 1);
+    }
+
+    .label {
+        height: 20px;
+        font-size: 13px;
+        font-weight: 600;
+        text-wrap: none;
+        color: var(--color-on-surface);
+    }
+
+    .fillet {
+        position: relative;
+        width: 14px;
+        height: 14px;
+        overflow: hidden;
+        background: transparent;
+        transform: translateX(0px);
+        transition: transform var(--animation-duration-medium) cubic-bezier(0.38, 1.21, 0.22, 1);
+    }
+
+    .fillet-cut {
+        position: absolute;
+        left: 0px;
+        width: 28px;
+        height: 28px;
+        border-radius: 14px;
+        outline: 20px solid var(--color-surface);
+        outline-offset: 0px;
+        background: transparent;
+    }
+
+    .fillet-cut-top { top: -14px; }
+    .fillet-cut-bottom { top: 0px; }
+
+    .body.mesh-surface-entering,
+    .fillet.mesh-surface-entering,
+    .body.mesh-surface-exiting,
+    .fillet.mesh-surface-exiting {
+        transform: translateX(-260px);
+    }
+
+    .body.mesh-surface-exiting,
+    .fillet.mesh-surface-exiting {
+        transition-duration: var(--animation-duration-short);
+    }
+
+    .tip-left { align-items: flex-end; }
+    .tip-left .body { border-radius: 17px 0 0 17px; padding: 0 12px 0 16px; }
+    .tip-left .fillet-cut { left: -14px; }
+    .tip-left .body.mesh-surface-entering,
+    .tip-left .fillet.mesh-surface-entering,
+    .tip-left .body.mesh-surface-exiting,
+    .tip-left .fillet.mesh-surface-exiting { transform: translateX(260px); }
+</style>

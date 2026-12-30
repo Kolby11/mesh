@@ -6,15 +6,17 @@
 </props>
 
 <template>
-    <column class="bar" aria-label={t("bar.label")}>
-        <button class="logo" ref="glassLauncher" title={t("bar.apps")} aria-label={t("bar.apps")} aria-haspopup="true">
+    <column class="bar" ref="bar" aria-label={t("bar.label")}>
+        <button class="logo" ref="glassLauncher" aria-label={t("bar.apps")} aria-haspopup="true"
+            onmouseenter={hint("glassLauncher")} onmouseleave={unhint} onpresswithin={engage("glassLauncher")}>
             <icon class="logo-glyph" name="applications-all" size="22" />
             <Launcher />
         </button>
 
         <column class="workspaces" aria-label={t("bar.workspaces")}>
             {#for workspace in workspaces key={workspace.id}}
-                <button class="ws" onclick={onWorkspace(workspace.id)} title={workspace.label} aria-label={workspace.label} aria-pressed={workspace.active}>
+                <button class="ws" ref={workspace.ref} onclick={onWorkspace(workspace.id)} aria-label={workspace.label} aria-pressed={workspace.active}
+                    onmouseenter={hint(workspace.ref)} onmouseleave={unhint} onpresswithin={engage(workspace.ref)}>
                     <box class="ws-dot" class:ws-occupied={workspace.occupied} class:ws-active={workspace.active} />
                 </button>
             {/for}
@@ -22,7 +24,8 @@
 
         <box class="spacer" />
 
-        <column class="window" hidden={window_title == ""} title={window_title}>
+        <column class="window" ref="zenithWindow" hidden={window_title == ""}
+            onmouseenter={hint("zenithWindow")} onmouseleave={unhint}>
             <icon class="window-glyph" name="window-restore" size="18" aria-hidden="true" />
             <box class="window-slot">
                 <text class="window-title">{window_title}</text>
@@ -31,7 +34,8 @@
 
         <box class="spacer" />
 
-        <button class="clock" ref="zenithClock" title={date_label} aria-label={t("bar.clock", { time = time.hh .. ":" .. time.mm })} aria-haspopup="true">
+        <button class="clock" ref="zenithClock" aria-label={t("bar.clock", { time = time.hh .. ":" .. time.mm })} aria-haspopup="true"
+            onmouseenter={hint("zenithClock")} onmouseleave={unhint} onpresswithin={engage("zenithClock")}>
             <text class="clock-hour">{time.hh}</text>
             <text class="clock-minute">{time.mm}</text>
         </button>
@@ -39,28 +43,36 @@
 
         <column class="status">
             <PrivacyIndicator />
-            <icon class="status-glyph" name={link.icon} size="18" title={network_label} aria-label={network_label} />
-            <icon class="status-glyph" class:status-off={not adapter.powered} name="bluetooth" size="18" hidden={not adapter.available} title={bluetooth_label} aria-label={bluetooth_label} />
-            <icon class="status-glyph" class:status-low={battery.low} name={battery.icon} size="18" hidden={not battery.present} title={battery_label} aria-label={battery_label} />
+            <icon class="status-glyph" ref="zenithNetwork" name={link.icon} size="18" aria-label={network_label} data-tooltip-disabled="true"
+                onmouseenter={hint("zenithNetwork")} onmouseleave={unhint} />
+            <icon class="status-glyph" ref="zenithBluetooth" class:status-off={not adapter.powered} name="bluetooth" size="18" hidden={not adapter.available} aria-label={bluetooth_label} data-tooltip-disabled="true"
+                onmouseenter={hint("zenithBluetooth")} onmouseleave={unhint} />
+            <icon class="status-glyph" ref="zenithBattery" class:status-low={battery.low} name={battery.icon} size="18" hidden={not battery.present} aria-label={battery_label} data-tooltip-disabled="true"
+                onmouseenter={hint("zenithBattery")} onmouseleave={unhint} />
         </column>
 
         <column class="quick">
-            <box class="quick-slot"><VolumeControl surface="var(--color-surface-container)" /></box>
-            <box class="quick-slot"><BrightnessControl surface="var(--color-surface-container)" /></box>
-            <box class="quick-slot"><Notifications panel={true} /></box>
+            <box class="quick-slot"><VolumeControl surface="var(--color-surface-container)" native_tooltip={false} /></box>
+            <box class="quick-slot"><BrightnessControl surface="var(--color-surface-container)" native_tooltip={false} /></box>
+            <box class="quick-slot" ref="zenithInbox" onmouseenter={hint("zenithInbox")} onmouseleave={unhint} onpresswithin={engage("zenithInbox")}>
+                <Notifications panel={true} native_tooltip={false} />
+            </box>
         </column>
 
-        <box class="switcher-slot">
-            <ProfileSwitcher trigger_hover="var(--color-surface-container-high)" trigger_color="var(--color-on-surface-variant)" menu_surface="var(--color-surface-container)" />
+        <box class="switcher-slot" ref="zenithSwitcher" onmouseenter={hint("zenithSwitcher")} onmouseleave={unhint} onpresswithin={engage("zenithSwitcher")}>
+            <ProfileSwitcher native_tooltip={false} trigger_hover="var(--color-surface-container-high)" trigger_color="var(--color-on-surface-variant)" menu_surface="var(--color-surface-container)" />
         </box>
 
-        <button class="settings" onclick={onSettings} title={t("bar.settings")} aria-label={t("bar.settings")}>
+        <button class="settings" ref="zenithSettings" onclick={onSettings} aria-label={t("bar.settings")}
+            onmouseenter={hint("zenithSettings")} onmouseleave={unhint} onpresswithin={engage("zenithSettings")}>
             <icon class="settings-glyph" name="settings" size="20" />
         </button>
 
-        <button class="power" onclick={onSession} title={t("bar.session")} aria-label={t("bar.session")} aria-haspopup="true">
+        <button class="power" ref="zenithPower" onclick={onSession} aria-label={t("bar.session")} aria-haspopup="true"
+            onmouseenter={hint("zenithPower")} onmouseleave={unhint} onpresswithin={engage("zenithPower")}>
             <icon class="power-glyph" name="system-shutdown" size="20" />
         </button>
+        <SideTip side={panel_side} open={tip_open} anchor_ref={tip_ref} text={tip_text} gap={tip_gap} />
     </column>
 </template>
 
@@ -72,6 +84,7 @@ local VolumeControl = require("@mesh/volume-widget")
 local BrightnessControl = require("@mesh/brightness-widget")
 local Notifications = require("@mesh/dnd-widget")
 local ClockPanel = require("./clock-panel.mesh")
+local SideTip = require("./side-tip.mesh")
 local clock_model = require("@mesh/clock/model")
 local calendar = require("@mesh/clock/calendar")
 local workspaces_model = require("@mesh/workspaces/model")
@@ -91,6 +104,7 @@ workspaces = computed(function()
     for _, workspace in workspaces_model.list({ min_slots = min_slots, max_slots = 10 }) do
         list[#list + 1] = {
             id = workspace.id,
+            ref = "zenithWs" .. tostring(workspace.id),
             label = t("bar.workspace", { id = workspace.id }),
             active = workspace.active,
             occupied = workspace.occupied,
@@ -130,6 +144,92 @@ task.every(60000, function() now = os.time() end, { align = "minute" })
 day = computed(function() return calendar.day(now) end)
 time = computed(function() return clock_model.parts(now) end)
 date_label = computed(function() return mesh.locale.format_date(now, "full") end)
+
+-- The side tip. The first hover waits a moment; moving to the next control
+-- while a tip shows retargets it at once. A press on a control hides its tip
+-- until the pointer moves to another control, so a tip never sits over the
+-- panel that press opened.
+local TIP_DELAY_MS, TIP_GRACE_MS = 450, 140
+tip_open = false
+tip_ref = ""
+tip_gap = 0
+local engaged = nil
+local pending, closing = nil, nil
+
+local function tip_label(ref)
+    if ref == "glassLauncher" then return t("bar.apps") end
+    if ref == "zenithWindow" then return window_title end
+    if ref == "zenithClock" then return date_label end
+    if ref == "zenithNetwork" then return network_label end
+    if ref == "zenithBluetooth" then return bluetooth_label end
+    if ref == "zenithBattery" then return battery_label end
+    if ref == "zenithInbox" then return t("bar.notifications") end
+    if ref == "zenithSwitcher" then return t("bar.switcher") end
+    if ref == "zenithSettings" then return t("bar.settings") end
+    if ref == "zenithPower" then return t("bar.session") end
+    for _, workspace in workspaces do
+        if workspace.ref == ref then return workspace.label end
+    end
+    return ""
+end
+
+tip_text = ""
+-- A label that changes while its tip shows (battery, window title) follows.
+effect(function()
+    if tip_open then tip_text = tip_label(tip_ref) end
+end)
+
+local function stop(handle)
+    if handle then task.cancel(handle) end
+    return nil
+end
+
+-- The tip starts at the bar's outer edge, whatever the control's width.
+local function gap_to_edge(ref)
+    local bar, item = refs.bar, refs[ref]
+    if not (bar and bar.present and item and item.present) then return 0 end
+    if panel_side == "left" then return math.max(0, math.round(item.left - bar.left)) end
+    return math.max(0, math.round(bar.right - item.right))
+end
+
+local function show(ref)
+    pending = stop(pending)
+    if tip_label(ref) == "" then
+        tip_open = false
+        return
+    end
+    tip_ref = ref
+    tip_text = tip_label(ref)
+    tip_gap = gap_to_edge(ref)
+    tip_open = true
+end
+
+function hint(ref)
+    closing = stop(closing)
+    if engaged == ref then return end
+    engaged = nil
+    if tip_open then
+        show(ref)
+    else
+        pending = stop(pending)
+        pending = task.delay(TIP_DELAY_MS, function() show(ref) end)
+    end
+end
+
+function unhint()
+    pending = stop(pending)
+    closing = stop(closing)
+    closing = task.delay(TIP_GRACE_MS, function()
+        closing = nil
+        tip_open = false
+    end)
+end
+
+function engage(ref)
+    engaged = ref
+    pending = stop(pending)
+    tip_open = false
+end
 
 function onWorkspace(id)
     workspaces_model.focus(id)

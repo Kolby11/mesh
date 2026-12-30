@@ -30,5 +30,7 @@
   "day.th": "Št",
   "day.fr": "Pi",
   "day.sa": "So",
-  "day.su": "Ne"
+  "day.su": "Ne",
+  "bar.notifications": "Upozornenia",
+  "bar.switcher": "Prepnúť plochu"
 }

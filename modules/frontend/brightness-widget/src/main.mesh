@@ -1,5 +1,6 @@
 <props>
 {
+    native_tooltip = { type = "bool", default = true, label = "Show the built-in tooltip on the trigger" },
     scroll_sensitivity = { type = "number", default = 5, min = 1, max = 100, step = 1 },
     side = { type = "enum", options = { "auto", "top", "bottom", "left", "right" }, default = "auto" },
     surface = { type = "color", default = "var(--color-surface-container)" },
@@ -17,6 +18,7 @@
       onscroll={onBrightnessScroll}
       ontwofingerscroll={onBrightnessScroll}
       aria-haspopup="true"
+      data-tooltip-disabled={not props.native_tooltip}
       title={backlight.available and t('nav.brightness') .. ' ' .. backlight.text or t('nav.brightness_unavailable')}
       aria-label={backlight.available and t('nav.brightness') .. ' ' .. backlight.text or t('nav.brightness_unavailable')}
     >

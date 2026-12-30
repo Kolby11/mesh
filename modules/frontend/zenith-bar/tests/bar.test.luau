@@ -160,3 +160,50 @@ test("the calendar keeps its short labels in the selected weekday order", functi
     h.expect(names[3].text).equals("Po")
     h.expect(ui:diagnostics()).count(0)
 end)
+
+local function open_tips(ui)
+    local open = {}
+    for _, popup in ui:popups() do
+        if not popup.closing and popup.kind ~= "tooltip" then open[#open + 1] = popup end
+    end
+    return open
+end
+
+test("a hovered control grows its label out of the bar after a moment", function(h)
+    local ui = h.mount({ services = services() })
+    h.advance(600)
+    ui:find({ ref = "zenithSettings" }):hover()
+    h.advance(200)
+    h.expect(open_tips(ui)).count(0)
+    h.advance(400)
+    local tips = open_tips(ui)
+    h.expect(tips).count(1)
+    h.expect(ui:find({ class = "label", text = "Settings" }).visible).truthy()
+    -- Moving on retargets the open tip at once.
+    ui:find({ ref = "zenithBattery" }):hover()
+    h.advance(50)
+    h.expect(ui:find({ class = "label" }).text).equals("Battery 64%")
+    -- The tip starts at the bar's edge, not at the control's.
+    h.expect(ui:find({ class = "body" }).surface).exists()
+    ui:leave()
+    h.advance(800)
+    h.expect(open_tips(ui)).count(0)
+    h.expect(ui:diagnostics()).count(0)
+end)
+
+test("a press hides the control's tip and no built-in tooltip remains", function(h)
+    local ui = h.mount({ services = services() })
+    h.advance(600)
+    ui:find({ ref = "zenithClock" }):hover()
+    h.advance(600)
+    h.expect(ui:find({ class = "label" }).text).contains("2")
+    ui:find({ ref = "zenithClock" }):tap()
+    h.advance(400)
+    h.expect(ui:query({ class = "label" })).missing()
+    for _, node in ui:all({ role = "button" }) do
+        if node.surface == nil and node.attrs.title ~= nil then
+            h.expect(node.attrs["data-tooltip-disabled"]).equals("true")
+        end
+    end
+    h.expect(ui:diagnostics()).count(0)
+end)

@@ -30,5 +30,7 @@
   "day.th": "Th",
   "day.fr": "Fr",
   "day.sa": "Sa",
-  "day.su": "Su"
+  "day.su": "Su",
+  "bar.notifications": "Notifications",
+  "bar.switcher": "Switch desktop"
 }

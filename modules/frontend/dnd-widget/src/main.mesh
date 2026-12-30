@@ -1,5 +1,6 @@
 <props>
 {
+    native_tooltip = { type = "bool", default = true, label = "Show the built-in tooltip on the trigger" },
     ink = { type = "color", default = "var(--color-on-surface-variant)", label = "Trigger foreground" },
     active_ink = { type = "color", default = "var(--color-primary)", label = "Foreground while do not disturb is on" },
     panel = { type = "bool", default = false, label = "Open a notification list instead of toggling do not disturb" },
@@ -16,6 +17,7 @@
       class="dnd-button"
       class:dnd-button-on={inbox.dnd}
       aria-haspopup="true"
+      data-tooltip-disabled={not props.native_tooltip}
       title={state.tooltip}
       aria-label={state.panel_label}
     >
@@ -34,6 +36,7 @@
     onclick={onToggle}
     disabled={not inbox.available}
     aria-pressed={inbox.dnd}
+    data-tooltip-disabled={not props.native_tooltip}
     title={state.tooltip}
     aria-label={state.label}
   >
