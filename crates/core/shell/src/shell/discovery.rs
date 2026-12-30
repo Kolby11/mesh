@@ -2383,7 +2383,10 @@ impl Shell {
                 ModuleHealthRecord::healthy()
             };
             let health = if node.enabled {
-                probes.with_dependency_probe(module, health)
+                probes.with_runtime_hold(
+                    graph.runtime_hold(module_id),
+                    probes.with_dependency_probe(module, health),
+                )
             } else {
                 health
             };
@@ -2398,6 +2401,8 @@ impl Shell {
                 tracing::debug!(module_id, "module could not enter resolved state: {error}");
             }
         }
+        self.module_health
+            .set_runtime_excluded(graph.runtime_incompatibilities());
     }
 
     pub(in crate::shell) fn register_interfaces_from_graph(

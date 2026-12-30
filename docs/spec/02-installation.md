@@ -650,7 +650,7 @@ The health record carries structured context:
 | `missing[]` | Declared dependencies a probe did not find: `kind` (`binary`), `name`, `version`, `optional`, and per-distro `packages`. |
 | `degraded_features[]` | Names of the features that do not work. |
 | `since` | Unix seconds at which the module entered this state. It changes only when the state does. |
-| `recoverable` | Whether the state can end without a shell restart or a configuration change. A quarantined provider is not recoverable, nor is an interface whose providers are all quarantined. |
+| `recoverable` | Whether the state can end without a shell restart or a configuration change. A quarantined provider is not recoverable, nor is an interface whose providers are all quarantined, nor a module waiting for a newer runtime. |
 
 For a missing dependency, `reason` and `fix_suggestion` come from the
 manifest's dependency declarations (`reason`, `packages`) — authors write them
@@ -682,6 +682,19 @@ Not every graph finding is a fault of the module:
   missing marker.
 - A surface without `mesh.accessibility` is a graph diagnostic only.
 - A module the active profile does not use has no health state.
+
+A module whose files on disk need a newer runtime than this process
+([01 §3.5](01-module-system.md#35-runtime-compatibility-meshminruntime)) has
+a dependency-layer record that only a restart ends, so it is not recoverable:
+
+| Graph result | Record |
+| --- | --- |
+| `held`: the earlier version keeps running | `degraded`, unless another finding already degrades the module or makes it unavailable. |
+| `excluded`: the module is left out | `unavailable`. The record is published although no module instance exists. |
+
+`fix_suggestion` is "Restart MESH to load it" when the MESH binary on disk
+provides the revision and "Update MESH, then restart it" when it does not; the
+record changes with the binary on disk and keeps its `since`.
 
 ### 5.2 How health is set
 

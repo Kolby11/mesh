@@ -496,7 +496,8 @@ interface's `health` event. The probe re-runs on a timer only while a module
 is missing a binary, and a returned required binary starts the blocked
 provider under supervision. Graph findings about binaries are read through the
 latest probe, so the inspector's graph view follows it without a graph commit.
-See [02 §5](../spec/02-installation.md#5-health).
+A module held or left out for needing a newer runtime has a dependency-layer
+record. See [02 §5](../spec/02-installation.md#5-health).
 
 An active backend that terminates, or one that fails while starting with the
 shell, enters bounded recovery. The shell stages each

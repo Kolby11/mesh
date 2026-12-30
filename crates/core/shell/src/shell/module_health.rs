@@ -15,10 +15,13 @@
 use super::*;
 use mesh_core_diagnostics::{DIAGNOSTICS_INTERFACE, readable_module_name};
 use mesh_core_module::manifest::BinaryDependency;
-use mesh_core_module::package::binary_available;
+use mesh_core_module::package::{
+    RUNTIME_REVISION, RuntimeHold, RuntimeIncompatibility, binary_available,
+};
 use mesh_core_module::{
     MissingDependency, ModuleHealthRecord, ModuleHealthState, module_health_revision,
 };
+use super::runtime_compat::RuntimeRemedy;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -88,6 +91,12 @@ pub(in crate::shell) struct ModuleHealthAuthority {
     /// Providers whose dependency came back while their interface was busy.
     pending_revivals: BTreeSet<String>,
     interface_bases: HashMap<String, InterfaceHealthBase>,
+    /// Modules the graph left out for needing a newer runtime. They have no
+    /// module instance to hold a record.
+    runtime_excluded: BTreeMap<String, ModuleHealthRecord>,
+    /// Runtime revision of the MESH binary on disk: whether restarting is
+    /// enough for a module that needs a newer runtime.
+    installed_runtime: Option<u32>,
     published_modules: BTreeMap<String, PublishedModuleHealth>,
     published_interfaces: Vec<serde_json::Value>,
     /// Advances when either published list changes.
@@ -153,6 +162,33 @@ fn dependency_record(
             .with_fix_suggestion(Some(fix))
             .with_missing(missing.to_vec()),
     )
+}
+
+/// The dependency-layer record of a module whose files on disk need a newer
+/// runtime than this process ([01 §3.5](../../../../../docs/spec/01-module-system.md)).
+/// Only a restart ends it, so it is not recoverable.
+fn runtime_record(
+    incompatibility: &RuntimeIncompatibility,
+    installed: Option<u32>,
+) -> ModuleHealthRecord {
+    let required = incompatibility.required_revision;
+    let fix = match RuntimeRemedy::for_requirement(required, installed) {
+        RuntimeRemedy::Restart => "Restart MESH to load it",
+        RuntimeRemedy::Update => "Update MESH, then restart it",
+    };
+    let record = match incompatibility.hold {
+        RuntimeHold::Held => ModuleHealthRecord::degraded(format!(
+            "its update needs MESH runtime revision {required}, this MESH provides revision {RUNTIME_REVISION}; the earlier version keeps running"
+        ))
+        .with_recoverable(false),
+        RuntimeHold::Excluded => ModuleHealthRecord::unavailable(
+            format!(
+                "it needs MESH runtime revision {required}, this MESH provides revision {RUNTIME_REVISION}; it is not loaded"
+            ),
+            false,
+        ),
+    };
+    record.with_fix_suggestion(Some(fix.to_string()))
 }
 
 /// Look up each declared binary. Runs on the probe worker.
@@ -397,6 +433,43 @@ impl ModuleHealthAuthority {
         }
     }
 
+    /// Fold a held update into `health`: the module runs, but not the version
+    /// on disk. A finding that already degrades the module keeps its reason.
+    pub(in crate::shell) fn with_runtime_hold(
+        &self,
+        held: Option<&RuntimeIncompatibility>,
+        health: ModuleHealthRecord,
+    ) -> ModuleHealthRecord {
+        match held {
+            Some(held) if health.state == ModuleHealthState::Healthy => {
+                runtime_record(held, self.installed_runtime)
+            }
+            _ => health,
+        }
+    }
+
+    /// Keep one record per module `incompatibilities` left out of the graph.
+    pub(in crate::shell) fn set_runtime_excluded(
+        &mut self,
+        incompatibilities: &[RuntimeIncompatibility],
+    ) {
+        let excluded = incompatibilities
+            .iter()
+            .filter(|incompatibility| incompatibility.hold == RuntimeHold::Excluded)
+            .map(|incompatibility| {
+                let mut record = runtime_record(incompatibility, self.installed_runtime);
+                if let Some(previous) = self.runtime_excluded.get(&incompatibility.module_id) {
+                    record.since = previous.since;
+                }
+                (incompatibility.module_id.clone(), record)
+            })
+            .collect::<BTreeMap<_, _>>();
+        if excluded != self.runtime_excluded {
+            self.runtime_excluded = excluded;
+            self.dirty = true;
+        }
+    }
+
     #[cfg(test)]
     pub(in crate::shell) fn make_rechecks_due(&mut self) {
         let now = Instant::now();
@@ -423,6 +496,21 @@ impl ModuleHealthAuthority {
 impl Shell {
     pub(in crate::shell) fn module_health_probe_deadline(&self) -> Option<Instant> {
         self.module_health.probe_deadline()
+    }
+
+    /// Record the runtime revision of the binary on disk. It decides the fix
+    /// suggested for modules that need a newer runtime, so their records are
+    /// projected again when it changes.
+    pub(in crate::shell) fn note_installed_runtime(&mut self, installed: Option<u32>) {
+        if self.module_health.installed_runtime == installed {
+            return;
+        }
+        self.module_health.installed_runtime = installed;
+        if !self.runtime_incompatibilities().is_empty()
+            && let Some(graph) = self.installed_module_graph.clone()
+        {
+            self.apply_module_graph_health(&graph);
+        }
     }
 
     /// Take a provider's own report off the interface event queue. It applies
@@ -875,7 +963,7 @@ impl Shell {
         self.apply_provider_health_reports();
         self.module_health.projected_revision = Some(module_health_revision());
 
-        let current = self
+        let mut current = self
             .modules
             .iter()
             .filter(|(_, module)| module.state != ModuleState::Unloaded)
@@ -883,6 +971,11 @@ impl Shell {
             .filter(|(_, record)| record.state != ModuleHealthState::Healthy)
             .map(|(id, record)| (id.clone(), record))
             .collect::<BTreeMap<_, _>>();
+        for (module_id, record) in &self.module_health.runtime_excluded {
+            current
+                .entry(module_id.clone())
+                .or_insert_with(|| record.clone());
+        }
 
         let now = SystemTime::now();
         let mut events = Vec::new();

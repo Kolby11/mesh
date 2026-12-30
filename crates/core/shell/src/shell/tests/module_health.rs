@@ -504,3 +504,105 @@ fn graph_findings_in_the_inspector_follow_the_probe() {
     assert!(has(&health, "provider_unavailable"), "{health:?}");
     assert!(has(&health, "interface_unavailable"), "{health:?}");
 }
+
+#[test]
+fn a_module_that_needs_a_newer_runtime_has_a_health_record() {
+    use mesh_core_module::package::RUNTIME_REVISION;
+
+    let root = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(root.path());
+    let widget = root.path().join("modules/widget");
+    fs::create_dir_all(widget.join("src")).unwrap();
+    fs::write(widget.join("src/main.mesh"), "<template><box /></template>").unwrap();
+    fs::write(
+        widget.join("module.json"),
+        r#"{"name":"@test/widget","version":"0.1.0",
+            "mesh":{"apiVersion":"0.1","kind":"ui","entry":"src/main.mesh"}}"#,
+    )
+    .unwrap();
+    let graph_path = root.path().join("module.json");
+    fs::write(
+        &graph_path,
+        r#"{"name":"@test/config","version":"0.1.0",
+            "mesh":{"schemaVersion":1,"modulesDir":"modules","modules":{}}}"#,
+    )
+    .unwrap();
+    let mut shell = Shell::new();
+    shell.discover_modules_at(&graph_path);
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    shell.register_component(Box::new(RecordingComponent::new(Arc::clone(&seen))));
+    let record = |state: &serde_json::Value, module_id: &str| {
+        state["modules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|record| record["module_id"] == module_id)
+            .cloned()
+    };
+    let state = published(&mut shell);
+    assert_eq!(record(&state, "@test/widget"), None);
+
+    // The widget's update is held; a module new to this process is left out.
+    let required = RUNTIME_REVISION + 1;
+    let needs_newer = |name: &str| {
+        format!(
+            r#"{{"name":"@test/{name}","version":"0.2.0",
+                "mesh":{{"apiVersion":"0.1","minRuntime":{required},"kind":"hologram"}}}}"#
+        )
+    };
+    fs::write(widget.join("module.json"), needs_newer("widget")).unwrap();
+    let newcomer = root.path().join("modules/newcomer");
+    fs::create_dir_all(&newcomer).unwrap();
+    fs::write(newcomer.join("module.json"), needs_newer("newcomer")).unwrap();
+    shell.reload_installed_module_graph_at(&graph_path).unwrap();
+
+    let state = published(&mut shell);
+    let held = record(&state, "@test/widget").expect("the held module is listed");
+    assert_eq!(held["state"], "degraded");
+    assert_eq!(held["recoverable"], false);
+    assert_eq!(held["fix_suggestion"], "Update MESH, then restart it");
+    let reason = held["reason"].as_str().unwrap();
+    assert!(reason.contains(&format!("runtime revision {required}")), "{reason}");
+    assert!(reason.contains("the earlier version keeps running"), "{reason}");
+    let excluded = record(&state, "@test/newcomer").expect("the left-out module is listed");
+    assert_eq!(excluded["state"], "unavailable");
+    assert_eq!(excluded["recoverable"], false);
+    assert_eq!(excluded["fix_suggestion"], "Update MESH, then restart it");
+    assert!(excluded["reason"].as_str().unwrap().contains("it is not loaded"));
+    assert_eq!(state["unhealthy_count"], 2);
+    let events = events_named(&seen, "ModuleHealth");
+    assert!(events.contains(&held) && events.contains(&excluded), "{events:?}");
+
+    // A newer binary on disk: restarting is now enough, in the same state.
+    shell.installed_runtime =
+        crate::shell::runtime_compat::InstalledRuntime::reporting(Some(required));
+    let state = published(&mut shell);
+    for (module_id, earlier) in [("@test/widget", &held), ("@test/newcomer", &excluded)] {
+        let record = record(&state, module_id).unwrap();
+        assert_eq!(record["fix_suggestion"], "Restart MESH to load it");
+        assert_eq!(record["state"], earlier["state"]);
+        assert_eq!(record["since"], earlier["since"]);
+    }
+
+    // Versions this binary can run end both records.
+    fs::write(
+        widget.join("module.json"),
+        r#"{"name":"@test/widget","version":"0.2.0",
+            "mesh":{"apiVersion":"0.1","kind":"ui","entry":"src/main.mesh"}}"#,
+    )
+    .unwrap();
+    fs::remove_dir_all(&newcomer).unwrap();
+    shell.reload_installed_module_graph_at(&graph_path).unwrap();
+    let state = published(&mut shell);
+    assert_eq!(record(&state, "@test/widget"), None);
+    assert_eq!(record(&state, "@test/newcomer"), None);
+    let recovered = events_named(&seen, "ModuleHealth");
+    for module_id in ["@test/widget", "@test/newcomer"] {
+        let last = recovered
+            .iter()
+            .rev()
+            .find(|event| event["module_id"] == module_id)
+            .unwrap();
+        assert_eq!(last["state"], "healthy", "{module_id}");
+    }
+}

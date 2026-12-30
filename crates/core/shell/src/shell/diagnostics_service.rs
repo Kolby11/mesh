@@ -200,8 +200,9 @@ impl Shell {
     pub(in crate::shell) fn sync_diagnostics_service_state(
         &mut self,
     ) -> Result<VecDeque<SourcedRequest>, ShellRunError> {
-        let mut requests = self.sync_module_health()?;
         let installed_runtime = self.installed_runtime_revision();
+        self.note_installed_runtime(installed_runtime);
+        let mut requests = self.sync_module_health()?;
         let key = (
             self.diagnostics.generation(),
             self.frontend_catalog.snapshot().version,
