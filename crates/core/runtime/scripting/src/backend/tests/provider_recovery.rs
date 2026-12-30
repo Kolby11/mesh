@@ -235,3 +235,31 @@ assert(attempts > 5 and attempts < 20, "attempts: " .. attempts)
 "#,
     );
 }
+
+#[test]
+fn brightness_watches_a_backlight_again_and_slows_down_without_one() {
+    provider(
+        "backlight-brightness",
+        r#"
+local present = true
+answer = function()
+    return { stdout = present and "intel_backlight,backlight,50,50%,100\n" or "kbd,leds,0,0%,1\n" }
+end
+start({})
+local watch = "watch /sys/class/backlight/intel_backlight/actual_brightness"
+assert(current() == 1 and poll == 60000)
+on_stream_closed({}, watch, false)
+assert(poll == 2000)
+on_poll({})
+assert(current() == 2 and poll == 60000, "not watched again")
+
+present = false
+on_stream_closed({}, watch, false)
+on_poll({})
+assert(state.available == false and poll == 60000, "polling a missing device: " .. tostring(poll))
+present = true
+on_poll({})
+assert(state.available and current() == 3)
+"#,
+    );
+}

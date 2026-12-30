@@ -157,7 +157,9 @@ function on_stream_closed(self, program, _success)
     if program == watch_program then
         log_warn("backlight watch ended; falling back to polling")
         watch_program = nil
-        schedule_poll()
+        -- The next poll watches the device again if it is still there.
+        known_device = nil
+        mesh.service.set_poll_interval(FALLBACK_POLL_MS)
     end
 end
 
