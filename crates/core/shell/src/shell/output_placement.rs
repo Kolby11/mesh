@@ -330,6 +330,7 @@ impl Shell {
                     class,
                     &OutputOverride::parse(hint.output),
                 )
+                .keeping_home(runtime.output.as_deref())
             };
             if let Some(connector) = &placement.missing_output {
                 missing.insert(runtime.surface_id.to_string(), connector.clone());

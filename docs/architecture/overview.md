@@ -559,7 +559,8 @@ loop turn the shell compares that revision, `shell.outputs` and each root's
 placement facts, and only on a change resolves every root through the pure
 resolver in `mesh-core-surface-policy` (`split`, `primary` or `every`, with
 background roots on every output). A root's own instance takes the first
-output, which the next configure carries; a changed output recreates only the
+output, or keeps the one it has while a root on several outputs still covers
+it; the next configure carries it, and a changed output recreates only the
 layer surface. Each further output gets a separate component instance,
 `<root>@<connector>`, reading the root's settings and showing and hiding with
 it. A surface placed on an output takes that output's size as its initial

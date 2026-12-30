@@ -371,7 +371,7 @@ the surface the pointer or keyboard focus last entered, and on the primary
 while none is known or the active output is disconnected. While hidden it
 follows the user from output to output; once shown it stays on the output it
 opened on until it is hidden. `surface.output: every` still gives such a root
-an instance on every output, the active one first.
+an instance on every output.
 
 In every mode a root on the `background` layer (a wallpaper) is shown on every
 output. Windows are placed by the compositor; the lock screen covers the
@@ -386,7 +386,11 @@ when either key or a root's placement changes, and when the active output or a
 surface's visibility changes. A layer surface cannot change
 output, so a root whose output changes has its compositor surface recreated
 while its component, state and retained tree stay; per-output instances are
-mounted and retired. Popups and tooltips open on their parent's output. Edge
+mounted and retired. A root shown on several outputs keeps its own instance
+on the output it already has while that output is still one of them, so a
+new primary, a rearrangement or a change of the active output only mounts and
+retires the instances of outputs that came or went. The lock screen is the
+exception: its own instance follows the primary. Popups and tooltips open on their parent's output. Edge
 placement reads the anchor after `shell.layout` (§1.2) has mirrored it.
 
 `mesh.settings.set_output_preference(key, value, scope?)` writes `primary` or

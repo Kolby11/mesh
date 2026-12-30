@@ -240,6 +240,20 @@ impl OutputPlacement {
     pub fn extra_outputs(&self) -> &[String] {
         self.outputs.get(1..).unwrap_or_default()
     }
+
+    /// The same outputs with `current` as the home when it is one of them.
+    ///
+    /// A root shown on several outputs keeps its own instance where it
+    /// already is: taking the resolved home instead would recreate that
+    /// instance's surface there and mount a fresh one on the output it left.
+    pub fn keeping_home(mut self, current: Option<&str>) -> Self {
+        if let Some(index) =
+            current.and_then(|current| self.outputs.iter().position(|output| output == current))
+        {
+            self.outputs[..=index].rotate_right(1);
+        }
+        self
+    }
 }
 
 /// The primary output: the configured connector when connected, else the
@@ -675,6 +689,31 @@ mod tests {
         assert_eq!(on("every"), names(&["eDP-2", "DP-1", "DP-2"]));
         // A missing connector follows the mode, so the active output.
         assert_eq!(on("HDMI-A-1"), names(&["eDP-2"]));
+    }
+
+    #[test]
+    fn keeping_home_moves_only_a_listed_output_to_the_front() {
+        let everywhere = OutputPlacement {
+            outputs: names(&["DP-1", "DP-2", "eDP-2"]),
+            missing_output: None,
+        };
+        assert_eq!(
+            everywhere.clone().keeping_home(Some("eDP-2")).outputs,
+            names(&["eDP-2", "DP-1", "DP-2"])
+        );
+        for current in [None, Some("DP-1"), Some("HDMI-A-1")] {
+            assert_eq!(everywhere.clone().keeping_home(current), everywhere);
+        }
+        // One output is a move, not a choice of home.
+        let single = OutputPlacement {
+            outputs: names(&["DP-2"]),
+            missing_output: Some("HDMI-A-1".into()),
+        };
+        assert_eq!(single.clone().keeping_home(Some("DP-1")), single);
+        assert_eq!(
+            OutputPlacement::default().keeping_home(Some("DP-1")),
+            OutputPlacement::default()
+        );
     }
 
     #[test]

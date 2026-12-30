@@ -457,14 +457,41 @@ fn an_every_override_on_demand_root_has_one_instance_per_output() {
 }
 
 #[test]
-fn moving_an_every_output_dock_does_not_wait_for_the_old_outputs_frame() {
+fn a_hidden_every_output_root_keeps_its_instances_when_the_active_output_changes() {
     let dir = tempfile::tempdir().unwrap();
     let _settings = isolated_settings_file(dir.path());
     fixture(
         dir.path(),
-        serde_json::json!({"shell": {"outputs": {"mode": "every"}}}),
         serde_json::json!({}),
+        serde_json::json!({"@test/launcher#default": {"surface": {"output": "every"}}}),
     );
+    let mut shell = mounted_shell(owner_outputs());
+    render_until_configured(&mut shell);
+    let launcher = |shell: &Shell| {
+        placements(shell)
+            .into_iter()
+            .filter(|(surface, _)| surface.starts_with("@test/launcher"))
+            .collect::<Vec<_>>()
+    };
+    let before = launcher(&shell);
+    let destroyed = shell.presentation_engine.testing_destroyed_surfaces().len();
+    for active in ["DP-2", "eDP-2", "DP-1"] {
+        shell.presentation_engine.testing_set_input_output(Some(active));
+        reconcile(&mut shell);
+        assert_eq!(launcher(&shell), before, "active output {active}");
+    }
+    assert_eq!(
+        shell.presentation_engine.testing_destroyed_surfaces().len(),
+        destroyed,
+        "following the user must not retire or recreate an instance"
+    );
+}
+
+#[test]
+fn moving_a_dock_does_not_wait_for_the_old_outputs_frame() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    fixture(dir.path(), serde_json::json!({}), serde_json::json!({}));
     let mut shell = mounted_shell(owner_outputs());
     render_until_configured(&mut shell);
     let dock = "@test/dock#default";
@@ -478,17 +505,55 @@ fn moving_an_every_output_dock_does_not_wait_for_the_old_outputs_frame() {
     reconcile(&mut shell);
     render_until_configured(&mut shell);
     assert_eq!(configured_output(&shell, dock).as_deref(), Some("DP-1"));
+}
+
+#[test]
+fn rearranging_outputs_keeps_every_instance_of_a_root_shown_on_all_of_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let _settings = isolated_settings_file(dir.path());
+    fixture(
+        dir.path(),
+        serde_json::json!({"shell": {"outputs": {"mode": "every"}}}),
+        serde_json::json!({}),
+    );
+    let mut shell = mounted_shell(owner_outputs());
+    render_until_configured(&mut shell);
+    let before = placements(&shell);
+    let destroyed = shell.presentation_engine.testing_destroyed_surfaces().len();
+    assert_eq!(output_of(&shell, "@test/dock#default").as_deref(), Some("eDP-2"));
+
+    // Lifting the laptop above the monitors gives the bottom edge to DP-1.
+    let mut outputs = owner_outputs();
+    outputs[2] = OutputGeometry::new("eDP-2", 7108, -2173, 2880, 1800);
+    shell.presentation_engine.testing_set_outputs(outputs);
+    reconcile(&mut shell);
+    render_until_configured(&mut shell);
+    assert_eq!(placements(&shell), before);
     assert_eq!(
-        configured_output(&shell, "@test/dock#default@eDP-2").as_deref(),
-        Some("eDP-2")
+        shell.presentation_engine.testing_destroyed_surfaces().len(),
+        destroyed,
+        "no instance changes output, so no surface is recreated"
     );
-    assert!(
-        !shell
-            .presentation_engine
-            .testing_surface_configs()
-            .iter()
-            .any(|(id, _)| id == "@test/dock#default@DP-1")
-    );
+
+    // Leaving `every` puts the dock's own instance on the edge's owner.
+    let mut requests = shell
+        .apply_request(CoreRequest::SetOutputPreference {
+            key: "mode".into(),
+            value: Some("split".into()),
+            scope: Some("profile".into()),
+        })
+        .unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    for _ in 0..8 {
+        reconcile(&mut shell);
+        shell.render_components().unwrap();
+        if shell.output_instances_of("@test/dock#default").is_empty() {
+            break;
+        }
+    }
+    assert_eq!(shell.settings.outputs.mode.as_str(), "split");
+    assert_eq!(output_of(&shell, "@test/dock#default").as_deref(), Some("DP-1"));
+    assert!(shell.output_instances_of("@test/dock#default").is_empty());
 }
 
 #[test]
@@ -537,17 +602,26 @@ fn hotplug_and_rearrangement_move_and_mount_instances() {
     shell.presentation_engine.testing_set_outputs(outputs);
     reconcile(&mut shell);
     // HDMI-A-1 holds the origin, so it is primary now and owns the left edge.
+    // The wallpaper's own instance stays on DP-1; only the new outputs mount one.
     assert_eq!(
         placements(&shell),
         placed(&[
             ("@test/bar#default", "DP-1"),
             ("@test/dock#default", "eDP-2"),
             ("@test/launcher#default", "HDMI-A-1"),
-            ("@test/wall#default", "HDMI-A-1"),
-            ("@test/wall#default@DP-1", "DP-1"),
+            ("@test/wall#default", "DP-1"),
             ("@test/wall#default@DP-2", "DP-2"),
+            ("@test/wall#default@HDMI-A-1", "HDMI-A-1"),
             ("@test/wall#default@eDP-2", "eDP-2"),
         ])
+    );
+    assert!(
+        !shell
+            .presentation_engine
+            .testing_destroyed_surfaces()
+            .iter()
+            .any(|surface| surface == "@test/wall#default"),
+        "plugging in a new primary recreated the wallpaper on a connected output"
     );
 }
 
