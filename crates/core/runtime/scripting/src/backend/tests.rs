@@ -3000,6 +3000,88 @@ end
     assert_eq!(globals.get::<Vec<u32>>("polls").unwrap(), [60_000, 60_000]);
 }
 
+/// Runs the provider against a `device` line (empty: brightnessctl fails) and
+/// records its writes, poll intervals and watched paths.
+fn brightness_provider(device: &str) -> BackendScriptContext {
+    let script =
+        bundled_backend_script("../../../../modules/backend/backlight-brightness/src/main.luau");
+    let mut ctx = BackendScriptContext::new("@mesh/backlight-brightness");
+    ctx.load_script(&script).unwrap();
+    let lua = ctx.ensure_lua().unwrap();
+    lua.globals().set("initial_device", device).unwrap();
+    // Luau caches a global that its chunk never assigns.
+    lua.load(
+        r#"
+device = initial_device
+writes, polls, watched = 0, {}, {}
+mesh.exec = function(_, args)
+    if args[1] ~= "-m" then writes += 1 end
+    return { success = device ~= "", stdout = device, stderr = "", code = 0 }
+end
+mesh.service.set_poll_interval = function(ms) polls[#polls + 1] = ms end
+mesh.watch_path = function(path)
+    watched[#watched + 1] = path
+    return { program = path }
+end
+"#,
+    )
+    .exec()
+    .unwrap();
+    ctx
+}
+
+const BACKLIGHT: &str = "ddcci5,backlight,40,40%,100\n";
+const BACKLIGHT_WATCH: &str = "/sys/class/backlight/ddcci5/actual_brightness";
+
+#[test]
+fn bundled_brightness_provider_recovers_from_one_failed_read() {
+    let mut ctx = brightness_provider(BACKLIGHT);
+    ctx.call_init().unwrap();
+    let set_device = |ctx: &mut BackendScriptContext, device: &str| {
+        ctx.ensure_lua().unwrap().globals().set("device", device).unwrap();
+    };
+
+    set_device(&mut ctx, "");
+    let failed = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(failed["available"], false);
+    let polls: Vec<u32> = ctx.ensure_lua().unwrap().globals().get("polls").unwrap();
+    assert_eq!(polls, [60_000, 2_000], "the next read does not wait a minute");
+
+    set_device(&mut ctx, BACKLIGHT);
+    let outcome = ctx
+        .run_command_finished("increase", &serde_json::json!({ "amount": 10 }))
+        .unwrap();
+    assert_eq!(outcome.result["ok"], true);
+    assert_eq!(outcome.state.unwrap()["level"].as_f64(), Some(50.0));
+    let writes: u32 = ctx.ensure_lua().unwrap().globals().get("writes").unwrap();
+    assert_eq!(writes, 1);
+}
+
+#[test]
+fn bundled_brightness_provider_watches_a_backlight_that_returns() {
+    let mut ctx = brightness_provider(BACKLIGHT);
+    ctx.call_init().unwrap();
+    ctx.ensure_lua()
+        .unwrap()
+        .load(format!(
+            r#"
+device = "input19::kana,leds,0,0%,1\n"
+on_stream_closed(self, "{BACKLIGHT_WATCH}", true)
+"#
+        ))
+        .exec()
+        .unwrap();
+    ctx.run_poll().unwrap();
+    let polls: Vec<u32> = ctx.ensure_lua().unwrap().globals().get("polls").unwrap();
+    assert_eq!(polls.last(), Some(&60_000), "nothing is left to poll for");
+
+    ctx.ensure_lua().unwrap().globals().set("device", BACKLIGHT).unwrap();
+    let returned = ctx.run_poll().unwrap().unwrap();
+    assert_eq!(returned["available"], true);
+    let watched: Vec<String> = ctx.ensure_lua().unwrap().globals().get("watched").unwrap();
+    assert_eq!(watched, [BACKLIGHT_WATCH, BACKLIGHT_WATCH]);
+}
+
 #[test]
 fn stream_hooks_that_return_false_skip_the_state_snapshot() {
     let mut ctx = BackendScriptContext::new("@test/stream-unchanged");

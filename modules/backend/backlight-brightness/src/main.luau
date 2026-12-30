@@ -14,7 +14,7 @@ state = {
 local last_level = nil
 local last_available = nil
 local watch_program = nil
--- The last backlight seen, whether or not its watch started.
+-- The backlight in use, whether or not its watch started.
 local known_device = nil
 
 local FALLBACK_POLL_MS = 2000
@@ -82,7 +82,12 @@ end
 local function refresh_state(self)
     local level, device = read_level()
     publish_level(self, level)
-    if device and not watch_program and device ~= known_device then
+    if watch_program then
+        return
+    end
+    if not device then
+        known_device = nil
+    elseif device ~= known_device then
         known_device = device
         -- The grant is scoped to a path pattern, so only the watch itself can
         -- say whether this device's attribute is covered.
@@ -95,13 +100,24 @@ local function refresh_state(self)
 end
 
 local function schedule_poll()
-    local unwatched = known_device and not watch_program
-    mesh.service.set_poll_interval(unwatched and FALLBACK_POLL_MS or SAFETY_POLL_MS)
+    -- A read can fail while the watched device is still there.
+    local settled = not known_device or (watch_program and state.available)
+    mesh.service.set_poll_interval(settled and SAFETY_POLL_MS or FALLBACK_POLL_MS)
 end
 
 local function command_amount(default_amount)
     local payload = mesh.service.payload()
     return clamp_percent(payload.amount, default_amount)
+end
+
+-- One failed read must not refuse commands until the next poll.
+local function recheck_device(self)
+    if not state.available then
+        refresh_state(self)
+        if state.available then
+            schedule_poll()
+        end
+    end
 end
 
 local function apply(self, argument, next_level)
@@ -146,18 +162,21 @@ function on_stream_closed(self, program, _success)
 end
 
 function on_command_set(self)
+    recheck_device(self)
     local payload = mesh.service.payload()
     local level = clamp_percent(payload.level, state.level)
     return apply(self, string.format("%.1f%%", level), level)
 end
 
 function on_command_increase(self)
+    recheck_device(self)
     local amount = command_amount(5)
     local next_level = clamp_percent(state.level + amount, state.level)
     return apply(self, string.format("%.1f%%+", amount), next_level)
 end
 
 function on_command_decrease(self)
+    recheck_device(self)
     local amount = command_amount(5)
     local next_level = clamp_percent(state.level - amount, state.level)
     return apply(self, string.format("%.1f%%-", amount), next_level)
