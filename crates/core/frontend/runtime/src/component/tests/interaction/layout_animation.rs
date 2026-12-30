@@ -164,9 +164,7 @@ fn transition_none_lands_layout_changes_at_once() {
 #[test]
 fn reduced_motion_snaps_layout_changes() {
     let mut component = settled();
-    component.motion_policy.reduced_motion = true;
-    std::sync::Arc::make_mut(&mut component.settings)
-        .set_namespace("shell", serde_json::json!({"motion":{"reduced":true}}));
+    reduce_motion(&mut component);
     toggle(&mut component);
     paint(&mut component);
     let card = node(&component, "card");

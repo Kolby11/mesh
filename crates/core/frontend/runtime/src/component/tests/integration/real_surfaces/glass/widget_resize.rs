@@ -97,9 +97,7 @@ fn widgets(label: &str) -> FrontendSurfaceComponent {
         "glass-widgets",
         &format!("@mesh/glass-widgets#{label}-{}", std::process::id()),
     );
-    Arc::make_mut(&mut component.settings)
-        .set_namespace("shell", serde_json::json!({"motion":{"reduced":true}}));
-    component.motion_policy.reduced_motion = true;
+    reduce_motion(&mut component);
     update(&mut component, "mesh.media", media_payload());
     update(&mut component, "mesh.weather", weather_payload());
     component

@@ -18,9 +18,7 @@ fn nodes_with_class<'a>(node: &'a WidgetNode, class: &str, out: &mut Vec<&'a Wid
 
 fn shelf_with_apps() -> (FrontendSurfaceComponent, PixelBuffer) {
     let mut component = host("glass-dock");
-    Arc::make_mut(&mut component.settings)
-        .set_namespace("shell", serde_json::json!({"motion":{"reduced":true}}));
-    component.motion_policy.reduced_motion = true;
+    reduce_motion(&mut component);
     update(
         &mut component,
         "mesh.apps",

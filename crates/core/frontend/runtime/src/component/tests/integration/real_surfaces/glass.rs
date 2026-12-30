@@ -835,9 +835,7 @@ fn launcher_layout_switch_animates_the_panel_inside_one_popup_envelope() {
 #[test]
 fn liquid_glass_launcher_keeps_results_viewport_with_many_apps() {
     let mut component = host("glass-dock");
-    Arc::make_mut(&mut component.settings)
-        .set_namespace("shell", serde_json::json!({"motion":{"reduced":true}}));
-    component.motion_policy.reduced_motion = true;
+    reduce_motion(&mut component);
     paint(&mut component, 1920, 180);
     let installed: Vec<_> = (0..100)
         .map(|index| {
@@ -1745,9 +1743,7 @@ fn liquid_glass_desktop_cards_resize_live_independently_and_reset() {
         "glass-widgets",
         &format!("@mesh/glass-widgets#resize-{}", std::process::id()),
     );
-    Arc::make_mut(&mut component.settings)
-        .set_namespace("shell", serde_json::json!({"motion":{"reduced":true}}));
-    component.motion_policy.reduced_motion = true;
+    reduce_motion(&mut component);
     frame(&mut component, 1920, 1000);
     let instance_key = component.root_instance_key().to_owned();
     let handler = |name: &str| format!("__mesh_embed__::{instance_key}::{name}");
@@ -2049,7 +2045,7 @@ fn desktop_widgets_export_real_blur_and_do_not_draw_scrollbars() {
         "glass-widgets",
         &format!("@mesh/glass-widgets#blur-{}", std::process::id()),
     );
-    component.motion_policy.reduced_motion = true;
+    reduce_motion(&mut component);
     for (width, height) in [(1920, 1000), (640, 1000)] {
         paint(&mut component, width, height);
         clock.advance(Duration::from_secs(1));
@@ -2072,8 +2068,8 @@ fn desktop_media_tracks_playback_position_and_direction() {
         "glass-widgets",
         &format!("@mesh/glass-widgets#playback-{}", std::process::id()),
     );
-    component.motion_policy.reduced_motion = true;
-    let now = std::time::SystemTime::now()
+    reduce_motion(&mut component);
+    let now = mesh_core_scripting::clock::wall_now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs();

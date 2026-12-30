@@ -543,7 +543,7 @@ end
 #[test]
 fn reduced_motion_snaps_smooth_scroll_without_starting_inertia() {
     let mut component = scroll_interaction_component();
-    component.motion_policy = mesh_core_animation::MotionPolicy::new(true);
+    reduce_motion(&mut component);
     let viewport_id = runtime_node_id_for_key("root/0");
 
     assert!(component.apply_scroll_target(

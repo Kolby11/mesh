@@ -1901,7 +1901,7 @@ fn consecutive_scroll_frames_annotate_only_scroll_offsets() {
     let mut fast_buffer = PixelBuffer::new(120, 120);
     let mut full_buffer = PixelBuffer::new(120, 120);
     for component in [&mut fast, &mut full] {
-        component.motion_policy.reduced_motion = true;
+        reduce_motion(component);
     }
     full.force_full_interaction_frames = true;
     for _ in 0..2 {
@@ -2502,7 +2502,7 @@ fn hover_frame_visits_scale_with_the_hovered_item_not_the_tree() {
         let mut scoped_pixels = PixelBuffer::new(120, 40);
         let mut full_pixels = PixelBuffer::new(120, 40);
         for component in [&mut scoped, &mut full] {
-            component.motion_policy.reduced_motion = true;
+            reduce_motion(component);
         }
         for _ in 0..3 {
             scoped
@@ -2586,13 +2586,8 @@ row { width: 120px; height: 40px; transition: none; }
         let mut scoped = test_frontend_component(&source);
         let mut full = test_frontend_component(&source);
         full.force_full_interaction_frames = true;
-        scoped.motion_policy.reduced_motion = true;
-        full.motion_policy.reduced_motion = true;
-        // Match the policy refreshed at each frame boundary.
-        Arc::make_mut(&mut scoped.settings)
-            .set_namespace("shell", serde_json::json!({"motion":{"reduced":true}}));
-        Arc::make_mut(&mut full.settings)
-            .set_namespace("shell", serde_json::json!({"motion":{"reduced":true}}));
+        reduce_motion(&mut scoped);
+        reduce_motion(&mut full);
         let mut actual = PixelBuffer::new(120, 40);
         let mut expected = PixelBuffer::new(120, 40);
         for _ in 0..3 {

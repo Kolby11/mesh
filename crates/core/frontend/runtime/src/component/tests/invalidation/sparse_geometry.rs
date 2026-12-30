@@ -555,7 +555,6 @@ end
                 let mut full = test_frontend_component(&source);
                 reduce_motion(&mut patched);
                 reduce_motion(&mut full);
-                full.motion_policy.reduced_motion = true;
                 full.force_full_template_build = true;
                 let (mut actual, mut expected) =
                     (PixelBuffer::new(320, 1100), PixelBuffer::new(320, 1100));
