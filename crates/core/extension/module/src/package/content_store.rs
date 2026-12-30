@@ -976,13 +976,16 @@ mod tests {
     }
 
     fn temp_dir(name: &str) -> PathBuf {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let path = std::env::temp_dir().join(format!(
-            "mesh-content-store-{name}-{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            "mesh-content-store-{name}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
+        // A process with the same id may have left one behind.
+        if path.exists() {
+            remove_snapshot_tree(&path);
+        }
         fs::create_dir_all(&path).unwrap();
         path
     }

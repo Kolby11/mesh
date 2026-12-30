@@ -4559,8 +4559,7 @@ mod demand_tests {
     async fn falling_demand_stops_the_poll_tick() {
         let (demand, demand_rx) = tokio::sync::watch::channel(true);
         let mut provider = spawn(50, Some(demand_rx));
-        let running = provider.drain_for(Duration::from_millis(300)).await;
-        assert!(polls(&running).len() >= 3, "polls run while demanded");
+        while provider.next_update("a poll while demanded").await["polls"].as_u64() < Some(3) {}
 
         demand.send(false).unwrap();
         provider.drain_for(Duration::from_millis(100)).await;
