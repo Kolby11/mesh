@@ -1122,6 +1122,85 @@ fn shell_thread_reload_stall_profile() {
     });
 }
 
+// cargo test -p mesh-core-shell --release --lib settings_write_phase_profile -- --ignored --nocapture
+#[test]
+#[ignore = "release-only: times one settings write through prepare, persist and apply against the shipped config"]
+fn settings_write_phase_profile() {
+    let _sandbox = Sandbox::new();
+    let mut shell = Shell::new();
+    shell.presentation_engine =
+        mesh_core_presentation::PresentationEngine::testing_with_popup_support(false);
+    shell.discover_modules();
+    shell.resolve_modules().unwrap();
+    shell.load_frontend_components().unwrap();
+    let mut requests = shell.mount_components().unwrap();
+    shell.drain_requests(&mut requests).unwrap();
+    let graph = shell.installed_module_graph.clone().unwrap();
+    eprintln!(
+        "{} modules, {} components, profile {:?}",
+        graph.modules().len(),
+        shell.components.len(),
+        shell.active_profile_id
+    );
+    let mut phases: BTreeMap<&str, Vec<f64>> = BTreeMap::new();
+    let mut record = |name: &'static str, started: Instant| {
+        phases.entry(name).or_default().push(started.elapsed().as_secs_f64() * 1e3);
+    };
+    for round in 0..15u64 {
+        let patch = serde_json::json!({ "tooltip": { "delay_ms": 300 + round } });
+        let started = Instant::now();
+        let candidate = shell
+            .prepare_control_plane_settings(|shared, profile| {
+                match profile {
+                    Some(profile) => mesh_core_config::merge_json(
+                        profile
+                            .settings
+                            .entry(mesh_core_config::SHELL_NAMESPACE.into())
+                            .or_insert_with(|| serde_json::json!({})),
+                        &patch,
+                    ),
+                    None => shared.merge_namespace(mesh_core_config::SHELL_NAMESPACE, &patch),
+                }
+                Ok(())
+            })
+            .unwrap();
+        record("1 prepare candidate", started);
+        let started = Instant::now();
+        let mut requests = shell
+            .commit_control_plane_settings(candidate, None, None, false, false)
+            .unwrap();
+        record("2 persist + apply batch", started);
+        let started = Instant::now();
+        shell.drain_requests(&mut requests).unwrap();
+        record("3 drain published requests", started);
+
+        let started = Instant::now();
+        let loaded = mesh_core_config::SettingsStore::load_from(&shell.settings_watch.path).unwrap();
+        record("a load shared document", started);
+        let mut store = loaded.clone();
+        let started = Instant::now();
+        crate::shell::discovery::register_graph_settings_schemas(&mut store, &graph).unwrap();
+        record("b register graph schemas", started);
+        shell.settings_store = Arc::new((*shell.settings_store).clone());
+        let started = Instant::now();
+        shell.apply_settings_to_components().unwrap();
+        record("c apply to components (new snapshot)", started);
+        let started = Instant::now();
+        let mut requests = shell.sync_settings_service_state().unwrap();
+        record("d publish mesh.settings", started);
+        shell.drain_requests(&mut requests).unwrap();
+    }
+    for (name, samples) in &mut phases {
+        samples.sort_by(f64::total_cmp);
+        eprintln!(
+            "{name}: min {:.3} median {:.3} max {:.3} ms",
+            samples[0],
+            samples[samples.len() / 2],
+            samples[samples.len() - 1]
+        );
+    }
+}
+
 #[test]
 #[ignore = "live compositor: replays the glass workloads against the real shell"]
 fn live_glass_replay() {
