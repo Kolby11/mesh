@@ -59,3 +59,52 @@ test("the exported calendar takes its date from the embedding clock", function(h
     h.expect(count()).equals(28)
     h.expect(ui:diagnostics()).count(0)
 end)
+
+local function crowded(width)
+    local spaces = {}
+    for id = 1, 12 do spaces[id] = { id = id, name = tostring(id), windows = 1 } end
+    return { width = width, output = { width = width, height = 800 }, services = {
+        ["mesh.wm"] = { available = true, active_workspace = 3, workspaces = spaces,
+            active_window = { title = "A window title far longer than its region of the bar", app_id = "firefox", class = "firefox" } },
+        ["mesh.power"] = { available = true, level = 100, charging = true },
+        ["mesh.audio"] = { available = true, percent = 100, muted = false },
+    } }
+end
+
+for _, width in { 380, 721, 800, 1100, 1366 } do
+    test("the clock stays clear of both sides on a crowded " .. width .. " px bar", function(h)
+        local ui = h.mount(crowded(width))
+        h.advance(1000)
+        local clock = ui:find({ ref = "clockButton" }).rect
+        local function clear_of(rect)
+            return rect.x + rect.width <= clock.x + 1 or rect.x >= clock.x + clock.width - 1
+        end
+        local start = ui:find({ class = "status-cluster" }).rect
+        h.expect(start.x + start.width <= clock.x).equals(true)
+        for _, button in ui:all({ role = "button" }) do
+            if button.visible and button.ref ~= "clockButton" and button.surface == nil then
+                local rect = button.rect
+                -- The start region cuts off what it has no room for.
+                local shown = rect.x + rect.width <= start.x + start.width or rect.x >= clock.x
+                h.expect(not shown or clear_of(rect)).equals(true)
+                h.expect(rect.x + rect.width <= width).equals(true)
+            end
+        end
+        -- The title's box gives way to the workspaces, and its text ends with it.
+        local title = ui:query({ class = "window-title-row" })
+        if title and title.visible and title.rect.x < start.x + start.width then
+            h.expect(title.rect.x + title.rect.width <= clock.x).equals(true)
+        end
+        h.expect(ui:diagnostics()).count(0)
+    end)
+end
+
+test("the active workspace's marker sits on its number inside the strip", function(h)
+    local ui = h.mount(crowded(1366))
+    h.advance(1000)
+    local strip = ui:find({ class = "workspace-list" }).rect
+    local marker = ui:find({ class = "ws-active-indicator", hidden = true }).rect
+    local active = ui:find({ class = "ws-btn-active" }).rect
+    h.expect(marker.y).equals(active.y)
+    h.expect(marker.y + marker.height <= strip.y + strip.height).equals(true)
+end)

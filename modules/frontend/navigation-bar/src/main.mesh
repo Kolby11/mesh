@@ -56,9 +56,9 @@
         backdrop-filter: blur(prop(blur_radius));
     }
 
-    /* Three equal regions, so the center one is the middle of the bar however
-    wide the side content gets. Without this the clock only lands in the middle
-    when both sides happen to measure the same. */
+    /* Two equal sides around a center as wide as its content, so the center
+    is the middle of the bar however wide the side content gets, and each
+    side has half of what the center leaves. */
     .status-cluster,
     .center-cluster,
     .right-cluster {
@@ -70,9 +70,18 @@
         transition: gap var(--animation-duration-medium) var(--animation-curves-bezier-standard);
     }
 
+    .center-cluster {
+        flex-grow: 0;
+        flex-basis: auto;
+        flex-shrink: 0;
+    }
+
+    /* Content past the start region is cut off there, not drawn over the
+    center. */
     .status-cluster {
         justify-content: flex-start;
         gap: var(--spacing-sm);
+        overflow-x: hidden;
     }
 
     .center-cluster {
@@ -99,6 +108,25 @@
 
         .right-cluster {
             gap: 1px;
+        }
+    }
+
+    /* Half of a narrow bar is less than a side's controls need, so each
+    side takes its own width and the center sits between them. */
+    @container (max-width: 720px) {
+        .status-cluster,
+        .right-cluster {
+            flex-grow: 0;
+            flex-basis: auto;
+            flex-shrink: 0;
+        }
+
+        .status-cluster {
+            flex-shrink: 1;
+        }
+
+        .nav-shell {
+            justify-content: space-between;
         }
     }
 </style>

@@ -20,7 +20,7 @@ end
 .window-title-row {
     align-items: center;
     justify-content: center;
-    min-width: 60px;
+    min-width: 0;
     max-width: 240px;
     flex-shrink: 1;
     padding-inline: var(--spacing-xs);
@@ -34,6 +34,8 @@ end
     font-size: var(--typography-size-sm);
     font-weight: 500;
     text-wrap: none;
+    min-width: 0;
+    text-overflow: ellipsis;
     transition: color var(--animation-duration-medium) var(--animation-curves-bezier-standard);
 }
 
