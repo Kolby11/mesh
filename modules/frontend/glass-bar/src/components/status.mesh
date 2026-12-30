@@ -6,7 +6,7 @@
 </props>
 
 <template>
-    <row class="status" class:compact={props.compact} class:rail={props.rail}>
+    <row class="status" class:status-pills={not props.compact} class:compact={props.compact} class:rail={props.rail}>
         <PrivacyIndicator />
         <button class="status-pill status-round status-chip-btn" class:compact-pill={props.compact} class:rail-pill={props.rail} onclick={onOpenControls} title={network_label} aria-label={network_label}>
             <icon class="status-glyph" name={network_glyph} size="14" />
@@ -247,6 +247,11 @@ end
     .status-chip-btn:active {
         transform: scale(var(--animation-scale-press));
         transition-duration: var(--animation-duration-fast);
+    }
+
+    @container (max-width: 980px) {
+        .status-pills .status-label { display: none; }
+        .status-pills .status-chip { padding: 0 9px; }
     }
 
     .compact { height: fit; gap: 3px; }

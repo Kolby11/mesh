@@ -145,6 +145,16 @@ function onToday() month_offset = 0 end
         border-radius: var(--glass-radius-card);
         background: color-mix(in srgb, var(--color-surface-container-lowest) 72%, transparent);
     }
+    /* Notifications stay reachable from the control centre; the calendar
+    is only here. */
+    @container (max-width: 820px) {
+        .date-panel { width: fit; }
+        .date-panel .notice-column { display: none; }
+    }
+    @container (max-width: 420px) {
+        .date-shell { padding: 8px; }
+        .date-panel { padding: 22px 18px 18px; }
+    }
     .date-card-title { font-size: 14px; font-weight: 700; color: var(--glass-text-strong); }
     .date-card-note { font-size: 13px; font-style: italic; color: var(--glass-text-muted); }
 </style>

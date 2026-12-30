@@ -121,6 +121,7 @@ end
 
 <style>
     .notice-column { width: 368px; flex-grow: 1; min-height: 0; gap: 12px; color: var(--glass-text-strong); }
+    @container (max-width: 480px) { .notice-column { width: 320px; } }
     .notice-search {
         width: 100%;
         height: 36px;

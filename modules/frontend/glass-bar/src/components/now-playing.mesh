@@ -54,6 +54,8 @@ end
         gap: 8px;
         padding-inline: 4px 8px;
         max-width: 476px;
+        min-width: 0;
+        flex-shrink: 1;
     }
 
     .art {
@@ -74,8 +76,11 @@ end
         align-items: center;
         border-radius: var(--glass-radius-round);
         background: transparent;
+        min-width: 0;
+        flex-shrink: 1;
     }
     .title {
+        min-width: 0;
         font-size: 11px;
         font-weight: 600;
         line-height: 1.2;

@@ -145,6 +145,9 @@ end
         /* The popover inherits the trigger's ink, which is light on a dark rail. */
         color: var(--glass-text);
     }
+    @container (max-width: 420px) {
+        .control-shell { padding: 8px; }
+    }
     .heading { width: 100%; align-items: center; gap: 12px; }
     .heading-copy { flex-grow: 1; gap: 5px; }
     .eyebrow { height: 16px; font-size: 10px; font-weight: 600; color: var(--glass-text-muted); }

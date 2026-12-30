@@ -76,5 +76,9 @@ end)
         backdrop-filter: var(--glass-backdrop-panel);
         color: var(--glass-text-strong);
     }
+    @container (max-width: 480px) {
+        .notices-shell { padding: 8px; }
+        .notices-panel { width: fit; padding-inline: 14px; }
+    }
     .notices-title { font-size: 17px; font-weight: 700; color: var(--glass-text-heading); }
 </style>

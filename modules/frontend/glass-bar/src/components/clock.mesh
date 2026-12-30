@@ -19,7 +19,8 @@
         </button>
     {:else}
         <button class="clock-group" ref="glassCalendar" title={full_label} aria-label={full_label} aria-haspopup="true">
-            <text class="clock-label" font-features="tnum">{bar_label}</text>
+            <text class="clock-label clock-label-full" font-features="tnum">{bar_label}</text>
+            <text class="clock-label clock-label-short" font-features="tnum">{time_label}</text>
             <DatePanel calendar_timestamp={today} />
         </button>
     {/if}
@@ -33,6 +34,7 @@ today = calendar.day(os.time())
 hours = "--"
 minutes = "--"
 bar_label = ""
+time_label = ""
 full_label = ""
 compact_label = ""
 
@@ -41,6 +43,7 @@ local function tick()
     today = calendar.day(parts.now)
     hours = parts.hh
     minutes = parts.mm
+    time_label = parts.time
     bar_label = parts.time .. "  " .. parts.weekday_short .. ", " .. parts.month_short .. " " .. tostring(parts.day)
     full_label = mesh.locale.format_date(parts.now, "full") .. " " .. parts.time
     compact_label = mesh.locale.format_date(parts.now, "short") .. "  " .. parts.time
@@ -98,5 +101,12 @@ task.every(60000, tick, { align = "minute" })
 
     .clock-group:hover {
         transform: translateY(var(--animation-lift-hover));
+    }
+
+    /* The date stays in the button's name and in the calendar it opens. */
+    .clock-label-short { display: none; }
+    @container (max-width: 980px) {
+        .clock-label-full { display: none; }
+        .clock-label-short { display: flex; }
     }
 </style>

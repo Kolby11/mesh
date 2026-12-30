@@ -150,6 +150,10 @@ end
     .ws-active-right { transform-origin: left center; }
     .ws-active-left { transform-origin: right center; }
 
+    @container (max-width: 420px) {
+        .workspace-strip { gap: 4px; padding-inline: 10px; }
+    }
+
     .compact {
         height: fit;
         padding: 0;
