@@ -53,6 +53,7 @@ for people:
 | `stale_node` | The node is not on screen any more; take a new snapshot |
 | `not_visible`, `not_found` | The surface is hidden, or the named thing does not exist |
 | `refused` | The shell or the module declined, with the reason in the message |
+| `busy` | Four other clients already wait for the user's decision (§2.2); say hello again later |
 | `invalid_params`, `method_not_found`, `shutting_down` | As named |
 
 ## 2. Scopes — read and act are separate grants
@@ -76,7 +77,8 @@ The token proves that a connection holds the grant. The shell hands it out once:
 in the reply to the waiting connection's next `automation.hello` after approval,
 or to the CLI. The client keeps it, readable by its owner only; `mesh-mcp` and
 the CLI use `${XDG_STATE_HOME:-~/.local/state}/mesh/automation/<name>.token`. A
-connection never gets more than its hello asked for. Neither tokens nor
+connection never gets more than its hello asked for. A hello answered with an
+error leaves the token for the next one. Neither tokens nor
 digests are logged, published to modules or readable over the socket.
 
 `automation.hello` answers `{ protocol, client, status, granted, requested,
@@ -105,7 +107,8 @@ answer them. `approve(id, scope)` takes `"read"` or
 `"all"` and never exceeds the request. It and `deny(id)` need the `high`
 capability `service.automation.consent`. The core also refuses an approval
 
-- from any module but one with a surface on screen that holds the capability,
+- from any module but one that holds the capability and has its own surface on
+  screen; another holder's prompt being shown does not count,
 - before the request was visible for 700 ms, so that a click aimed at what was
   there before grants nothing,
 - for any request but the oldest, and
@@ -123,7 +126,8 @@ mesh-shell automation revoke <client>
 
 `grant` approves the client that waits under that name, or creates a grant ahead
 of its first connection. A revocation applies to open connections at once,
-before it reaches the disk.
+before it reaches the disk, and a grant given meanwhile does not return their
+access: it has a new token.
 
 ### 2.3 What automation never reaches
 

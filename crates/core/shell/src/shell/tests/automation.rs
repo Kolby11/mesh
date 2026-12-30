@@ -215,9 +215,16 @@ fn turn(shell: &mut Shell) {
 }
 
 fn effective(capabilities: &[&str]) -> mesh_core_capability::EffectiveCapabilities {
+    effective_for(DIALOG, capabilities)
+}
+
+fn effective_for(
+    module: &str,
+    capabilities: &[&str],
+) -> mesh_core_capability::EffectiveCapabilities {
     let requested: Vec<String> = capabilities.iter().map(|id| id.to_string()).collect();
-    mesh_core_capability::CapabilityPolicy::from_approvals([(DIALOG.into(), requested.clone())])
-        .resolve(DIALOG, &requested, &[])
+    mesh_core_capability::CapabilityPolicy::from_approvals([(module.into(), requested.clone())])
+        .resolve(module, &requested, &[])
         .unwrap()
 }
 
@@ -652,6 +659,114 @@ fn approval_through_the_service_needs_a_shown_consent_prompt() {
     assert_eq!(approve(shell, PANEL)["ok"], false, "not the prompt");
     let approved = approve(shell, DIALOG);
     assert_eq!(approved["ok"], true, "{approved}");
+}
+
+/// A module that holds the consent capability approves only while its own
+/// surface is the prompt on screen (docs/spec/11-automation-ipc.md §2.2).
+#[test]
+fn a_hidden_consent_module_cannot_approve_behind_a_shown_prompt() {
+    const HIDDEN: &str = "@test/hidden-dialog";
+    let mut fixture = fixture();
+    let shell = &mut fixture.shell;
+    let client = Client::connect(shell, 1);
+    client.hello(shell, ALL, None);
+    let consent = ["service.automation.consent"];
+    shell.effective_capabilities = Arc::new(
+        [
+            (DIALOG.to_string(), effective(&consent)),
+            (HIDDEN.to_string(), effective_for(HIDDEN, &consent)),
+        ]
+        .into(),
+    );
+    let actions = fixture.actions.clone();
+    mount(shell, Panel::new(DIALOG, &actions));
+    shell.components.last_mut().unwrap().painted = true;
+    shell.register_component(Box::new(Panel::new(HIDDEN, &actions)));
+    let hidden = shell.components.last_mut().unwrap();
+    hidden.mounted = true;
+    hidden.painted = true;
+    assert!(!shell.surface_is_effectively_visible(HIDDEN));
+    turn(shell);
+    std::thread::sleep(std::time::Duration::from_millis(750));
+    let approve = |shell: &mut Shell, source: &str| {
+        shell.apply_automation_command("approve", &json!({ "id": "1", "scope": "all" }), source)
+    };
+    let behind = approve(shell, HIDDEN);
+    assert_eq!(behind["ok"], false, "{behind}");
+    let approved = approve(shell, DIALOG);
+    assert_eq!(approved["ok"], true, "{approved}");
+}
+
+/// A grant given while a revocation is still on its way to disk must not hand
+/// the revoked connection its access back in the meantime.
+#[test]
+fn a_new_grant_does_not_return_access_to_a_revoked_connection() {
+    let mut fixture = fixture();
+    let client = granted_client(&mut fixture, Scopes::ALL, ALL);
+    let shell = &mut fixture.shell;
+    shell.revoke_automation_client("agent", None).unwrap();
+    let (reply, mut answered) = oneshot::channel();
+    shell.grant_automation_client("agent", Scopes::ALL, reply);
+    assert_eq!(
+        client.call(shell, "tree.snapshot", json!({})),
+        Err("unauthorized".into()),
+        "the revocation still applies while both changes wait to be stored"
+    );
+    let token = (0..500)
+        .find_map(|_| {
+            turn(shell);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            match answered.try_recv() {
+                Ok(GrantOutcome::Created { token, .. }) => Some(token),
+                Ok(other) => panic!("expected a new grant, got {other:?}"),
+                Err(_) => None,
+            }
+        })
+        .expect("the grant was stored");
+    assert_eq!(
+        client.call(shell, "tree.snapshot", json!({})),
+        Err("unauthorized".into()),
+        "the old token proves nothing about the new grant"
+    );
+    let fresh = Client::connect(shell, 2);
+    assert_eq!(fresh.hello(shell, ALL, Some(&token))["status"], "granted");
+    assert!(fresh.call(shell, "tree.snapshot", json!({})).is_ok());
+}
+
+/// The token is handed out once, so a hello that is refused must leave it for
+/// the next one.
+#[test]
+fn a_refused_hello_does_not_use_up_the_token() {
+    let mut fixture = fixture();
+    let shell = &mut fixture.shell;
+    let client = Client::connect(shell, 1);
+    assert_eq!(client.hello(shell, ALL, None)["status"], "pending");
+    assert!(matches!(
+        grant(shell, Scopes::READ),
+        GrantOutcome::Approved { .. }
+    ));
+    let _waiting: Vec<Client> = (2..=5)
+        .map(|connection| {
+            let other = Client::connect(shell, connection);
+            let hello = json!({
+                "client": format!("other{connection}"),
+                "protocol": "1.0",
+                "scopes": READ,
+            });
+            let answer = other.call(shell, "automation.hello", hello).unwrap();
+            assert_eq!(answer["status"], "pending", "{answer}");
+            other
+        })
+        .collect();
+    let wider = json!({ "client": "agent", "protocol": "1.0", "scopes": ALL });
+    assert_eq!(
+        client.call(shell, "automation.hello", wider),
+        Err("busy".into()),
+        "the consent queue is full"
+    );
+    let hello = client.hello(shell, READ, None);
+    assert_eq!(hello["status"], "granted", "{hello}");
+    assert_eq!(hello["token"].as_str().map(str::len), Some(64), "{hello}");
 }
 
 #[test]

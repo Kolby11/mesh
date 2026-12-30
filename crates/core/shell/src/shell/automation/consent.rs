@@ -104,8 +104,7 @@ impl Shell {
         }
         state.client = Some(client.to_string());
         state.requested = requested;
-        let token = state.ready_token.take();
-        if token.is_none() && digest.is_some() {
+        if state.ready_token.is_none() && digest.is_some() {
             state.token_digest = digest;
         }
 
@@ -160,6 +159,10 @@ impl Shell {
                 "command": format!("mesh-shell automation grant {client}"),
             },
         });
+        // Taken only by a hello that is answered: the token is handed out
+        // once, and one lost to a refused hello leaves the grant unusable.
+        let token = (self.automation.connections.get_mut(&connection))
+            .and_then(|state| state.ready_token.take());
         if let Some(token) = token {
             answer["token"] = token.into();
         }
@@ -215,10 +218,13 @@ impl Shell {
     }
 
     pub(super) fn consent_prompt_is_shown(&self) -> bool {
-        self.consent_prompts().any(|index| {
-            self.surface_is_effectively_visible(&self.components[index].surface_id)
-                && self.components[index].painted
-        })
+        self.consent_prompts()
+            .any(|index| self.consent_prompt_is_on_screen(index))
+    }
+
+    fn consent_prompt_is_on_screen(&self, index: usize) -> bool {
+        self.surface_is_effectively_visible(&self.components[index].surface_id)
+            && self.components[index].painted
     }
 
     /// Answer a `mesh.automation` method. The contract already checked the
@@ -276,10 +282,10 @@ impl Shell {
             "all" => Scopes::ALL,
             _ => return Err("scope must be \"read\" or \"all\"".into()),
         };
-        let asked_by_shown_prompt = self.consent_prompt_is_shown()
-            && self
-                .consent_prompts()
-                .any(|index| self.components[index].component.id() == source_module_id);
+        let asked_by_shown_prompt = self.consent_prompts().any(|index| {
+            self.components[index].component.id() == source_module_id
+                && self.consent_prompt_is_on_screen(index)
+        });
         if !asked_by_shown_prompt {
             return Err("only a visible consent prompt can approve a request".into());
         }
@@ -327,7 +333,6 @@ impl Shell {
                 (token_digest(&token), Some((pending.connection, token)))
             }
         };
-        self.automation.restricted.remove(&pending.client);
         self.automation.writes.push_back(GrantWrite {
             client: pending.client,
             grant: Some(Grant {
@@ -376,7 +381,6 @@ impl Shell {
             Ok(token) => token,
             Err(error) => return refuse(reply, format!("cannot create a token: {error}")),
         };
-        self.automation.restricted.remove(client);
         self.automation.writes.push_back(GrantWrite {
             client: client.to_string(),
             grant: Some(Grant {
