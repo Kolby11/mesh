@@ -336,6 +336,7 @@ fn the_login_cue_is_skipped_when_sounds_are_late() {
 
 #[test]
 fn package_rediscovery_keeps_unchanged_lifecycle_records() {
+    let _env = crate::shell::tests::common::settings_env_lock();
     let graph =
         mesh_core_module::package::load_installed_module_graph(test_module_graph_path()).unwrap();
     let mut shell = Shell::new();
@@ -470,6 +471,9 @@ fn any_visible_reader_receives_the_shell_keybinds() {
     );
 
     assert_eq!(shell.keybind_refresh_deadline(), None);
+    // Collected so recently that a slow machine still skips the next turn.
+    shell.core.keybind_collection.as_mut().unwrap().at =
+        Instant::now() + std::time::Duration::from_secs(60);
     shell.sync_keybind_service_state().unwrap();
     assert!(
         shell.keybind_refresh_deadline().is_some(),

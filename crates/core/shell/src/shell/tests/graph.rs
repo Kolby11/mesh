@@ -1281,9 +1281,10 @@ fn a_restart_is_requested_only_through_its_request() {
 
 #[test]
 fn filesystem_graph_changes_are_retried_after_candidate_commit_or_abort() {
+    let lock = settings_env_lock();
     for commit in [true, false] {
         let root = tempfile::tempdir().unwrap();
-        let _settings = isolated_settings_file(root.path());
+        let _settings = isolated_settings_file_locked(root.path(), &lock);
         let modules = root.path().join("modules");
         fs::create_dir_all(&modules).unwrap();
         fs::write(root.path().join("module.json"),
@@ -1474,9 +1475,10 @@ fn settings_write_keeps_composition_settings_and_resolves_an_undeclared_mode() {
 
 #[test]
 fn idle_profile_authoring_edits_reconcile_without_graph_changes() {
+    let lock = settings_env_lock();
     for change in ["pointer", "remove", "profile"] {
         let dir = tempfile::tempdir().unwrap();
-        let _settings = isolated_settings_file(dir.path());
+        let _settings = isolated_settings_file_locked(dir.path(), &lock);
         composition_switch_fixture(dir.path());
         let mut shell = Shell::new();
         shell.presentation_engine =
@@ -2249,10 +2251,11 @@ fn package_changes_are_refused_while_an_activation_is_prepared() {
 
 #[test]
 fn deferred_profile_changes_survive_candidate_commit_and_abort() {
+    let lock = settings_env_lock();
     for commit in [true, false] {
         for change in ["pointer", "remove", "profile"] {
             let dir = tempfile::tempdir().unwrap();
-            let _settings = isolated_settings_file(dir.path());
+            let _settings = isolated_settings_file_locked(dir.path(), &lock);
             composition_switch_fixture(dir.path());
             let mut shell = Shell::new();
             shell.presentation_engine =

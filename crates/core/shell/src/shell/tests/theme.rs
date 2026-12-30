@@ -2119,9 +2119,10 @@ fn theme_selection_rejects_changed_control_plane_before_persistence() {
 
 #[test]
 fn theme_selection_rejects_changed_graph_and_profile_before_persistence() {
+    let lock = settings_env_lock();
     for change_profile in [false, true] {
         let dir = tempfile::tempdir().unwrap();
-        let _settings = isolated_settings_file(dir.path());
+        let _settings = isolated_settings_file_locked(dir.path(), &lock);
         fs::write(dir.path().join("theme.css"), ":root { --color-surface: #123456; }").unwrap();
         let mut shell = Shell::new();
         shell.installed_module_graph = Some(graph_with_theme_source(dir.path(), "async", "theme.css"));

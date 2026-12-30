@@ -334,6 +334,11 @@ fn zero_duration_token_disables_the_fade() {
 
 #[test]
 fn an_open_popup_fades_even_when_resized_and_its_paint_generation_stays_constant() {
+    if mesh_core_frontend_runtime::component::testing::isolate_frame_test(
+        "shell::tests::appearance_fade::an_open_popup_fades_even_when_resized_and_its_paint_generation_stays_constant",
+    ) {
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     let _settings = isolated_settings_file(dir.path());
     let mut shell = mode_theme_shell(dir.path());

@@ -339,9 +339,10 @@ fn launcher_instances(shell: &Shell) -> Vec<String> {
 
 #[test]
 fn an_on_demand_root_has_one_instance_on_the_active_output_in_every_mode() {
+    let lock = settings_env_lock();
     for mode in ["split", "primary", "every"] {
         let dir = tempfile::tempdir().unwrap();
-        let _settings = isolated_settings_file(dir.path());
+        let _settings = isolated_settings_file_locked(dir.path(), &lock);
         fixture(
             dir.path(),
             serde_json::json!({"shell": {"outputs": {"mode": mode}}}),

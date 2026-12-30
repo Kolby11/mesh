@@ -885,6 +885,11 @@ fn child_surface_forwards_retained_local_damage_to_presentation() {
 
 #[test]
 fn child_surface_reuses_buffer_for_unchanged_authoritative_generation() {
+    if mesh_core_frontend_runtime::component::testing::isolate_frame_test(
+        "shell::tests::child_surface::child_surface_reuses_buffer_for_unchanged_authoritative_generation",
+    ) {
+        return;
+    }
     let mut shell = Shell::new();
     shell.presentation_engine =
         mesh_core_presentation::PresentationEngine::testing_with_popup_support(true);

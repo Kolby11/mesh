@@ -7,7 +7,7 @@ mod benchmarks;
 pub(super) mod bus;
 mod child_surface;
 mod commands;
-mod common;
+pub(in crate::shell) mod common;
 mod debug;
 mod discovery;
 mod graph;

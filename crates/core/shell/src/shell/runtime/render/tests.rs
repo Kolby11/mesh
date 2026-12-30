@@ -326,6 +326,11 @@ fn surfaces_painting_in_one_frame_rasterize_after_the_vm_phase() {
 
 #[test]
 fn placement_change_repaints_an_idle_wallpaper_once() {
+    if mesh_core_frontend_runtime::component::testing::isolate_frame_test(
+        "shell::runtime::render::tests::placement_change_repaints_an_idle_wallpaper_once",
+    ) {
+        return;
+    }
     let (mut shell, paints) = solid_surface_shell(&[Color::WHITE, Color::WHITE]);
     let id = "@test/solid-0";
     shell.render_components().unwrap();
@@ -362,6 +367,11 @@ fn placement_change_repaints_an_idle_wallpaper_once() {
 
 #[test]
 fn a_lone_painting_surface_rasterizes_in_place() {
+    if mesh_core_frontend_runtime::component::testing::isolate_frame_test(
+        "shell::runtime::render::tests::a_lone_painting_surface_rasterizes_in_place",
+    ) {
+        return;
+    }
     let color = Color {
         r: 40,
         g: 80,

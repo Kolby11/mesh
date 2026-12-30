@@ -8,7 +8,7 @@ pub(super) static SETTINGS_ENV_LOCK: Mutex<()> = Mutex::new(());
 /// The lock guards `()`, so a panic under it leaves nothing inconsistent —
 /// recovering from poisoning keeps one genuine failure from re-reporting itself
 /// as unrelated failures in every test that takes the lock afterwards.
-pub(super) fn settings_env_lock() -> std::sync::MutexGuard<'static, ()> {
+pub(in crate::shell) fn settings_env_lock() -> std::sync::MutexGuard<'static, ()> {
     SETTINGS_ENV_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -207,23 +207,40 @@ pub(super) fn graph_from_json(root: &str, modules: Vec<&str>) -> InstalledModule
     .unwrap()
 }
 
+/// Points settings and the module graph at a test directory until dropped.
+pub(super) struct IsolatedPaths {
+    _settings: EnvGuard,
+    _graph: EnvGuard,
+}
+
 // Fields drop in declaration order. Restore both paths before another test
 // can acquire the lock and save them as its original environment.
 pub(super) struct IsolatedSettings {
-    _settings: EnvGuard,
-    _graph: EnvGuard,
+    _paths: IsolatedPaths,
     _lock: std::sync::MutexGuard<'static, ()>,
 }
 
 /// Isolate settings and profile writes from the repository configuration.
 pub(super) fn isolated_settings_file(dir: &Path) -> IsolatedSettings {
     let lock = settings_env_lock();
+    IsolatedSettings {
+        _paths: isolated_settings_file_locked(dir, &lock),
+        _lock: lock,
+    }
+}
+
+/// [`isolated_settings_file`] for a test with several isolated directories.
+/// Holding one [`settings_env_lock`] across them keeps each case from queueing
+/// behind every other test that waits for the lock.
+pub(super) fn isolated_settings_file_locked(
+    dir: &Path,
+    _lock: &std::sync::MutexGuard<'static, ()>,
+) -> IsolatedPaths {
     let path = dir.join("settings.json");
     std::fs::write(&path, "{}").unwrap();
-    IsolatedSettings {
+    IsolatedPaths {
         _settings: EnvGuard::set("MESH_SETTINGS_PATH", &path),
         _graph: isolated_module_graph(dir),
-        _lock: lock,
     }
 }
 
