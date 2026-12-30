@@ -220,3 +220,84 @@ fn protection_keeps_lock_files_and_ambiguous_names_out_of_recovery() {
     tx.abort().unwrap();
     fs::remove_dir_all(&config).unwrap();
 }
+
+/// Package managers publish trees as 0555 directories and 0444 files. Once
+/// such a copy is installed it is the user's, so it can be replaced, removed
+/// and restored.
+#[test]
+fn a_module_from_a_read_only_source_can_be_installed_updated_and_removed() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let config = temp_dir("read-only-source");
+    let source = config.join("source");
+    let nested = source.join("src");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(nested.join("main.mesh"), "published").unwrap();
+    fs::set_permissions(nested.join("main.mesh"), fs::Permissions::from_mode(0o444)).unwrap();
+    for path in [&nested, &source] {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o555)).unwrap();
+    }
+    let target = config.join("modules/me/clock");
+    let begin =
+        |operation| PackageTransaction::begin(&config, PackageOwner::Cli, operation).unwrap();
+
+    let mut tx = begin(PackageOperation::Install);
+    let candidate = tx.staging_dir().join("candidate");
+    tx.copy_to_staging(&source, &candidate).unwrap();
+    tx.replace_with(&target, &candidate).unwrap();
+    tx.commit().unwrap();
+    // An editor saves by replacing the file.
+    fs::remove_file(target.join("src/main.mesh")).unwrap();
+    fs::write(target.join("src/main.mesh"), "edited").unwrap();
+
+    let mut tx = begin(PackageOperation::Update);
+    replace(&mut tx, &target).unwrap();
+    tx.abort().unwrap();
+    assert_eq!(
+        fs::read_to_string(target.join("src/main.mesh")).unwrap(),
+        "edited"
+    );
+
+    for path in [&source, &nested] {
+        assert_eq!(
+            fs::metadata(path).unwrap().permissions().mode() & 0o777,
+            0o555,
+            "the source keeps its permissions"
+        );
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    fs::remove_dir_all(&config).unwrap();
+}
+
+/// An installed tree that already holds a read-only directory must not stop
+/// the package state: a removal that fails half way can never be restored.
+#[test]
+fn a_read_only_directory_in_an_installed_module_does_not_block_packages() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let config = temp_dir("read-only-installed");
+    let target = config.join("modules/me/clock");
+    let nested = target.join("assets");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(nested.join("icon"), "old").unwrap();
+    fs::set_permissions(&nested, fs::Permissions::from_mode(0o555)).unwrap();
+
+    let mut tx =
+        PackageTransaction::begin(&config, PackageOwner::Cli, PackageOperation::Update).unwrap();
+    replace(&mut tx, &target).unwrap();
+    tx.finished = true;
+    drop(tx);
+    PackageTransaction::recover(&config).unwrap();
+    assert_eq!(fs::read_to_string(nested.join("icon")).unwrap(), "old");
+    assert_eq!(
+        fs::metadata(&nested).unwrap().permissions().mode() & 0o777,
+        0o555
+    );
+
+    let mut tx =
+        PackageTransaction::begin(&config, PackageOwner::Cli, PackageOperation::Uninstall).unwrap();
+    tx.remove(&target).unwrap();
+    tx.commit().unwrap();
+    assert!(!target.exists());
+    fs::remove_dir_all(&config).unwrap();
+}

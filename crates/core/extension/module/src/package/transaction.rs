@@ -736,6 +736,7 @@ impl PackageTransaction {
                 source: source_error,
             })?;
         copy_path(source, destination, &metadata)?;
+        make_directories_writable(destination)?;
         Ok(destination.to_path_buf())
     }
 
@@ -1194,15 +1195,7 @@ fn verify_locked_digest(entry: &LockedModule, staged: &Path) -> Result<(), Modul
 
 /// Clear a failed staging attempt so the next source starts clean.
 fn remove_staged_tree(path: &Path) -> Result<(), ModuleManifestError> {
-    match fs::remove_dir_all(path) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-            Err(ModuleManifestError::Io {
-                path: path.to_path_buf(),
-                source: error,
-            })
-        }
-        _ => Ok(()),
-    }
+    remove_workspace(path)
 }
 
 /// Open and exclusively lock the package lock file without following a
@@ -1465,13 +1458,50 @@ fn cleanup_workspace(journal_path: &Path, workspace: &Path) -> Result<(), Module
     }
 }
 
-/// Remove generated transaction material without following symlinks from a
-/// staged checkout. Live package paths use `remove_path`, which validates the
-/// entire module tree before recursive deletion; cleanup must also handle a
-/// rejected candidate safely.
-fn remove_workspace(path: &Path) -> Result<(), ModuleManifestError> {
+/// Give the owner full access to a directory without following a symlink.
+fn make_directory_writable(
+    path: &Path,
+    metadata: &fs::Metadata,
+) -> Result<(), ModuleManifestError> {
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 
+    let mode = metadata.permissions().mode() & 0o7777;
+    if mode & 0o700 == 0o700 {
+        return Ok(());
+    }
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(path)
+        .and_then(|directory| directory.set_permissions(fs::Permissions::from_mode(mode | 0o700)))
+        .map_err(|source| ModuleManifestError::Io {
+            path: path.to_path_buf(),
+            source,
+        })
+}
+
+/// A directory can only be renamed into the module tree, and its children
+/// replaced later, while its owner may write to it. File modes are kept.
+fn make_directories_writable(path: &Path) -> Result<(), ModuleManifestError> {
+    let io = |source| ModuleManifestError::Io {
+        path: path.to_path_buf(),
+        source,
+    };
+    let metadata = fs::symlink_metadata(path).map_err(io)?;
+    if !metadata.is_dir() {
+        return Ok(());
+    }
+    make_directory_writable(path, &metadata)?;
+    for entry in fs::read_dir(path).map_err(io)? {
+        make_directories_writable(&entry.map_err(io)?.path())?;
+    }
+    Ok(())
+}
+
+/// Remove a tree without following symlinks, including read-only directories.
+/// Live package paths use `remove_path`, which validates the entire module
+/// tree first; cleanup must also handle a rejected candidate safely.
+fn remove_workspace(path: &Path) -> Result<(), ModuleManifestError> {
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -1488,20 +1518,10 @@ fn remove_workspace(path: &Path) -> Result<(), ModuleManifestError> {
             source,
         })
     } else if metadata.is_dir() {
-        // Candidate review copies immutable active objects. Allow unlinking
-        // their children only inside this private workspace, never by
-        // changing permissions through a link or on individual files.
-        if metadata.permissions().mode() & 0o700 != 0o700 {
-            OpenOptions::new()
-                .read(true)
-                .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
-                .open(path)
-                .and_then(|directory| directory.set_permissions(fs::Permissions::from_mode(0o700)))
-                .map_err(|source| ModuleManifestError::Io {
-                    path: path.to_path_buf(),
-                    source,
-                })?;
-        }
+        // A module copied from a read-only source keeps read-only directories,
+        // whose children cannot be unlinked. Permissions are never changed
+        // through a link or on individual files.
+        make_directory_writable(path, &metadata)?;
         for entry in fs::read_dir(path).map_err(|source| ModuleManifestError::Io {
             path: path.to_path_buf(),
             source,
@@ -1630,10 +1650,7 @@ fn remove_path(path: &Path) -> Result<(), ModuleManifestError> {
             // unsupported special files from turning an uninstall into an
             // escape from the validated package path.
             validate_module_tree(path)?;
-            fs::remove_dir_all(path).map_err(|source| ModuleManifestError::Io {
-                path: path.to_path_buf(),
-                source,
-            })?
+            remove_workspace(path)?
         }
         Ok(_) => {
             return Err(ModuleManifestError::Validation(format!(
