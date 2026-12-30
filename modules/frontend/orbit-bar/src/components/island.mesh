@@ -37,7 +37,7 @@ function toggle() media.toggle() end
 function nextTrack() media.next() end
 </script>
 <style>
-.island { width: 620px; height: 164px; padding: 20px; gap: 16px; align-items: center; border-radius: 24px; background: var(--color-surface); color: var(--color-on-surface); }
+.island { width: 100%; max-width: 620px; height: 164px; padding: 20px; gap: 16px; align-items: center; border-radius: 24px; background: var(--color-surface); color: var(--color-on-surface); }
 .art { width: 112px; height: 112px; flex-shrink: 0; border-radius: 20px; overflow: hidden; align-items: center; justify-content: center; background: var(--color-surface-variant); }
 .cover { width: 112px; height: 112px; }
 .track { flex-grow: 1; min-width: 0; gap: 2px; }
@@ -49,4 +49,7 @@ function nextTrack() media.next() end
 .clock { width: 190px; align-items: flex-end; justify-content: center; gap: 0; }
 .time { height: 65px; font-size: 59px; font-weight: 700; }
 .date { height: 19px; font-size: 15px; font-weight: 700; }
+@container (max-width: 520px) {
+    .art { display: none; }
+}
 </style>

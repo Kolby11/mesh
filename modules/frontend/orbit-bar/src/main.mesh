@@ -17,4 +17,12 @@ local StatusStrip = require("./components/status-strip.mesh")
     .bar { height: 220px; }
     .player { position: absolute; top: 56px; left: 50%; margin-left: -310px; }
 }
+@container (max-width: 640px) {
+    .player { left: 0; margin-left: 0; width: 100%; padding: 0 8px; }
+}
+/* The two strips are 520 px side by side; below that each takes a row. */
+@container (max-width: 540px) {
+    .bar { height: 266px; flex-wrap: wrap; row-gap: 0; align-content: flex-start; }
+    .player { top: 102px; }
+}
 </style>
