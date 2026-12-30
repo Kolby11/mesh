@@ -589,8 +589,16 @@ impl Shell {
             BackendRuntimeStatus::Running => ("healthy", true, Some(true)),
             BackendRuntimeStatus::CallbackFailed => ("degraded", true, None),
             BackendRuntimeStatus::Quarantined => ("unavailable", false, Some(false)),
-            BackendRuntimeStatus::NoActiveProvider
-            | BackendRuntimeStatus::UnmetBackendRequirement
+            BackendRuntimeStatus::NoActiveProvider => {
+                // Benched providers return only with a shell restart or a new
+                // selection, so an interface left without one is not recoverable.
+                let benched = self
+                    .backend_supervision
+                    .get(interface)
+                    .is_some_and(|state| !state.quarantined_providers.is_empty());
+                ("unavailable", !benched, Some(false))
+            }
+            BackendRuntimeStatus::UnmetBackendRequirement
             | BackendRuntimeStatus::OptionalBackendUnavailable
             | BackendRuntimeStatus::OptionalBackendInactive
             | BackendRuntimeStatus::InvalidManifest

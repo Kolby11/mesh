@@ -14,6 +14,14 @@ const MAX_RESTART_CYCLES: u32 = 3;
 /// resets so an old crash does not count against a much later one.
 const HEALTHY_UPTIME: Duration = Duration::from_secs(60);
 
+/// Delay before the restart that follows `failed_cycles` consecutive failed
+/// run cycles.
+fn restart_delay(failed_cycles: u32) -> Duration {
+    RESTART_BASE_DELAY
+        .saturating_mul(1u32 << failed_cycles.min(6))
+        .min(RESTART_MAX_DELAY)
+}
+
 /// Per-interface supervision state for backend provider runtimes.
 #[derive(Debug, Default)]
 pub(in crate::shell) struct BackendSupervisionState {
@@ -106,9 +114,7 @@ impl Shell {
             return;
         }
 
-        let delay = RESTART_BASE_DELAY
-            .saturating_mul(1u32 << state.restart_count.min(6))
-            .min(RESTART_MAX_DELAY);
+        let delay = restart_delay(state.restart_count);
         let state = self
             .backend_supervision
             .get_mut(interface)
@@ -399,5 +405,19 @@ impl Shell {
             }
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restart_delays_double_from_one_second_up_to_a_minute() {
+        let seconds = (0..9)
+            .map(|failed| restart_delay(failed).as_secs())
+            .collect::<Vec<_>>();
+        assert_eq!(seconds, [1, 2, 4, 8, 16, 32, 60, 60, 60]);
+        assert_eq!(restart_delay(u32::MAX), RESTART_MAX_DELAY);
     }
 }

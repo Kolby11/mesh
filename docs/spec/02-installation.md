@@ -650,7 +650,7 @@ The health record carries structured context:
 | `missing[]` | Declared dependencies a probe did not find: `kind` (`binary`), `name`, `version`, `optional`, and per-distro `packages`. |
 | `degraded_features[]` | Names of the features that do not work. |
 | `since` | Unix seconds at which the module entered this state. It changes only when the state does. |
-| `recoverable` | Whether the state can end without a shell restart or a configuration change. A quarantined provider is not recoverable. |
+| `recoverable` | Whether the state can end without a shell restart or a configuration change. A quarantined provider is not recoverable, nor is an interface whose providers are all quarantined. |
 
 For a missing dependency, `reason` and `fix_suggestion` come from the
 manifest's dependency declarations (`reason`, `packages`) — authors write them

@@ -2485,3 +2485,237 @@ fn default_identity_lifecycle_message_cannot_stop_a_live_incarnation() {
             .is_none()
     );
 }
+
+fn latest_audio_health(shell: &Shell) -> serde_json::Value {
+    match &shell.latest_service_health[AUDIO_INTERFACE] {
+        ServiceEvent::InterfaceEvent { payload, .. } => payload.clone(),
+        other => panic!("unexpected health event {other:?}"),
+    }
+}
+
+#[test]
+fn a_supervised_restart_is_not_attempted_before_its_delay() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let (mut shell, mut rx, _primary_dir, _fallback_dir) = supervised_audio_shell(&runtime);
+    let failed_at = Instant::now();
+    fail_active_audio(&mut shell, AUDIO_PRIMARY);
+    assert_eq!(latest_audio_health(&shell)["state"], "unavailable");
+    assert_eq!(latest_audio_health(&shell)["recoverable"], true);
+
+    let due = runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            loop {
+                let message = rx.recv().await.expect("the restart wake-up");
+                if matches!(message, types::ShellMessage::BackendRestartDue { .. }) {
+                    break message;
+                }
+            }
+        })
+        .await
+        .expect("the restart never came due")
+    });
+    assert!(
+        failed_at.elapsed() >= Duration::from_secs(1),
+        "the first restart waits the base delay, not {:?}",
+        failed_at.elapsed()
+    );
+    assert!(!shell.pending_backend_runtimes.contains_key(AUDIO_INTERFACE));
+
+    let mut effects = VecDeque::new();
+    shell.handle_shell_message(&mut effects, due).unwrap();
+    assert_eq!(
+        shell.pending_backend_runtimes[AUDIO_INTERFACE].slot.provider_id,
+        AUDIO_PRIMARY
+    );
+}
+
+#[test]
+fn a_provider_that_dies_during_a_call_answers_its_caller() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let (mut shell, _rx, _primary_dir, _fallback_dir) = supervised_audio_shell(&runtime);
+    let generation = shell.backend_runtimes[AUDIO_INTERFACE].generation;
+    let in_flight = mesh_core_backend::CallId::next();
+    let other_interface = mesh_core_backend::CallId::next();
+    for (call, interface) in [(in_flight, AUDIO_INTERFACE), (other_interface, "mesh.network")] {
+        mesh_core_backend::register_call_for_generation(call, Duration::from_secs(30), generation);
+        shell.pending_service_call_routes.insert(
+            call.raw(),
+            crate::shell::types::ServiceCallRoute {
+                interface: interface.into(),
+                instance_id: "caller".into(),
+                module_id: "@test/caller".into(),
+                generation,
+            },
+        );
+    }
+
+    fail_active_audio(&mut shell, AUDIO_PRIMARY);
+
+    assert!(
+        !shell.pending_service_call_routes.contains_key(&in_flight.raw()),
+        "the caller is not left waiting for a provider that is gone"
+    );
+    assert!(
+        format!("{:?}", shell.diagnostics.snapshot()).contains(&format!(
+            "dropped stale_generation result for mesh.audio call {}",
+            in_flight.raw()
+        )),
+        "the call was answered as stale_generation"
+    );
+    assert!(
+        !mesh_core_backend::cancel_call(in_flight),
+        "its control entry is released"
+    );
+    assert!(
+        shell.pending_service_call_routes.contains_key(&other_interface.raw()),
+        "calls to other interfaces are untouched"
+    );
+    mesh_core_backend::finish_call(other_interface);
+
+    // Until the restart is ready, a new call is refused at once.
+    let response = shell.dispatch_service_command(
+        AUDIO_INTERFACE,
+        "set_volume",
+        &serde_json::json!({}),
+        "@test/caller",
+        &mesh_core_capability::CapabilitySet::from_ids(["service.audio.control"]),
+    );
+    assert_eq!(response["ok"], false, "{response}");
+    assert_eq!(response["status"], "service_unavailable", "{response}");
+}
+
+#[test]
+fn an_interface_with_every_provider_quarantined_is_not_recoverable() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let (mut shell, mut rx, _primary_dir, _fallback_dir) = supervised_audio_shell(&runtime);
+    for provider in [AUDIO_PRIMARY, AUDIO_FALLBACK] {
+        for _ in 0..3 {
+            fail_active_audio(&mut shell, provider);
+            run_supervised_audio_restart(&mut shell, &runtime, &mut rx);
+            assert_eq!(shell.backend_runtimes[AUDIO_INTERFACE].provider_id, provider);
+        }
+        fail_active_audio(&mut shell, provider);
+        assert_eq!(latest_audio_health(&shell)["recoverable"], false);
+        run_supervised_audio_restart(&mut shell, &runtime, &mut rx);
+    }
+
+    assert!(!shell.backend_runtimes.contains_key(AUDIO_INTERFACE));
+    assert!(!shell.backend_supervision[AUDIO_INTERFACE].restart_pending);
+    let health = latest_audio_health(&shell);
+    assert_eq!(health["state"], "unavailable");
+    assert_eq!(
+        health["recoverable"], false,
+        "only a restart or a new selection brings a benched provider back: {health}"
+    );
+    for provider in [AUDIO_PRIMARY, AUDIO_FALLBACK] {
+        let record = shell.module(provider).unwrap().health();
+        assert_eq!(record.state, ModuleHealthState::Unavailable);
+        assert!(!record.recoverable, "{provider}");
+    }
+    assert_eq!(
+        shell.latest_service_state[AUDIO_INTERFACE].state["available"],
+        false
+    );
+}
+
+#[test]
+fn selecting_a_quarantined_provider_again_lifts_its_quarantine() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let (mut shell, mut rx, _primary_dir, _fallback_dir) = supervised_audio_shell(&runtime);
+    for _ in 0..3 {
+        fail_active_audio(&mut shell, AUDIO_PRIMARY);
+        run_supervised_audio_restart(&mut shell, &runtime, &mut rx);
+    }
+    fail_active_audio(&mut shell, AUDIO_PRIMARY);
+    run_supervised_audio_restart(&mut shell, &runtime, &mut rx);
+    assert_eq!(
+        shell.backend_runtimes[AUDIO_INTERFACE].provider_id,
+        AUDIO_FALLBACK
+    );
+    assert_eq!(latest_audio_health(&shell)["state"], "healthy");
+    assert_eq!(latest_audio_health(&shell)["provider_id"], AUDIO_FALLBACK);
+    assert_eq!(
+        shell.module(AUDIO_PRIMARY).unwrap().state,
+        ModuleState::Quarantined
+    );
+
+    // The fallback keeps serving through its own failure: automatic recovery
+    // never returns to the benched provider.
+    fail_active_audio(&mut shell, AUDIO_FALLBACK);
+    run_supervised_audio_restart(&mut shell, &runtime, &mut rx);
+    assert_eq!(
+        shell.backend_runtimes[AUDIO_INTERFACE].provider_id,
+        AUDIO_FALLBACK
+    );
+
+    // The user selects the repaired provider: it starts beside the fallback
+    // and takes over with a clean supervision record.
+    let graph_dir = tempfile::tempdir().unwrap();
+    let graph_path = graph_dir.path().join("module.json");
+    fs::write(
+        &graph_path,
+        r#"{"name":"@mesh/test-config","version":"0.1.0",
+            "mesh":{"schemaVersion":1,"modulesDir":"modules","providers":{}}}"#,
+    )
+    .unwrap();
+    let graph = shell.installed_module_graph.clone().unwrap();
+    let provider = graph.active_provider(AUDIO_INTERFACE).cloned().unwrap();
+    assert_eq!(provider.module_id, AUDIO_PRIMARY);
+    let mut candidate = crate::shell::backend::launch_candidate_for_provider_with_capabilities(
+        &graph,
+        &shell.modules,
+        &shell.settings_store,
+        shell.interfaces.snapshot().as_ref(),
+        &provider,
+        &shell.effective_capabilities,
+    )
+    .unwrap_or_else(|status| panic!("{}", status.message));
+    shell.apply_shell_runtime_settings(&mut candidate);
+    let ctx = shell.backend_respawn.clone().unwrap();
+    let slot = shell.start_backend_candidate(&ctx.handle, ctx.tx, candidate, ctx.wake);
+    shell.stage_backend_runtime_switch(AUDIO_INTERFACE.into(), slot, graph_path);
+    assert_eq!(
+        shell.backend_runtimes[AUDIO_INTERFACE].provider_id,
+        AUDIO_FALLBACK,
+        "the fallback serves until the selection is ready"
+    );
+    let mut effects = VecDeque::new();
+    runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while shell.pending_backend_runtimes.contains_key(AUDIO_INTERFACE) {
+                let message = rx.recv().await.expect("backend lifecycle message");
+                if !matches!(message, types::ShellMessage::BackendRestartDue { .. }) {
+                    shell.handle_shell_message(&mut effects, message).unwrap();
+                }
+            }
+        })
+        .await
+        .expect("the selected provider did not finish starting");
+    });
+
+    assert_eq!(
+        shell.backend_runtimes[AUDIO_INTERFACE].provider_id,
+        AUDIO_PRIMARY
+    );
+    let state = &shell.backend_supervision[AUDIO_INTERFACE];
+    assert!(state.quarantined_providers.is_empty());
+    assert_eq!(state.restart_count, 0);
+    let module = shell.module(AUDIO_PRIMARY).unwrap();
+    assert_eq!(module.state, ModuleState::Running);
+    assert_eq!(module.health().state, ModuleHealthState::Healthy);
+    let health = latest_audio_health(&shell);
+    assert_eq!(health["state"], "healthy");
+    assert_eq!(health["provider_id"], AUDIO_PRIMARY);
+}
