@@ -201,3 +201,37 @@ assert(state.available == false and #state.saved == 0 and state.connection.kind 
 "#,
     );
 }
+
+#[test]
+fn pipewire_monitor_comes_back_after_the_daemon_restarts() {
+    provider(
+        "pipewire-audio",
+        r#"
+local up = true
+local open = mesh.pipewire_subscribe
+local attempts = 0
+mesh.pipewire_subscribe = function() attempts += 1; return open() end
+mesh.exec_stream = function() return false end
+answer = function() return { success = up, stdout = "Volume: 0.40" } end
+start({})
+clock += 100
+up = false
+-- The monitor dies with the daemon, and so does the one started at once.
+on_stream_closed({}, "pipewire", false)
+on_stream_closed({}, "pipewire", false)
+assert(poll == 250)
+up = true
+on_poll({})
+assert(poll == 30000, "still polling wpctl: " .. tostring(poll))
+
+-- A monitor that never holds is tried ever less often.
+attempts = 0
+for _ = 1, 600 do
+    on_stream_closed({}, "pipewire", false)
+    clock += 1
+    on_poll({})
+end
+assert(attempts > 5 and attempts < 20, "attempts: " .. attempts)
+"#,
+    );
+}

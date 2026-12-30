@@ -56,10 +56,15 @@ local SAFETY_POLL_MS = 30000
 local unavailable_poll_ms = FALLBACK_POLL_MS
 -- A native monitor that closes this soon after starting is failing, not
 -- interrupted; fall back instead of retrying it at once.
-local NATIVE_MIN_LIFETIME_S = 5
+local MONITOR_MIN_LIFETIME_S = 5
+-- Without a monitor, each attempt to start one waits twice as long as the
+-- last, up to this limit.
+local MAX_MONITOR_RETRY_S = 60
 
 local pw_mon_handle = nil
-local native_started_at = 0
+local monitor_started_at = 0
+local monitor_retry_s = 1
+local monitor_retry_at = 0
 
 local function start_native()
     local started = mesh.pipewire_subscribe()
@@ -67,7 +72,7 @@ local function start_native()
     native_stream = true
     stream_active = true
     monitor_program = started.program
-    native_started_at = os.time()
+    monitor_started_at = os.time()
     return true
 end
 
@@ -78,6 +83,7 @@ local function start_pw_mon()
     if not started then return false end
     pw_mon_handle = started
     monitor_program = started.program
+    monitor_started_at = os.time()
     stream_active = true
     return true
 end
@@ -94,9 +100,10 @@ function on_stream_closed(self, program, _success)
     monitor_program = nil
     stream_active = false
     pending_self_noise = 0
+    local lived = os.time() - monitor_started_at >= MONITOR_MIN_LIFETIME_S
+    if lived then monitor_retry_s = 1 end
     if native_stream then
         native_stream = false
-        local lived = os.time() - native_started_at >= NATIVE_MIN_LIFETIME_S
         if not (lived and start_native()) then
             start_pw_mon()
         end
@@ -107,9 +114,18 @@ function on_stream_closed(self, program, _success)
 end
 
 -- pw-mon sees every wpctl run as a client connect; return to the native
--- monitor as soon as it works again.
-local function retry_native()
-    if native_stream or pw_mon_handle == nil then return end
+-- monitor as soon as it works again. Without either, PipeWire may have been
+-- restarting when both closed.
+local function retry_monitor()
+    if native_stream then return end
+    if pw_mon_handle == nil then
+        local now = os.time()
+        if now < monitor_retry_at then return end
+        monitor_retry_at = now + monitor_retry_s
+        monitor_retry_s = math.min(monitor_retry_s * 2, MAX_MONITOR_RETRY_S)
+        if start_native() or start_pw_mon() then mesh.service.set_poll_interval(SAFETY_POLL_MS) end
+        return
+    end
     local fallback = pw_mon_handle
     if start_native() then
         pw_mon_handle = nil
@@ -261,7 +277,7 @@ local function resolve_sound_path(path)
 end
 
 function on_poll(self)
-    retry_native()
+    retry_monitor()
     refresh_state()
     if stream_active then return end
     if state.available then
