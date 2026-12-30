@@ -823,6 +823,25 @@ fn a_bound_write_outside_the_field_range_shows_the_clamped_value() {
     );
 }
 
+#[test]
+fn a_snapshot_that_is_not_an_object_is_refused_while_a_bound_write_is_in_flight() {
+    let runtime = Runtime::new().unwrap();
+    let (mut shell, _call_id, _commands) = shell_with_volume_write_in_flight(&runtime);
+    shell
+        .broadcast_service_event(service_update(
+            "mesh.audio",
+            "@mesh/pipewire-audio",
+            serde_json::json!([40, false]),
+        ))
+        .unwrap();
+
+    assert_eq!(shown_volume(&shell), Some(53.0));
+    assert!(shell.diagnostics.snapshot().iter().any(|entry| {
+        entry.module_id == "@mesh/pipewire-audio"
+            && entry.health.to_string().contains("service_contract_warning")
+    }));
+}
+
 fn report_volume(shell: &mut Shell, percent: f64) {
     shell
         .broadcast_service_event(service_update(

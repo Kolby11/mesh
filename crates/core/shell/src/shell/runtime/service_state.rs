@@ -154,7 +154,11 @@ impl Shell {
                 if let Some(pending) = self.pending_bound_service_state.get_mut(&key) {
                     pending.reported = reported.cloned();
                 }
-                payload[key.1.as_str()] = expected.optimistic.clone();
+                // A snapshot that is not an object fails the shape check that
+                // follows; indexing it would panic instead.
+                if let Some(state) = payload.as_object_mut() {
+                    state.insert(key.1, expected.optimistic.clone());
+                }
             }
         }
         ServiceEvent::Updated {
