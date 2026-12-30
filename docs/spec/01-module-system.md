@@ -830,7 +830,8 @@ contract-less binding.
 - **Type grammar.** Every `type`/`returns` expression is validated at graph
   build: primitives (`string`, `int`, `float`, `boolean`, `blob`, `frame`, `object`,
   `any`), PascalCase named types declared under `contract.types` (plus the
-  builtin `Result`), with `[]` (array) and `?` (optional) suffixes. Invalid
+  builtin `Result`, `{ ok: boolean, error: string? }`, which a contract cannot
+  declare again), with `[]` (array) and `?` (optional) suffixes. Invalid
   expressions or references to undeclared types produce
   `invalid_interface_contract` diagnostics, and the interface's providers
   cannot be activated.

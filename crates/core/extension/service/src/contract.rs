@@ -2144,6 +2144,11 @@ pub fn contract_type_errors(contract: &InterfaceContract) -> Vec<String> {
             ));
         }
     }
+    if contract.types.contains_key(BUILTIN_RESULT_TYPE) {
+        errors.push(format!(
+            "named type '{BUILTIN_RESULT_TYPE}' is built in as {{ ok: boolean, error: string? }} and cannot be declared in types"
+        ));
+    }
     for def in contract.types.values() {
         for field in &def.fields {
             check(
@@ -2957,6 +2962,19 @@ mod tests {
         assert_eq!(
             payload,
             serde_json::json!({ "percent": 100.0, "level": 0, "muted": false, "extra": 1 })
+        );
+    }
+
+    #[test]
+    fn a_contract_cannot_redeclare_the_builtin_result_type() {
+        let declaration = serde_json::json!({
+            "methods": { "apply": "() -> Result" },
+            "types": { "Result": { "ok": "boolean", "code": "int" } }
+        });
+        let error = parse_interface_contract("mesh.test", "1.0", &declaration).unwrap_err();
+        assert!(
+            matches!(&error, ContractError::InvalidType { message, .. } if message.contains("'Result' is built in")),
+            "{error}"
         );
     }
 
