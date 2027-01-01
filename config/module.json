@@ -19,13 +19,13 @@
       "mesh.wm": "@mesh/hyprland-wm"
     },
     "capabilityApprovals": {
-      "@mesh/glass-selector": ["shell.surface", "theme.read", "locale.read", "service.packages.read", "service.packages.control"],
-      "@mesh/atlas-desktop": ["shell.surface", "theme.read", "locale.read", "service.media.read", "service.media.control", "service.system.read", "service.weather.read", "service.visualizer.read", "service.network.read"],
-      "@mesh/atlas-bar": ["shell.surface", "theme.read", "locale.read", "service.wm.read", "service.wm.control", "service.media.read", "service.media.control", "service.notifications.read", "service.audio.read", "service.audio.control", "service.visualizer.read"],
-      "@mesh/frost-shell": ["shell.surface", "theme.read", "locale.read", "service.apps.read", "service.apps.launch", "service.wm.read", "service.wm.control", "service.audio.read", "service.audio.control", "service.power.read", "service.network.read", "service.system.read", "service.notifications.read", "service.notifications.control", "service.session.read", "service.session.control", "service.session-lock.read", "service.session-lock.control", "service.packages.read", "service.packages.control"],
-      "@mesh/xp-shell": ["shell.surface", "theme.read", "locale.read", "service.apps.read", "service.apps.launch", "service.wm.read", "service.wm.control", "service.audio.read", "service.audio.control", "service.power.read", "service.network.read", "service.notifications.read", "service.notifications.control", "service.session.read", "service.session.control", "service.session-lock.read", "service.session-lock.control", "service.packages.read", "service.packages.control", "service.diagnostics.read", "service.diagnostics.control"],
-      "@mesh/prompt-shell": ["shell.surface", "theme.read", "locale.read", "service.apps.read", "service.apps.launch", "service.wm.read", "service.wm.control", "service.audio.read", "service.audio.control", "service.power.read", "service.network.read", "service.system.read", "service.notifications.read", "service.session.read", "service.session.control", "service.session-lock.read", "service.session-lock.control"],
-      "@mesh/dynamic-island": [
+      "@glass/selector": ["shell.surface", "theme.read", "locale.read", "service.packages.read", "service.packages.control"],
+      "@atlas/desktop": ["shell.surface", "theme.read", "locale.read", "service.media.read", "service.media.control", "service.system.read", "service.weather.read", "service.visualizer.read", "service.network.read"],
+      "@atlas/bar": ["shell.surface", "theme.read", "locale.read", "service.wm.read", "service.wm.control", "service.media.read", "service.media.control", "service.notifications.read", "service.audio.read", "service.audio.control", "service.visualizer.read"],
+      "@frost/shell": ["shell.surface", "theme.read", "locale.read", "service.apps.read", "service.apps.launch", "service.wm.read", "service.wm.control", "service.audio.read", "service.audio.control", "service.power.read", "service.network.read", "service.system.read", "service.notifications.read", "service.notifications.control", "service.session.read", "service.session.control", "service.session-lock.read", "service.session-lock.control", "service.packages.read", "service.packages.control"],
+      "@xp/shell": ["shell.surface", "theme.read", "locale.read", "service.apps.read", "service.apps.launch", "service.wm.read", "service.wm.control", "service.audio.read", "service.audio.control", "service.power.read", "service.network.read", "service.notifications.read", "service.notifications.control", "service.session.read", "service.session.control", "service.session-lock.read", "service.session-lock.control", "service.packages.read", "service.packages.control", "service.diagnostics.read", "service.diagnostics.control"],
+      "@prompt/shell": ["shell.surface", "theme.read", "locale.read", "service.apps.read", "service.apps.launch", "service.wm.read", "service.wm.control", "service.audio.read", "service.audio.control", "service.power.read", "service.network.read", "service.system.read", "service.notifications.read", "service.session.read", "service.session.control", "service.session-lock.read", "service.session-lock.control"],
+      "@island/dynamic-island": [
         "shell.surface",
         "theme.read",
         "locale.read",
@@ -69,7 +69,7 @@
         "service.capture.control",
         "service.capture.stop"
       ],
-      "@mesh/workbench-shelf": [
+      "@workbench/shelf": [
         "shell.surface",
         "theme.read",
         "locale.read",
@@ -83,11 +83,11 @@
         "service.apps.read",
         "service.apps.launch"
       ],
-      "@mesh/nocturne-sky": [
+      "@nocturne/sky": [
         "shell.surface",
         "theme.read"
       ],
-      "@mesh/nocturne-moon": [
+      "@nocturne/moon": [
         "shell.surface",
         "theme.read",
         "locale.read",
@@ -108,11 +108,11 @@
         "service.apps.read",
         "service.apps.launch"
       ],
-      "@mesh/tapedeck-room": [
+      "@tapedeck/room": [
         "shell.surface",
         "theme.read"
       ],
-      "@mesh/tapedeck-deck": [
+      "@tapedeck/deck": [
         "shell.surface",
         "theme.read",
         "locale.read",
@@ -131,7 +131,7 @@
         "service.apps.read",
         "service.apps.launch"
       ],
-      "@mesh/draftboard-table": [
+      "@draftboard/table": [
         "shell.surface",
         "theme.read",
         "locale.read",
@@ -148,7 +148,7 @@
         "service.apps.read",
         "service.apps.launch"
       ],
-      "@mesh/graphite-sketchbook": [
+      "@graphite/sketchbook": [
         "shell.surface",
         "theme.read",
         "locale.read",
@@ -165,7 +165,7 @@
         "service.apps.read",
         "service.apps.launch"
       ],
-      "@mesh/cyanotype-sheet": [
+      "@cyanotype/sheet": [
         "shell.surface",
         "theme.read",
         "locale.read",
@@ -183,7 +183,7 @@
         "service.apps.launch",
         "service.system.read"
       ],
-      "@mesh/prose-shell": [
+      "@prose/shell": [
         "shell.surface",
         "theme.read",
         "locale.read",
@@ -208,18 +208,18 @@
         "service.apps.read",
         "service.apps.launch"
       ],
-      "@mesh/prose-page": [
+      "@prose/page": [
         "shell.surface",
         "theme.read",
         "locale.read"
       ],
-      "@mesh/ledger-desk": [
+      "@ledger/desk": [
         "shell.surface",
         "locale.read",
         "theme.read",
         "service.settings.read"
       ],
-      "@mesh/folio-spread": [
+      "@folio/spread": [
         "shell.surface",
         "locale.read",
         "theme.read",
@@ -232,7 +232,7 @@
         "service.notifications.control",
         "service.weather.read"
       ],
-      "@mesh/folio-footnotes": [
+      "@folio/footnotes": [
         "shell.surface",
         "locale.read",
         "theme.read",
@@ -248,7 +248,7 @@
         "service.wm.read",
         "service.wm.control"
       ],
-      "@mesh/paper-page": [
+      "@paper/page": [
         "shell.surface",
         "locale.read",
         "theme.read",
@@ -260,7 +260,7 @@
         "service.tasks.read",
         "service.tasks.control"
       ],
-      "@mesh/paper-margin": [
+      "@paper/margin": [
         "shell.surface",
         "locale.read",
         "theme.read",
@@ -277,7 +277,7 @@
         "service.wm.read",
         "service.wm.control"
       ],
-      "@mesh/amber-tube": [
+      "@amber/tube": [
         "shell.surface",
         "theme.read",
         "locale.read",
@@ -290,7 +290,7 @@
         "service.notifications.read",
         "service.notifications.control"
       ],
-      "@mesh/amber-status": [
+      "@amber/status": [
         "shell.surface",
         "theme.read",
         "locale.read",
@@ -303,7 +303,7 @@
         "service.system.read",
         "service.notifications.read"
       ],
-      "@mesh/amber-console": [
+      "@amber/console": [
         "shell.surface",
         "theme.read",
         "locale.read",
@@ -318,7 +318,7 @@
         "service.session.read",
         "service.session.control"
       ],
-      "@mesh/phosphor-rail": [
+      "@phosphor/rail": [
         "shell.surface",
         "theme.read",
         "locale.read",
@@ -336,7 +336,7 @@
         "service.session.read",
         "service.session.control"
       ],
-      "@mesh/phosphor-scope": [
+      "@phosphor/scope": [
         "shell.surface",
         "theme.read",
         "locale.read",
@@ -348,7 +348,7 @@
         "service.system.read",
         "service.visualizer.read"
       ],
-      "@mesh/sorbet-workspace": [
+      "@sorbet/workspace": [
         "shell.surface",
         "locale.read",
         "theme.read",
@@ -365,12 +365,12 @@
         "service.session.read",
         "service.session.control"
       ],
-      "@mesh/phosphor-workspace": [
+      "@phosphor/workspace": [
         "shell.surface",
         "locale.read",
         "theme.read"
       ],
-      "@mesh/kiln-workspace": [
+      "@kiln/workspace": [
         "shell.surface",
         "locale.read",
         "theme.read",
@@ -389,7 +389,7 @@
         "service.session.control",
         "service.weather.read"
       ],
-      "@mesh/workbench-workspace": [
+      "@workbench/workspace": [
         "shell.surface",
         "locale.read",
         "theme.read",
@@ -402,12 +402,12 @@
         "service.notifications.read",
         "service.notifications.control"
       ],
-      "@mesh/draftboard-workspace": [
+      "@draftboard/workspace": [
         "shell.surface",
         "locale.read",
         "theme.read"
       ],
-      "@mesh/pocket-workspace": [
+      "@pocket/workspace": [
         "shell.surface",
         "locale.read",
         "theme.read",
@@ -433,7 +433,7 @@
         "service.apps.read",
         "service.apps.launch"
       ],
-      "@mesh/ledger-workspace": [
+      "@ledger/workspace": [
         "shell.surface",
         "locale.read",
         "theme.read",
@@ -452,7 +452,7 @@
         "service.wm.read",
         "service.wm.control"
       ],
-      "@mesh/observatory-instruments": [
+      "@observatory/instruments": [
         "shell.surface",
         "theme.read",
         "locale.read",
@@ -460,7 +460,7 @@
         "service.weather.read",
         "service.power.read"
       ],
-      "@mesh/meridian-console": [
+      "@meridian/console": [
         "shell.surface",
         "locale.read",
         "theme.read",
@@ -472,7 +472,7 @@
         "service.notifications.control",
         "service.media.control"
       ],
-      "@mesh/meridian-ribbon": [
+      "@meridian/ribbon": [
         "shell.surface",
         "locale.read",
         "theme.read",
@@ -514,13 +514,13 @@
         "exec.argv:nmcli:[\"device\",\"wifi\",\"hotspot\",\"ifname\",\"*\",\"ssid\",\"*\",\"password\",\"*\"]"
       ],
       "@mesh/sysfs-hardware": [
-        "exec.argv:cat:[\"/sys/class/dmi/id/product_name\"]",
-        "exec.argv:cat:[\"/sys/class/dmi/id/sys_vendor\"]",
-        "exec.argv:cat:[\"/sys/class/dmi/id/product_version\"]",
-        "exec.argv:cat:[\"/sys/class/dmi/id/bios_version\"]",
-        "exec.argv:cat:[\"/proc/cpuinfo\"]",
-        "exec.argv:cat:[\"/proc/meminfo\"]",
-        "exec.argv:cat:[\"/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq\"]",
+        "fs.read:/sys/class/dmi/id/product_name",
+        "fs.read:/sys/class/dmi/id/sys_vendor",
+        "fs.read:/sys/class/dmi/id/product_version",
+        "fs.read:/sys/class/dmi/id/bios_version",
+        "fs.read:/proc/cpuinfo",
+        "fs.read:/proc/meminfo",
+        "fs.read:/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq",
         "exec.argv:df:[\"-B1\",\"--output=source,fstype,size,used,target\",\"-x\",\"tmpfs\",\"-x\",\"devtmpfs\",\"-x\",\"squashfs\",\"-x\",\"overlay\",\"-x\",\"efivarfs\",\"-x\",\"ramfs\"]",
         "exec.argv:lspci:[]"
       ],
@@ -528,6 +528,7 @@
         "exec.argv:wpctl:[\"inspect\",\"*\"]",
         "exec.argv:pw-metadata:[\"-n\",\"default\",\"--\",\"*\",\"target.object\",\"*\",\"Spa:Id\"]",
         "pipewire.observe",
+        "pipewire.control",
         "exec.argv:wpctl:[\"status\"]",
         "exec.argv:wpctl:[\"get-volume\",\"*\"]",
         "exec.argv:wpctl:[\"set-default\",\"*\"]",
@@ -561,6 +562,7 @@
         "net.socket"
       ],
       "@mesh/hyprland-display": [
+        "env.read:HYPRLAND_INSTANCE_SIGNATURE",
         "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$HYPRLAND_INSTANCE_SIGNATURE\\\"\"]",
         "exec.argv:sh:[\"-c\",\"printf '%s' \\\"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\\\"\"]",
         "net.socket",
@@ -575,6 +577,7 @@
       "@mesh/hyprland-input": [
         "fs.read:/usr/share/X11/xkb/rules/evdev.lst",
         "fs.read:/run/current-system/sw/share/X11/xkb/rules/evdev.lst",
+        "env.read:HYPRLAND_INSTANCE_SIGNATURE",
         "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$HYPRLAND_INSTANCE_SIGNATURE\\\"\"]",
         "exec.argv:sh:[\"-c\",\"printf '%s' \\\"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\\\"\"]",
         "net.socket",
@@ -597,6 +600,7 @@
         "exec.argv:xdg-mime:[\"default\",\"*\",\"*\"]"
       ],
       "@mesh/xdg-autostart": [
+        "fs.write:~/.config/autostart/*.desktop",
         "exec.argv:sh:[\"-c\",\"emit() { [ -d \\\"$2\\\" ] || return 0; find -L \\\"$2\\\" -maxdepth 1 -type f -regex '.+\\\\.desktop' | sort | while IFS= read -r f; do printf '\\\\036%s\\\\t%s\\\\n' \\\"$1\\\" \\\"$(basename -- \\\"$f\\\" .desktop)\\\"; grep -E '^(\\\\[|(Type|Name|Exec|Icon|Hidden|X-GNOME-Autostart-enabled)([[:space:]]|=))' -- \\\"$f\\\"; printf '\\\\n'; done; }\\nemit user \\\"${XDG_CONFIG_HOME:-$HOME/.config}/autostart\\\"\\nold=$IFS; IFS=:; set -f; set -- ${XDG_CONFIG_DIRS:-/etc/xdg}; set +f; IFS=$old\\nfor d in \\\"$@\\\"; do emit system \\\"$d/autostart\\\"; done\\nexit 0\"]",
         "exec.argv:sh:[\"-c\",\"set -eu\\naction=\\\"$1\\\"; id=\\\"$2\\\"\\n[ -n \\\"$id\\\" ] || exit 64\\nif printf '%s' \\\"$id\\\" | grep -qE '^\\\\.|/'; then exit 64; fi\\nu=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/autostart\\\"\\nf=\\\"$u/$id.desktop\\\"\\nfind_in() {\\n    old=$IFS; IFS=:; set -f\\n    for d in $1; do\\n        if [ -f \\\"$d/$2/$id.desktop\\\" ]; then printf '%s' \\\"$d/$2/$id.desktop\\\"; break; fi\\n    done\\n    set +f; IFS=$old\\n}\\nsrc=''\\nknown=no\\nfor a in add enable disable remove; do [ \\\"$a\\\" = \\\"$action\\\" ] && known=yes; done\\n[ \\\"$known\\\" = yes ] || exit 64\\ncase \\\"$action\\\" in\\n    remove) rm -f -- \\\"$f\\\"; exit 0 ;;\\n    enable|disable)\\n        if [ -f \\\"$f\\\" ]; then src=\\\"$f\\\"; else src=$(find_in \\\"${XDG_CONFIG_DIRS:-/etc/xdg}\\\" autostart); fi ;;\\n    add)\\n        if [ -f \\\"$f\\\" ]; then src=\\\"$f\\\"; else src=$(find_in \\\"${XDG_DATA_HOME:-$HOME/.local/share}:$HOME/.nix-profile/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}\\\" applications); fi ;;\\nesac\\n[ -n \\\"$src\\\" ] || exit 66\\non=true; hidden=false\\nif [ \\\"$action\\\" = disable ]; then on=false; hidden=true; fi\\nmkdir -p -- \\\"$u\\\"\\ntmp=$(mktemp -- \\\"$u/.entry-XXXXXXXX\\\")\\ntrap 'rm -f -- \\\"$tmp\\\"' EXIT\\nawk -v hidden=\\\"$hidden\\\" -v on=\\\"$on\\\" '\\n    /^\\\\[/ {\\n        main = ($0 == \\\"[Desktop Entry]\\\")\\n        print\\n        if (main) { print \\\"Hidden=\\\" hidden; print \\\"X-GNOME-Autostart-enabled=\\\" on }\\n        next\\n    }\\n    main && /^(Hidden|X-GNOME-Autostart-enabled)[ \\\\t=]/ { next }\\n    { print }\\n' \\\"$src\\\" > \\\"$tmp\\\"\\nchmod 644 -- \\\"$tmp\\\"\\nmv -f -- \\\"$tmp\\\" \\\"$f\\\"\",\"sh\",\"*\",\"*\"]"
       ],
@@ -609,12 +613,14 @@
       ],
       "@mesh/hypridle-idle": [
         "wayland.inhibit_idle",
-        "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$1\\\" > \\\"${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf\\\"\",\"sh\",\"*\"]",
-        "exec.argv:sh:[\"-c\",\"exec hypridle -c \\\"${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf\\\"\"]",
+        "fs.write:/run/user/*/mesh-hypridle.conf",
+        "fs.write:/tmp/**/mesh-hypridle.conf",
+        "exec.argv:hypridle:[\"-c\",\"*\"]",
         "exec.argv:systemd-inhibit:[\"--what=idle\",\"--who=MESH\",\"--why=Caffeine\",\"--mode=block\",\"sleep\",\"infinity\"]"
       ],
       "@mesh/hyprland-config": [
         "theme.read",
+        "env.read:HYPRLAND_INSTANCE_SIGNATURE",
         "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$HYPRLAND_INSTANCE_SIGNATURE\\\"\"]",
         "exec.argv:sh:[\"-c\",\"d=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr/mesh\\\"\\nmkdir -p \\\"$d\\\" && printf '%s' \\\"$1\\\" > \\\"$d/generated.lua.tmp\\\" && mv -f \\\"$d/generated.lua.tmp\\\" \\\"$d/generated.lua\\\" && printf '%s' \\\"$d/generated.lua\\\"\",\"sh\",\"*\"]",
         "exec.argv:sh:[\"-c\",\"c=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr\\\"\\nprintf '%s' \\\"$c/mesh/generated.lua\\\"\\ngrep -qsF 'hypr/mesh/generated.lua' \\\"$c/hyprland.lua\\\"\"]",
@@ -627,8 +633,8 @@
         "exec.argv:hyprctl:[\"plugin\",\"unload\",\"*\"]",
         "dbus.call:session:org.freedesktop.Notifications:org.freedesktop.Notifications"
       ],
-      "@mesh/load-runner": ["locale.read", "service.system.read"],
-      "@mesh/focus-timer": ["locale.read", "service.notifications.control", "service.notifications.read", "service.sounds.play", "service.sounds.read"],
+      "@widgets/load-runner": ["locale.read", "service.system.read"],
+      "@widgets/focus-timer": ["locale.read", "service.notifications.control", "service.notifications.read", "service.sounds.play", "service.sounds.read"],
       "@mesh/volume-mixer": ["locale.read", "service.audio-devices.control", "service.audio-devices.read"],
       "@mesh/audio-popover": [
         "locale.read",
@@ -646,7 +652,7 @@
         "service.power.read"
       ],
       "@mesh/blur-test": ["shell.surface", "theme.read", "locale.read"],
-      "@mesh/media-pill": [
+      "@widgets/media-pill": [
         "locale.read",
         "service.media.control",
         "service.media.read"
@@ -657,8 +663,9 @@
         "service.brightness.read"
       ],
       "@mesh/cava-visualizer": [
-        "exec.argv:sh:[\"-c\",\"c=\\\"${XDG_RUNTIME_DIR:-/tmp}/mesh-cava.conf\\\"; printf '[general]\\\\nbars = 24\\\\nframerate = 30\\\\nsleep_timer = 1\\\\n[output]\\\\nmethod = raw\\\\nraw_target = /dev/stdout\\\\ndata_format = ascii\\\\nascii_max_range = 1000\\\\nbar_delimiter = 59\\\\nframe_delimiter = 10\\\\n[smoothing]\\\\nnoise_reduction = 77\\\\n' > \\\"$c\\\" && exec cava -p \\\"$c\\\"\"]",
-        "exec.argv:sh:[\"-c\",\"c=\\\"${XDG_RUNTIME_DIR:-/tmp}/mesh-cava.conf\\\"; printf '[general]\\\\nbars = 138\\\\nframerate = 30\\\\nsleep_timer = 1\\\\n[output]\\\\nmethod = raw\\\\nraw_target = /dev/stdout\\\\ndata_format = ascii\\\\nascii_max_range = 1000\\\\nbar_delimiter = 59\\\\nframe_delimiter = 10\\\\n[smoothing]\\\\nnoise_reduction = 77\\\\n' > \\\"$c\\\" && exec cava -p \\\"$c\\\"\"]"
+        "fs.write:/run/user/*/mesh-cava.conf",
+        "fs.write:/tmp/**/mesh-cava.conf",
+        "exec.argv:cava:[\"-p\",\"*\"]"
       ],
       "@mesh/clock-widget": [
         "locale.read"
@@ -675,10 +682,10 @@
         "shell.surface"
       ],
       "@mesh/device-info": [
-        "exec.argv:cat:[\"/etc/os-release\"]",
-        "exec.argv:cat:[\"/proc/cpuinfo\"]",
-        "exec.argv:cat:[\"/proc/meminfo\"]",
-        "exec.argv:cat:[\"/proc/uptime\"]",
+        "fs.read:/etc/os-release",
+        "fs.read:/proc/cpuinfo",
+        "fs.read:/proc/meminfo",
+        "fs.read:/proc/uptime",
         "exec.argv:hostname:[]",
         "exec.argv:uname:[\"-m\"]",
         "exec.argv:uname:[\"-r\"]",
@@ -708,18 +715,21 @@
         "dbus.subscribe:session:*:org.freedesktop.StatusNotifierItem",
         "dbus.subscribe:session:*:org.freedesktop.DBus.Properties"
       ],
-      "@mesh/power-flyout": ["locale.read", "service.power.read", "service.power-profile.read", "service.power-profile.control", "service.brightness.read", "service.brightness.control"],
-      "@mesh/prompt-island": ["shell.surface", "theme.read", "locale.read", "service.apps.read", "service.apps.launch", "service.wallpapers.read", "service.theme.control", "service.session.read", "service.session.control", "service.session-lock.read", "service.session-lock.control", "service.recorder.read", "service.recorder.control"],
-      "@mesh/audio-flyout": ["locale.read", "service.audio-devices.read", "service.audio-devices.control"],
-      "@mesh/compact-bar": ["shell.surface", "theme.read", "locale.read", "service.audio.read", "service.audio.control", "service.media.read", "service.media.control", "service.wm.read", "service.wm.control", "service.tray.read", "service.tray.control", "service.power.read", "service.power-profile.read", "service.power-profile.control", "service.brightness.read", "service.brightness.control", "service.notifications.read", "service.notifications.control", "service.visualizer.read", "service.device.read", "service.network.read", "service.bluetooth.read", "service.recorder.read", "service.input.read", "service.input.control", "service.audio-devices.read", "service.audio-devices.control"],
-      "@mesh/compact-controls": ["shell.surface", "theme.read", "locale.read", "service.audio.read", "service.audio.control", "service.brightness.read", "service.brightness.control", "service.power.read", "service.network.read", "service.network.control", "service.bluetooth.read", "service.bluetooth.control", "service.idle.read", "service.idle.control", "service.notifications.read", "service.notifications.control", "service.wallpapers.read", "service.theme.control", "service.wm.read", "service.wm.control", "service.media.read", "service.media.control", "service.visualizer.read", "service.system.read", "service.power-profile.read", "service.power-profile.control", "service.display.read", "service.display.control", "service.recorder.read"],
-      "@mesh/lickintosh-widgets": ["shell.surface", "theme.read", "locale.read", "service.weather.read"],
+      "@widgets/power-flyout": ["locale.read", "service.power.read", "service.power-profile.read", "service.power-profile.control", "service.brightness.read", "service.brightness.control"],
+      "@prompt/island": ["shell.surface", "theme.read", "locale.read", "service.apps.read", "service.apps.launch", "service.wallpapers.read", "service.theme.control", "service.session.read", "service.session.control", "service.session-lock.read", "service.session-lock.control", "service.recorder.read", "service.recorder.control"],
+      "@widgets/audio-flyout": ["locale.read", "service.audio-devices.read", "service.audio-devices.control"],
+      "@compact/bar": ["shell.surface", "theme.read", "locale.read", "service.audio.read", "service.audio.control", "service.media.read", "service.media.control", "service.wm.read", "service.wm.control", "service.tray.read", "service.tray.control", "service.power.read", "service.power-profile.read", "service.power-profile.control", "service.brightness.read", "service.brightness.control", "service.notifications.read", "service.notifications.control", "service.visualizer.read", "service.device.read", "service.network.read", "service.bluetooth.read", "service.recorder.read", "service.input.read", "service.input.control", "service.audio-devices.read", "service.audio-devices.control"],
+      "@compact/controls": ["shell.surface", "theme.read", "locale.read", "service.audio.read", "service.audio.control", "service.brightness.read", "service.brightness.control", "service.power.read", "service.network.read", "service.network.control", "service.bluetooth.read", "service.bluetooth.control", "service.idle.read", "service.idle.control", "service.notifications.read", "service.notifications.control", "service.wallpapers.read", "service.theme.control", "service.wm.read", "service.wm.control", "service.media.read", "service.media.control", "service.visualizer.read", "service.system.read", "service.power-profile.read", "service.power-profile.control", "service.display.read", "service.display.control", "service.recorder.read"],
+      "@lickintosh/widgets": ["shell.surface", "theme.read", "locale.read", "service.weather.read"],
       "@mesh/overlay-kit": ["theme.read", "locale.read"],
-      "@mesh/tapedeck-shelf": ["shell.surface", "theme.read", "locale.read", "service.places.read", "service.places.control", "service.places.open"],
-      "@mesh/xdg-places": ["exec.argv:sh:[\"-c\",\"if [ \\\"$1\\\" = dirs ]; then\\n    printf '%s\\\\n' \\\"$HOME\\\"\\n    f=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/user-dirs.dirs\\\"\\n    [ -r \\\"$f\\\" ] && head -c 16384 -- \\\"$f\\\"\\n    exit 0\\nfi\\nset -f\\nIFS='\\n'\\nfor p in $2; do\\n    if [ -d \\\"$p\\\" ]; then printf 'd\\\\n'\\n    elif [ -f \\\"$p\\\" ]; then printf 'f\\\\n'\\n    else printf 'x\\\\n'\\n    fi\\ndone\",\"sh\",\"*\",\"*\"]"],
-      "@mesh/bubblegum-cards": ["shell.surface", "theme.read", "locale.read", "service.calendar.read", "service.tasks.read", "service.tasks.control"],
+      "@tapedeck/shelf": ["shell.surface", "theme.read", "locale.read", "service.places.read", "service.places.control", "service.places.open"],
+      "@mesh/xdg-places": [
+        "exec.open-path",
+        "exec.argv:sh:[\"-c\",\"if [ \\\"$1\\\" = dirs ]; then\\n    printf '%s\\\\n' \\\"$HOME\\\"\\n    f=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/user-dirs.dirs\\\"\\n    [ -r \\\"$f\\\" ] && head -c 16384 -- \\\"$f\\\"\\n    exit 0\\nfi\\nset -f\\nIFS='\\n'\\nfor p in $2; do\\n    if [ -d \\\"$p\\\" ]; then printf 'd\\\\n'\\n    elif [ -f \\\"$p\\\" ]; then printf 'f\\\\n'\\n    else printf 'x\\\\n'\\n    fi\\ndone\",\"sh\",\"*\",\"*\"]"
+      ],
+      "@bubblegum/cards": ["shell.surface", "theme.read", "locale.read", "service.calendar.read", "service.tasks.read", "service.tasks.control"],
       "@mesh/ics-calendar": ["exec.argv:sh:[\"-c\",\"d=\\\"$2\\\"\\nif [ \\\"$d\\\" = \\\"-\\\" ]; then d=\\\"${XDG_DATA_HOME:-$HOME/.local/share}/mesh/calendars\\\"; fi\\n[ \\\"$d\\\" = \\\"~\\\" ] && d=\\\"$HOME\\\"\\n[ \\\"${d#\\\"~/\\\"}\\\" != \\\"$d\\\" ] && d=\\\"$HOME/${d#\\\"~/\\\"}\\\"\\n[ -d \\\"$d\\\" ] || exit 3\\nprintf '%s\\\\n' \\\"$d\\\"\\nif [ \\\"$1\\\" = list ]; then\\n    find -L \\\"$d\\\" -maxdepth 1 -type f -regex '.+\\\\.ics' -printf '%s:%T@:%p\\\\n' | sort\\n    exit 0\\nfi\\nfind -L \\\"$d\\\" -maxdepth 1 -type f -regex '.+\\\\.ics' | sort | head -n 32 | while IFS= read -r f; do\\n    printf '\\\\036%s\\\\n' \\\"$f\\\"\\n    head -c 262144 -- \\\"$f\\\"\\n    printf '\\\\n'\\ndone\",\"sh\",\"*\",\"*\"]"],
-      "@mesh/glass-bar": [
+      "@glass/bar": [
         "locale.read",
         "service.audio-devices.control",
         "service.audio-devices.read",
@@ -747,9 +757,9 @@
         "theme.read"
       ],
       "@mesh/modern-insights": ["exec.argv:python3:[\"-I\",\"-u\",\"modules/backend/modern-insights/src/collect.py\",\"spotify\"]", "exec.argv:python3:[\"-I\",\"-u\",\"modules/backend/modern-insights/src/collect.py\",\"offline\"]"],
-      "@mesh/modern-reserve": ["shell.surface"],
-      "@mesh/modern-bar": ["shell.surface", "theme.read", "locale.read", "service.media.read", "service.media.control", "service.wm.read", "service.wm.control", "service.insights.read"],
-      "@mesh/modern-widgets": ["shell.surface", "theme.read", "locale.read", "service.insights.read", "service.quotes.read"],
+      "@modern/reserve": ["shell.surface"],
+      "@modern/bar": ["shell.surface", "theme.read", "locale.read", "service.media.read", "service.media.control", "service.wm.read", "service.wm.control", "service.insights.read"],
+      "@modern/widgets": ["shell.surface", "theme.read", "locale.read", "service.insights.read", "service.quotes.read"],
       "@mesh/auth-prompt": ["shell.surface", "theme.read", "locale.read", "service.auth-agent.read", "service.auth-agent.respond"],
       "@mesh/lock-screen": [
         "service.insights.read",
@@ -764,14 +774,14 @@
         "shell.surface",
         "theme.read"
       ],
-      "@mesh/glass-power": [
+      "@glass/power": [
         "locale.read",
         "service.session.control",
         "service.session.read",
         "shell.surface",
         "theme.read"
       ],
-      "@mesh/glass-dashboard": [
+      "@glass/dashboard": [
         "locale.read",
         "service.media.control",
         "service.media.read",
@@ -783,14 +793,14 @@
         "shell.surface",
         "theme.read"
       ],
-      "@mesh/glass-dock": [
+      "@glass/dock": [
         "locale.read",
         "service.apps.launch",
         "service.apps.read",
         "shell.surface",
         "theme.read"
       ],
-      "@mesh/glass-notifications": [
+      "@glass/notifications": [
         "locale.read",
         "service.diagnostics.control",
         "service.diagnostics.read",
@@ -799,19 +809,19 @@
         "shell.surface",
         "theme.read"
       ],
-      "@mesh/glass-wallpaper": ["shell.surface", "theme.read"],
-      "@mesh/glass-wallpapers": [
+      "@glass/wallpaper": ["shell.surface", "theme.read"],
+      "@glass/wallpapers": [
         "locale.read",
         "service.theme.control",
         "service.wallpapers.read",
         "shell.surface",
         "theme.read"
       ],
-      "@mesh/vector-picker": ["locale.read", "service.apps.read", "service.apps.launch"],
-      "@mesh/vector-clock": ["locale.read"],
-      "@mesh/vector-spectrum": ["service.visualizer.read"],
-      "@mesh/vector-desktop": ["locale.read", "service.apps.read", "service.apps.launch", "service.visualizer.read", "shell.surface", "theme.read", "service.settings.read"],
-      "@mesh/glass-widgets": [
+      "@vector/picker": ["locale.read", "service.apps.read", "service.apps.launch"],
+      "@vector/clock": ["locale.read"],
+      "@vector/spectrum": ["service.visualizer.read"],
+      "@vector/canvas": ["locale.read", "service.apps.read", "service.apps.launch", "service.visualizer.read", "shell.surface", "theme.read", "service.settings.read"],
+      "@glass/widgets": [
         "locale.read",
         "service.media.control",
         "service.media.read",
@@ -886,7 +896,7 @@
         "exec.argv:nmcli:[\"device\",\"wifi\",\"rescan\"]",
         "exec.argv:nmcli:[\"radio\",\"wifi\",\"*\"]"
       ],
-      "@mesh/cheatsheet": [
+      "@widgets/cheatsheet": [
         "locale.read",
         "service.wm-keybinds.read",
         "shell.surface",
@@ -908,10 +918,10 @@
         "shell.surface",
         "theme.read"
       ],
-      "@mesh/halo-orb": ["locale.read", "shell.surface", "theme.read"],
-      "@mesh/launchpad": ["locale.read", "service.apps.launch", "service.apps.read", "shell.surface", "theme.read"],
-      "@mesh/window-switcher": ["locale.read", "service.apps.launch", "service.apps.read", "service.wm.control", "service.wm.read", "shell.surface", "theme.read"],
-      "@mesh/radial-launcher": [
+      "@halo/orb": ["locale.read", "shell.surface", "theme.read"],
+      "@launcher/launchpad": ["locale.read", "service.apps.launch", "service.apps.read", "shell.surface", "theme.read"],
+      "@widgets/window-switcher": ["locale.read", "service.apps.launch", "service.apps.read", "service.wm.control", "service.wm.read", "shell.surface", "theme.read"],
+      "@launcher/radial": [
         "locale.read",
         "service.apps.launch",
         "service.apps.read",
@@ -920,9 +930,9 @@
         "shell.surface",
         "theme.read"
       ],
-      "@mesh/prism-shelf": ["shell.surface", "theme.read", "locale.read", "service.wm.read", "service.network.read", "service.power.read", "service.system.read", "service.media.read", "service.audio.read", "service.brightness.read", "service.bluetooth.read", "service.notifications.read", "service.display.read", "service.wm.control", "service.media.control", "service.audio.control", "service.brightness.control", "service.bluetooth.control", "service.notifications.control", "service.display.control", "service.session.read", "service.session.control"],
-      "@mesh/orbit-bar": ["shell.surface", "theme.read", "service.media.read", "service.media.control", "service.wm.read", "service.wm.control", "service.network.read", "service.power.read", "locale.read"],
-      "@mesh/orbit-widgets": ["shell.surface", "theme.read", "locale.read", "service.notifications.read", "service.notifications.control", "service.weather.read", "service.system.read", "service.insights.read", "service.quotes.read"],
+      "@prism/shelf": ["shell.surface", "theme.read", "locale.read", "service.wm.read", "service.network.read", "service.power.read", "service.system.read", "service.media.read", "service.audio.read", "service.brightness.read", "service.bluetooth.read", "service.notifications.read", "service.display.read", "service.wm.control", "service.media.control", "service.audio.control", "service.brightness.control", "service.bluetooth.control", "service.notifications.control", "service.display.control", "service.session.read", "service.session.control"],
+      "@orbit/bar": ["shell.surface", "theme.read", "service.media.read", "service.media.control", "service.wm.read", "service.wm.control", "service.network.read", "service.power.read", "locale.read"],
+      "@orbit/widgets": ["shell.surface", "theme.read", "locale.read", "service.notifications.read", "service.notifications.control", "service.weather.read", "service.system.read", "service.insights.read", "service.quotes.read"],
       "@mesh/opacity-test": ["shell.surface", "theme.read", "locale.read"],
       "@mesh/open-meteo-weather": ["net.http"],
       "@mesh/coinbase-quotes": ["net.http"],
@@ -1004,6 +1014,7 @@
         "service.hardware.control",
         "service.hardware.read",
         "service.compositor.control",
+        "service.composition.control",
         "service.composition.read",
         "service.compositor.read",
         "service.idle.control",
@@ -1070,14 +1081,15 @@
         "exec.argv:systemctl:[\"reboot\"]",
         "exec.argv:systemctl:[\"suspend\"]"
       ],
-      "@mesh/wallpaper-carousel": [
+      "@wallpaper/carousel": [
         "locale.read",
         "service.theme.control",
         "service.wallpapers.read",
         "shell.surface",
         "theme.read"
       ],
-      "@mesh/wallpaper-parallax": [
+      "@wallpaper/honeycomb": ["locale.read", "service.theme.control", "service.wallpapers.read", "shell.surface", "theme.read"],
+      "@wallpaper/parallax": [
         "locale.read",
         "service.theme.control",
         "service.wallpapers.read",
@@ -1085,9 +1097,9 @@
         "theme.read"
       ],
       "@mesh/wallpaper-directory": [
-        "exec.argv:sh:[\"-c\",\"d=\\\"$1\\\"\\n[ \\\"$d\\\" = \\\"~\\\" ] && d=\\\"$HOME\\\"\\n[ \\\"${d#\\\"~/\\\"}\\\" != \\\"$d\\\" ] && d=\\\"$HOME/${d#\\\"~/\\\"}\\\"\\nroot=\\\"$PWD\\\"\\nif [ -n \\\"$MESH_MODULE_GRAPH_PATH\\\" ]; then\\n    root=$(dirname -- \\\"$(dirname -- \\\"$(realpath -- \\\"$MESH_MODULE_GRAPH_PATH\\\")\\\")\\\")\\nfi\\nribbon=\\\"$root/modules/themes/prism/ribbon.jpg\\\"\\n[ -d \\\"$d\\\" ] || [ -f \\\"$ribbon\\\" ] || exit 1\\nprintf '%s\\\\0' \\\"$d\\\"\\nif [ -f \\\"$ribbon\\\" ]; then\\n    find -- \\\"$ribbon\\\" -maxdepth 0 -type f -printf 'prism:%D:%i:%s:%T@:%C@\\\\t%p\\\\0'\\nfi\\nif [ -d \\\"$d\\\" ]; then\\n    find -- \\\"$d\\\" -maxdepth 1 -type f -printf '%D:%i:%s:%T@:%C@\\\\t%p\\\\0'\\nfi\",\"sh\",\"*\"]",
-        "exec.argv:sh:[\"-c\",\"set -eu\\nf=\\\"$1\\\"\\ncase \\\"$3\\\" in\\n    thumbnail) dir=wallpaper-thumbs; size=640x400; quality=82 ;;\\n    panorama) dir=wallpaper-panoramas; size=1600x900; quality=84 ;;\\nesac\\nt=\\\"${XDG_CACHE_HOME:-$HOME/.cache}/mesh/$dir\\\"\\nmkdir -p -- \\\"$t\\\"\\nhash=$(printf '%s\\\\0%s' \\\"$f\\\" \\\"$2\\\" | sha256sum)\\nk=$(printf '%s' \\\"$hash\\\" | cut -d' ' -f1)\\njpg=\\\"$t/$k.jpg\\\"\\nif [ ! -s \\\"$jpg\\\" ]; then\\n    tmp=$(mktemp -- \\\"$t/.preview-XXXXXXXX\\\")\\n    trap 'rm -f -- \\\"$tmp\\\"' EXIT\\n    magick \\\"$f[0]\\\" -thumbnail \\\"$size^\\\" -gravity center -extent \\\"$size\\\" -quality \\\"$quality\\\" \\\"jpg:$tmp\\\"\\n    mv -f -- \\\"$tmp\\\" \\\"$jpg\\\"\\nfi\\nif [ \\\"$3\\\" = panorama ]; then\\n    printf '%s' \\\"$jpg\\\"\\n    exit 0\\nfi\\nc=\\\"$t/$k.color\\\"\\nif [ ! -s \\\"$c\\\" ]; then\\n    rgb=$(magick \\\"$jpg\\\" -resize 1x1! -format '%[hex:p{0,0}]' info:)\\n    tmp=$(mktemp -- \\\"$t/.color-XXXXXXXX\\\")\\n    trap 'rm -f -- \\\"$tmp\\\"' EXIT\\n    printf '%.6s' \\\"$rgb\\\" > \\\"$tmp\\\"\\n    mv -f -- \\\"$tmp\\\" \\\"$c\\\"\\nfi\\nprintf '%s\\\\0%s' \\\"$jpg\\\" \\\"$(cat -- \\\"$c\\\")\\\"\",\"sh\",\"*\",\"*\",\"thumbnail\"]",
-        "exec.argv:sh:[\"-c\",\"set -eu\\nf=\\\"$1\\\"\\ncase \\\"$3\\\" in\\n    thumbnail) dir=wallpaper-thumbs; size=640x400; quality=82 ;;\\n    panorama) dir=wallpaper-panoramas; size=1600x900; quality=84 ;;\\nesac\\nt=\\\"${XDG_CACHE_HOME:-$HOME/.cache}/mesh/$dir\\\"\\nmkdir -p -- \\\"$t\\\"\\nhash=$(printf '%s\\\\0%s' \\\"$f\\\" \\\"$2\\\" | sha256sum)\\nk=$(printf '%s' \\\"$hash\\\" | cut -d' ' -f1)\\njpg=\\\"$t/$k.jpg\\\"\\nif [ ! -s \\\"$jpg\\\" ]; then\\n    tmp=$(mktemp -- \\\"$t/.preview-XXXXXXXX\\\")\\n    trap 'rm -f -- \\\"$tmp\\\"' EXIT\\n    magick \\\"$f[0]\\\" -thumbnail \\\"$size^\\\" -gravity center -extent \\\"$size\\\" -quality \\\"$quality\\\" \\\"jpg:$tmp\\\"\\n    mv -f -- \\\"$tmp\\\" \\\"$jpg\\\"\\nfi\\nif [ \\\"$3\\\" = panorama ]; then\\n    printf '%s' \\\"$jpg\\\"\\n    exit 0\\nfi\\nc=\\\"$t/$k.color\\\"\\nif [ ! -s \\\"$c\\\" ]; then\\n    rgb=$(magick \\\"$jpg\\\" -resize 1x1! -format '%[hex:p{0,0}]' info:)\\n    tmp=$(mktemp -- \\\"$t/.color-XXXXXXXX\\\")\\n    trap 'rm -f -- \\\"$tmp\\\"' EXIT\\n    printf '%.6s' \\\"$rgb\\\" > \\\"$tmp\\\"\\n    mv -f -- \\\"$tmp\\\" \\\"$c\\\"\\nfi\\nprintf '%s\\\\0%s' \\\"$jpg\\\" \\\"$(cat -- \\\"$c\\\")\\\"\",\"sh\",\"*\",\"*\",\"panorama\"]"
+        "fs.read:~/**",
+        "fs.write:~/.cache/mesh/**",
+        "env.read:MESH_MODULE_GRAPH_PATH"
       ],
       "@mesh/wf-recorder": [
         "exec.argv:pgrep:[\"-x\",\"wf-recorder\"]",
@@ -1111,7 +1123,7 @@
         "service.wm.control",
         "service.wm.read"
       ],
-      "@mesh/material-workspace": [
+      "@material/workspace": [
         "shell.surface",
         "theme.read",
         "locale.read",
@@ -1123,13 +1135,13 @@
         "service.media.control",
         "service.settings.read"
       ],
-      "@mesh/zenith-frame": [
+      "@zenith/frame": [
         "shell.surface",
         "theme.read",
         "locale.read",
         "service.settings.read"
       ],
-      "@mesh/zenith-bar": [
+      "@zenith/bar": [
         "service.settings.read",
         "shell.surface",
         "theme.read",
@@ -1139,11 +1151,18 @@
         "service.wm.read",
         "service.wm.control",
         "service.network.read",
+        "service.network.control",
         "service.power.read",
         "service.bluetooth.read",
-        "service.weather.read"
+        "service.bluetooth.control",
+        "service.weather.read",
+        "service.audio.read",
+        "service.audio.control",
+        "service.brightness.read",
+        "service.brightness.control",
+        "service.notifications.read"
       ],
-      "@mesh/zenith-dashboard": [
+      "@zenith/dashboard": [
         "shell.surface",
         "theme.read",
         "locale.read",
@@ -1153,7 +1172,28 @@
         "service.weather.read",
         "service.device.read"
       ],
-      "@mesh/zenith-session": [
+      "@zenith/launcher": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.apps.read",
+        "service.apps.launch"
+      ],
+      "@wallpaper/slice": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.theme.control",
+        "service.wallpapers.read"
+      ],
+      "@launcher/split": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.apps.read",
+        "service.apps.launch"
+      ],
+      "@zenith/session": [
         "shell.surface",
         "theme.read",
         "locale.read",
@@ -1161,7 +1201,7 @@
         "service.session.read",
         "service.session.control"
       ],
-      "@mesh/zenith-osd": [
+      "@zenith/osd": [
         "shell.surface",
         "theme.read",
         "locale.read",

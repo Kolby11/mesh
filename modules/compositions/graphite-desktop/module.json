@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/graphite-desktop",
+  "name": "@graphite/desktop",
   "version": "0.1.0",
   "description": "Graphite desktop: the screen is a spiral-bound pencil sketchbook. Sketched cards are taped to the page at slight angles (clock, calendar, record player, scribbled notifications) beside a perspective study, and a margin column on the right edge carries doodled status, circled page (workspace) numbers, the launcher and the profile switcher.",
   "screenshots": ["screenshots/desktop.webp"],
@@ -10,8 +10,8 @@
     "uses": {
       "modules": {
         "@mesh/sounds-terminal": ">=0.1.0",
-        "@mesh/graphite-sketchbook": ">=0.1.0",
-        "@mesh/graphite": ">=0.1.0",
+        "@graphite/sketchbook": ">=0.1.0",
+        "@graphite/theme": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
@@ -25,14 +25,14 @@
     "compose": {
       "defaultHost": "@mesh/host-hyprland",
       "roots": {
-        "@mesh/graphite-sketchbook#default": {
-          "module": "@mesh/graphite-sketchbook",
+        "@graphite/sketchbook#default": {
+          "module": "@graphite/sketchbook",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/graphite-sketchbook#margin": {
+        "@graphite/sketchbook#margin": {
           "role": "dock",
-          "module": "@mesh/graphite-sketchbook",
+          "module": "@graphite/sketchbook",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -64,7 +64,7 @@
         }
       },
       "settings": {
-        "@mesh/graphite-sketchbook#margin": {
+        "@graphite/sketchbook#margin": {
           "props": {
             "global": {
               "part": "margin"
@@ -83,7 +83,7 @@
       },
       "resources": {
         "sounds": ["@mesh/sounds-terminal"],
-        "theme": "@mesh/graphite",
+        "theme": "@graphite/theme",
         "themeBinding": "paired",
         "icons": [
           "@mesh/icons-material-symbols",

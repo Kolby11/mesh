@@ -23,7 +23,7 @@
 local Minimal = require("./minimal.mesh")
 local Forest = require("./forest.mesh")
 local Glass = require("./glass.mesh")
-function close() mesh.shell.hide_surface("@mesh/compact-controls") end
+function close() mesh.shell.hide_surface("@compact/controls") end
 </script>
 <style>
     .overlay { position: relative; width: 100%; height: 100%; exclusive-zone: ignore; align-items: center; justify-content: center; }

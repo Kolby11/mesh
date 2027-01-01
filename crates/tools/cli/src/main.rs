@@ -3701,7 +3701,7 @@ fn cmd_help() {
     println!("            Drive a surface by instance id, module id or alias");
     println!("            (launcher, control-center, settings, ...; for compositor keybinds)");
     println!("  action <surface> <action>");
-    println!("            Run an action a module declares, e.g. @mesh/dynamic-island launcher");
+    println!("            Run an action a module declares, e.g. @island/dynamic-island launcher");
     println!(
         "  automation list     Programs that may use the automation socket, and who is asking"
     );
@@ -4005,8 +4005,8 @@ mod tests {
     fn action_subcommand_sends_the_action_and_reports_a_refusal() {
         let args = |values: &[&str]| values.iter().map(|v| v.to_string()).collect::<Vec<_>>();
         assert_eq!(
-            action_ipc_command(&args(&["@mesh/dynamic-island", "launcher"])).unwrap(),
-            "shell:action:@mesh/dynamic-island:launcher"
+            action_ipc_command(&args(&["@island/dynamic-island", "launcher"])).unwrap(),
+            "shell:action:@island/dynamic-island:launcher"
         );
         for invalid in [
             &["launcher"][..],

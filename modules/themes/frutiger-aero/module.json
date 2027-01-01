@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/frutiger-aero",
+  "name": "@aero/theme",
   "version": "0.1.0",
   "description": "Frutiger Aero palette on Material surfaces: sky and aqua blues with grass-green accents, solid tonal surfaces and elevation shadows. Aero Day (light) and Aero Night (dark).",
   "mesh": {

@@ -886,6 +886,13 @@
       "default": "4px"
     },
     {
+      "css": "--scrollbar-gutter",
+      "kind": "keyword",
+      "source": "theme",
+      "since": "1.5",
+      "default": "auto"
+    },
+    {
       "css": "--scrollbar-radius",
       "kind": "length",
       "source": "theme",

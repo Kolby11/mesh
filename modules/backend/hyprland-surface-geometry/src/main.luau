@@ -4,8 +4,6 @@ local LEVELS = { [0] = "background", [1] = "bottom", [2] = "top", [3] = "overlay
 
 local directory, stream
 local pending = false
--- The host polls right after `start`, which has just read everything.
-local just_started = false
 local watched = {
     openlayer = true, closelayer = true, configreloaded = true,
     monitoradded = true, monitoraddedv2 = true, monitorremoved = true, monitorremovedv2 = true,
@@ -99,11 +97,14 @@ local function refresh()
     state = { available = layers ~= nil, surfaces = surfaces, compositor_refraction = glass }
 end
 
+local skip_first_poll = false
+
 function on_poll(self)
     if not directory then return end
-    local fresh = just_started and stream ~= nil and not pending
-    just_started = false
-    if fresh then return end
+    if skip_first_poll then
+        skip_first_poll = false
+        if stream and not pending then return end
+    end
     pending = false
     if not stream then connect() end
     refresh()
@@ -117,7 +118,7 @@ function start(self)
         return
     end
     on_poll(self)
-    just_started = state.available
+    skip_first_poll = stream ~= nil
 end
 
 local function request_refresh()

@@ -2022,34 +2022,34 @@ fn crt_material_tracks_the_active_palette_across_all_declaring_surfaces() {
         )
         .unwrap(),
     );
-    for (pack, phosphor, screen) in [
-        ("amber-crt", Some("#ffb000"), Some("#0d0703")),
-        ("phosphor", Some("#4dff9a"), Some("#020a05")),
-        ("nord", None, None),
+    for (theme_ref, phosphor, screen) in [
+        ("@amber/theme:amber-crt", Some("#ffb000"), Some("#0d0703")),
+        ("@phosphor/theme:phosphor", Some("#4dff9a"), Some("#020a05")),
+        ("@themes/nord:nord", None, None),
     ] {
         shell
-            .apply_set_theme(&format!("@mesh/{pack}:{pack}"), None)
+            .apply_set_theme(theme_ref, None)
             .unwrap();
         let theme = shell.theme.active();
         let resolve = |token: &str| {
             theme
                 .resolve_token_value(token)
                 .unwrap()
-                .unwrap_or_else(|| panic!("missing {token} in {pack}"))
+                .unwrap_or_else(|| panic!("missing {token} in {theme_ref}"))
                 .to_string()
         };
         let foreground = phosphor.map(String::from).unwrap_or_else(|| resolve("color.link"));
         let background = screen.map(String::from).unwrap_or_else(|| resolve("color.background"));
-        for module in [
-            "crt-material",
-            "amber-tube",
-            "amber-status",
-            "amber-console",
-            "phosphor-workspace",
-            "phosphor-rail",
-            "phosphor-scope",
+        for module_id in [
+            "@amber/crt-material",
+            "@amber/tube",
+            "@amber/status",
+            "@amber/console",
+            "@phosphor/workspace",
+            "@phosphor/rail",
+            "@phosphor/scope",
         ] {
-            let prefix = format!("@mesh/{module}.crt");
+            let prefix = format!("{module_id}.crt");
             assert_eq!(resolve(&format!("{prefix}.phosphor")), foreground, "{prefix}");
             assert_eq!(resolve(&format!("{prefix}.screen")), background, "{prefix}");
         }
@@ -2059,8 +2059,8 @@ fn crt_material_tracks_the_active_palette_across_all_declaring_surfaces() {
 
 #[test]
 fn accessibility_tokens_reveal_current_user_glass_overrides_when_cleared() {
-    const PANEL: &str = "@mesh/glass-material.glass.backdrop.panel";
-    const LENS: &str = "@mesh/glass-material.glass.backdrop.lens";
+    const PANEL: &str = "@glass/material.glass.backdrop.panel";
+    const LENS: &str = "@glass/material.glass.backdrop.lens";
     let dir = tempfile::tempdir().unwrap();
     let _settings = isolated_settings_file(dir.path());
     let mut shell = Shell::new();
@@ -2071,7 +2071,7 @@ fn accessibility_tokens_reveal_current_user_glass_overrides_when_cleared() {
         .unwrap(),
     );
     shell
-        .apply_set_theme("@mesh/liquid-glass:liquid-glass", None)
+        .apply_set_theme("@glass/liquid-theme:liquid-glass", None)
         .unwrap();
 
     let patch = |shell: &mut Shell, tokens: serde_json::Value, accessibility| {

@@ -38,7 +38,8 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local calc = require("@mesh/dynamic-island/calc")
+local calc = require("@island/dynamic-island/calc")
+local ranking = require("@island/dynamic-island/rank")
 local ok, apps = pcall(require, "mesh.apps")
 
 onresize = nil
@@ -59,14 +60,6 @@ local function resize()
 end
 resize()
 
-local function score(name, needle)
-    local lower = string.lower(name)
-    if string.sub(lower, 1, #needle) == needle then return 0 end
-    local at = string.find(lower, needle, 1, true)
-    if at then return at end
-    return nil
-end
-
 local function update()
     local value = calc.evaluate(query)
     answer = value ~= nil and calc.format(value) or ""
@@ -78,17 +71,14 @@ local function update()
             for _, app in group do
                 if not seen[app.id] then
                     seen[app.id] = true
-                    local rank = score(app.name, needle)
+                    local rank = ranking.score(app.name, needle)
                     if rank then
                         table.insert(matches, { id = app.id, name = app.name, icon = app.icon ~= "" and app.icon or "application-x-executable", running = app.running, rank = rank })
                     end
                 end
             end
         end
-        table.sort(matches, function(a, b)
-            if a.rank ~= b.rank then return a.rank < b.rank end
-            return a.name < b.name
-        end)
+        table.sort(matches, ranking.before)
     end
     local list = {}
     for index = 1, math.min(LIMIT, #matches) do

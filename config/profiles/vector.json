@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "revision": 1,
   "from": {
-    "module": "@mesh/vector"
+    "module": "@vector/desktop"
   },
   "roots": {},
   "backgroundServices": [],

@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/ledger-desk",
+  "name": "@ledger/desk",
   "version": "0.1.0",
   "description": "A green desk blotter with leather corner pockets and a gold-foil ledger emblem, painted as the Ledger wallpaper.",
   "mesh": {

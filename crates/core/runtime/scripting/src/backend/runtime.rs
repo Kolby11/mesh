@@ -82,7 +82,10 @@ pub struct BackendScriptContext {
     exec_policy: ExecutableCapabilityPolicy,
     streams: Arc<StreamState>,
     policy: RuntimePolicy,
+    foreground_budget: crate::policy::ResourceBudget,
     host_side_effects_enabled: Arc<AtomicBool>,
+    refresh_notify: Arc<tokio::sync::Notify>,
+    scheduled_refresh_at: Arc<Mutex<Option<tokio::time::Instant>>>,
     idle_inhibition: Option<Arc<IdleInhibition>>,
     has_consumers: Arc<AtomicBool>,
     #[cfg(test)]
@@ -269,6 +272,29 @@ impl PathGrants {
     }
 }
 
+fn expand_home_path(path: &str, api_name: &str) -> mlua::Result<String> {
+    let expanded = if path == "~" {
+        std::env::var("HOME")
+            .ok()
+            .filter(|home| home.starts_with('/'))
+            .ok_or_else(|| mlua::Error::external(format!("{api_name}: HOME is not set")))?
+    } else if let Some(rest) = path.strip_prefix("~/") {
+        let home = std::env::var("HOME")
+            .ok()
+            .filter(|home| home.starts_with('/'))
+            .ok_or_else(|| mlua::Error::external(format!("{api_name}: HOME is not set")))?;
+        format!("{}/{rest}", home.trim_end_matches('/'))
+    } else {
+        path.to_string()
+    };
+    if !Path::new(&expanded).is_absolute() {
+        return Err(mlua::Error::external(format!(
+            "{api_name} requires an absolute path"
+        )));
+    }
+    Ok(expanded)
+}
+
 fn path_grants<'a>(
     capabilities: impl IntoIterator<Item = &'a String>,
     access: mesh_core_capability::FsAccess,
@@ -402,7 +428,14 @@ impl BackendScriptContext {
             .map(|capability| capability.id().to_string())
             .collect::<HashSet<_>>();
         let exec_policy = ExecutableCapabilityPolicy::new(&capability_ids);
-        let policy = RuntimePolicy::default();
+        let foreground_config = mesh_core_runtime::SandboxConfig::default();
+        let foreground_budget = crate::policy::ResourceBudget::new(foreground_config.clone());
+        let mut worker_config = foreground_config;
+        worker_config.instruction_budget = worker_config.instruction_budget.saturating_mul(20);
+        if worker_config.frame_budget_us > 0 {
+            worker_config.frame_budget_us = worker_config.frame_budget_us.max(500_000);
+        }
+        let policy = RuntimePolicy::new(worker_config);
         let session = RuntimeSession::from_policy(module_id.clone(), capabilities, policy.clone());
         let storage = match &mut storage_session {
             Some(generation) => generation.open(&module_id),
@@ -444,7 +477,10 @@ impl BackendScriptContext {
             exec_policy,
             streams: StreamState::new_with_budget(policy.budget()),
             policy,
+            foreground_budget,
             host_side_effects_enabled: Arc::new(AtomicBool::new(false)),
+            refresh_notify: Arc::new(tokio::sync::Notify::new()),
+            scheduled_refresh_at: Arc::new(Mutex::new(None)),
             idle_inhibition: None,
             has_consumers: Arc::new(AtomicBool::new(true)),
             #[cfg(test)]
@@ -597,6 +633,27 @@ impl BackendScriptContext {
             })
     }
 
+    fn begin_foreground_callback(&self) -> crate::policy::ExecutionGuard {
+        match &self.lua {
+            Some(lua) => self
+                .foreground_budget
+                .begin_context_callback(&self.policy.budget(), lua),
+            None => self.policy.begin_callback(),
+        }
+    }
+
+    pub fn refresh_notify(&self) -> Arc<tokio::sync::Notify> {
+        Arc::clone(&self.refresh_notify)
+    }
+
+    pub fn scheduled_refresh_deadline(&self) -> Option<tokio::time::Instant> {
+        *self.scheduled_refresh_at.lock().unwrap()
+    }
+
+    pub fn take_scheduled_refresh(&self) -> bool {
+        self.scheduled_refresh_at.lock().unwrap().take().is_some()
+    }
+
     pub fn poll_interval_ms(&self) -> u64 {
         self.runtime.lock().unwrap().poll_interval_ms
     }
@@ -611,7 +668,7 @@ impl BackendScriptContext {
         self.clear_tasks();
         self.host_side_effects_enabled
             .store(false, Ordering::Release);
-        let _budget = self.policy.begin_callback();
+        let _budget = self.begin_foreground_callback();
         let chunk_name = match &self.script_name {
             Some(name) => format!("@{name}"),
             None => self.module_id.clone(),
@@ -648,7 +705,7 @@ impl BackendScriptContext {
 
     /// Call the backend script's `start(self)` startup entrypoint once after load.
     pub fn call_init(&mut self) -> Result<Option<BackendState>, BackendScriptError> {
-        let _budget = self.policy.begin_callback();
+        let _budget = self.begin_foreground_callback();
         self.session
             .begin_start()
             .map_err(|error| BackendScriptError::Runtime {
@@ -730,7 +787,7 @@ impl BackendScriptContext {
             })?;
         self.host_side_effects_enabled
             .store(true, Ordering::Release);
-        let _budget = self.policy.begin_callback();
+        let _budget = self.begin_foreground_callback();
         let result = if !self.script_loaded {
             Ok(())
         } else {
@@ -806,7 +863,7 @@ impl BackendScriptContext {
             .current_self_table()
             .map_err(|error| runtime_error(error.to_string()))?;
         let result = {
-            let _budget = self.policy.begin_callback();
+            let _budget = self.begin_foreground_callback();
             self.invoke_callback(handler, current_self)
         };
         match result.map_err(|error| runtime_error(error.to_string()))? {
@@ -1006,7 +1063,11 @@ impl BackendScriptContext {
             let Some(body) = self.tasks.lock().unwrap().take_due(key) else {
                 continue;
             };
-            let _budget = self.policy.begin_callback();
+            let _budget = if self.suspended.contains_key(&id) {
+                self.begin_foreground_callback()
+            } else {
+                self.policy.begin_callback()
+            };
             let mut ready = self.take_publications();
             if let Some(publications) = self.suspended_publications.remove(&id) {
                 self.restore_publications(publications);
@@ -1160,7 +1221,7 @@ impl BackendScriptContext {
         if lines.is_empty() {
             return Ok(None);
         }
-        let _budget = self.policy.begin_callback();
+        let _budget = self.begin_foreground_callback();
         self.host_side_effects_enabled
             .store(true, Ordering::Release);
         self.reset_for_call(JsonValue::Null);
@@ -1261,7 +1322,7 @@ impl BackendScriptContext {
             Ok(handler) => handler,
             Err(_) => return Ok(None),
         };
-        let _budget = self.policy.begin_callback();
+        let _budget = self.begin_foreground_callback();
         self.host_side_effects_enabled
             .store(true, Ordering::Release);
         self.reset_for_call(JsonValue::Null);
@@ -1295,7 +1356,7 @@ impl BackendScriptContext {
         &mut self,
         event: &StreamEvent,
     ) -> Result<Option<BackendState>, BackendScriptError> {
-        let _budget = self.policy.begin_callback();
+        let _budget = self.begin_foreground_callback();
         self.host_side_effects_enabled
             .store(true, Ordering::Release);
         self.reset_for_call(JsonValue::Null);
@@ -1327,7 +1388,7 @@ impl BackendScriptContext {
 
     /// Call `on_poll()` if it exists. Returns any exported service state.
     pub fn run_poll(&mut self) -> Result<Option<BackendState>, BackendScriptError> {
-        let _budget = self.policy.begin_callback();
+        let _budget = self.begin_foreground_callback();
         self.host_side_effects_enabled
             .store(true, Ordering::Release);
         self.reset_for_call(JsonValue::Null);
@@ -1377,7 +1438,7 @@ impl BackendScriptContext {
         &mut self,
         active: bool,
     ) -> Result<Option<BackendState>, BackendScriptError> {
-        let _budget = self.policy.begin_callback();
+        let _budget = self.begin_foreground_callback();
         self.host_side_effects_enabled
             .store(true, Ordering::Release);
         self.reset_for_call(JsonValue::Null);
@@ -1424,7 +1485,7 @@ impl BackendScriptContext {
         &mut self,
         observation: ServiceObservation,
     ) -> Result<Option<BackendState>, BackendScriptError> {
-        let _budget = self.policy.begin_callback();
+        let _budget = self.begin_foreground_callback();
         self.host_side_effects_enabled
             .store(true, Ordering::Release);
         self.reset_for_call(JsonValue::Null);
@@ -1490,7 +1551,7 @@ impl BackendScriptContext {
         command: &str,
         payload: &JsonValue,
     ) -> Result<BackendCommandRun, BackendScriptError> {
-        let _budget = self.policy.begin_callback();
+        let _budget = self.begin_foreground_callback();
         self.host_side_effects_enabled
             .store(true, Ordering::Release);
         self.reset_for_call(payload.clone());
@@ -1610,7 +1671,7 @@ impl BackendScriptContext {
     pub fn take_service_state_snapshot(
         &mut self,
     ) -> Result<Option<BackendState>, BackendScriptError> {
-        let _budget = self.policy.begin_callback();
+        let _budget = self.begin_foreground_callback();
         if let Some(payload) = self.take_pending_emit() {
             return Ok(Some(payload));
         }
@@ -1761,6 +1822,7 @@ impl BackendScriptContext {
         self.install_exec_api(&mesh)?;
         self.install_process_api(&mesh)?;
         self.install_file_api(&mesh)?;
+        self.install_paths_and_env_api(&mesh)?;
         self.install_http_api(&mesh)?;
         self.install_config_api(&mesh)?;
         self.install_log_api(&mesh)?;
@@ -2085,6 +2147,71 @@ impl BackendScriptContext {
             )?;
         }
 
+        if self.capabilities.contains("exec.open-path") {
+            let module_id = self.module_id.clone();
+            let started = Arc::clone(&self.host_side_effects_enabled);
+            mesh.set(
+                "open_path",
+                self.lua_ref()?
+                    .create_function(move |lua, target: String| {
+                        require_started(&started)?;
+                        let result = lua.create_table()?;
+                        let expanded = if target == "~" || target.starts_with("~/") {
+                            match expand_home_path(&target, "mesh.open_path") {
+                                Ok(path) => path,
+                                Err(err) => {
+                                    result.set("ok", false)?;
+                                    result.set("error", err.to_string())?;
+                                    return Ok(result);
+                                }
+                            }
+                        } else {
+                            target.clone()
+                        };
+                        if expanded.is_empty()
+                            || expanded.contains('\0')
+                            || expanded.starts_with('-')
+                        {
+                            result.set("ok", false)?;
+                            result.set("error", "invalid open_path target")?;
+                            return Ok(result);
+                        }
+                        let open_result = (|| -> Result<(), String> {
+                            use std::os::unix::process::CommandExt;
+                            let mut cmd = std::process::Command::new("xdg-open");
+                            cmd.arg(&expanded)
+                                .stdin(std::process::Stdio::null())
+                                .stdout(std::process::Stdio::null())
+                                .stderr(std::process::Stdio::null())
+                                .process_group(0);
+                            let mut child = cmd
+                                .spawn()
+                                .map_err(|error| format!("cannot start xdg-open: {error}"))?;
+                            std::thread::Builder::new()
+                                .name("mesh-open-reap".into())
+                                .spawn(move || {
+                                    let _ = child.wait();
+                                })
+                                .map_err(|error| format!("cannot reap xdg-open: {error}"))?;
+                            Ok(())
+                        })();
+                        match open_result {
+                            Ok(()) => result.set("ok", true)?,
+                            Err(error) => {
+                                tracing::warn!(
+                                    module_id = %module_id,
+                                    target = %target,
+                                    "open_path failed: {error}"
+                                );
+                                result.set("ok", false)?;
+                                result.set("error", error)?;
+                            }
+                        }
+                        Ok(result)
+                    })?,
+            )?;
+        }
+
         let blocking: Function = mesh.get("exec")?;
         let policy = self.exec_policy.clone();
         let resources = self.policy.budget();
@@ -2315,6 +2442,30 @@ impl BackendScriptContext {
                 Ok(streams.request_stop(super::StreamId::from_raw(id)))
             })?,
         )?;
+        let streams = Arc::clone(&self.streams);
+        let started = Arc::clone(&self.host_side_effects_enabled);
+        mesh.set(
+            "signal_stream",
+            self.lua_ref()?
+                .create_function(move |_, (handle, signal): (Table, String)| {
+                    require_started(&started)?;
+                    let sig = match signal.as_str() {
+                        "INT" | "SIGINT" => libc::SIGINT,
+                        "TERM" | "SIGTERM" => libc::SIGTERM,
+                        _ => {
+                            return Err(mlua::Error::runtime(
+                                "mesh.signal_stream signal must be \"INT\" or \"TERM\"",
+                            ));
+                        }
+                    };
+                    let generation: u64 = handle.get("generation")?;
+                    let id: u64 = handle.get("id")?;
+                    if generation != streams.generation() {
+                        return Ok(false);
+                    }
+                    Ok(streams.request_signal(super::StreamId::from_raw(id), sig))
+                })?,
+        )?;
         let capabilities = self.capabilities.clone();
         let streams = Arc::clone(&self.streams);
         let started = Arc::clone(&self.host_side_effects_enabled);
@@ -2367,18 +2518,25 @@ impl BackendScriptContext {
                 _ => return Err(mlua::Error::runtime("bus must be system or session")),
             };
             let property_interface = call.args.first().and_then(serde_json::Value::as_str);
-            Ok(grants
-                .iter()
-                .any(|grant| grant.permits(system, &call.destination, &call.interface))
-                || reads.iter().any(|grant| {
-                    grant.permits(
-                        system,
-                        &call.destination,
-                        &call.interface,
-                        &call.member,
-                        property_interface,
-                    )
-                }))
+            let property_name = call.args.get(1).and_then(serde_json::Value::as_str);
+            Ok(grants.iter().any(|grant| {
+                grant.permits_call(
+                    system,
+                    &call.destination,
+                    &call.interface,
+                    &call.member,
+                    property_interface,
+                    property_name,
+                )
+            }) || reads.iter().any(|grant| {
+                grant.permits(
+                    system,
+                    &call.destination,
+                    &call.interface,
+                    &call.member,
+                    property_interface,
+                )
+            }))
         };
         let denied = |bus: &str, call: &super::dbus_call::MethodCall| {
             serde_json::json!({
@@ -2483,6 +2641,163 @@ impl BackendScriptContext {
                 }
             })?,
         )?;
+        let pw_read_granted = self.capabilities.contains("pipewire.observe")
+            || self.capabilities.contains("pipewire.control");
+        let pw_control_granted = self.capabilities.contains("pipewire.control");
+        let resources = self.policy.budget();
+        let started = Arc::clone(&self.host_side_effects_enabled);
+        let blocking = self.lua_ref()?.create_function(move |lua, ()| {
+            require_started(&started)?;
+            if !pw_read_granted {
+                return Err(mlua::Error::external("missing capability pipewire.observe"));
+            }
+            let value = {
+                let _pause = resources.pause_frame_clock();
+                match super::pipewire_source::snapshot() {
+                    Ok(mut snap) => {
+                        snap["success"] = JsonValue::Bool(true);
+                        snap["error"] = JsonValue::String(String::new());
+                        snap
+                    }
+                    Err(err) => serde_json::json!({ "success": false, "error": err }),
+                }
+            };
+            let bytes = resources
+                .validate_json(&value, "pipewire snapshot")
+                .map_err(|error| mlua::Error::external(error.to_string()))?;
+            resources
+                .reserve_output(bytes)
+                .map_err(|error| mlua::Error::external(error.to_string()))?;
+            lua.to_value(&value)
+        })?;
+        let resources = self.policy.budget();
+        let started = Arc::clone(&self.host_side_effects_enabled);
+        let owner = Arc::clone(&self.task_io);
+        let start = self.lua_ref()?.create_function(move |lua, ()| {
+            require_started(&started)?;
+            if !pw_read_granted {
+                return Err(mlua::Error::external("missing capability pipewire.observe"));
+            }
+            owner.spawn(lua, resources.clone(), move || {
+                Ok(match super::pipewire_source::snapshot() {
+                    Ok(mut snap) => {
+                        snap["success"] = JsonValue::Bool(true);
+                        snap["error"] = JsonValue::String(String::new());
+                        snap
+                    }
+                    Err(err) => serde_json::json!({ "success": false, "error": err }),
+                })
+            })
+        })?;
+        mesh.set(
+            "pipewire_snapshot",
+            super::task_io::yielding_host_function(self.lua_ref()?, blocking, start)?,
+        )?;
+        let resources = self.policy.budget();
+        let started = Arc::clone(&self.host_side_effects_enabled);
+        let blocking = self.lua_ref()?.create_function(move |lua, (id, volume): (u32, f64)| {
+            require_started(&started)?;
+            if !pw_control_granted {
+                return Err(mlua::Error::external("missing capability pipewire.control"));
+            }
+            let value = {
+                let _pause = resources.pause_frame_clock();
+                match super::pipewire_source::set_volume(id, volume) {
+                    Ok(()) => serde_json::json!({ "success": true, "error": "" }),
+                    Err(err) => serde_json::json!({ "success": false, "error": err }),
+                }
+            };
+            lua.to_value(&value)
+        })?;
+        let resources = self.policy.budget();
+        let started = Arc::clone(&self.host_side_effects_enabled);
+        let owner = Arc::clone(&self.task_io);
+        let start = self.lua_ref()?.create_function(move |lua, (id, volume): (u32, f64)| {
+            require_started(&started)?;
+            if !pw_control_granted {
+                return Err(mlua::Error::external("missing capability pipewire.control"));
+            }
+            owner.spawn(lua, resources.clone(), move || {
+                Ok(match super::pipewire_source::set_volume(id, volume) {
+                    Ok(()) => serde_json::json!({ "success": true, "error": "" }),
+                    Err(err) => serde_json::json!({ "success": false, "error": err }),
+                })
+            })
+        })?;
+        mesh.set(
+            "pipewire_set_volume",
+            super::task_io::yielding_host_function(self.lua_ref()?, blocking, start)?,
+        )?;
+        let resources = self.policy.budget();
+        let started = Arc::clone(&self.host_side_effects_enabled);
+        let blocking = self.lua_ref()?.create_function(move |lua, (id, muted): (u32, bool)| {
+            require_started(&started)?;
+            if !pw_control_granted {
+                return Err(mlua::Error::external("missing capability pipewire.control"));
+            }
+            let value = {
+                let _pause = resources.pause_frame_clock();
+                match super::pipewire_source::set_mute(id, muted) {
+                    Ok(()) => serde_json::json!({ "success": true, "error": "" }),
+                    Err(err) => serde_json::json!({ "success": false, "error": err }),
+                }
+            };
+            lua.to_value(&value)
+        })?;
+        let resources = self.policy.budget();
+        let started = Arc::clone(&self.host_side_effects_enabled);
+        let owner = Arc::clone(&self.task_io);
+        let start = self.lua_ref()?.create_function(move |lua, (id, muted): (u32, bool)| {
+            require_started(&started)?;
+            if !pw_control_granted {
+                return Err(mlua::Error::external("missing capability pipewire.control"));
+            }
+            owner.spawn(lua, resources.clone(), move || {
+                Ok(match super::pipewire_source::set_mute(id, muted) {
+                    Ok(()) => serde_json::json!({ "success": true, "error": "" }),
+                    Err(err) => serde_json::json!({ "success": false, "error": err }),
+                })
+            })
+        })?;
+        mesh.set(
+            "pipewire_set_mute",
+            super::task_io::yielding_host_function(self.lua_ref()?, blocking, start)?,
+        )?;
+        let resources = self.policy.budget();
+        let started = Arc::clone(&self.host_side_effects_enabled);
+        let blocking = self.lua_ref()?.create_function(move |lua, id: u32| {
+            require_started(&started)?;
+            if !pw_control_granted {
+                return Err(mlua::Error::external("missing capability pipewire.control"));
+            }
+            let value = {
+                let _pause = resources.pause_frame_clock();
+                match super::pipewire_source::set_default(id) {
+                    Ok(()) => serde_json::json!({ "success": true, "error": "" }),
+                    Err(err) => serde_json::json!({ "success": false, "error": err }),
+                }
+            };
+            lua.to_value(&value)
+        })?;
+        let resources = self.policy.budget();
+        let started = Arc::clone(&self.host_side_effects_enabled);
+        let owner = Arc::clone(&self.task_io);
+        let start = self.lua_ref()?.create_function(move |lua, id: u32| {
+            require_started(&started)?;
+            if !pw_control_granted {
+                return Err(mlua::Error::external("missing capability pipewire.control"));
+            }
+            owner.spawn(lua, resources.clone(), move || {
+                Ok(match super::pipewire_source::set_default(id) {
+                    Ok(()) => serde_json::json!({ "success": true, "error": "" }),
+                    Err(err) => serde_json::json!({ "success": false, "error": err }),
+                })
+            })
+        })?;
+        mesh.set(
+            "pipewire_set_default",
+            super::task_io::yielding_host_function(self.lua_ref()?, blocking, start)?,
+        )?;
         let request = self.idle_inhibition.as_ref().map(Arc::downgrade);
         let available = request.clone();
         mesh.set(
@@ -2564,6 +2879,16 @@ impl BackendScriptContext {
                 name,
                 self.lua_ref()?.create_function(move |lua, path: String| {
                     require_started(&host_side_effects_enabled)?;
+                    let path = if capability == host_sources::WATCH_CAPABILITY {
+                        expand_home_path(&path, "mesh.watch_path")?
+                    } else {
+                        if !Path::new(&path).is_absolute() {
+                            return Err(mlua::Error::external(format!(
+                                "mesh.{name} requires an absolute path"
+                            )));
+                        }
+                        path
+                    };
                     if !granted(&path) {
                         tracing::warn!(
                             module_id = %module_id,
@@ -2572,11 +2897,6 @@ impl BackendScriptContext {
                             "denied backend {name}"
                         );
                         return Ok(LuaValue::Boolean(false));
-                    }
-                    if !Path::new(&path).is_absolute() {
-                        return Err(mlua::Error::external(format!(
-                            "mesh.{name} requires an absolute path"
-                        )));
                     }
                     match spawn(&streams, &path) {
                         Ok(handle) => Ok(LuaValue::Table(stream_handle_table(lua, &handle)?)),
@@ -2722,11 +3042,7 @@ impl BackendScriptContext {
         let started = Arc::clone(&self.host_side_effects_enabled);
         let blocking = self.lua_ref()?.create_function(move |lua, path: String| {
             require_started(&started)?;
-            if !Path::new(&path).is_absolute() {
-                return Err(mlua::Error::external(
-                    "mesh.read_file requires an absolute path",
-                ));
-            }
+            let path = expand_home_path(&path, "mesh.read_file")?;
             if !grants.permits(&path) {
                 return Err(mlua::Error::external(format!("missing capability fs.read:{path}")));
             }
@@ -2747,11 +3063,7 @@ impl BackendScriptContext {
         let owner = Arc::clone(&self.task_io);
         let start = self.lua_ref()?.create_function(move |lua, path: String| {
             require_started(&started)?;
-            if !Path::new(&path).is_absolute() {
-                return Err(mlua::Error::external(
-                    "mesh.read_file requires an absolute path",
-                ));
-            }
+            let path = expand_home_path(&path, "mesh.read_file")?;
             if !start_grants.permits(&path) {
                 return Err(mlua::Error::external(format!("missing capability fs.read:{path}")));
             }
@@ -2769,7 +3081,291 @@ impl BackendScriptContext {
         mesh.set(
             "read_file",
             super::task_io::yielding_host_function(self.lua_ref()?, blocking, start)?,
+        )?;
+
+        let write_grants = path_grants(&self.capabilities, mesh_core_capability::FsAccess::Write);
+        let broad_write = self.capabilities.contains("fs.write");
+        let can_write = move |path: &str| broad_write || write_grants.permits(path);
+
+        let check = can_write.clone();
+        let resources = self.policy.budget();
+        let started = Arc::clone(&self.host_side_effects_enabled);
+        let blocking = self.lua_ref()?.create_function(
+            move |lua, (path, content): (String, mlua::String)| {
+                require_started(&started)?;
+                let path = expand_home_path(&path, "mesh.write_file")?;
+                if !check(&path) {
+                    return Err(mlua::Error::external(format!(
+                        "missing capability fs.write:{path}"
+                    )));
+                }
+                let content = content.as_bytes().to_vec();
+                let value = {
+                    let _pause = resources.pause_frame_clock();
+                    super::task_io::write_file(&path, &content)
+                };
+                lua.to_value(&value)
+            },
+        )?;
+        let check = can_write.clone();
+        let resources = self.policy.budget();
+        let started = Arc::clone(&self.host_side_effects_enabled);
+        let owner = Arc::clone(&self.task_io);
+        let start = self.lua_ref()?.create_function(
+            move |lua, (path, content): (String, mlua::String)| {
+                require_started(&started)?;
+                let path = expand_home_path(&path, "mesh.write_file")?;
+                if !check(&path) {
+                    return Err(mlua::Error::external(format!(
+                        "missing capability fs.write:{path}"
+                    )));
+                }
+                let content = content.as_bytes().to_vec();
+                owner.spawn(lua, resources.clone(), move || {
+                    Ok(super::task_io::write_file(&path, &content))
+                })
+            },
+        )?;
+        mesh.set(
+            "write_file",
+            super::task_io::yielding_host_function(self.lua_ref()?, blocking, start)?,
+        )?;
+
+        let check = can_write.clone();
+        let resources = self.policy.budget();
+        let started = Arc::clone(&self.host_side_effects_enabled);
+        let blocking = self.lua_ref()?.create_function(move |lua, path: String| {
+            require_started(&started)?;
+            let path = expand_home_path(&path, "mesh.remove_file")?;
+            if !check(&path) {
+                return Err(mlua::Error::external(format!(
+                    "missing capability fs.write:{path}"
+                )));
+            }
+            let value = {
+                let _pause = resources.pause_frame_clock();
+                super::task_io::remove_file(&path)
+            };
+            lua.to_value(&value)
+        })?;
+        let check = can_write;
+        let resources = self.policy.budget();
+        let started = Arc::clone(&self.host_side_effects_enabled);
+        let owner = Arc::clone(&self.task_io);
+        let start = self.lua_ref()?.create_function(move |lua, path: String| {
+            require_started(&started)?;
+            let path = expand_home_path(&path, "mesh.remove_file")?;
+            if !check(&path) {
+                return Err(mlua::Error::external(format!(
+                    "missing capability fs.write:{path}"
+                )));
+            }
+            owner.spawn(lua, resources.clone(), move || {
+                Ok(super::task_io::remove_file(&path))
+            })
+        })?;
+        mesh.set(
+            "remove_file",
+            super::task_io::yielding_host_function(self.lua_ref()?, blocking, start)?,
+        )?;
+
+        let list_grants = path_grants(&self.capabilities, mesh_core_capability::FsAccess::Read);
+        let list_start_grants = list_grants.clone();
+        let resources = self.policy.budget();
+        let started = Arc::clone(&self.host_side_effects_enabled);
+        let blocking = self.lua_ref()?.create_function(move |lua, path: String| {
+            require_started(&started)?;
+            let path = expand_home_path(&path, "mesh.list_dir")?;
+            if !list_grants.permits(&path) {
+                return Err(mlua::Error::external(format!("missing capability fs.read:{path}")));
+            }
+            let value = {
+                let _pause = resources.pause_frame_clock();
+                super::task_io::list_dir(&path)
+            };
+            let bytes = resources
+                .validate_json(&value, "list_dir reply")
+                .map_err(|error| mlua::Error::external(error.to_string()))?;
+            resources
+                .reserve_output(bytes)
+                .map_err(|error| mlua::Error::external(error.to_string()))?;
+            lua.to_value(&value)
+        })?;
+        let resources = self.policy.budget();
+        let started = Arc::clone(&self.host_side_effects_enabled);
+        let owner = Arc::clone(&self.task_io);
+        let start = self.lua_ref()?.create_function(move |lua, path: String| {
+            require_started(&started)?;
+            let path = expand_home_path(&path, "mesh.list_dir")?;
+            if !list_start_grants.permits(&path) {
+                return Err(mlua::Error::external(format!("missing capability fs.read:{path}")));
+            }
+            owner.spawn(lua, resources.clone(), move || {
+                Ok(super::task_io::list_dir(&path))
+            })
+        })?;
+        mesh.set(
+            "list_dir",
+            super::task_io::yielding_host_function(self.lua_ref()?, blocking, start)?,
+        )?;
+
+        let stat_grants = path_grants(&self.capabilities, mesh_core_capability::FsAccess::Read);
+        let stat_start_grants = stat_grants.clone();
+        let resources = self.policy.budget();
+        let started = Arc::clone(&self.host_side_effects_enabled);
+        let blocking = self.lua_ref()?.create_function(move |lua, path: String| {
+            require_started(&started)?;
+            let path = expand_home_path(&path, "mesh.stat")?;
+            if !stat_grants.permits(&path) {
+                return Err(mlua::Error::external(format!("missing capability fs.read:{path}")));
+            }
+            let value = {
+                let _pause = resources.pause_frame_clock();
+                super::task_io::stat(&path)
+            };
+            lua.to_value(&value)
+        })?;
+        let resources = self.policy.budget();
+        let started = Arc::clone(&self.host_side_effects_enabled);
+        let owner = Arc::clone(&self.task_io);
+        let start = self.lua_ref()?.create_function(move |lua, path: String| {
+            require_started(&started)?;
+            let path = expand_home_path(&path, "mesh.stat")?;
+            if !stat_start_grants.permits(&path) {
+                return Err(mlua::Error::external(format!("missing capability fs.read:{path}")));
+            }
+            owner.spawn(lua, resources.clone(), move || Ok(super::task_io::stat(&path)))
+        })?;
+        mesh.set(
+            "stat",
+            super::task_io::yielding_host_function(self.lua_ref()?, blocking, start)?,
+        )?;
+
+        let thumb_read = path_grants(&self.capabilities, mesh_core_capability::FsAccess::Read);
+        let thumb_write = path_grants(&self.capabilities, mesh_core_capability::FsAccess::Write);
+        let thumb_start_read = thumb_read.clone();
+        let thumb_start_write = thumb_write.clone();
+        let resources = self.policy.budget();
+        let started = Arc::clone(&self.host_side_effects_enabled);
+        let blocking = self.lua_ref()?.create_function(
+            move |lua, (src_path, dst_path, max_w, max_h): (String, String, u32, u32)| {
+                require_started(&started)?;
+                let src_path = expand_home_path(&src_path, "mesh.image_thumbnail")?;
+                let dst_path = expand_home_path(&dst_path, "mesh.image_thumbnail")?;
+                if !thumb_read.permits(&src_path) {
+                    return Err(mlua::Error::external(format!(
+                        "missing capability fs.read:{src_path}"
+                    )));
+                }
+                if !thumb_write.permits(&dst_path) {
+                    return Err(mlua::Error::external(format!(
+                        "missing capability fs.write:{dst_path}"
+                    )));
+                }
+                let value = {
+                    let _pause = resources.pause_frame_clock();
+                    super::task_io::image_thumbnail(&src_path, &dst_path, max_w, max_h)
+                };
+                let bytes = resources
+                    .validate_json(&value, "image_thumbnail reply")
+                    .map_err(|error| mlua::Error::external(error.to_string()))?;
+                resources
+                    .reserve_output(bytes)
+                    .map_err(|error| mlua::Error::external(error.to_string()))?;
+                lua.to_value(&value)
+            },
+        )?;
+        let resources = self.policy.budget();
+        let started = Arc::clone(&self.host_side_effects_enabled);
+        let owner = Arc::clone(&self.task_io);
+        let start = self.lua_ref()?.create_function(
+            move |lua, (src_path, dst_path, max_w, max_h): (String, String, u32, u32)| {
+                require_started(&started)?;
+                let src_path = expand_home_path(&src_path, "mesh.image_thumbnail")?;
+                let dst_path = expand_home_path(&dst_path, "mesh.image_thumbnail")?;
+                if !thumb_start_read.permits(&src_path) {
+                    return Err(mlua::Error::external(format!(
+                        "missing capability fs.read:{src_path}"
+                    )));
+                }
+                if !thumb_start_write.permits(&dst_path) {
+                    return Err(mlua::Error::external(format!(
+                        "missing capability fs.write:{dst_path}"
+                    )));
+                }
+                owner.spawn(lua, resources.clone(), move || {
+                    Ok(super::task_io::image_thumbnail(&src_path, &dst_path, max_w, max_h))
+                })
+            },
+        )?;
+        mesh.set(
+            "image_thumbnail",
+            super::task_io::yielding_host_function(self.lua_ref()?, blocking, start)?,
         )
+    }
+
+    fn install_paths_and_env_api(&self, mesh: &Table) -> mlua::Result<()> {
+        let lua = self.lua_ref()?;
+        let paths = lua.create_table()?;
+        let home = std::env::var("HOME").ok().filter(|v| !v.is_empty());
+        let xdg = |var: &str, fallback: &str| -> Option<String> {
+            std::env::var(var)
+                .ok()
+                .filter(|v| !v.is_empty())
+                .or_else(|| {
+                    home.as_ref()
+                        .map(|h| format!("{}/{fallback}", h.trim_end_matches('/')))
+                })
+        };
+        paths.set("home", home.clone())?;
+        paths.set("config", xdg("XDG_CONFIG_HOME", ".config"))?;
+        paths.set("data", xdg("XDG_DATA_HOME", ".local/share"))?;
+        paths.set("cache", xdg("XDG_CACHE_HOME", ".cache"))?;
+        paths.set(
+            "runtime",
+            std::env::var("XDG_RUNTIME_DIR").ok().filter(|v| !v.is_empty()),
+        )?;
+        mesh.set("paths", paths)?;
+
+        let env_grants: HashSet<String> = self
+            .capabilities
+            .iter()
+            .filter_map(|id| mesh_core_capability::parse_env_read_capability(id))
+            .map(str::to_string)
+            .collect();
+        mesh.set(
+            "env",
+            lua.create_function(move |_, name: String| {
+                if !env_grants.contains(&name) {
+                    return Err(mlua::Error::external(format!(
+                        "missing capability env.read:{name}"
+                    )));
+                }
+                Ok(std::env::var(&name).ok())
+            })?,
+        )?;
+
+        let clock = lua.create_table()?;
+        clock.set(
+            "monotonic_ms",
+            lua.create_function(|_, ()| {
+                let mut ts = libc::timespec {
+                    tv_sec: 0,
+                    tv_nsec: 0,
+                };
+                // SAFETY: `ts` is a valid out-pointer for `clock_gettime`.
+                let rc = unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
+                if rc != 0 {
+                    return Err(mlua::Error::external(std::io::Error::last_os_error()));
+                }
+                let ms = (ts.tv_sec as i64)
+                    .saturating_mul(1000)
+                    .saturating_add((ts.tv_nsec as i64) / 1_000_000);
+                Ok(ms)
+            })?,
+        )?;
+        mesh.set("clock", clock)?;
+        Ok(())
     }
 
     fn install_config_api(&mut self, mesh: &Table) -> mlua::Result<()> {
@@ -2967,6 +3563,32 @@ impl BackendScriptContext {
             }),
         )?;
         current_self.set("storage", storage)?;
+        let refresh_notify = Arc::clone(&self.refresh_notify);
+        let scheduled_refresh_at = Arc::clone(&self.scheduled_refresh_at);
+        let host_side_effects_enabled = Arc::clone(&self.host_side_effects_enabled);
+        current_self.set(
+            "schedule_refresh",
+            self.lua_ref()?.create_function(
+                move |_, (first, second): (LuaValue, Option<u64>)| {
+                    require_started(&host_side_effects_enabled)?;
+                    let delay_ms = match (first, second) {
+                        (_, Some(ms)) => ms,
+                        (LuaValue::Integer(ms), None) => ms.max(0) as u64,
+                        (LuaValue::Number(ms), None) => ms.max(0.0) as u64,
+                        _ => {
+                            return Err(mlua::Error::runtime(
+                                "self:schedule_refresh(delay_ms) requires a number",
+                            ));
+                        }
+                    };
+                    let deadline = tokio::time::Instant::now()
+                        + std::time::Duration::from_millis(delay_ms);
+                    *scheduled_refresh_at.lock().unwrap() = Some(deadline);
+                    refresh_notify.notify_one();
+                    Ok(())
+                },
+            )?,
+        )?;
         let runtime = Arc::clone(&self.runtime);
         let resources = self.policy.budget();
         let generation = self.generation;

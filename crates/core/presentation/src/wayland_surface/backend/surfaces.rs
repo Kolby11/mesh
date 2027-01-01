@@ -154,6 +154,7 @@ impl WaylandSurfaceBackend {
             focus_grab_seats: HashMap::new(),
             keyboard_hold,
             outside_dismissal: Default::default(),
+            held_press: None,
             outside_dismissal_grab: None,
             pending_keyboard_focus: std::collections::HashSet::new(),
             events: Vec::new(),
@@ -573,19 +574,37 @@ impl WaylandSurfaceBackend {
         if self.state.surfaces.contains_key(surface_id) {
             let placement_changed = self.validate_existing_popup(surface_id, &config)?;
             if placement_changed {
-                self.reposition_popup(surface_id, &config)?;
+                if !self
+                    .state
+                    .negotiated_capabilities
+                    .supports_xdg_popup_reposition()
+                {
+                    return Err(PresentationError::ProtocolUnsupported(
+                        "xdg_popup.reposition requires xdg-shell version 3".into(),
+                    ));
+                }
+                if self.state.xdg_shell.is_none() {
+                    return Err(PresentationError::ProtocolUnsupported(
+                        "xdg_wm_base unavailable; cannot reposition popup".into(),
+                    ));
+                }
             }
             if let Some(entry) = self.state.surfaces.get_mut(surface_id)
                 && let WaylandRole::Popup(role) = &mut entry.role
             {
-                // A reserve-only update receives no configure. Preserve the
-                // compositor's last geometry while resizing the paint envelope.
-                let geometry = role
-                    .placement
-                    .geometry_for_extent(entry.padding, (entry.width, entry.height));
-                (entry.width, entry.height) = config
-                    .placement
-                    .extent_for_geometry(config.padding, (geometry.width, geometry.height));
+                if placement_changed {
+                    (entry.width, entry.height) = config.placement.size;
+                    role.pending_reposition = Some(config.clone());
+                } else {
+                    // A reserve-only update receives no configure. Preserve the
+                    // compositor's last geometry while resizing the paint envelope.
+                    let geometry = role
+                        .placement
+                        .geometry_for_extent(entry.padding, (entry.width, entry.height));
+                    (entry.width, entry.height) = config
+                        .placement
+                        .extent_for_geometry(config.padding, (geometry.width, geometry.height));
+                }
                 role.placement = config.placement;
                 entry.padding = config.padding;
                 entry.input_passthrough = config.input_passthrough;
@@ -749,6 +768,7 @@ impl WaylandSurfaceBackend {
                 position: (0, 0),
                 next_reposition_token: 0,
                 pending_reposition_token: None,
+                pending_reposition: None,
                 focus_grab,
             }),
             cfg,
@@ -835,7 +855,7 @@ impl WaylandSurfaceBackend {
         Ok(current.positioner_placement() != config.positioner_placement())
     }
 
-    fn reposition_popup(
+    pub(super) fn reposition_popup(
         &mut self,
         surface_id: &str,
         config: &PopupConfig,

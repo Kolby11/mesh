@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/launchpad",
+  "name": "@launcher/launchpad",
   "version": "0.1.0",
   "description": "Searchable, paged application grid.",
   "mesh": {

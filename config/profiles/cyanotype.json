@@ -2,19 +2,19 @@
   "schemaVersion": 3,
   "revision": 1,
   "from": {
-    "module": "@mesh/cyanotype-desktop"
+    "module": "@cyanotype/desktop"
   },
   "roots": {},
   "backgroundServices": [],
   "providers": {},
   "resources": {
-    "theme": "@mesh/cyanotype"
+    "theme": "@cyanotype/theme"
   },
   "nodeSlots": {},
   "settings": {
     "shell": {
       "theme": {
-        "active": "@mesh/cyanotype:cyanotype"
+        "active": "@cyanotype/theme:cyanotype"
       },
       "fonts": {
         "ui_family": "TeX Gyre Heros Cn"

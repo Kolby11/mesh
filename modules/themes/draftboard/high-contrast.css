@@ -113,7 +113,7 @@ input {
   background: var(--color-surface-container);
 }
 
-@module "@mesh/glass-material" {
+@module "@glass/material" {
   :root {
     --glass-surface-recording: linear-gradient(#f3cfc4, #f3cfc4);
     --glass-surface-weather: linear-gradient(#f6f1de, #f6f1de);
@@ -135,7 +135,7 @@ input {
   }
 }
 
-@module "@mesh/glass-wallpaper" {
+@module "@glass/wallpaper" {
   :root {
     --wallpaper-base: linear-gradient(145deg, #356a58, #2c5a4a);
     --wallpaper-glow-primary: none;

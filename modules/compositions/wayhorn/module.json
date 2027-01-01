@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/wayhorn",
+  "name": "@wayhorn/desktop",
   "version": "0.1.0",
   "description": "Aurora ribbons, analog gadget and graphite taskbar",
   "screenshots": ["screenshots/desktop.webp"],
@@ -13,17 +13,17 @@
       },
       "modules": {
         "@mesh/sounds-glass": ">=0.1.0",
-        "@mesh/frost": ">=0.1.0",
-        "@mesh/frost-shell": ">=0.1.0",
+        "@frost/theme": ">=0.1.0",
+        "@frost/shell": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
         "@mesh/automation-consent": {
           "version": ">=0.1.0",
           "optional": true
         },
-        "@mesh/glass-notifications": ">=0.1.0",
+        "@glass/notifications": ">=0.1.0",
         "@mesh/keybind-help": ">=0.1.0",
-        "@mesh/window-switcher": ">=0.1.0",
+        "@widgets/window-switcher": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
         "@mesh/lock-screen": ">=0.1.0"
       }
@@ -31,9 +31,9 @@
     "compose": {
       "defaultHost": "@mesh/host-hyprland",
       "roots": {
-        "@mesh/frost-shell#desktop": {
+        "@frost/shell#desktop": {
           "role": "wallpaper",
-          "module": "@mesh/frost-shell",
+          "module": "@frost/shell",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -43,9 +43,9 @@
             "visible_on_start": true
           }
         },
-        "@mesh/frost-shell#taskbar": {
+        "@frost/shell#taskbar": {
           "role": "panel",
-          "module": "@mesh/frost-shell",
+          "module": "@frost/shell",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -55,8 +55,8 @@
             "visible_on_start": true
           }
         },
-        "@mesh/glass-notifications#default": {
-          "module": "@mesh/glass-notifications",
+        "@glass/notifications#default": {
+          "module": "@glass/notifications",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -79,8 +79,8 @@
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/window-switcher#default": {
-          "module": "@mesh/window-switcher",
+        "@widgets/window-switcher#default": {
+          "module": "@widgets/window-switcher",
           "entrypoint": "main",
           "active": true
         },
@@ -97,7 +97,7 @@
       },
       "resources": {
         "sounds": ["@mesh/sounds-glass"],
-        "theme": "@mesh/frost",
+        "theme": "@frost/theme",
         "themeBinding": "paired",
         "icons": [
           "@mesh/icons-material-symbols"
@@ -109,7 +109,7 @@
             "ui_family": "DejaVu Sans"
           }
         },
-        "@mesh/frost-shell#desktop": {
+        "@frost/shell#desktop": {
           "props": {
             "global": {
               "view": "desktop",
@@ -117,7 +117,7 @@
             }
           }
         },
-        "@mesh/glass-notifications": {
+        "@glass/notifications": {
           "props": {
             "global": {
               "side_inset": "18px"
@@ -128,7 +128,7 @@
           "enabled": true,
           "keybinds": false
         },
-        "@mesh/frost-shell#taskbar": {
+        "@frost/shell#taskbar": {
           "props": {
             "global": {
               "view": "taskbar",

@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/liquid-glass",
+  "name": "@glass/liquid-theme",
   "version": "0.1.0",
   "description": "Liquid glass theme: neutral translucent white glass over a deep blue base, system-blue accents and Inter type.",
   "mesh": {
@@ -45,7 +45,7 @@
           "extends": "@mesh/material:material",
           "recommends": {
             "sounds": ["@mesh/sounds-glass"],
-            "composition": "@mesh/glass",
+            "composition": "@glass/desktop",
             "fonts": [
               "SF Pro Display",
               "SF Pro Text",

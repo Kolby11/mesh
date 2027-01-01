@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/observatory",
+  "name": "@observatory/theme",
   "version": "0.1.0",
   "description": "Midnight indigo, cold starlight and a coral horizon for a compact telemetry desktop.",
   "mesh": {
@@ -29,7 +29,7 @@
           "extends": "@mesh/material:material",
           "recommends": {
             "sounds": ["@mesh/sounds-calm"],
-            "composition": "@mesh/observatory-desktop",
+            "composition": "@observatory/desktop",
             "fonts": [
               "Inter",
               "Noto Sans"

@@ -338,20 +338,26 @@ fn create_service_proxy(
                                     .get(index + offset)
                                     .cloned()
                                     .expect("validated service method argument count");
-                                let value = lua.from_value::<Value>(lua_value)?;
-                                if let Some(contract) = method_contract.as_ref()
-                                    && !signature.args[index]
+                                let mut value = lua.from_value::<Value>(lua_value)?;
+                                if let Some(contract) = method_contract.as_ref() {
+                                    coerce_empty_tables_for_type(
+                                        &mut value,
+                                        &signature.args[index].type_expr,
+                                        &contract.schemas.types,
+                                    );
+                                    if !signature.args[index]
                                         .type_expr
                                         .matches_compiled(&value, &contract.schemas.types)
-                                {
-                                    return Err(mlua::Error::runtime(format!(
-                                        "service method '{}.{}' argument '{}' expected {}, got {}",
-                                        iface,
-                                        method.name,
-                                        arg.name,
-                                        arg.arg_type,
-                                        json_type_name(&value)
-                                    )));
+                                    {
+                                        return Err(mlua::Error::runtime(format!(
+                                            "service method '{}.{}' argument '{}' expected {}, got {}",
+                                            iface,
+                                            method.name,
+                                            arg.name,
+                                            arg.arg_type,
+                                            json_type_name(&value)
+                                        )));
+                                    }
                                 }
                                 Ok((arg.name.clone(), value))
                             })
@@ -612,7 +618,15 @@ pub(super) fn create_module_event_declaration(
         let event_name = name.clone();
         let budget = budget.clone();
         let emit = lua.create_function(move |lua, (_channel, payload): (Table, Table)| {
-            let value = lua.from_value::<Value>(LuaValue::Table(payload))?;
+            let mut value = lua.from_value::<Value>(LuaValue::Table(payload))?;
+            if let Value::Object(map) = &mut value {
+                let empty_types = std::collections::BTreeMap::new();
+                for (field_name, field_type) in &fields.0 {
+                    if let Some(field_value) = map.get_mut(field_name) {
+                        coerce_empty_tables_for_type(field_value, field_type, &empty_types);
+                    }
+                }
+            }
             budget.validate_json(&value, "module event").map_err(mlua::Error::external)?;
             fields.validate(&event_name, &value, &HashMap::new()).map_err(mlua::Error::runtime)?;
             let snapshot = lua.to_value(&value)?;
@@ -1109,6 +1123,42 @@ fn consume_self_arg(args: &mlua::Variadic<LuaValue>) -> mlua::Result<usize> {
             .raw_get::<bool>("__mesh_interface_proxy")
             .map(|is_proxy| usize::from(is_proxy))?),
         _ => Ok(0),
+    }
+}
+
+fn coerce_empty_tables_for_type(
+    value: &mut Value,
+    type_expr: &mesh_core_service::TypeExpr,
+    types: &std::collections::BTreeMap<String, mesh_core_service::CompiledTypeSchema>,
+) {
+    if type_expr.array {
+        if value.as_object().is_some_and(|map| map.is_empty()) {
+            *value = Value::Array(Vec::new());
+            return;
+        }
+        if let Value::Array(items) = value
+            && let mesh_core_service::BaseType::Named(name) = &type_expr.base
+            && let Some(schema) = types.get(name)
+        {
+            for item in items {
+                if let Value::Object(map) = item {
+                    for field in schema.fields.iter() {
+                        if let Some(fv) = map.get_mut(&field.name) {
+                            coerce_empty_tables_for_type(fv, &field.type_expr, types);
+                        }
+                    }
+                }
+            }
+        }
+    } else if let mesh_core_service::BaseType::Named(name) = &type_expr.base
+        && let Some(schema) = types.get(name)
+        && let Value::Object(map) = value
+    {
+        for field in schema.fields.iter() {
+            if let Some(fv) = map.get_mut(&field.name) {
+                coerce_empty_tables_for_type(fv, &field.type_expr, types);
+            }
+        }
     }
 }
 

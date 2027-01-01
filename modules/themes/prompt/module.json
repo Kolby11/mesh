@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/prompt",
+  "name": "@prompt/theme",
   "version": "0.1.0",
   "description": "A text-mode look inspired by 1980s command-line computers: sixteen colours, square corners, monospace type, hard one-cell shadows and instant motion. The light mode is the blue screen with grey dialog boxes; the dark mode is grey on black.",
   "mesh": {
@@ -34,7 +34,7 @@
           "extends": "@mesh/material:material",
           "recommends": {
             "sounds": ["@mesh/sounds-terminal"],
-            "composition": "@mesh/prompt-desktop",
+            "composition": "@prompt/desktop",
             "fonts": [
               "UbuntuMono Nerd Font Mono",
               "DejaVu Sans Mono",

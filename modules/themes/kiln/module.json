@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/kiln",
+  "name": "@kiln/theme",
   "version": "0.1.0",
   "description": "Ceramics studio theme: terracotta tile wall, glazed celadon, cobalt, ochre and copper accents, chunky serif type.",
   "mesh": {
@@ -29,7 +29,7 @@
           "extends": "@mesh/material:material",
           "recommends": {
             "sounds": ["@mesh/sounds-timber"],
-            "composition": "@mesh/kiln-desktop",
+            "composition": "@kiln/desktop",
             "fonts": [
               "TeX Gyre Bonum",
               "serif"

@@ -165,7 +165,7 @@ that profile's `settings`:
 ```
 
 ```json
-{ "from": { "module": "@mesh/phosphor-desktop" },
+{ "from": { "module": "@phosphor/desktop" },
   "settings": { "shell": { "layout": { "dock_side": "layout" } } } }
 ```
 

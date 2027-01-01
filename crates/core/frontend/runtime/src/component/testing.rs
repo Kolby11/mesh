@@ -962,7 +962,7 @@ pub fn module_material_theme(
         .as_object()
         .unwrap()
         .keys()
-        .filter(|id| id.as_str() == "@mesh/glass-material")
+        .filter(|id| id.as_str() == "@glass/material")
         .cloned()
         .collect::<Vec<_>>();
     Theme::compose_layers(
@@ -972,12 +972,23 @@ pub fn module_material_theme(
         "dark",
         vec![
             ThemeModuleLayer {
-                module_id: "@mesh/glass-material".into(),
+                module_id: "@glass/material".into(),
                 module: serde_json::from_value(material["mesh"]["theme"].clone()).unwrap(),
                 families: Vec::new(),
             },
             ThemeModuleLayer {
-                module_id: format!("@mesh/{module}"),
+                module_id: if module.starts_with('@') {
+                    module.to_owned()
+                } else {
+                    mesh_core_module::manifest::load_canonical_manifest(
+                        &PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                            .join("../../../..")
+                            .join("modules/frontend")
+                            .join(module),
+                    )
+                    .map(|m| m.manifest.package.id)
+                    .unwrap_or_else(|_| format!("@mesh/{module}"))
+                },
                 module: ThemeModule::default(),
                 families: families.clone(),
             },
@@ -1414,7 +1425,7 @@ pub fn real_frontend_module_component(
                 },
             ),
             (
-                "@mesh/glass-controls".into(),
+                "@glass/controls".into(),
                 FrontendCatalogEntry {
                     module_dir: glass_controls_dir.clone(),
                     compiled: glass_controls_compiled.clone().into(),

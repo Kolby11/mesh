@@ -254,6 +254,11 @@ function on_command_open(self)
         refresh()
         return { ok = false, error = "missing" }
     end
+    if type(mesh.open_path) == "function" then
+        local result = mesh.open_path(place.path)
+        if result.ok then return { ok = true } end
+        return { ok = false, error = "open_failed" }
+    end
     local result = mesh.exec("sh", { "-c", OPEN, "sh", place.path })
     if result.success then return { ok = true } end
     if (result.stderr or ""):find("^denied mesh%.exec") then

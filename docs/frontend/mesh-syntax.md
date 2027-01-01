@@ -557,7 +557,7 @@ element of that size, margins included.
 
 ### Retained vector drawing
 
-`@mesh/drawing-canvas` displays a keyed list of drawing commands supplied by
+`@widgets/drawing-canvas` displays a keyed list of drawing commands supplied by
 ordinary Luau state. Declare it in `mesh.uses.modules` and import its default
 component. Add `@mesh/drawing` as a dependency to use the optional
 `@mesh/drawing/path` helpers for circular arcs and annular sectors.
@@ -572,7 +572,7 @@ component. Add `@mesh/drawing` as a dependency to use the optional
 </template>
 
 <script lang="luau">
-local DrawingCanvas = require("@mesh/drawing-canvas")
+local DrawingCanvas = require("@widgets/drawing-canvas")
 local path = require("@mesh/drawing/path")
 local t = import("mesh.i18n", "t")
 selected = ""
@@ -1166,7 +1166,7 @@ function dispatch(action: "toggle") { media.play_pause(); }
 
 For editor types, run `mesh-shell types --target typescript --out types` and
 include `types/mesh.d.ts` with the `<interface>.d.ts` files the component uses.
-`@mesh/media-pill` is a complete example. Storage beyond `saveState`, host
+`@widgets/media-pill` is a complete example. Storage beyond `saveState`, host
 APIs such as `mesh.exec`, and backend providers remain Luau-only.
 
 ### Receiving service data

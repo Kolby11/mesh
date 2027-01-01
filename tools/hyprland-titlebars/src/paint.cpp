@@ -166,7 +166,10 @@ void CPainter::drawImage(cairo_t* cr, const Surface& picture, const SRect& to, d
     cairo_translate(cr, X, Y);
     cairo_scale(cr, W / SW, H / SH);
     cairo_set_source_surface(cr, picture.get(), 0, 0);
-    cairo_pattern_set_filter(cairo_get_source(cr), W == SW && H == SH ? CAIRO_FILTER_NEAREST : CAIRO_FILTER_BEST);
+    const auto FILTER = W == SW && H == SH
+        ? CAIRO_FILTER_NEAREST
+        : (W * 2 < SW || H * 2 < SH ? CAIRO_FILTER_GOOD : CAIRO_FILTER_BILINEAR);
+    cairo_pattern_set_filter(cairo_get_source(cr), FILTER);
     cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD);
     cairo_paint(cr);
     cairo_restore(cr);

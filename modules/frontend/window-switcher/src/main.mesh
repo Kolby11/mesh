@@ -36,7 +36,7 @@ local t = import("mesh.i18n", "t")
 local apps = require("mesh.apps")
 local wm = require("mesh.wm")
 
-local SURFACE = "@mesh/window-switcher"
+local SURFACE = "@widgets/window-switcher"
 
 rows = {}
 selected = 1

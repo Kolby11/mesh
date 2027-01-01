@@ -140,7 +140,7 @@ tooltip {
 
 /* The shared glass family draws flat text-mode fills: no translucency,
    blur or refraction. */
-@module "@mesh/glass-material" {
+@module "@glass/material" {
   :root {
     --glass-surface-recording: linear-gradient(#aa0000, #aa0000);
     --glass-surface-focused: linear-gradient(#555555, #555555);
@@ -182,7 +182,7 @@ tooltip {
   }
 }
 
-@module "@mesh/prompt-shell" {
+@module "@prompt/shell" {
   :root {
     --dos-screen: #000000;
     --dos-ink: #aaaaaa;
@@ -204,7 +204,7 @@ tooltip {
   }
 }
 
-@module "@mesh/glass-notifications" {
+@module "@glass/notifications" {
   :root {
     --toast-radius: 0px;
   }

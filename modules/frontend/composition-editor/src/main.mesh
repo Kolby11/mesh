@@ -4,7 +4,7 @@
       <column class="header-copy">
         <text class="eyebrow">MESH composition</text>
         <text class="title" role="heading" aria-level="2">Layout editor</text>
-        <text class="subtitle">Arrange components in regions exposed by their authors.</text>
+        <text class="subtitle">Drag desktop panels live across screen edges and corners, or arrange components in regions exposed by their authors.</text>
       </column>
       <button class="close" onclick={closeEditor} aria-label="Close layout editor">
         <text>Close</text>
@@ -16,7 +16,11 @@
         {#if live_editor}
           <column class="slot-card">
             <row class="slot-heading">
-              <text class="slot-title">{previewing and "Previewing layout" or "Desktop surfaces"}</text>
+              <column>
+                <text class="slot-title">{previewing and "Previewing layout" or "Desktop surfaces"}</text>
+                <text class="slot-contract">Drag any surface tile to preview its position live on your screen, then Save or Discard.</text>
+              </column>
+              <spacer />
               {#if previewing}
                 <button class="quiet" onclick={saveLayout} aria-label="Save layout preview"><text>Save</text></button>
                 <button class="quiet" onclick={discardLayout} aria-label="Discard layout preview"><text>Discard</text></button>
@@ -25,9 +29,30 @@
                 <button class="quiet" disabled={not composition.can_redo} onclick={redoLayout} aria-label="Redo layout"><text>Redo</text></button>
               {/if}
             </row>
+
+            <box class="live-stage" hidden={#live_tiles == 0} role="group" aria-label="Live desktop preview stage">
+              {#for zone in live_zones key={zone.id}}
+                <box class="live-zone" class:live-zone-hot={zone.hot}
+                  style:left={zone.left} style:top={zone.top} style:width={zone.width} style:height={zone.height}>
+                  <text class="live-zone-tag" hidden={not zone.show_tag}>{zone.tag}</text>
+                </box>
+              {/for}
+              {#for tile in live_tiles key={tile.instance}}
+                <button class="live-tile" class:live-tile-dragging={tile.dragging}
+                  style:left={tile.left} style:top={tile.top} style:width={tile.width} style:height={tile.height}
+                  aria-label={"Drag " .. tile.instance .. " (" .. tile.anchor .. ")"}
+                  onpointerdown={onStageDown(tile.instance)}
+                  onpointermove={onStageMove(tile.instance)}
+                  onpointerup={onStageUp(tile.instance)}>
+                  <text class="live-tile-label">{tile.short_name}</text>
+                </button>
+              {/for}
+            </box>
+
             {#for root in surface_rows key={root.instance}}
               <row class="node">
                 <text class="node-copy">{root.instance}</text>
+                <spacer />
                 {#if root.anchor}
                   <button class="quiet move-surface" onclick={moveSurface(root.instance, root.anchor)} aria-label={"Move " .. root.instance .. " to next edge"}>
                     <text>{root.anchor}</text>
@@ -176,9 +201,64 @@ local composition = require("mesh.composition")
 local edits = require("@mesh/composition-editor/edits")
 local copy_nodes = edits.copy_nodes
 
+local STAGE_W, STAGE_H = 560, 260
+local DRAG_SLOP = 6
+local LIVE_ZONE_SPECS = {
+    { id = "top-left", tag = "TL", x = 8, y = 8, w = 128, h = 40, is_rail = false },
+    { id = "top", tag = "TOP", x = 144, y = 8, w = 272, h = 40, is_rail = false },
+    { id = "top-right", tag = "TR", x = 424, y = 8, w = 128, h = 40, is_rail = false },
+    { id = "left", tag = "LEFT", x = 8, y = 56, w = 128, h = 148, is_rail = true },
+    { id = "right", tag = "RIGHT", x = 424, y = 56, w = 128, h = 148, is_rail = true },
+    { id = "bottom-left", tag = "BL", x = 8, y = 212, w = 128, h = 40, is_rail = false },
+    { id = "bottom", tag = "BOTTOM", x = 144, y = 212, w = 272, h = 40, is_rail = false },
+    { id = "bottom-right", tag = "BR", x = 424, y = 212, w = 128, h = 40, is_rail = false },
+}
+
+local function px(v)
+    return string.format("%dpx", math.floor(v + 0.5))
+end
+
+local function clamp(v, lo, hi)
+    if v < lo then return lo end
+    if v > hi then return hi end
+    return v
+end
+
+local function short_surface_name(instance)
+    local text = tostring(instance or "")
+    local base, suffix = string.match(text, "^([^#]+)#(.+)$")
+    base = base or text
+    local scope, leaf = string.match(base, "^@([^/]+)/(.+)$")
+    local label = (scope and scope ~= "mesh") and (scope .. "/" .. leaf) or (leaf or base)
+    if suffix and suffix ~= "default" then
+        return label .. "#" .. suffix
+    end
+    return label
+end
+
+local function nearest_live_zone(cx, cy)
+    local best_id = "top"
+    local best_score = math.huge
+    for _, z in ipairs(LIVE_ZONE_SPECS) do
+        local dx = math.max(z.x - cx, 0, cx - (z.x + z.w))
+        local dy = math.max(z.y - cy, 0, cy - (z.y + z.h))
+        local rect_d2 = dx * dx + dy * dy
+        local zx, zy = z.x + z.w * 0.5, z.y + z.h * 0.5
+        local center_d2 = (cx - zx) * (cx - zx) + (cy - zy) * (cy - zy)
+        local score = rect_d2 * 10000 + center_d2
+        if score < best_score then
+            best_score = score
+            best_id = z.id
+        end
+    end
+    return best_id
+end
+
 live_editor = false
 previewing = false
 surface_rows = {}
+live_zones = {}
+live_tiles = {}
 part_rule = ""
 slot_rows = {}
 palette_rows = {}
@@ -191,6 +271,80 @@ local history = edits.EMPTY
 undo_counts = {}
 redo_counts = {}
 local CHANGES_HINT = "Changes are validated and applied atomically."
+
+local live_geom_by_instance = {}
+local stage_drag = nil
+local hot_live_zone = ""
+
+local function rebuild_live_stage()
+    local buckets = {}
+    for _, z in ipairs(LIVE_ZONE_SPECS) do buckets[z.id] = {} end
+    for _, root in ipairs(surface_rows) do
+        if root.anchor and root.anchor ~= "" and root.role ~= "wallpaper" then
+            local b = buckets[root.anchor] or buckets["top"]
+            b[#b + 1] = root
+        end
+    end
+
+    local next_zones = {}
+    local next_tiles = {}
+    table.clear(live_geom_by_instance)
+
+    for _, z in ipairs(LIVE_ZONE_SPECS) do
+        local items = buckets[z.id]
+        next_zones[#next_zones + 1] = {
+            id = z.id,
+            tag = z.tag,
+            hot = hot_live_zone == z.id,
+            show_tag = z.is_rail or #items == 0,
+            left = px(z.x),
+            top = px(z.y),
+            width = px(z.w),
+            height = px(z.h),
+        }
+        local count = #items
+        if count > 0 then
+            if z.is_rail then
+                local step_h = math.min(32, math.max(22, math.floor((z.h - 24 - (count - 1) * 4) / count)))
+                for idx, item in ipairs(items) do
+                    local tx, ty, tw, th = z.x + 6, z.y + 20 + (idx - 1) * (step_h + 4), z.w - 12, step_h
+                    local is_drag = stage_drag ~= nil and stage_drag.moved == true and stage_drag.instance == item.instance
+                    live_geom_by_instance[item.instance] = { x = tx, y = ty, w = tw, h = th, anchor = item.anchor }
+                    next_tiles[#next_tiles + 1] = {
+                        instance = item.instance,
+                        anchor = item.anchor,
+                        short_name = short_surface_name(item.instance),
+                        dragging = is_drag,
+                        left = px(is_drag and stage_drag.x or tx),
+                        top = px(is_drag and stage_drag.y or ty),
+                        width = px(tw),
+                        height = px(th),
+                    }
+                end
+            else
+                local tile_w = math.max(44, math.floor((z.w - 8 - (count - 1) * 4) / count))
+                for idx, item in ipairs(items) do
+                    local tx, ty, tw, th = z.x + 4 + (idx - 1) * (tile_w + 4), z.y + 4, tile_w, 32
+                    local is_drag = stage_drag ~= nil and stage_drag.moved == true and stage_drag.instance == item.instance
+                    live_geom_by_instance[item.instance] = { x = tx, y = ty, w = tw, h = th, anchor = item.anchor }
+                    next_tiles[#next_tiles + 1] = {
+                        instance = item.instance,
+                        anchor = item.anchor,
+                        short_name = short_surface_name(item.instance),
+                        dragging = is_drag,
+                        left = px(is_drag and stage_drag.x or tx),
+                        top = px(is_drag and stage_drag.y or ty),
+                        width = px(tw),
+                        height = px(th),
+                    }
+                end
+            end
+        end
+    end
+
+    live_zones = next_zones
+    live_tiles = next_tiles
+end
 
 local function set_history(value)
     history = value
@@ -223,6 +377,60 @@ local function edit_layout(action, change)
         settle(call, history)
     else
         status_text = "Layout edit unavailable. Check composition, settings and theme permissions."
+    end
+end
+
+function onStageDown(instance, event)
+    local ptr = type(event) == "table" and event.pointer or nil
+    local geom = live_geom_by_instance[instance]
+    if not ptr or not geom then return end
+    stage_drag = {
+        instance = instance,
+        anchor = geom.anchor,
+        px = ptr.x,
+        py = ptr.y,
+        x0 = geom.x,
+        y0 = geom.y,
+        w = geom.w,
+        h = geom.h,
+        x = geom.x,
+        y = geom.y,
+        moved = false,
+    }
+    hot_live_zone = ""
+end
+
+function onStageMove(instance, event)
+    if not stage_drag or stage_drag.instance ~= instance then return end
+    local ptr = type(event) == "table" and event.pointer or nil
+    if not ptr then return end
+    local dx, dy = ptr.x - stage_drag.px, ptr.y - stage_drag.py
+    if not stage_drag.moved and math.abs(dx) < DRAG_SLOP and math.abs(dy) < DRAG_SLOP then
+        return
+    end
+    stage_drag.moved = true
+    stage_drag.x = clamp(stage_drag.x0 + dx, 4, STAGE_W - stage_drag.w - 4)
+    stage_drag.y = clamp(stage_drag.y0 + dy, 4, STAGE_H - stage_drag.h - 4)
+    hot_live_zone = nearest_live_zone(stage_drag.x + stage_drag.w * 0.5, stage_drag.y + stage_drag.h * 0.5)
+    rebuild_live_stage()
+end
+
+function onStageUp(instance, event)
+    local finished = stage_drag
+    stage_drag = nil
+    hot_live_zone = ""
+    if not finished or finished.instance ~= instance then return end
+    if not finished.moved then
+        rebuild_live_stage()
+        return
+    end
+    local ptr = type(event) == "table" and event.pointer or nil
+    local ex = ptr and clamp(finished.x0 + (ptr.x - finished.px), 4, STAGE_W - finished.w - 4) or finished.x
+    local ey = ptr and clamp(finished.y0 + (ptr.y - finished.py), 4, STAGE_H - finished.h - 4) or finished.y
+    local snapped = nearest_live_zone(ex + finished.w * 0.5, ey + finished.h * 0.5)
+    rebuild_live_stage()
+    if snapped ~= "" and snapped ~= finished.anchor then
+        edit_layout("preview", { op = "root", instance = finished.instance, active = true, anchor = snapped })
     end
 end
 
@@ -358,6 +566,7 @@ effect(function(self)
         end
     end
     surface_rows = surfaces
+    rebuild_live_stage()
     local next_slots = edits.rows(composition.slots)
     local next_palette = {}
     for index, entry in ipairs(composition.palette or {}) do
@@ -586,6 +795,58 @@ end
     background: var(--color-surface-container);
 }
 .slot-title, .node-title { font-weight: 600; }
+
+.live-stage {
+    position: relative;
+    width: 560px;
+    max-width: 100%;
+    height: 260px;
+    flex-shrink: 0;
+    align-self: center;
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--color-outline-variant);
+    background: var(--color-surface);
+}
+.live-zone {
+    position: absolute;
+    padding: 4px 6px;
+    align-items: flex-start;
+    justify-content: center;
+    border-radius: var(--radius-md);
+    border: 1px dashed var(--color-outline-variant);
+}
+.live-zone-hot {
+    border-style: solid;
+    border-color: var(--color-primary);
+    background: var(--color-primary-container);
+}
+.live-zone-tag {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--color-on-surface-variant);
+}
+.live-tile {
+    position: absolute;
+    padding: 0 8px;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--color-primary);
+    background: var(--color-primary-container);
+    color: var(--color-on-primary-container);
+    cursor: grab;
+}
+.live-tile-dragging {
+    opacity: 0.88;
+    cursor: grabbing;
+}
+.live-tile-label {
+    font-size: 12px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+}
+
 .node {
     min-height: 52px;
     padding: var(--spacing-sm);

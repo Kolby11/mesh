@@ -396,16 +396,37 @@ pub(super) fn parse_attributes_runtime(
     let mut resolved = AttributeMap::with_capacity(attrs.len() + 4);
     let mut event_handlers = BTreeMap::new();
     let mut event_handler_calls = BTreeMap::new();
+    let has_anchor_ref = attrs.iter().any(|attr| attr.name == "anchor-ref");
+    let has_open_on = attrs.iter().any(|attr| attr.name == "open-on");
+    let mut used_position_anchor_ref = false;
+
+    let is_omitted_ref = |name: &str, value: &serde_json::Value| {
+        name == "ref"
+            && (matches!(value, serde_json::Value::Null)
+                || matches!(value, serde_json::Value::String(text) if text.trim().is_empty()))
+    };
 
     for attr in attrs {
+        let target_name = if attr.name == "position-anchor-ref" {
+            if has_anchor_ref {
+                continue;
+            }
+            used_position_anchor_ref = true;
+            "anchor-ref"
+        } else {
+            attr.name.as_str()
+        };
         match &attr.value {
             AttributeValue::Static(value) => {
+                if attr.name == "ref" && value.trim().is_empty() {
+                    continue;
+                }
                 if attr.name == "class" {
                     classes.extend(value.split_whitespace().map(str::to_string));
                 } else if attr.name == "id" {
                     id = Some(value.clone());
                 } else {
-                    resolved.insert(AttrKey::new(&attr.name), value.clone());
+                    resolved.insert(AttrKey::new(target_name), value.clone());
                 }
             }
             AttributeValue::Binding(binding) | AttributeValue::TwoWayBinding(binding) => {
@@ -427,8 +448,8 @@ pub(super) fn parse_attributes_runtime(
                         )
                     })
                     .unwrap_or((serde_json::Value::Null, false));
-                if !failed {
-                    resolved.insert_value(AttrKey::new(&attr.name), value);
+                if !failed && !is_omitted_ref(&attr.name, &value) {
+                    resolved.insert_value(AttrKey::new(target_name), value);
                 }
             }
             AttributeValue::InstanceBinding(_) => {}
@@ -510,6 +531,15 @@ pub(super) fn parse_attributes_runtime(
                 }
             }
         }
+    }
+    if used_position_anchor_ref {
+        if !has_open_on {
+            resolved.insert(AttrKey::from(Prop::OpenOn), "manual".to_string());
+        }
+        resolved.insert(
+            AttrKey::new("data-position-anchor-passive"),
+            "true".to_string(),
+        );
     }
 
     (classes, id, resolved, event_handlers, event_handler_calls)

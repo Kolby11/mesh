@@ -33,12 +33,12 @@
 </template>
 
 <script lang="luau">
-local DrawingCanvas = require("@mesh/drawing-canvas")
+local DrawingCanvas = require("@widgets/drawing-canvas")
 local path = require("@mesh/drawing/path")
 local apps_service = require("mesh.apps")
 local media = require("@mesh/media/model")
 
-local SURFACE = "@mesh/radial-launcher"
+local SURFACE = "@launcher/radial"
 local SLOTS = 8
 local ARC_START = 237
 local ARC_SPAN = 246

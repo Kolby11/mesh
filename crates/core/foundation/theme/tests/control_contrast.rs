@@ -141,7 +141,7 @@ fn shipped_controls_are_legible_on_the_theme_surface() {
 #[test]
 fn bubblegum_accents_contrast_with_light_surfaces_and_filled_controls() {
     let theme = shipped_catalog()
-        .load_pack("@mesh/bubblegum:bubblegum", "light")
+        .load_pack("@bubblegum/theme:bubblegum", "light")
         .unwrap();
     let resolve = |role: &str| {
         let value = theme

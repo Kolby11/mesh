@@ -205,7 +205,7 @@ test("the window rules of a theme show as switches that write the user's own", f
     h.expect(bars).equals("off")
 end)
 
-for _, theme in { "@mesh/tapedeck", "@mesh/material", "@mesh/paper" } do
+for _, theme in { "@tapedeck/theme", "@mesh/material", "@paper/theme" } do
     test("the " .. theme .. " theme restyles the groups without new diagnostics", function(h)
         local ui = mount(h, BLUETOOTH, "Bluetooth", { theme = theme })
         h.expect(group(ui, "Nearby devices")).exists()

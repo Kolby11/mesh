@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/vector-desktop",
+  "name": "@vector/canvas",
   "version": "0.1.0",
   "description": "Vector desktop",
   "mesh": {
@@ -16,9 +16,9 @@
         "service.settings.read"
       ],
       "modules": {
-        "@mesh/vector-clock": ">=0.1.0",
-        "@mesh/vector-picker": ">=0.1.0",
-        "@mesh/vector-spectrum": ">=0.1.0"
+        "@vector/clock": ">=0.1.0",
+        "@vector/picker": ">=0.1.0",
+        "@vector/spectrum": ">=0.1.0"
       },
       "interfaces": {
         "mesh.apps": ">=1.0",

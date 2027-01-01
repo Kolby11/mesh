@@ -1,0 +1,87 @@
+<props>
+{
+    side = { type = "enum", options = { "left", "right" }, default = "right" },
+    open = { type = "bool", default = false },
+    -- From the control's top to the top of the screen, and the thickness of
+    -- the frame strip there: the panel hangs from the screen's top edge.
+    rise = { type = "number", default = 12 },
+    ledge = { type = "number", default = 10 },
+}
+</props>
+
+<template>
+    <Drawer side={props.side} anchor_ref="zenithApps" open={props.open} label={t("bar.apps")} onchange={onOpenChange} onenter={onEnter} onleave={onLeave}
+        travel={600} gap={7} align="start" rise={props.rise} ledge={props.ledge}>
+        <box class="apps-content" light-dismiss={held} ondismiss={close} onpresswithin={hold}>
+            <Picker bind:this={picker} flat={true} surface="linear-gradient(var(--color-surface), var(--color-surface))" onclose={close} />
+        </box>
+    </Drawer>
+</template>
+
+<script lang="luau">
+local Drawer = require("./drawer.mesh")
+local Picker = require("@mesh/app-launcher/picker")
+
+onchange = nil
+onenter = nil
+onleave = nil
+picker = nil
+
+-- A hover shows the drawer and leaves the keyboard with the window in use.
+-- A press in it, a click on its control or the `launcher` shortcut holds it:
+-- the bar takes the keyboard, and the drawer stays while the pointer is
+-- elsewhere, until Escape, a launch or a press outside.
+held = false
+
+function hold()
+    held = true
+end
+
+-- For the host: the control was clicked, or the shortcut asked for the launcher.
+function engage()
+    if picker then picker.focusSearch() end
+    if props.open then
+        held = true
+        return
+    end
+    task.delay(60, function()
+        if props.open then held = true end
+    end)
+end
+
+-- The filter is cleared once the drawer has slid shut, so the grid does not
+-- refill on the way out.
+local CLOSED_MS = 400
+local clearing = nil
+
+effect(function()
+    if clearing then
+        task.cancel(clearing)
+        clearing = nil
+    end
+    if props.open then return end
+    held = false
+    clearing = task.delay(CLOSED_MS, function()
+        clearing = nil
+        if picker then picker.clearSearch() end
+    end)
+end)
+
+function onEnter()
+    if onenter then onenter() end
+end
+
+function onLeave()
+    if onleave and not held then onleave() end
+end
+
+function onOpenChange(value, reason)
+    if held and reason == "leave" then return end
+    if onchange then onchange("apps", value, reason) end
+end
+
+function close()
+    held = false
+    if onchange then onchange("apps", false, "") end
+end
+</script>

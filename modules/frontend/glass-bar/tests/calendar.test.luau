@@ -9,7 +9,7 @@ local function wm(id)
 end
 
 test("crossing the open calendar keeps the active workspace pill settled", function(h)
-    local ui = h.mount({ width = 1600, theme = "@mesh/liquid-glass", services = { ["mesh.wm"] = wm(1) } })
+    local ui = h.mount({ width = 1600, theme = "@glass/liquid-theme", services = { ["mesh.wm"] = wm(1) } })
     h.advance(1000)
     h.service("mesh.wm", wm(2))
     h.advance(800)
@@ -38,7 +38,7 @@ end)
 test("calendar weekday initials and local dates honor the shell preference", function(h)
     local ui = h.mount({
         width = 1600,
-        theme = "@mesh/liquid-glass",
+        theme = "@glass/liquid-theme",
         settings = { shell = { i18n = { locale = "sk", first_day = "saturday" } } },
         services = { ["mesh.wm"] = wm(1) },
     })

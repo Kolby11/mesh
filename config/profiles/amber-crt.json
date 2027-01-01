@@ -2,13 +2,13 @@
   "schemaVersion": 3,
   "revision": 14,
   "from": {
-    "module": "@mesh/amber-crt-desktop"
+    "module": "@amber/desktop"
   },
   "roots": {},
   "backgroundServices": [],
   "providers": {},
   "resources": {
-    "theme": "@mesh/amber-crt"
+    "theme": "@amber/theme"
   },
   "nodeSlots": {},
   "settings": {
@@ -21,7 +21,7 @@
         "default_pack": "Papirus-Dark"
       },
       "theme": {
-        "active": "@mesh/liquid-glass:liquid-glass"
+        "active": "@glass/liquid-theme:liquid-glass"
       }
     }
   }

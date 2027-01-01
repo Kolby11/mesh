@@ -1,6 +1,8 @@
 {
   "dashboard.title": "Dashboard",
   "dashboard.close": "Close dashboard",
+  "dashboard.wallpapers": "Wallpapers",
+  "prop.wallpaper_picker": "Module that picks a wallpaper; empty hides its button",
   "dashboard.morning": "Good morning",
   "dashboard.afternoon": "Good afternoon",
   "dashboard.evening": "Good evening",

@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/orbit",
+  "name": "@orbit/desktop",
   "version": "0.1.0",
   "description": "A floating island and desktop cards inspired by the Orbit reference.",
   "screenshots": ["screenshots/desktop.webp"],
@@ -16,8 +16,8 @@
       },
       "modules": {
         "@mesh/sounds-calm": ">=0.1.0",
-        "@mesh/orbit-bar": ">=0.1.0",
-        "@mesh/orbit-widgets": ">=0.1.0",
+        "@orbit/bar": ">=0.1.0",
+        "@orbit/widgets": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
         "@mesh/automation-consent": {
@@ -29,22 +29,22 @@
           "optional": true
         },
         "@mesh/keybind-help": ">=0.1.0",
-        "@mesh/window-switcher": ">=0.1.0",
+        "@widgets/window-switcher": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
         "@mesh/lock-screen": ">=0.1.0",
-        "@mesh/glass-notifications": ">=0.1.0"
+        "@glass/notifications": ">=0.1.0"
       }
     },
     "compose": {
       "defaultHost": "@mesh/host-hyprland",
       "roots": {
-        "@mesh/orbit-bar#default": {
-          "module": "@mesh/orbit-bar",
+        "@orbit/bar#default": {
+          "module": "@orbit/bar",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/orbit-widgets#default": {
-          "module": "@mesh/orbit-widgets",
+        "@orbit/widgets#default": {
+          "module": "@orbit/widgets",
           "entrypoint": "main",
           "active": true
         },
@@ -72,8 +72,8 @@
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/window-switcher#default": {
-          "module": "@mesh/window-switcher",
+        "@widgets/window-switcher#default": {
+          "module": "@widgets/window-switcher",
           "entrypoint": "main",
           "active": true
         },
@@ -87,8 +87,8 @@
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/glass-notifications#default": {
-          "module": "@mesh/glass-notifications",
+        "@glass/notifications#default": {
+          "module": "@glass/notifications",
           "entrypoint": "main",
           "active": true
         }

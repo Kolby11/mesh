@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/onyx",
+  "name": "@themes/onyx",
   "version": "0.1.0",
   "description": "Onyx palette: a pitch-black, slightly translucent island over a black base with vibrant magenta, orchid and coral accents and 13 px window rounding; dark (default) and light modes. Inspired by the DynamicShell Quickshell island.",
   "mesh": {
@@ -34,7 +34,7 @@
           "extends": "@mesh/material:material",
           "recommends": {
             "sounds": ["@mesh/sounds-calm"],
-            "composition": "@mesh/island",
+            "composition": "@island/desktop",
             "fonts": [
               "Adwaita Sans",
               "Inter",

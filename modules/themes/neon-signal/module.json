@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/neon-signal",
+  "name": "@themes/neon-signal",
   "version": "0.1.0",
   "description": "Near-black panels, cyan traces and signal red highlights.",
   "mesh": {
@@ -40,7 +40,7 @@
               "Papirus-Dark"
             ],
             "compositor_glass": false,
-            "composition": "@mesh/cyberpunk"
+            "composition": "@cyberpunk/desktop"
           }
         }
       ]

@@ -1,12 +1,12 @@
 {
   "schemaVersion": 3,
   "from": {
-    "module": "@mesh/bnsplit"
+    "module": "@bnsplit/desktop"
   },
   "settings": {
     "shell": {
       "theme": {
-        "active": "@mesh/midnight:midnight"
+        "active": "@themes/midnight:midnight"
       },
       "render": {
         "backdrop": {

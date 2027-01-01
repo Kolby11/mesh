@@ -426,6 +426,138 @@ pub(super) fn parent_subscription_channel(
     Ok(wrapper)
 }
 
+pub(super) fn current_unix_second() -> i64 {
+    crate::clock::wall_now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
+}
+
+pub(super) fn current_unix_minute() -> i64 {
+    let secs = current_unix_second();
+    secs - (secs % 60)
+}
+
+/// Truncate `text` to at most `max_graphemes` extended grapheme clusters,
+/// appending `"…"` when truncated.
+pub(super) fn truncate_graphemes(text: &str, max_graphemes: isize) -> String {
+    if max_graphemes <= 0 || text.is_empty() {
+        return String::new();
+    }
+    let max_graphemes = max_graphemes as usize;
+    let boundaries = grapheme_boundaries(text);
+    let count = boundaries.len().saturating_sub(1);
+    if count <= max_graphemes {
+        return text.to_string();
+    }
+    let keep = max_graphemes.saturating_sub(1);
+    let end_byte = boundaries[keep];
+    let mut out = String::with_capacity(end_byte + "…".len());
+    out.push_str(&text[..end_byte]);
+    out.push('…');
+    out
+}
+
+/// Split `text` into byte boundaries of extended grapheme clusters (always
+/// starting with `0` and ending with `text.len()`).
+pub(super) fn grapheme_boundaries(text: &str) -> Vec<usize> {
+    let mut boundaries = vec![0];
+    let mut chars = text.char_indices().peekable();
+    let mut prev_was_zwj = false;
+    let mut regional_run = 0usize;
+
+    while let Some((idx, ch)) = chars.next() {
+        let next_idx = chars.peek().map_or(text.len(), |(n, _)| *n);
+        if idx == 0 {
+            if is_regional_indicator(ch) {
+                regional_run = 1;
+            }
+            prev_was_zwj = ch == '\u{200D}';
+            continue;
+        }
+        let extend = prev_was_zwj
+            || is_grapheme_extend(ch)
+            || (ch == '\n' && text[..idx].ends_with('\r'))
+            || (is_regional_indicator(ch) && regional_run % 2 == 1);
+        if !extend {
+            boundaries.push(idx);
+            regional_run = if is_regional_indicator(ch) { 1 } else { 0 };
+        } else if is_regional_indicator(ch) {
+            regional_run += 1;
+        } else if !is_grapheme_extend(ch) && ch != '\u{200D}' {
+            regional_run = 0;
+        }
+        prev_was_zwj = ch == '\u{200D}';
+        let _ = next_idx;
+    }
+    if *boundaries.last().unwrap() != text.len() {
+        boundaries.push(text.len());
+    }
+    boundaries
+}
+
+fn is_regional_indicator(ch: char) -> bool {
+    ('\u{1F1E6}'..='\u{1F1FF}').contains(&ch)
+}
+
+fn is_grapheme_extend(ch: char) -> bool {
+    let cp = ch as u32;
+    matches!(
+        cp,
+        0x0300..=0x036F
+            | 0x0483..=0x0489
+            | 0x0591..=0x05BD
+            | 0x05BF
+            | 0x05C1..=0x05C2
+            | 0x05C4..=0x05C5
+            | 0x05C7
+            | 0x0610..=0x061A
+            | 0x064B..=0x065F
+            | 0x0670
+            | 0x06D6..=0x06DC
+            | 0x06DF..=0x06E4
+            | 0x06E7..=0x06E8
+            | 0x06EA..=0x06ED
+            | 0x0901..=0x0903
+            | 0x093C
+            | 0x093E..=0x094F
+            | 0x0951..=0x0957
+            | 0x0962..=0x0963
+            | 0x1AB0..=0x1AFF
+            | 0x1DC0..=0x1DFF
+            | 0x200C..=0x200D
+            | 0x20D0..=0x20FF
+            | 0xFE00..=0xFE0F
+            | 0xFE20..=0xFE2F
+            | 0x1F3FB..=0x1F3FF
+            | 0xE0100..=0xE01EF
+    )
+}
+
+fn i18n_key_and_args<'a>(
+    key: &'a LuaValue,
+    values: Option<Table>,
+    scratch: &'a mut String,
+    args_buf: &'a mut HashMap<String, String>,
+    empty_args: &'a HashMap<String, String>,
+) -> mlua::Result<(&'a str, &'a HashMap<String, String>)> {
+    let key_str = match key {
+        LuaValue::String(value) => value.to_str()?.to_owned(),
+        other => lua_value_to_string(other.clone()),
+    };
+    *scratch = key_str;
+    let args = if let Some(values) = values {
+        for pair in values.pairs::<String, LuaValue>() {
+            let (name, value) = pair?;
+            args_buf.insert(name, lua_value_to_string(value));
+        }
+        &*args_buf
+    } else {
+        empty_args
+    };
+    Ok((scratch.as_str(), args))
+}
+
 pub(super) fn create_i18n_library(
     lua: &Lua,
     locale_cell: Arc<Mutex<LocaleCell>>,
@@ -433,33 +565,16 @@ pub(super) fn create_i18n_library(
 ) -> mlua::Result<Table> {
     let exports = lua.create_table()?;
     let empty_args = HashMap::new();
+    let locale_cell_for_t = Arc::clone(&locale_cell);
+    let empty_for_t = empty_args.clone();
     exports.set(
         "t",
         lua.create_function(move |lua, (key, values): (LuaValue, Option<Table>)| {
-            let string_key;
-            let converted_key;
-            let key = match key {
-                LuaValue::String(ref value) => {
-                    string_key = value.to_str()?;
-                    string_key.as_ref()
-                }
-                other => {
-                    converted_key = lua_value_to_string(other);
-                    converted_key.as_str()
-                }
-            };
-            let mut call_args;
-            let args = if let Some(values) = values {
-                call_args = HashMap::new();
-                for pair in values.pairs::<String, LuaValue>() {
-                    let (name, value) = pair?;
-                    call_args.insert(name, lua_value_to_string(value));
-                }
-                &call_args
-            } else {
-                &empty_args
-            };
-            let resolver = Arc::clone(&locale_cell.lock().unwrap().resolver);
+            let mut key_buf = String::new();
+            let mut args_buf = HashMap::new();
+            let (key, args) =
+                i18n_key_and_args(&key, values, &mut key_buf, &mut args_buf, &empty_for_t)?;
+            let resolver = Arc::clone(&locale_cell_for_t.lock().unwrap().resolver);
             if let Some(text) = resolver.translate_with(key, args) {
                 return lua.create_string(text.as_bytes());
             }
@@ -474,6 +589,35 @@ pub(super) fn create_i18n_library(
             text
         })?,
     )?;
+
+    let locale_cell_for_opt = Arc::clone(&locale_cell);
+    let empty_for_opt = empty_args.clone();
+    exports.set(
+        "t_optional",
+        lua.create_function(move |lua, (key, values): (LuaValue, Option<Table>)| {
+            let mut key_buf = String::new();
+            let mut args_buf = HashMap::new();
+            let (key, args) =
+                i18n_key_and_args(&key, values, &mut key_buf, &mut args_buf, &empty_for_opt)?;
+            let resolver = Arc::clone(&locale_cell_for_opt.lock().unwrap().resolver);
+            match resolver.translate_with(key, args) {
+                Some(text) => Ok(LuaValue::String(lua.create_string(text.as_bytes())?)),
+                None => Ok(LuaValue::Nil),
+            }
+        })?,
+    )?;
+
+    exports.set(
+        "has",
+        lua.create_function(move |_lua, key: LuaValue| {
+            let mut key_buf = String::new();
+            let mut args_buf = HashMap::new();
+            let (key, args) =
+                i18n_key_and_args(&key, None, &mut key_buf, &mut args_buf, &empty_args)?;
+            let resolver = Arc::clone(&locale_cell.lock().unwrap().resolver);
+            Ok(resolver.translate_with(key, args).is_some())
+        })?,
+    )?;
     Ok(exports)
 }
 
@@ -485,7 +629,7 @@ pub(super) fn resolve_host_api(mesh: &Table, module: &str) -> mlua::Result<Optio
         return Ok(None);
     };
     match api_name {
-        "events" | "ui" | "log" | "popover" | "locale" => mesh.get(api_name).map(Some),
+        "events" | "ui" | "log" | "popover" | "locale" | "clock" => mesh.get(api_name).map(Some),
         _ => Ok(None),
     }
 }

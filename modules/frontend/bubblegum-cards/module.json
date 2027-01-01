@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/bubblegum-cards",
+  "name": "@bubblegum/cards",
   "version": "0.1.0",
   "description": "Bubblegum desktop cards: a month calendar with upcoming events and a to-do list, in chunky outlined pastel cards.",
   "mesh": {

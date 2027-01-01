@@ -24,22 +24,22 @@
         },
         "@mesh/profile-switcher": ">=0.1.0",
         "@mesh/keybind-help": ">=0.1.0",
-        "@mesh/window-switcher": ">=0.1.0",
+        "@widgets/window-switcher": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
         "@mesh/lock-screen": ">=0.1.0",
         "@mesh/material": ">=0.1.0",
         "@mesh/app-launcher": ">=0.1.0",
         "@mesh/dnd-widget": ">=0.1.0",
         "@mesh/privacy-indicator": ">=0.1.0",
-        "@mesh/glass-wallpaper": ">=0.1.0",
-        "@mesh/glass-notifications": ">=0.1.0"
+        "@glass/wallpaper": ">=0.1.0",
+        "@glass/notifications": ">=0.1.0"
       }
     },
     "compose": {
       "defaultHost": "@mesh/host-hyprland",
       "roots": {
-        "@mesh/glass-wallpaper#default": {
-          "module": "@mesh/glass-wallpaper",
+        "@glass/wallpaper#default": {
+          "module": "@glass/wallpaper",
           "entrypoint": "main",
           "active": true
         },
@@ -74,8 +74,8 @@
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/window-switcher#default": {
-          "module": "@mesh/window-switcher",
+        "@widgets/window-switcher#default": {
+          "module": "@widgets/window-switcher",
           "entrypoint": "main",
           "active": true
         },
@@ -89,8 +89,8 @@
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/glass-notifications#default": {
-          "module": "@mesh/glass-notifications",
+        "@glass/notifications#default": {
+          "module": "@glass/notifications",
           "entrypoint": "main",
           "active": true
         }

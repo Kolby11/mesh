@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "revision": 1,
   "from": {
-    "module": "@mesh/dark-modern"
+    "module": "@modern/desktop"
   },
   "roots": {},
   "backgroundServices": [],
@@ -12,7 +12,7 @@
   "settings": {
     "shell": {
       "theme": {
-        "active": "@mesh/ink:ink"
+        "active": "@modern/ink:ink"
       },
       "render": {
         "backdrop": {

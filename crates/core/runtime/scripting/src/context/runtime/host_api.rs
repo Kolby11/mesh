@@ -80,6 +80,7 @@ impl ScriptContext {
         let mesh_log = self.lua().create_table().map_err(lua_err)?;
         let mesh_popover = self.lua().create_table().map_err(lua_err)?;
         let mesh_locale = self.lua().create_table().map_err(lua_err)?;
+        let mesh_clock = self.lua().create_table().map_err(lua_err)?;
         let manifest = HostApiManifest::from_capabilities(&self.capabilities);
 
         self.install_events_api(&mesh_core_events)?;
@@ -89,6 +90,7 @@ impl ScriptContext {
             manifest.has_locale_read,
             manifest.has_locale_write,
         )?;
+        self.install_clock_api(&mesh_clock)?;
         self.install_log_api(&mesh_log)?;
         self.install_popover_api(&mesh_popover)?;
         self.install_task_api(globals)?;
@@ -114,6 +116,7 @@ impl ScriptContext {
         mesh.set("log", mesh_log).map_err(lua_err)?;
         mesh.set("popover", mesh_popover).map_err(lua_err)?;
         mesh.set("locale", mesh_locale).map_err(lua_err)?;
+        mesh.set("clock", mesh_clock).map_err(lua_err)?;
         mesh.set(
             "json",
             crate::json::create_json_library(self.lua()).map_err(lua_err)?,
@@ -444,6 +447,44 @@ impl ScriptContext {
                         .map_err(lua_err)?,
                 )
                 .map_err(lua_err)?;
+
+            mesh_locale
+                .set(
+                    "truncate",
+                    self.lua()
+                        .create_function(move |_lua, (text, max_graphemes): (mlua::String, isize)| {
+                            let text = text.to_string_lossy();
+                            Ok(super::helpers::truncate_graphemes(&text, max_graphemes))
+                        })
+                        .map_err(lua_err)?,
+                )
+                .map_err(lua_err)?;
+
+            let locale_cell_for_capitalize = Arc::clone(&self.locale_cell);
+            mesh_locale
+                .set(
+                    "capitalize",
+                    self.lua()
+                        .create_function(move |_lua, text: mlua::String| {
+                            let text = text.to_string_lossy();
+                            if text.is_empty() {
+                                return Ok(String::new());
+                            }
+                            let boundaries = super::helpers::grapheme_boundaries(&text);
+                            let split = boundaries.get(1).copied().unwrap_or(text.len());
+                            let locale = locale_cell_for_capitalize
+                                .lock()
+                                .unwrap()
+                                .resolver
+                                .locale()
+                                .to_string();
+                            let head = to_uppercase(&locale, &text[..split])
+                                .map_err(|error| LuaError::external(error.to_string()))?;
+                            Ok(format!("{head}{}", &text[split..]))
+                        })
+                        .map_err(lua_err)?,
+                )
+                .map_err(lua_err)?;
         }
 
         if has_locale_write {
@@ -595,11 +636,12 @@ impl ScriptContext {
             .map_err(lua_err)?;
 
         let queue = self.shell_effects.clone();
+        let mounted_for_hide = Arc::clone(&self.mounted_surfaces);
         mesh_popover
             .set(
                 "hide",
                 self.lua()
-                    .create_function(move |_lua, args: Variadic<LuaValue>| {
+                    .create_function(move |lua, args: Variadic<LuaValue>| {
                         let Some(LuaValue::String(surface_id)) = args.first() else {
                             return Err(LuaError::external(
                                 "mesh.popover.hide expects a surface id",
@@ -611,10 +653,51 @@ impl ScriptContext {
                             )));
                         }
                         let surface_id = surface_id.to_str()?.to_string();
+                        if let Some(mounted) = mounted_for_hide.lock().unwrap().as_ref()
+                            && !mounted.contains(&surface_id)
+                        {
+                            return Ok((
+                                LuaValue::Boolean(false),
+                                LuaValue::String(lua.create_string("missing_surface")?),
+                            ));
+                        }
                         queue.push(super::shell_api::hide_popover_effect(
                             surface_id,
                             args.get(1),
-                        )?)
+                        )?)?;
+                        Ok((LuaValue::Boolean(true), LuaValue::Nil))
+                    })
+                    .map_err(lua_err)?,
+            )
+            .map_err(lua_err)
+    }
+
+    fn install_clock_api(&mut self, mesh_clock: &Table) -> Result<(), ScriptError> {
+        let clock_reads_sec = Arc::clone(&self.clock_reads);
+        mesh_clock
+            .set(
+                "second",
+                self.lua()
+                    .create_function(move |_lua, ()| {
+                        if let Some(reads) = clock_reads_sec.lock().unwrap().as_mut() {
+                            reads.0 = true;
+                        }
+                        Ok(super::helpers::current_unix_second())
+                    })
+                    .map_err(lua_err)?,
+            )
+            .map_err(lua_err)?;
+
+        let clock_reads_min = Arc::clone(&self.clock_reads);
+        mesh_clock
+            .set(
+                "minute",
+                self.lua()
+                    .create_function(move |_lua, ()| {
+                        if let Some(reads) = clock_reads_min.lock().unwrap().as_mut() {
+                            reads.1 = true;
+                        }
+                        Ok(super::helpers::current_unix_minute())
                     })
                     .map_err(lua_err)?,
             )

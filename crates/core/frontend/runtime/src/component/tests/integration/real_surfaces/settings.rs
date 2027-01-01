@@ -974,8 +974,8 @@ fn notification_duration_slider_reads_and_writes_the_provider_setting() {
 fn reduce_transparency_switch_uses_a_separate_token_layer_and_recovers_legacy_strength() {
     use serde_json::{Value, json};
 
-    const PANEL: &str = "@mesh/glass-material.glass.backdrop.panel";
-    const LENS: &str = "@mesh/glass-material.glass.backdrop.lens";
+    const PANEL: &str = "@glass/material.glass.backdrop.panel";
+    const LENS: &str = "@glass/material.glass.backdrop.lens";
     let theme = default_theme();
     let mut settings =
         real_frontend_module_component("@mesh/settings", super::super::debug::settings_catalog());
@@ -1151,7 +1151,7 @@ fn clicking_a_theme_card_repaints_settings_in_the_new_theme_in_one_frame() {
         mesh_core_theme::ThemeProvenance::BaseRecovery,
     );
     let mut picked = settings_material_theme(&picked);
-    for module in ["@mesh/glass-material", "@mesh/settings"] {
+    for module in ["@glass/material", "@mesh/settings"] {
         if let Some(module) = picked.modules_mut().get_mut(module) {
             module.tokens.insert(
                 "glass.settings.surface".into(),

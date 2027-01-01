@@ -10,7 +10,7 @@ local function open(h, tab, options)
     options = options or {}
     options.output = options.output or { width = 1366, height = 768 }
     options.width = options.output.width
-    options.theme = "@mesh/onyx"
+    options.theme = "@themes/onyx"
     local ui = h.mount(options)
     h.advance(600)
     ui:all({ class = "st-glyph-button" })[1]:click()
@@ -76,7 +76,7 @@ test("ages count on while a panel is open and older entries show their date", fu
 end)
 
 test("Controls tiles hold long names, also in Slovak", function(h)
-    local ui = h.mount({ width = 1366, output = { width = 1366, height = 768 }, theme = "@mesh/onyx",
+    local ui = h.mount({ width = 1366, output = { width = 1366, height = 768 }, theme = "@themes/onyx",
         settings = { shell = { i18n = { locale = "sk" } } },
         services = { ["mesh.network"] = { available = true, wifi_enabled = true, connected = true, kind = "wifi", ssid = LONG } } })
     h.advance(600)

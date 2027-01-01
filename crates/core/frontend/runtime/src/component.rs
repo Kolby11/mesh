@@ -1144,7 +1144,8 @@ pub struct FrontendSurfaceComponent {
     /// Frozen base paint overflow for the active layer-surface layout-animation
     /// envelope, mirroring `ChildSurfaceCache::envelope_reserves` so the layer
     /// surface is configured at most once on start and once on completion.
-    surface_envelope_reserve: Option<(mesh_core_elements::LayoutRect, PaintOverflow)>,
+    pub(super) surface_envelope_reserve:
+        Option<(mesh_core_elements::LayoutRect, (f32, f32), PaintOverflow)>,
     /// Where the shell placed the content inside the padded buffer; the
     /// synthetic surface root pads its layout by this much.
     surface_content_origin: (u32, u32),
@@ -1158,6 +1159,9 @@ pub struct FrontendSurfaceComponent {
     /// the synthetic surface root is laid out `auto` on that axis and the
     /// content measures itself. Written by `paint`, read by `finalize_tree`.
     unmeasured_root_axes: (bool, bool),
+    /// Whether the current paint's extent was clamped or prescribed by the
+    /// compositor rather than derived from the component's own measurement.
+    pub(super) compositor_bound_extent: bool,
     /// Per axis, the last size a paint actually had for the surface. Container
     /// queries read it while that axis is a stand-in; see
     /// `root_style_container`.
@@ -1320,6 +1324,8 @@ pub struct FrontendSurfaceComponent {
     /// Nodes whose snapshots the last element-metric publication included,
     /// with the hash of the attributes each snapshot was built from.
     element_metric_nodes: RefCell<HashMap<NodeId, u64>>,
+    /// Laid-out `(x, y, width, height)` rects last reported to `onresize` handlers.
+    last_resize_rects: HashMap<NodeId, (f32, f32, f32, f32)>,
     #[cfg(test)]
     element_metric_publications: std::cell::Cell<u64>,
     transitions: TransitionAnimator,
@@ -1803,6 +1809,7 @@ impl FrontendSurfaceComponent {
             surface_origin_shift: (0.0, 0.0),
             layout_animation_origin_offset: (0.0, 0.0),
             unmeasured_root_axes: (false, false),
+            compositor_bound_extent: false,
             last_definite_root_size: (None, None),
             initial_style_container_size: None,
             surface_resized: false,
@@ -1882,6 +1889,7 @@ impl FrontendSurfaceComponent {
             component_callbacks: RefCell::new(HashMap::new()),
             ref_node_keys: RefCell::new(HashMap::new()),
             element_metric_nodes: RefCell::new(HashMap::new()),
+            last_resize_rects: HashMap::new(),
             #[cfg(test)]
             element_metric_publications: std::cell::Cell::new(0),
             transitions: TransitionAnimator::new(),

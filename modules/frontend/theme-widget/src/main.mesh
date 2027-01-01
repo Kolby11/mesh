@@ -53,7 +53,7 @@ end)
         border-style: solid;
         border-color: transparent;
         transform: scale(1);
-        text-wrap: none;
+        white-space: nowrap;
         position: relative;
         z-index: 3;
         transition-property: color, border-color, transform;

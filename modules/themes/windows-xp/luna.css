@@ -83,7 +83,7 @@
   --xp-pane-ink: #0a246a;
 }
 
-@module "@mesh/xp-shell" {
+@module "@xp/shell" {
   :root {
     --xp-taskbar: linear-gradient(to bottom, #3168d5 1.7%, #3888e9 5%, #4993e6 8.3%, #307be5 11.7%, #245dd7 18.3%, #2359d6 21.7%, #2663e0 85%, #235bd9 91.7%, #1941a5 98.3%);
     --xp-tray: linear-gradient(to bottom, #095bc9 1.8%, #16adf0 5.4%, #19b9f3 8.9%, #149eed 12.5%, #1290e8 19.6%, #0d8dea 58.9%, #0fa0ef 83.9%, #1394e5 91.1%, #1582da 94.6%, #095bc9 98.2%);
@@ -173,11 +173,12 @@
   --typography-family-plain: Tahoma, DejaVu Sans Condensed, DejaVu Sans, Noto Sans, sans-serif;
   --material-shadow-dock: 2px 2px 5px rgba(0,0,0,0.4);
   --material-shadow-card: 2px 2px 5px rgba(0,0,0,0.4);
-  --material-surface-pill: linear-gradient(var(--color-surface), var(--color-surface));
-  --material-surface-dock: linear-gradient(var(--color-surface), var(--color-surface));
-  --material-surface-panel: linear-gradient(var(--color-surface), var(--color-surface));
+  --material-surface-pill: var(--color-surface);
+  --material-surface-dock: var(--color-surface);
+  --material-surface-panel: var(--color-surface);
   --material-surface-control: var(--xp-button);
   --scrollbar-thickness: 16px;
+  --scrollbar-gutter: stable;
   --scrollbar-radius: 2px;
   --window-radius: 0;
   --window-border-width: 1px;
@@ -359,7 +360,7 @@ scroll::thumb {
   100% { opacity: 1; }
 }
 
-@module "@mesh/glass-material" {
+@module "@glass/material" {
   :root {
     --glass-shadow-group: none;
     --glass-shadow-artwork: 2px 2px 4px rgba(0,0,0,0.35);
@@ -368,7 +369,7 @@ scroll::thumb {
     --glass-control-rim-hover: var(--xp-button-line);
     --glass-control-fill-hover: var(--xp-button-hover);
     --glass-control-fill-pressed: var(--xp-button-pressed);
-    --glass-control-fill-selected: linear-gradient(var(--color-primary), var(--color-primary));
+    --glass-control-fill-selected: var(--color-primary);
     --glass-control-fill-primary: var(--xp-button);
     --glass-control-text-primary: #000000;
     --glass-control-text-selected: var(--color-on-primary);
@@ -378,7 +379,7 @@ scroll::thumb {
     --glass-rim-hover: var(--xp-button-line);
     --glass-fill-subtle: var(--color-surface-container-low);
     --glass-fill-artwork: #ffffff;
-    --glass-surface-focused: linear-gradient(var(--color-primary), var(--color-primary));
+    --glass-surface-focused: var(--color-primary);
     --glass-surface-battery: linear-gradient(#28ce31, #28ce31);
     --glass-meter-track: #ffffff;
     --glass-meter-cpu: linear-gradient(to bottom, #a5e8ae, #28ce31 60%, #a5e8ae);
@@ -397,7 +398,7 @@ scroll::thumb {
     --glass-radius-window: 7px;
     --glass-text-muted: var(--color-on-surface-variant);
     --glass-text-caption: var(--color-on-surface-variant);
-    --glass-settings-surface: linear-gradient(var(--color-surface), var(--color-surface));
+    --glass-settings-surface: var(--color-surface);
     --glass-settings-rim: var(--xp-focus);
     --glass-settings-toolbar: var(--xp-title);
     --glass-settings-toolbar-image: var(--xp-title);
@@ -407,8 +408,8 @@ scroll::thumb {
     --glass-settings-toolbar-control-size: 22px;
     --glass-settings-sidebar: var(--xp-pane);
     --glass-settings-divider: var(--color-outline-variant);
-    --glass-settings-selected: linear-gradient(var(--color-primary), var(--color-primary));
-    --glass-settings-navigation-selected: linear-gradient(var(--color-primary), var(--color-primary));
+    --glass-settings-selected: var(--color-primary);
+    --glass-settings-navigation-selected: var(--color-primary);
     --glass-settings-selected-text: var(--color-on-primary);
     --glass-settings-row-padding: 8px;
     --glass-settings-heading-size: 20px;
@@ -431,7 +432,7 @@ scroll::thumb {
   }
 }
 
-@module "@mesh/glass-wallpaper" {
+@module "@glass/wallpaper" {
   :root {
     --wallpaper-base: linear-gradient(to bottom, #2f6fd0, #8fc0f0 58%, #6aa83a 58.5%, #3f7f1e);
     --wallpaper-glow-primary: none;
@@ -439,7 +440,7 @@ scroll::thumb {
   }
 }
 
-@module "@mesh/glass-notifications" {
+@module "@glass/notifications" {
   :root {
     --toast-radius: 7px;
   }
@@ -455,7 +456,7 @@ scroll::thumb {
   }
 }
 
-@module "@mesh/glass-bar" {
+@module "@glass/bar" {
   :root {
     --date-panel-radius: 4px;
     --controls-link-radius: 3px;

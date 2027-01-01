@@ -126,6 +126,7 @@
   "search.clear": "Clear search",
   "search.none": "No results",
   "search.running": "Running",
+  "launcher.search": "Search apps",
   "launcher.all": "All apps",
   "launcher.pinned": "Pinned",
   "launcher.empty": "No apps to show",

@@ -275,7 +275,7 @@ the instance's task and callback budgets. When the script declares
 refusal, is delivered to it. Any entry that returns a Promise fails.
 `mesh-shell types --target typescript` writes `mesh.d.ts` and one
 `<interface>.d.ts` per contract, so `mesh.use` returns a typed view. The
-`@mesh/media-pill` module is the reference component.
+`@widgets/media-pill` module is the reference component.
 
 ### 1.1 Popovers and escape-bounds UI
 

@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/prose-desktop",
+  "name": "@prose/desktop",
   "version": "0.1.0",
   "description": "Prose desktop: no bars, no icons, no dock. The interface is a single paragraph along the bottom of an ink-dark page, and every noun phrase in it is a control.",
   "screenshots": ["screenshots/desktop.webp"],
@@ -15,9 +15,9 @@
       },
       "modules": {
         "@mesh/sounds-timber": ">=0.1.0",
-        "@mesh/prose": ">=0.1.0",
-        "@mesh/prose-page": ">=0.1.0",
-        "@mesh/prose-shell": ">=0.1.0",
+        "@prose/theme": ">=0.1.0",
+        "@prose/page": ">=0.1.0",
+        "@prose/shell": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
         "@mesh/automation-consent": {
@@ -25,7 +25,7 @@
           "optional": true
         },
         "@mesh/keybind-help": ">=0.1.0",
-        "@mesh/window-switcher": ">=0.1.0",
+        "@widgets/window-switcher": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
         "@mesh/lock-screen": ">=0.1.0"
       }
@@ -33,13 +33,13 @@
     "compose": {
       "defaultHost": "@mesh/host-hyprland",
       "roots": {
-        "@mesh/prose-page#default": {
-          "module": "@mesh/prose-page",
+        "@prose/page#default": {
+          "module": "@prose/page",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/prose-shell#default": {
-          "module": "@mesh/prose-shell",
+        "@prose/shell#default": {
+          "module": "@prose/shell",
           "entrypoint": "main",
           "active": true
         },
@@ -59,8 +59,8 @@
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/window-switcher#default": {
-          "module": "@mesh/window-switcher",
+        "@widgets/window-switcher#default": {
+          "module": "@widgets/window-switcher",
           "entrypoint": "main",
           "active": true
         },
@@ -88,7 +88,7 @@
       },
       "resources": {
         "sounds": ["@mesh/sounds-timber"],
-        "theme": "@mesh/prose",
+        "theme": "@prose/theme",
         "icons": [
           "@mesh/icons-material-symbols"
         ]

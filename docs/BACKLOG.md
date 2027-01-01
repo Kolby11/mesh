@@ -103,7 +103,7 @@ criteria and the items folded in here:
 
 ## Dynamic island follow-ups (found 2026-12-16)
 
-- [ ] **Module actions live check:** on Hyprland, a bind running `mesh-shell action @mesh/dynamic-island search`
+- [ ] **Module actions live check:** on Hyprland, a bind running `mesh-shell action @island/dynamic-island search`
       opens the panel, typing reaches the field, and the closing press leaves the keyboard with the window.
 - [ ] **Light dismiss live check:** verify the shell-wide focus grab on Hyprland (window, desktop and bar
       presses, popups inside an island, typing continues while an edge-opened island is unused) and the
@@ -522,7 +522,7 @@ From source review only; nothing here was reproduced.
 - [ ] **A revisited Settings page recreates every keyed row runtime**, about 15% of a page switch. `docs/spec/03-components.md` unmounts keyed children missing from the new tree; `docs/frontend/elements.md` says only an item leaving a keyed `{#for}` unmounts. Decide whether a hidden page keeps its rows (memory, live effects, service demand) and align the two documents.
 - [ ] `continuous` axis motion (trackpoint, button scrolling) is scaled like a wheel; check on hardware whether it should be 1:1. The dev-window backend passes minifb's wheel delta through without inverting it, so it seems to scroll backwards.
 - [ ] Negative `animation-delay` and `transition-delay` are clamped to 0, and a fractional `animation-iteration-count` parses as 1. Both need the style types in `mesh-core-elements` to carry them.
-- [ ] A transition with zero duration and a positive delay applies at once; CSS holds the old value for the delay. Following CSS would delay state changes in themes that zero the duration tokens but keep authored delays (`@mesh/glass-bar`). Owner decision.
+- [ ] A transition with zero duration and a positive delay applies at once; CSS holds the old value for the delay. Following CSS would delay state changes in themes that zero the duration tokens but keep authored delays (`@glass/bar`). Owner decision.
 - [ ] Under reduced motion each style animation pass clears every keyframe instance, so a restyle of an animated node recompiles its stops. Keep the finished instances instead.
 - [ ] `hyprland-input` and `hyprland-display` drop events that arrive while `on_poll` reads. Clearing `dirty` first needs a live Hyprland check that their own restores do not re-trigger it.
 - [ ] `hyprland-wm`, `hyprland-surface-geometry` and `hyprland-display` publish empty state after one failed socket query; keep the last state and retry as `hyprland-apps` does.

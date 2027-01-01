@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/nocturne",
+  "name": "@nocturne/theme",
   "version": "0.1.0",
   "description": "Nocturne: a calm night palette of ink blue and moonlight at very low brightness, soft glows, slow easing and an italic book face.",
   "mesh": {
@@ -29,7 +29,7 @@
           "extends": "@mesh/material:material",
           "recommends": {
             "sounds": ["@mesh/sounds-calm"],
-            "composition": "@mesh/nocturne-desktop",
+            "composition": "@nocturne/desktop",
             "fonts": [
               "TeX Gyre Pagella",
               "Noto Serif"

@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/paper-page",
+  "name": "@paper/page",
   "version": "0.1.0",
   "description": "A calm e-ink page as the desktop: one large typographic clock with the date written out, and an agenda column with calendar events, a to-do list, letters and what is playing.",
   "mesh": {
@@ -62,7 +62,7 @@
       ],
       "libraries": [
         {
-          "namespace": "@mesh/paper-page",
+          "namespace": "@paper/page",
           "path": "lib"
         }
       ]

@@ -112,7 +112,7 @@ local power = require("@mesh/power/model")
 local network = require("@mesh/network/model")
 local notifications = require("@mesh/notifications/model")
 
-local LAB = "@mesh/phosphor-workspace"
+local LAB = "@phosphor/workspace"
 local SETTINGS = "@mesh/settings"
 local SWEEP = 270
 
@@ -219,11 +219,15 @@ end
 
 function onLab()
     lab_open = not lab_open
-    pcall(lab_open and mesh.shell.show_surface or mesh.shell.hide_surface, LAB)
+    if lab_open then
+        mesh.shell.show_surface(LAB)
+    else
+        mesh.shell.hide_surface(LAB)
+    end
 end
 
 function onSettings()
-    pcall(mesh.shell.toggle_surface, SETTINGS)
+    mesh.shell.toggle_surface(SETTINGS)
 end
 </script>
 

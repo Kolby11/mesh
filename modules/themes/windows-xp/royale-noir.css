@@ -83,7 +83,7 @@
   --xp-pane-ink: #1d2b42;
 }
 
-@module "@mesh/xp-shell" {
+@module "@xp/shell" {
   :root {
     --xp-taskbar: linear-gradient(to bottom, #747c84 1.7%, #66737c 5.2%, #4d5968 50%, #334151 53.4%, #232a3d 94.8%, #161d2d 98.3%);
     --xp-tray: linear-gradient(to bottom, #253649 1.7%, #1c2c42 50%, #020307 53.4%, #040a17 56.9%, #040a17 98.3%);

@@ -1,0 +1,78 @@
+<template>
+    <column class="menu">
+        <button class="action action-primary" onclick={onSuspend} disabled={not available} title={t("session.suspend")} aria-label={t("session.suspend")}>
+            <icon class="glyph" name="system-suspend" size="30" />
+        </button>
+        <button class="action" onclick={onReboot} disabled={not available} title={t("session.reboot")} aria-label={t("session.reboot")}>
+            <icon class="glyph" name="system-reboot" size="30" />
+        </button>
+        <button class="action" onclick={onPoweroff} disabled={not available} title={t("session.poweroff")} aria-label={t("session.poweroff")}>
+            <icon class="glyph" name="system-shutdown" size="30" />
+        </button>
+    </column>
+</template>
+
+<script lang="luau">
+local session = require("mesh.session")
+
+-- Called before an action runs, so the host can close.
+onaction = nil
+
+available = computed(function()
+    return session.available
+end)
+
+local function run(action)
+    if not available then return end
+    if onaction then onaction() end
+    action()
+end
+
+function onSuspend() run(session.suspend) end
+function onReboot() run(session.reboot) end
+function onPoweroff() run(session.poweroff) end
+</script>
+
+<style>
+    .menu {
+        padding: 18px 16px;
+        gap: 14px;
+        align-items: center;
+    }
+
+    .action {
+        width: 76px;
+        height: 76px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 22px;
+        background: var(--color-surface-container-high);
+        color: var(--color-on-surface);
+        transform: scale(1);
+        transition: background-color var(--animation-duration-short) var(--animation-curves-bezier-standard),
+            border-radius var(--animation-duration-medium) cubic-bezier(0.38, 1.21, 0.22, 1),
+            transform var(--animation-duration-medium) cubic-bezier(0.38, 1.21, 0.22, 1);
+    }
+
+    .action-primary {
+        background: var(--color-primary-container);
+        color: var(--color-on-primary-container);
+    }
+
+    .action:hover,
+    .action:focus-visible {
+        border-radius: 38px;
+        background: var(--color-primary);
+        color: var(--color-on-primary);
+    }
+
+    .action:active { transform: scale(var(--animation-scale-press)); }
+
+    .action:disabled {
+        background: var(--color-surface-container);
+        color: var(--color-on-disabled);
+    }
+
+    .glyph { width: 30px; height: 30px; color: inherit; }
+</style>

@@ -2,7 +2,7 @@ use super::*;
 use crate::component::testing::glass::GlassCatalog;
 use serde_json::json;
 
-const WORKSPACE: &str = "@mesh/material-workspace";
+const WORKSPACE: &str = "@material/workspace";
 /// Pixels one grid column adds to a widget: the cell plus the gap.
 const PITCH: f32 = 156.0;
 
@@ -169,7 +169,7 @@ fn material_desktop_edits_grid_and_paints_across_sizes_and_themes() {
 #[test]
 fn material_desktop_remount_restores_edits_and_other_instances_stay_independent() {
     let _clock = mesh_core_scripting::clock::ManualClock::hold();
-    const OTHER: &str = "@mesh/material-workspace#other";
+    const OTHER: &str = "@material/workspace#other";
     let catalog = GlassCatalog::new();
     let theme = material_theme("material", "dark.css");
     let mut component = catalog.mount("material-workspace");

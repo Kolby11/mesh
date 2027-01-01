@@ -36,8 +36,11 @@ class CTitlebar : public IHyprWindowDecoration {
     Titlebars::eButton     m_pressed = Titlebars::BUTTON_NONE;
     bool                   m_shown   = false;
 
-    Titlebars::STitleState m_painted;
-    double                 m_paintedScale = 0;
-    uint64_t               m_paintedStyle = 0;
-    SP<Render::ITexture>   m_titleTexture, m_leftTexture, m_rightTexture, m_bottomTexture;
+    struct SSlot {
+        Titlebars::STitleState painted;
+        double                 paintedScale = 0;
+        uint64_t               paintedStyle = 0;
+        SP<Render::ITexture>   titleTexture, leftTexture, rightTexture, bottomTexture;
+    };
+    SSlot m_slots[2];
 };

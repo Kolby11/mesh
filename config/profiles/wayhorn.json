@@ -1,12 +1,12 @@
 {
   "schemaVersion": 3,
   "from": {
-    "module": "@mesh/wayhorn"
+    "module": "@wayhorn/desktop"
   },
   "settings": {
     "shell": {
       "theme": {
-        "active": "@mesh/frost:frost"
+        "active": "@frost/theme:frost"
       }
     }
   }

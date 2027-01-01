@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/glass-dock",
+  "name": "@glass/dock",
   "version": "0.1.0",
   "description": "Bottom liquid-glass dock of pinned and running applications with a lift-on-hover animation.",
   "mesh": {
@@ -20,9 +20,9 @@
       "modules": {
         "@mesh/profile-menu": ">=0.1.0",
         "@mesh/app-launcher": ">=0.1.0",
-        "@mesh/glass-material": ">=0.1.0",
-        "@mesh/radial-launcher": ">=0.1.0",
-        "@mesh/launchpad": ">=0.1.0"
+        "@glass/material": ">=0.1.0",
+        "@launcher/radial": ">=0.1.0",
+        "@launcher/launchpad": ">=0.1.0"
       },
       "capabilities": [
         "shell.surface",

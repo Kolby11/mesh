@@ -1,12 +1,12 @@
 {
   "schemaVersion": 3,
   "from": {
-    "module": "@mesh/eidos"
+    "module": "@eidos/desktop"
   },
   "settings": {
     "shell": {
       "theme": {
-        "active": "@mesh/vitrum:vitrum"
+        "active": "@glass/vitrum:vitrum"
       },
       "render": {
         "backdrop": {

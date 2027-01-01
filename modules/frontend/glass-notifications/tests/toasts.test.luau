@@ -120,7 +120,7 @@ end)
 for _, anchor in { "bottom", "bottom-left", "bottom-right", "top-left", "top-right" } do
     test(anchor .. " banners keep the newest message nearest the edge", function(h)
         local ui = h.mount({
-            settings = { ["@mesh/glass-notifications#test"] = { surface = { anchor = anchor } } },
+            settings = { ["@glass/notifications#test"] = { surface = { anchor = anchor } } },
             services = { ["mesh.notifications"] = { notifications = { note(2), note(1) } } },
         })
         h.advance(600)
@@ -197,7 +197,7 @@ end)
 test("Zenith renders flat notification cards and retains dismissal", function(h)
     local ui = h.mount({
         props = { flat = true },
-        theme = "@mesh/zenith",
+        theme = "@zenith/theme",
         services = { ["mesh.notifications"] = { notifications = { note(15) } } },
     })
     h.advance(650)
@@ -210,7 +210,7 @@ end)
 test("Minimal uses a compact flat card with sender and message", function(h)
     local ui = h.mount({
         props = { compact = true },
-        theme = "@mesh/liquid-glass",
+        theme = "@glass/liquid-theme",
         services = { ["mesh.notifications"] = { notifications = { note(16, { body = "Image copied" }) } } },
     })
     h.advance(650)

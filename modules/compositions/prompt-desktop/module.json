@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/prompt-desktop",
+  "name": "@prompt/desktop",
   "version": "0.1.0",
   "description": "Prompt desktop, inspired by 1980s command-line computers: a text-mode screen with a two-pane directory of applications and system facts, a status line across the top, and a C:\\> command line with function keys along the bottom.",
   "screenshots": ["screenshots/desktop.webp"],
@@ -13,17 +13,17 @@
       },
       "modules": {
         "@mesh/sounds-terminal": ">=0.1.0",
-        "@mesh/prompt": ">=0.1.0",
-        "@mesh/prompt-shell": ">=0.1.0",
+        "@prompt/theme": ">=0.1.0",
+        "@prompt/shell": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
         "@mesh/automation-consent": {
           "version": ">=0.1.0",
           "optional": true
         },
-        "@mesh/glass-notifications": ">=0.1.0",
+        "@glass/notifications": ">=0.1.0",
         "@mesh/keybind-help": ">=0.1.0",
-        "@mesh/window-switcher": ">=0.1.0",
+        "@widgets/window-switcher": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
         "@mesh/lock-screen": ">=0.1.0"
       }
@@ -31,8 +31,8 @@
     "compose": {
       "defaultHost": "@mesh/host-hyprland",
       "roots": {
-        "@mesh/prompt-shell#screen": {
-          "module": "@mesh/prompt-shell",
+        "@prompt/shell#screen": {
+          "module": "@prompt/shell",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -42,9 +42,9 @@
             "visible_on_start": true
           }
         },
-        "@mesh/prompt-shell#status": {
+        "@prompt/shell#status": {
           "role": "panel",
-          "module": "@mesh/prompt-shell",
+          "module": "@prompt/shell",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -54,9 +54,9 @@
             "visible_on_start": true
           }
         },
-        "@mesh/prompt-shell#line": {
+        "@prompt/shell#line": {
           "role": "panel",
-          "module": "@mesh/prompt-shell",
+          "module": "@prompt/shell",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -66,8 +66,8 @@
             "visible_on_start": true
           }
         },
-        "@mesh/glass-notifications#default": {
-          "module": "@mesh/glass-notifications",
+        "@glass/notifications#default": {
+          "module": "@glass/notifications",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -90,8 +90,8 @@
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/window-switcher#default": {
-          "module": "@mesh/window-switcher",
+        "@widgets/window-switcher#default": {
+          "module": "@widgets/window-switcher",
           "entrypoint": "main",
           "active": true
         },
@@ -108,7 +108,7 @@
       },
       "resources": {
         "sounds": ["@mesh/sounds-terminal"],
-        "theme": "@mesh/prompt",
+        "theme": "@prompt/theme",
         "themeBinding": "paired",
         "icons": [
           "@mesh/icons-material-symbols"
@@ -127,21 +127,21 @@
             }
           }
         },
-        "@mesh/prompt-shell#status": {
+        "@prompt/shell#status": {
           "props": {
             "global": {
               "view": "status"
             }
           }
         },
-        "@mesh/prompt-shell#line": {
+        "@prompt/shell#line": {
           "props": {
             "global": {
               "view": "line"
             }
           }
         },
-        "@mesh/glass-notifications": {
+        "@glass/notifications": {
           "props": {
             "global": {
               "side_inset": "18px"

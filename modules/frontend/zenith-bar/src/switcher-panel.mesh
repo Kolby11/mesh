@@ -1,0 +1,58 @@
+<props>
+{
+    side = { type = "enum", options = { "left", "right" }, default = "right" },
+    open = { type = "bool", default = false },
+}
+</props>
+
+<template>
+    <Drawer side={props.side} anchor_ref="zenithSwitcher" open={props.open} label={t("bar.switcher")} onchange={onOpenChange} onenter={onEnter} onleave={onLeave} travel={370}>
+        <box class="switch-content" light-dismiss={held} ondismiss={close} onpresswithin={hold}>
+            <ProfileList active={props.open} embedded={true} surface="var(--color-surface)" row_hover="var(--color-surface-container-high)" row_radius="14px" onclose={close} />
+        </box>
+    </Drawer>
+</template>
+
+<script lang="luau">
+local Drawer = require("./drawer.mesh")
+local ProfileList = require("@mesh/profile-menu/list")
+
+onchange = nil
+onenter = nil
+onleave = nil
+
+-- A press in the drawer holds it open while the pointer is elsewhere, so a
+-- switch that is refused is still reported where it was asked for.
+held = false
+
+function hold()
+    held = true
+end
+
+effect(function()
+    if props.open then return end
+    held = false
+end)
+
+function onEnter()
+    if onenter then onenter() end
+end
+
+function onLeave()
+    if onleave and not held then onleave() end
+end
+
+function onOpenChange(value, reason)
+    if held and reason == "leave" then return end
+    if onchange then onchange("switcher", value, reason) end
+end
+
+function close()
+    held = false
+    if onchange then onchange("switcher", false, "") end
+end
+</script>
+
+<style>
+    .switch-content { padding: 6px 4px; }
+</style>

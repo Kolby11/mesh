@@ -1,7 +1,7 @@
 {
-  "name": "@mesh/zenith-bar",
+  "name": "@zenith/bar",
   "version": "0.1.0",
-  "description": "Vertical bar forming the left edge of the Zenith frame: application launcher, workspace dots with a travelling active pill, the active window title, a stacked clock that opens a calendar panel beside it, network, Bluetooth and battery status, the shell switcher and a power button that opens the session menu.",
+  "description": "Vertical bar forming the left edge of the Zenith frame: application launcher, workspace dots with a travelling active pill, the active window title, a stacked clock, the capture indicator, controls for the network, sound and brightness and notifications, the shell switcher, settings, a power button and, at the bottom, the battery with its charge in percent. The clock, the three controls and the power button each open a drawer beside the bar on hover: calendar and weather, Wi-Fi and Bluetooth, volume and brightness sliders, the notification list, the session menu. The other controls grow their label out of the bar. On a short screen the bar tightens and the window title gives way.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
@@ -12,10 +12,14 @@
         "required": [
           "applications-all",
           "bluetooth",
+          "configure",
+          "go-down",
           "go-next",
           "go-previous",
+          "go-up",
           "settings",
           "system-shutdown",
+          "view-dual",
           "view-dashboard",
           "window-restore"
         ]
@@ -27,10 +31,10 @@
       },
       "optionalInterfaces": {
         "mesh.notifications": ">=1.0",
-        "mesh.settings": ">=1.0",
-        "mesh.apps": ">=1.0",
         "mesh.bluetooth": ">=1.0",
-        "mesh.weather": ">=1.0"
+        "mesh.weather": ">=1.0",
+        "mesh.audio": ">=1.0",
+        "mesh.brightness": ">=1.0"
       },
       "modules": {
         "@mesh/privacy-indicator": ">=0.1.0",
@@ -40,11 +44,14 @@
         "@mesh/bluetooth": ">=0.1.0",
         "@mesh/power": ">=0.1.0",
         "@mesh/app-launcher": ">=0.1.0",
-        "@mesh/glass-material": ">=0.1.0",
-        "@mesh/profile-switcher": ">=0.1.0",
-        "@mesh/volume-widget": ">=0.1.0",
-        "@mesh/brightness-widget": ">=0.1.0",
+        "@glass/material": ">=0.1.0",
+        "@mesh/profile-menu": ">=0.1.0",
+        "@mesh/audio": ">=0.1.0",
+        "@mesh/volume-mixer": ">=0.1.0",
+        "@mesh/brightness": ">=0.1.0",
+        "@mesh/notifications": ">=0.1.0",
         "@mesh/dnd-widget": ">=0.1.0",
+        "@zenith/session": ">=0.1.0",
         "@mesh/weather": ">=0.1.0"
       },
       "resources": {
@@ -52,19 +59,23 @@
           "@mesh/icons-material-symbols"
         ]
       },
-      "optionalCapabilities": ["service.settings.read"],
       "capabilities": [
         "shell.surface",
         "theme.read",
         "locale.read",
-        "service.apps.read",
-        "service.apps.launch",
         "service.wm.read",
         "service.wm.control",
         "service.network.read",
+        "service.network.control",
         "service.power.read",
         "service.bluetooth.read",
-        "service.weather.read"
+        "service.bluetooth.control",
+        "service.weather.read",
+        "service.audio.read",
+        "service.audio.control",
+        "service.brightness.read",
+        "service.brightness.control",
+        "service.notifications.read"
       ]
     },
     "surface": {

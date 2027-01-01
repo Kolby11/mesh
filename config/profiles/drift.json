@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "revision": 1,
   "from": {
-    "module": "@mesh/drift"
+    "module": "@drift/desktop"
   },
   "roots": {},
   "backgroundServices": [],
@@ -13,7 +13,7 @@
     "shell": {
       "keyboard": {
         "assigned": {
-          "@mesh/glass-dock#default": {
+          "@glass/dock#default": {
             "grid": "a"
           }
         }
@@ -24,7 +24,7 @@
         }
       },
       "theme": {
-        "active": "@mesh/onyx:onyx"
+        "active": "@themes/onyx:onyx"
       }
     }
   }

@@ -8,7 +8,7 @@ test("paper-margin mounts cleanly on both left and right edges", function(h)
 
     local right_ui = h.mount({
         settings = {
-            ["@mesh/paper-margin#test"] = { surface = { anchor = "right" } },
+            ["@paper/margin#test"] = { surface = { anchor = "right" } },
         },
         output = { width = 1920, height = 1080 },
     })
@@ -17,7 +17,7 @@ end)
 
 test("the margin and its nested launcher open into the output after mirroring", function(h)
     local ui = h.mount({
-        settings = { ["@mesh/paper-margin#test"] = { surface = { anchor = "right" } } },
+        settings = { ["@paper/margin#test"] = { surface = { anchor = "right" } } },
         output = { width = 1920, height = 1080 },
     })
     local drawer = ui:find({ class = "pm-popover", hidden = true })

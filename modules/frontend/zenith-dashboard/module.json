@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/zenith-dashboard",
+  "name": "@zenith/dashboard",
   "version": "0.1.0",
   "description": "Dashboard drawer that drops out of the top frame edge: greeting and uptime, weather, a large clock, the month calendar, processor, memory and disk meters and the current track, with Media and Performance tabs. Opens by hovering the middle of the top edge or from the button in the bar clock's calendar panel and closes when the pointer leaves it.",
   "mesh": {
@@ -12,6 +12,7 @@
           "audio-x-generic",
           "avatar-default",
           "go-up",
+          "preferences-desktop-wallpaper",
           "media-skip-backward",
           "media-skip-forward",
           "utilities-system-monitor",

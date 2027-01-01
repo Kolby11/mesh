@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/cyanotype-sheet",
+  "name": "@cyanotype/sheet",
   "version": "0.1.0",
   "description": "A blueprint drawing sheet: a gridded cyanotype canvas inside a zoned drawing border, edge strips that keep windows inside the border, and a title block in the bottom-right corner that carries the clock, date, sheet (workspace) numbers, network, power and the drawing index, beside general notes for media and revisions and dimension-line meters.",
   "mesh": {

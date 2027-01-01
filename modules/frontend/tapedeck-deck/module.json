@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/tapedeck-deck",
+  "name": "@tapedeck/deck",
   "version": "0.1.0",
   "description": "A brushed-metal cassette deck faceplate along the bottom edge: piano-key workspace selectors, a cassette well with turning reels and transport keys for media, a mechanical tape counter clock, VU meters for volume and battery, a signal ladder for the network and a memo lamp for notifications.",
   "mesh": {

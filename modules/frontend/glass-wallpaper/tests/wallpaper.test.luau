@@ -3,7 +3,7 @@ local test = require("mesh.test")
 local function mount(h, path)
     return h.mount({
         output = { width = 800, height = 450 },
-        theme = "@mesh/liquid-glass",
+        theme = "@glass/liquid-theme",
         settings = { shell = { render = { backdrop = { image = path } } } },
     })
 end

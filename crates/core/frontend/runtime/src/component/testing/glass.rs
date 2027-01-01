@@ -16,28 +16,28 @@ pub fn theme() -> Theme {
     .unwrap();
     let material: ThemeModule = serde_json::from_value(material["mesh"]["theme"].clone()).unwrap();
     let mut layers = vec![ThemeModuleLayer {
-        module_id: "@mesh/glass-material".into(),
+        module_id: "@glass/material".into(),
         module: material,
         families: Vec::new(),
     }];
     for module in [
-        "glass-bar",
-        "glass-widgets",
-        "glass-dock",
-        "glass-dashboard",
-        "glass-notifications",
-        "glass-wallpapers",
+        "@glass/bar",
+        "@glass/widgets",
+        "@glass/dock",
+        "@glass/dashboard",
+        "@glass/notifications",
+        "@glass/wallpapers",
     ] {
         layers.push(ThemeModuleLayer {
-            module_id: format!("@mesh/{module}"),
+            module_id: module.into(),
             module: ThemeModule::default(),
-            families: vec!["@mesh/glass-material".into()],
+            families: vec!["@glass/material".into()],
         });
     }
     Theme::compose_layers(
         &default_theme(),
         &pack,
-        "@mesh/liquid-glass",
+        "@glass/liquid-theme",
         "dark",
         layers,
         &HashMap::new(),
@@ -81,30 +81,39 @@ impl GlassCatalog {
             .chain(extra.iter().copied())
             .map(str::to_owned)
             .collect();
+        let frontend_dirs_by_id: HashMap<String, String> =
+            std::fs::read_dir(root().join("modules/frontend"))
+                .unwrap()
+                .filter_map(Result::ok)
+                .filter_map(|e| {
+                    let dir_name = e.file_name().into_string().ok()?;
+                    let m = mesh_core_module::manifest::load_canonical_manifest(&e.path()).ok()?;
+                    Some((m.manifest.package.id, dir_name))
+                })
+                .collect();
         while let Some(module) = pending.pop() {
-            if entries.contains_key(&format!("@mesh/{module}")) {
-                continue;
-            }
             let dir = root().join("modules/frontend").join(&module);
             let manifest = mesh_core_module::manifest::load_canonical_manifest(&dir)
                 .unwrap()
                 .manifest;
+            let module_id = manifest.package.id.clone();
+            if entries.contains_key(&module_id) {
+                continue;
+            }
             // Libraries (`@mesh/media/model`) resolve as Luau modules, not
             // compiled components.
             if !mesh_core_frontend::is_frontend_module(&manifest) {
                 continue;
             }
             for dependency in manifest.required_module_dependencies() {
-                if let Some(name) = dependency.strip_prefix("@mesh/")
-                    && root().join("modules/frontend").join(name).is_dir()
-                {
-                    pending.push(name.to_owned());
+                if let Some(dep_dir) = frontend_dirs_by_id.get(&dependency) {
+                    pending.push(dep_dir.clone());
                 }
             }
             let compiled = compile_frontend_module(&manifest, &dir)
                 .unwrap_or_else(|error| panic!("{module}: {error}"));
             entries.insert(
-                format!("@mesh/{module}"),
+                module_id,
                 FrontendCatalogEntry {
                     module_dir: dir,
                     compiled: compiled.into(),
@@ -197,12 +206,22 @@ impl GlassCatalog {
         }
     }
 
+    pub fn module_id_for_dir(&self, name: &str) -> String {
+        let dir = root().join("modules/frontend").join(name);
+        mesh_core_module::manifest::load_canonical_manifest(&dir)
+            .unwrap()
+            .manifest
+            .package
+            .id
+    }
+
     pub fn mount(&self, name: &str) -> FrontendSurfaceComponent {
-        self.mount_instance(name, &format!("@mesh/{name}"))
+        let id = self.module_id_for_dir(name);
+        self.mount_instance(name, &id)
     }
 
     pub fn mount_instance(&self, name: &str, instance: &str) -> FrontendSurfaceComponent {
-        let id = format!("@mesh/{name}");
+        let id = self.module_id_for_dir(name);
         let entry = self.entries[&id].clone();
         let catalog = FrontendCatalog {
             modules: self.entries.clone(),

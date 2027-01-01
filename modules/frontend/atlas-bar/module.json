@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/atlas-bar",
+  "name": "@atlas/bar",
   "version": "0.1.0",
   "description": "Island, workspace and menu bar",
   "mesh": {

@@ -101,7 +101,7 @@ local weather = require("@mesh/weather/model")
 local calendar = require("@mesh/calendar/model")
 local dates = require("@mesh/clock/calendar")
 local tasks = require("@mesh/tasks/model")
-local week = require("@mesh/paper-page/week")
+local week = require("@paper/page/week")
 
 local MAX_EVENTS = 5
 

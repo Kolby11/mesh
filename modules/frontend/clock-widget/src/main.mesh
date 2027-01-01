@@ -29,9 +29,9 @@ function onOpenChange(event)
     if not open and calendar then calendar.onToday() end
 end
 
-clock_now = os.time()
-
-task.every(60000, function() clock_now = os.time() end, { align = "minute" })
+clock_now = computed(function()
+    return mesh.clock and mesh.clock.minute() or os.time()
+end)
 
 local function clockTime()
     return mesh.locale.format_time(clock_now)
@@ -75,7 +75,7 @@ end
     border-radius: var(--radius-md);
     background: transparent;
     color: var(--color-on-surface-variant);
-    text-wrap: none;
+    white-space: nowrap;
 }
 
 .clock-btn:hover,
@@ -105,7 +105,7 @@ end
     color: inherit;
     font-size: 12px;
     font-weight: 700;
-    text-wrap: none;
+    white-space: nowrap;
     line-height: 1.1;
 }
 
@@ -113,7 +113,7 @@ end
     color: inherit;
     font-size: 9px;
     font-weight: 500;
-    text-wrap: none;
+    white-space: nowrap;
     line-height: 1.1;
 }
 </style>

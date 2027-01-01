@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/prism",
+  "name": "@prism/theme",
   "version": "0.1.0",
   "description": "Graphite, pearl and spectral blue with a polished ribbon wallpaper.",
   "mesh": {
@@ -29,7 +29,7 @@
           "extends": "@mesh/material:material",
           "recommends": {
             "sounds": ["@mesh/sounds-glass"],
-            "composition": "@mesh/prism-desktop",
+            "composition": "@prism/desktop",
             "fonts": [
               "Inter",
               "Noto Sans"

@@ -37,7 +37,7 @@
 local PlaceIcon = require("./place-icon.mesh")
 local theme = require("mesh.theme")
 local apps = require("mesh.apps")
-local places = require("@mesh/xp-shell/places")
+local places = require("@xp/shell/places")
 
 local MAX_SHORTCUTS = 6
 
@@ -72,7 +72,7 @@ function onLaunch(id)
 end
 
 function onSettings()
-    pcall(mesh.shell.toggle_surface, "@mesh/settings")
+    mesh.shell.toggle_surface("@mesh/settings")
 end
 </script>
 

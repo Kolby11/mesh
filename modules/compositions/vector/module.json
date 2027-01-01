@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/vector",
+  "name": "@vector/desktop",
   "version": "0.1.0",
   "description": "Midnight desktop with a fixed clock, slanted app picker, live spectrum and Glass dock.",
   "screenshots": ["screenshots/desktop.webp"],
@@ -17,7 +17,7 @@
       },
       "modules": {
         "@mesh/sounds-glass": ">=0.1.0",
-        "@mesh/glass-dock": ">=0.1.0",
+        "@glass/dock": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
         "@mesh/automation-consent": {
@@ -28,28 +28,28 @@
           "version": ">=0.1.0",
           "optional": true
         },
-        "@mesh/liquid-glass": ">=0.1.0",
-        "@mesh/glass-material": ">=0.1.0",
-        "@mesh/glass-notifications": ">=0.1.0",
-        "@mesh/glass-dashboard": ">=0.1.0",
-        "@mesh/launchpad": ">=0.1.0",
-        "@mesh/radial-launcher": ">=0.1.0",
-        "@mesh/wallpaper-parallax": ">=0.1.0",
+        "@glass/liquid-theme": ">=0.1.0",
+        "@glass/material": ">=0.1.0",
+        "@glass/notifications": ">=0.1.0",
+        "@glass/dashboard": ">=0.1.0",
+        "@launcher/launchpad": ">=0.1.0",
+        "@launcher/radial": ">=0.1.0",
+        "@wallpaper/parallax": ">=0.1.0",
         "@mesh/keybind-help": ">=0.1.0",
-        "@mesh/window-switcher": ">=0.1.0",
-        "@mesh/cheatsheet": ">=0.1.0",
-        "@mesh/glass-power": ">=0.1.0",
+        "@widgets/window-switcher": ">=0.1.0",
+        "@widgets/cheatsheet": ">=0.1.0",
+        "@glass/power": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
         "@mesh/lock-screen": ">=0.1.0",
-        "@mesh/vector-desktop": ">=0.1.0",
-        "@mesh/glass-wallpaper": ">=0.1.0"
+        "@vector/canvas": ">=0.1.0",
+        "@glass/wallpaper": ">=0.1.0"
       }
     },
     "compose": {
       "defaultHost": "@mesh/host-hyprland",
       "roots": {
-        "@mesh/glass-dock#default": {
-          "module": "@mesh/glass-dock",
+        "@glass/dock#default": {
+          "module": "@glass/dock",
           "entrypoint": "main",
           "active": true
         },
@@ -69,28 +69,28 @@
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/glass-notifications#default": {
-          "module": "@mesh/glass-notifications",
+        "@glass/notifications#default": {
+          "module": "@glass/notifications",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/glass-dashboard#default": {
-          "module": "@mesh/glass-dashboard",
+        "@glass/dashboard#default": {
+          "module": "@glass/dashboard",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/launchpad#default": {
-          "module": "@mesh/launchpad",
+        "@launcher/launchpad#default": {
+          "module": "@launcher/launchpad",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/radial-launcher#default": {
-          "module": "@mesh/radial-launcher",
+        "@launcher/radial#default": {
+          "module": "@launcher/radial",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/wallpaper-parallax#default": {
-          "module": "@mesh/wallpaper-parallax",
+        "@wallpaper/parallax#default": {
+          "module": "@wallpaper/parallax",
           "entrypoint": "main",
           "active": true
         },
@@ -99,18 +99,18 @@
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/window-switcher#default": {
-          "module": "@mesh/window-switcher",
+        "@widgets/window-switcher#default": {
+          "module": "@widgets/window-switcher",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/cheatsheet#default": {
-          "module": "@mesh/cheatsheet",
+        "@widgets/cheatsheet#default": {
+          "module": "@widgets/cheatsheet",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/glass-power#default": {
-          "module": "@mesh/glass-power",
+        "@glass/power#default": {
+          "module": "@glass/power",
           "entrypoint": "main",
           "active": true
         },
@@ -124,13 +124,13 @@
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/vector-desktop#default": {
-          "module": "@mesh/vector-desktop",
+        "@vector/canvas#default": {
+          "module": "@vector/canvas",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/glass-wallpaper#default": {
-          "module": "@mesh/glass-wallpaper",
+        "@glass/wallpaper#default": {
+          "module": "@glass/wallpaper",
           "entrypoint": "main",
           "active": true
         }
@@ -140,7 +140,7 @@
           "enabled": true,
           "glass": true
         },
-        "@mesh/glass-dock": {
+        "@glass/dock": {
           "props": {
             "global": {
               "show_search": false,
@@ -154,7 +154,7 @@
       },
       "resources": {
         "sounds": ["@mesh/sounds-glass"],
-        "theme": "@mesh/liquid-glass",
+        "theme": "@glass/liquid-theme",
         "icons": [
           "@mesh/icons-material-symbols"
         ]

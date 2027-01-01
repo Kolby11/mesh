@@ -321,10 +321,17 @@ pub fn annotate_overflow_node(
         node.scroll_metrics = None;
         return None;
     }
-    let content_origin_x = node.layout.x + node.computed_style.padding.left;
-    let content_origin_y = node.layout.y + node.computed_style.padding.top;
-    let viewport_width = (node.layout.width - node.computed_style.padding.horizontal()).max(0.0);
-    let viewport_height = (node.layout.height - node.computed_style.padding.vertical()).max(0.0);
+    let gutter = node.computed_style.scrollbar_gutter_insets();
+    let content_origin_x = node.layout.x + node.computed_style.padding.left + gutter.left;
+    let content_origin_y = node.layout.y + node.computed_style.padding.top + gutter.top;
+    let viewport_width = (node.layout.width
+        - node.computed_style.padding.horizontal()
+        - gutter.horizontal())
+    .max(0.0);
+    let viewport_height = (node.layout.height
+        - node.computed_style.padding.vertical()
+        - gutter.vertical())
+    .max(0.0);
 
     let content_width = children_bounds
         .map(|(_, _, max_x, _)| (max_x - content_origin_x).max(0.0))

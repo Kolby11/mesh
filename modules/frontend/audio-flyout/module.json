@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/audio-flyout",
+  "name": "@widgets/audio-flyout",
   "version": "0.1.0",
   "description": "Output, input and per-application volume with device selection, as a popover a bar island opens into.",
   "mesh": {

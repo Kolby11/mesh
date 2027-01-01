@@ -322,19 +322,24 @@ impl FrontendSurfaceComponent {
         let mut published = std::mem::take(&mut *self.element_metric_nodes.borrow_mut());
         published.clear();
         let surface_module = self.compiled.manifest.package.id.as_str();
+        let root = self.root_instance_key();
         let metrics = self.collect_metric_tables(
-            MetricReader::Surface(surface_module),
+            MetricReader::Surface {
+                module: surface_module,
+                instance_key: root,
+            },
             tree,
+            root,
             usage,
             &mut ref_keys,
             &mut published,
         );
         *self.element_metric_nodes.borrow_mut() = published;
-        let mut imported = HashMap::<String, ElementMetricTables>::new();
-        let root = self.root_instance_key();
         for (key, runtime) in self.runtimes.lock().unwrap().iter_mut() {
             // The root receives every table the surface collects; a child
-            // instance receives the tables its own script or template reads.
+            // instance receives the tables its own script or template reads,
+            // with `refs` scoped to that component instance so sibling
+            // instances never collide.
             let reads = if key.as_ref() == root {
                 usage
             } else {
@@ -343,33 +348,28 @@ impl FrontendSurfaceComponent {
             if !reads.elements && !reads.refs {
                 continue;
             }
-            let metrics = if runtime.package_id == surface_module {
+            let instance_tables;
+            let instance_metrics = if key.as_ref() == root {
                 &metrics
             } else {
-                imported.entry(runtime.package_id.clone()).or_insert_with(|| {
-                    let mut own_keys = HashMap::new();
-                    let tables = self.collect_metric_tables(
-                        MetricReader::Imported(&runtime.package_id),
-                        tree,
-                        usage,
-                        &mut own_keys,
-                        &mut HashMap::new(),
-                    );
-                    ref_keys.extend(
-                        own_keys
-                            .into_iter()
-                            .map(|(name, key)| (imported_ref_target(&runtime.package_id, &name), key)),
-                    );
-                    tables
-                })
+                let mut own_keys = HashMap::new();
+                instance_tables = self.collect_metric_tables(
+                    MetricReader::Instance {
+                        module: &runtime.package_id,
+                        instance_key: key.as_ref(),
+                    },
+                    tree,
+                    root,
+                    reads,
+                    &mut own_keys,
+                    &mut HashMap::new(),
+                );
+                ref_keys.extend(own_keys);
+                &instance_tables
             };
-            // `elements` and the `refs` snapshot stay in script state (templates can
-            // bind `{refs.x.width}`); the shared metrics additionally feed the
-            // live `refs.<name>` proxy that scripts read, which also exposes
-            // imperative methods (`refs.x:focus()`). The instances of a module
-            // share one snapshot, so no publication clones the JSON tree.
             if reads.elements
                 && let Some((elements, fingerprint)) = &metrics.elements
+                && runtime.package_id == surface_module
             {
                 runtime
                     .script_ctx
@@ -381,7 +381,7 @@ impl FrontendSurfaceComponent {
                     );
             }
             if reads.refs
-                && let Some((refs, fingerprint)) = &metrics.refs
+                && let Some((refs, fingerprint)) = &instance_metrics.refs
             {
                 runtime
                     .script_ctx
@@ -400,6 +400,7 @@ impl FrontendSurfaceComponent {
         &self,
         reader: MetricReader<'_>,
         tree: &WidgetNode,
+        root_instance: &str,
         usage: ElementMetricUsage,
         ref_keys: &mut HashMap<String, String>,
         published: &mut HashMap<NodeId, u64>,
@@ -409,6 +410,7 @@ impl FrontendSurfaceComponent {
         collect_element_metrics(
             reader,
             tree,
+            root_instance,
             0.0,
             0.0,
             usage.elements,
@@ -452,7 +454,13 @@ impl FrontendSurfaceComponent {
             let root = self.root_instance_key();
             let mut drained = runtimes
                 .get_mut(root)
-                .map(|runtime| runtime.script_ctx.drain_element_actions())
+                .map(|runtime| {
+                    let mut actions = runtime.script_ctx.drain_element_actions();
+                    for action in &mut actions {
+                        action.target = runtime_tree::scoped_ref_target(root, &action.target);
+                    }
+                    actions
+                })
                 .unwrap_or_default();
             let mut children = Vec::new();
             for (key, runtime) in runtimes.iter_mut() {
@@ -460,10 +468,8 @@ impl FrontendSurfaceComponent {
                     continue;
                 }
                 let mut actions = runtime.script_ctx.drain_element_actions();
-                if runtime.package_id != self.compiled.manifest.package.id {
-                    for action in &mut actions {
-                        action.target = imported_ref_target(&runtime.package_id, &action.target);
-                    }
+                for action in &mut actions {
+                    action.target = runtime_tree::scoped_ref_target(key, &action.target);
                 }
                 if !actions.is_empty() {
                     children.push((Arc::clone(key), actions));
@@ -543,14 +549,14 @@ impl FrontendSurfaceComponent {
         for action in actions {
             match action.action.as_str() {
                 "focus" => {
-                    let key = ref_keys.get(&action.target).filter(|key| {
+                    let key = resolve_ref_target_key(ref_keys, &action.target).filter(|key| {
                         node_can_receive_interaction(tree, key, InteractionTarget::Focus)
                     });
                     if let Some(key) = key {
                         self.deferred_script_focus = None;
                         requests.extend(self.set_focus_target(tree, Some(key.clone()), true)?);
                     } else if !self.defer_script_focus(&action.target)
-                        && let Some(key) = ref_keys.get(&action.target)
+                        && let Some(key) = resolve_ref_target_key(ref_keys, &action.target)
                     {
                         requests.extend(self.set_focus_target(tree, Some(key.clone()), true)?);
                     }
@@ -558,8 +564,7 @@ impl FrontendSurfaceComponent {
                 "blur" => {
                     // Only clear focus if the target currently holds it, so a stale
                     // blur does not steal focus from an unrelated element.
-                    let holds_focus = ref_keys
-                        .get(&action.target)
+                    let holds_focus = resolve_ref_target_key(ref_keys, &action.target)
                         .is_some_and(|key| self.focused_key.as_deref() == Some(key));
                     if holds_focus {
                         requests.extend(self.set_focus_target(tree, None, false)?);
@@ -569,7 +574,7 @@ impl FrontendSurfaceComponent {
                     // `refs.x:scroll_to(top[, left])` sets the element's own scroll
                     // offset (DOM `element.scrollTop = y`), clamped to the container's
                     // range; omitted axes stay put. `{ smooth = true }` eases there.
-                    if let Some(key) = ref_keys.get(&action.target).cloned()
+                    if let Some(key) = resolve_ref_target_key(ref_keys, &action.target).cloned()
                         && let Some(node) = find_node_by_key(tree, &key)
                     {
                         let node_id = node.id;
@@ -603,7 +608,7 @@ impl FrontendSurfaceComponent {
                     // `refs.input.value = "..."` / `refs.input:set_value("...")`
                     // sets the input's text directly (DOM `input.value = ...`). Like
                     // the DOM, this does not fire `oninput`/`onchange`.
-                    if let Some(key) = ref_keys.get(&action.target).cloned()
+                    if let Some(key) = resolve_ref_target_key(ref_keys, &action.target).cloned()
                         && let Some(node) = find_node_by_key(tree, &key)
                     {
                         let text = action
@@ -619,7 +624,7 @@ impl FrontendSurfaceComponent {
                     }
                 }
                 "commit_value" => {
-                    if let Some(key) = ref_keys.get(&action.target).cloned() {
+                    if let Some(key) = resolve_ref_target_key(ref_keys, &action.target).cloned() {
                         let value = action
                             .args
                             .as_array()
@@ -630,7 +635,7 @@ impl FrontendSurfaceComponent {
                     }
                 }
                 "select_text" => {
-                    if let Some(key) = ref_keys.get(&action.target).cloned() {
+                    if let Some(key) = resolve_ref_target_key(ref_keys, &action.target).cloned() {
                         let offset = |index: usize| {
                             action
                                 .args
@@ -644,14 +649,14 @@ impl FrontendSurfaceComponent {
                     }
                 }
                 "replace_selection" => {
-                    if let Some(key) = ref_keys.get(&action.target).cloned()
+                    if let Some(key) = resolve_ref_target_key(ref_keys, &action.target).cloned()
                         && let Some(text) = action.args.get(0).and_then(serde_json::Value::as_str)
                     {
                         requests.extend(self.replace_input_selection(tree, &key, text)?);
                     }
                 }
                 "step" => {
-                    if let Some(key) = ref_keys.get(&action.target).cloned() {
+                    if let Some(key) = resolve_ref_target_key(ref_keys, &action.target).cloned() {
                         let steps = action
                             .args
                             .as_array()
@@ -664,12 +669,12 @@ impl FrontendSurfaceComponent {
                 "click" => {
                     // `refs.x:click()` synthesizes a click on the live node through
                     // the same dispatch a real pointer release uses.
-                    if let Some(key) = ref_keys.get(&action.target).cloned() {
+                    if let Some(key) = resolve_ref_target_key(ref_keys, &action.target).cloned() {
                         requests.extend(self.synthesize_click(tree, &key)?);
                     }
                 }
                 "expand" | "collapse" => {
-                    if let Some(key) = ref_keys.get(&action.target).cloned() {
+                    if let Some(key) = resolve_ref_target_key(ref_keys, &action.target).cloned() {
                         let open = action.action == "expand";
                         requests.extend(match self.expand_popover(tree, &key, open)? {
                             Some(requests) => requests,
@@ -678,7 +683,7 @@ impl FrontendSurfaceComponent {
                     }
                 }
                 "scroll_into_view" => {
-                    let key = ref_keys.get(&action.target);
+                    let key = resolve_ref_target_key(ref_keys, &action.target);
                     let frame_pending =
                         self.dirty || self.style_only_dirty || !self.dirty_types.is_empty();
                     if frame_pending
@@ -1192,8 +1197,9 @@ struct ElementMetricTables {
     refs: Option<(Arc<serde_json::Value>, u64)>,
 }
 
-/// The [`FrontendSurfaceComponent::ref_node_keys`] entry of a ref owned by an
-/// imported module. The separator cannot occur in an authored ref name.
-fn imported_ref_target(module: &str, name: &str) -> String {
-    format!("{module}\u{0}{name}")
+pub(super) fn resolve_ref_target_key<'a>(
+    ref_keys: &'a HashMap<String, String>,
+    target: &str,
+) -> Option<&'a String> {
+    ref_keys.get(target)
 }

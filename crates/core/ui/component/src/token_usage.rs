@@ -53,7 +53,10 @@ pub fn unknown_theme_token_reads(
     if let Some(props) = &component.props {
         for prop in &props.props {
             if let Some(PropValue::String(value)) = &prop.default {
-                if matches!(prop.ty, PropType::Token | PropType::Color | PropType::Size) {
+                if matches!(
+                    prop.ty,
+                    PropType::Token | PropType::Color | PropType::Size | PropType::Fill
+                ) {
                     let css = crate::prop_value_to_css(prop, &PropValue::String(value.clone()))
                         .unwrap_or_else(|_| value.clone());
                     reads.extend(css_token_usage(&css).references.into_iter().map(|read| {

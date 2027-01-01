@@ -6,84 +6,101 @@
 </props>
 
 <template>
-    <column class="bar" ref="bar" aria-label={t("bar.label")}>
-        <button class="logo" ref="glassLauncher" aria-label={t("bar.apps")} aria-haspopup="true"
-            onmouseenter={hint("glassLauncher")} onmouseleave={unhint} onpresswithin={engage("glassLauncher")}>
+    <column class="bar" ref="bar" class:bar-snug={fit.density >= 2} class:bar-tight={fit.density >= 3} class:bar-tightest={fit.density >= 4} aria-label={t("bar.label")}>
+        <button class="logo" ref="zenithApps" aria-label={t("bar.apps")}
+            onclick={onApps} onmouseenter={hint("zenithApps")} onmouseleave={unhint}>
             <icon class="logo-glyph" name="applications-all" size="22" />
-            <Launcher />
         </button>
 
         <column class="workspaces" aria-label={t("bar.workspaces")}>
             {#for workspace in workspaces key={workspace.id}}
                 <button class="ws" ref={workspace.ref} onclick={onWorkspace(workspace.id)} aria-label={workspace.label} aria-pressed={workspace.active}
                     onmouseenter={hint(workspace.ref)} onmouseleave={unhint} onpresswithin={engage(workspace.ref)}>
-                    <box class="ws-dot" class:ws-occupied={workspace.occupied} class:ws-active={workspace.active} />
+                    <box class="ws-dot" class:ws-occupied={workspace.occupied} />
                 </button>
             {/for}
+            <box class="ws-pill" class:ws-pill-off={active_slot == 0} style:transform={pill_transform} aria-hidden="true" />
         </column>
 
         <box class="spacer" />
 
-        <column class="window" ref="zenithWindow" hidden={window_title == ""}
+        <column class="window" ref="zenithWindow" hidden={window_title == "" or not fit.window}
             onmouseenter={hint("zenithWindow")} onmouseleave={unhint}>
             <icon class="window-glyph" name="window-restore" size="18" aria-hidden="true" />
-            <box class="window-slot">
-                <text class="window-title">{window_title}</text>
+            <box class="window-slot" hidden={fit.title == 0} style:height={fit.title_height}>
+                <text class="window-title" style:left={fit.title_left} style:top={fit.title_top} style:width={fit.title_height}>{window_title}</text>
             </box>
         </column>
 
         <box class="spacer" />
 
-        <button class="clock" ref="zenithClock" aria-label={t("bar.clock", { time = time.hh .. ":" .. time.mm })} aria-haspopup="true"
-            onmouseenter={hint("zenithClock")} onmouseleave={unhint} onpresswithin={engage("zenithClock")}>
-            <text class="clock-hour">{time.hh}</text>
-            <text class="clock-minute">{time.mm}</text>
+        <button class="clock" ref="zenithClock" class:drawer-open={drawer == "clock"} aria-label={t("bar.clock", { time = time.hh .. ":" .. time.mm })} aria-haspopup="true" onmouseenter={onTrigger("clock")} onmouseleave={onDrawerLeave}>
+            <column class="clock-face">
+                <text class="clock-hour">{time.hh}</text>
+                <text class="clock-minute">{time.mm}</text>
+            </column>
         </button>
-        <ClockPanel side={panel_side} now={day} />
+        <ClockPanel side={panel_side} now={day} open={drawer == "clock"} onchange={onDrawer} onenter={onDrawerEnter} onleave={onDrawerLeave} />
 
-        <column class="status">
-            <PrivacyIndicator />
-            <icon class="status-glyph" ref="zenithNetwork" name={link.icon} size="18" aria-label={network_label} data-tooltip-disabled="true"
-                onmouseenter={hint("zenithNetwork")} onmouseleave={unhint} />
-            <icon class="status-glyph" ref="zenithBluetooth" class:status-off={not adapter.powered} name="bluetooth" size="18" hidden={not adapter.available} aria-label={bluetooth_label} data-tooltip-disabled="true"
-                onmouseenter={hint("zenithBluetooth")} onmouseleave={unhint} />
-            <icon class="status-glyph" ref="zenithBattery" class:status-low={battery.low} name={battery.icon} size="18" hidden={not battery.present} aria-label={battery_label} data-tooltip-disabled="true"
-                onmouseenter={hint("zenithBattery")} onmouseleave={unhint} />
+        <PrivacyIndicator />
+
+        <column class="tray">
+            <button class="quick-button" ref="zenithLinks" class:drawer-open={drawer == "links"} class:quick-quiet={not link.connected} aria-label={links_label} aria-haspopup="true" onmouseenter={onTrigger("links")} onmouseleave={onDrawerLeave}>
+                <box class="quick-face">
+                    <icon class="quick-glyph" name={link.icon} size="20" />
+                </box>
+            </button>
+            <LinksPanel side={panel_side} open={drawer == "links"} onchange={onDrawer} onenter={onDrawerEnter} onleave={onDrawerLeave} />
+            <button class="quick-button" ref="zenithLevels" class:drawer-open={drawer == "levels"} aria-label={t("levels.panel")} aria-haspopup="true"
+                onscroll={onLevelsScroll} ontwofingerscroll={onLevelsScroll} onmouseenter={onTrigger("levels")} onmouseleave={onDrawerLeave}>
+                <box class="quick-face">
+                    <icon class="quick-glyph" name="configure" size="20" />
+                </box>
+            </button>
+            <LevelsPanel side={panel_side} open={drawer == "levels"} onchange={onDrawer} onenter={onDrawerEnter} onleave={onDrawerLeave} />
+            <button class="quick-button" ref="zenithInbox" class:drawer-open={drawer == "inbox"} class:quick-quiet={inbox.dnd} aria-label={inbox_label} aria-haspopup="true" onmouseenter={onTrigger("inbox")} onmouseleave={onDrawerLeave}>
+                <box class="quick-face">
+                    <icon class="quick-glyph" name={inbox.icon} size="20" />
+                    <text class="quick-count" hidden={inbox.count == 0} aria-hidden="true">{inbox.count_text}</text>
+                </box>
+            </button>
+            <InboxPanel side={panel_side} open={drawer == "inbox"} onchange={onDrawer} onenter={onDrawerEnter} onleave={onDrawerLeave} />
+
+            <button class="quick-button quick-quiet switcher" ref="zenithSwitcher" class:drawer-open={drawer == "switcher"} aria-label={t("bar.switcher")} aria-haspopup="true" onmouseenter={onTrigger("switcher")} onmouseleave={onHeldLeave("switcher")}>
+                <box class="quick-face">
+                    <icon class="quick-glyph" name="view-dual" size="20" />
+                </box>
+            </button>
+            <SwitcherPanel bind:this={switcher} side={panel_side} open={drawer == "switcher"} onchange={onDrawer} onenter={onDrawerEnter} onleave={onDrawerLeave} />
+
+            <button class="settings" ref="zenithSettings" onclick={onSettings} aria-label={t("bar.settings")}
+                onmouseenter={hint("zenithSettings")} onmouseleave={unhint} onpresswithin={engage("zenithSettings")}>
+                <icon class="settings-glyph" name="settings" size="20" />
+            </button>
+
+            <button class="power" ref="zenithPower" class:drawer-open={drawer == "power"} aria-label={t("bar.session")} aria-haspopup="true" onmouseenter={onTrigger("power")} onmouseleave={onDrawerLeave}>
+                <box class="power-face"><icon class="power-glyph" name="system-shutdown" size="20" /></box>
+            </button>
+            <PowerPanel side={panel_side} open={drawer == "power"} onchange={onDrawer} onenter={onDrawerEnter} onleave={onDrawerLeave} />
         </column>
 
-        <column class="quick">
-            <box class="quick-slot"><VolumeControl surface="var(--color-surface-container)" native_tooltip={false} /></box>
-            <box class="quick-slot"><BrightnessControl surface="var(--color-surface-container)" native_tooltip={false} /></box>
-            <box class="quick-slot" ref="zenithInbox" onmouseenter={hint("zenithInbox")} onmouseleave={unhint} onpresswithin={engage("zenithInbox")}>
-                <Notifications panel={true} native_tooltip={false} />
-            </box>
+        <column class="battery" ref="zenithBattery" class:battery-low={battery.low} hidden={not battery.present} role="img" aria-label={battery_label}
+            onmouseenter={hint("zenithBattery")} onmouseleave={unhint}>
+            <icon class="battery-glyph" name={battery.icon} size="20" aria-hidden="true" />
+            <text class="battery-value" aria-hidden="true">{battery.text}</text>
         </column>
-
-        <box class="switcher-slot" ref="zenithSwitcher" onmouseenter={hint("zenithSwitcher")} onmouseleave={unhint} onpresswithin={engage("zenithSwitcher")}>
-            <ProfileSwitcher native_tooltip={false} trigger_hover="var(--color-surface-container-high)" trigger_color="var(--color-on-surface-variant)" menu_surface="var(--color-surface-container)" />
-        </box>
-
-        <button class="settings" ref="zenithSettings" onclick={onSettings} aria-label={t("bar.settings")}
-            onmouseenter={hint("zenithSettings")} onmouseleave={unhint} onpresswithin={engage("zenithSettings")}>
-            <icon class="settings-glyph" name="settings" size="20" />
-        </button>
-
-        <button class="power" ref="zenithPower" onclick={onSession} aria-label={t("bar.session")} aria-haspopup="true"
-            onmouseenter={hint("zenithPower")} onmouseleave={unhint} onpresswithin={engage("zenithPower")}>
-            <icon class="power-glyph" name="system-shutdown" size="20" />
-        </button>
         <SideTip side={panel_side} open={tip_open} anchor_ref={tip_ref} text={tip_text} gap={tip_gap} />
     </column>
 </template>
 
 <script lang="luau">
-local Launcher = require("@mesh/app-launcher")
-local ProfileSwitcher = require("@mesh/profile-switcher")
+local SwitcherPanel = require("./switcher-panel.mesh")
 local PrivacyIndicator = require("@mesh/privacy-indicator")
-local VolumeControl = require("@mesh/volume-widget")
-local BrightnessControl = require("@mesh/brightness-widget")
-local Notifications = require("@mesh/dnd-widget")
 local ClockPanel = require("./clock-panel.mesh")
+local LinksPanel = require("./links-panel.mesh")
+local LevelsPanel = require("./levels-panel.mesh")
+local InboxPanel = require("./inbox-panel.mesh")
+local PowerPanel = require("./power-panel.mesh")
 local SideTip = require("./side-tip.mesh")
 local clock_model = require("@mesh/clock/model")
 local calendar = require("@mesh/clock/calendar")
@@ -91,10 +108,10 @@ local workspaces_model = require("@mesh/workspaces/model")
 local network = require("@mesh/network/model")
 local power = require("@mesh/power/model")
 local bluetooth = require("@mesh/bluetooth/model")
+local audio = require("@mesh/audio/model")
+local notifications = require("@mesh/notifications/model")
 
 panel_side = computed(function() return surface.edge == "right" and "left" or "right" end)
-
-local SESSION = "@mesh/zenith-session"
 
 -- A fixed run of slots, so the active pill visibly travels between
 -- positions; occupied workspaces beyond the run extend it.
@@ -111,6 +128,17 @@ workspaces = computed(function()
         }
     end
     return list
+end)
+
+active_slot = computed(function()
+    for slot, workspace in workspaces do
+        if workspace.active then return slot end
+    end
+    return 0
+end)
+
+pill_transform = computed(function()
+    return string.format("translateY(%dpx)", math.max(0, active_slot - 1) * fit.slot)
 end)
 
 window_title = computed(function()
@@ -132,18 +160,142 @@ bluetooth_label = computed(function()
     return t(adapter.powered and "status.bluetooth_on" or "status.bluetooth_off")
 end)
 
+links_label = computed(function()
+    if not adapter.available then return network_label end
+    return network_label .. ", " .. bluetooth_label
+end)
+
 battery = computed(power.battery)
 
 battery_label = computed(function()
     return t(battery.charging and "status.battery_charging" or "status.battery_value", { value = battery.percent })
 end)
 
-now = os.time()
-task.every(60000, function() now = os.time() end, { align = "minute" })
+-- What fits the bar's height. The workspace run and the battery vary, so on
+-- a short screen the gaps and then the workspace slots tighten, the window
+-- title shortens to its icon, and last the window leaves. The capture
+-- indicator is another component's, so its room is always kept.
+local DENSITIES = { { gap = 10, slot = 26 }, { gap = 6, slot = 26 }, { gap = 6, slot = 22 }, { gap = 4, slot = 20 } }
+local PADDING, CONTROLS, CONTROL_COUNT = 22, 350, 6
+local BATTERY, CAPTURE = 36, 48
+local WINDOW_ICON, WINDOW_CHROME, TITLE_MIN, TITLE_MAX = 38, 46, 48, 150
+
+fit = computed(function()
+    local area = surface.work_area
+    local height = area and tonumber(area.height) or 1080
+    local slots = #workspaces
+    local wanted = window_title ~= ""
+    local chosen, room = #DENSITIES, 0
+    for index, density in DENSITIES do
+        local count = CONTROL_COUNT + 1 + (battery.present and 1 or 0)
+        local used = PADDING + CONTROLS + CAPTURE + (battery.present and BATTERY or 0) + slots * density.slot + (count - 1) * density.gap
+        local left = height - used - (wanted and density.gap or 0)
+        if left >= (wanted and WINDOW_ICON or 0) or index == #DENSITIES then
+            chosen, room = index, left
+            break
+        end
+    end
+    local title = math.clamp(room - WINDOW_CHROME, 0, TITLE_MAX)
+    if title < TITLE_MIN then title = 0 end
+    return {
+        density = chosen,
+        slot = DENSITIES[chosen].slot,
+        window = room >= WINDOW_ICON,
+        title = title,
+        title_height = string.format("%dpx", title),
+        title_left = string.format("%dpx", 9 - title // 2),
+        title_top = string.format("%dpx", title // 2 - 9),
+    }
+end)
+
+inbox = computed(notifications.status)
+
+inbox_label = computed(function()
+    if inbox.count == 0 then return t("bar.notifications") end
+    return t("bar.notifications_count", { count = inbox.count_text })
+end)
+
+now = computed(function()
+    return mesh.clock and mesh.clock.minute() or os.time()
+end)
 
 day = computed(function() return calendar.day(now) end)
 time = computed(function() return clock_model.parts(now) end)
-date_label = computed(function() return mesh.locale.format_date(now, "full") end)
+
+local function stop(handle)
+    if handle then task.cancel(handle) end
+    return nil
+end
+
+-- At most one drawer is open. The first opens after a moment, so a pointer
+-- crossing the bar opens none. Another control takes over after a shorter
+-- one: the straight way from a control to a slider in its drawer crosses the
+-- corner of the control above it.
+local DRAWER_DELAY_MS, DRAWER_SWAP_MS = 120, 90
+drawer = ""
+local drawer_pending = nil
+local drawer_closing = nil
+
+-- Core would close after 400 ms; the drawer goes sooner.
+local DRAWER_CLOSE_MS = 180
+
+function onDrawerEnter()
+    drawer_pending = stop(drawer_pending)
+    drawer_closing = stop(drawer_closing)
+end
+
+function onTrigger(name)
+    drawer_closing = stop(drawer_closing)
+    drawer_pending = stop(drawer_pending)
+    if drawer == name then return end
+    drawer_pending = task.delay(drawer == "" and DRAWER_DELAY_MS or DRAWER_SWAP_MS, function()
+        drawer_pending = nil
+        drawer = name
+    end)
+end
+
+function onDrawerLeave()
+    drawer_pending = stop(drawer_pending)
+    drawer_closing = stop(drawer_closing)
+    if drawer ~= "" then
+        drawer_closing = task.delay(DRAWER_CLOSE_MS, function()
+            drawer_closing = nil
+            drawer = ""
+        end)
+    end
+end
+
+-- Hover opens through onTrigger. Core counts a drawer as open from the hover
+-- on, so a pointer that left during the delay would not open it on return,
+-- and it reports that drawer closed 400 ms after the pointer left: by then
+-- the timers may belong to another drawer. Two drawers overlap while one
+-- replaces the other, so touching the leaving one must not bring it back.
+function onDrawer(name, open, reason)
+    if reason == "hover" then return end
+    if reason == "return" and drawer ~= "" then return end
+    if not open and drawer ~= name then return end
+    drawer_pending = stop(drawer_pending)
+    drawer_closing = stop(drawer_closing)
+    drawer = open and name or ""
+end
+
+local LAUNCHER = "@zenith/launcher"
+
+switcher = nil
+
+-- A drawer the user pressed in stays when the pointer leaves its control.
+function onHeldLeave(name)
+    local panel = name == "switcher" and switcher or nil
+    if panel and panel.held and drawer == name then return end
+    onDrawerLeave()
+end
+
+function onApps()
+    drawer_pending = stop(drawer_pending)
+    drawer_closing = stop(drawer_closing)
+    drawer = ""
+    mesh.shell.toggle_surface(LAUNCHER)
+end
 
 -- The side tip. The first hover waits a moment; moving to the next control
 -- while a tip shows retargets it at once. A press on a control hides its tip
@@ -157,16 +309,9 @@ local engaged = nil
 local pending, closing = nil, nil
 
 local function tip_label(ref)
-    if ref == "glassLauncher" then return t("bar.apps") end
     if ref == "zenithWindow" then return window_title end
-    if ref == "zenithClock" then return date_label end
-    if ref == "zenithNetwork" then return network_label end
-    if ref == "zenithBluetooth" then return bluetooth_label end
     if ref == "zenithBattery" then return battery_label end
-    if ref == "zenithInbox" then return t("bar.notifications") end
-    if ref == "zenithSwitcher" then return t("bar.switcher") end
     if ref == "zenithSettings" then return t("bar.settings") end
-    if ref == "zenithPower" then return t("bar.session") end
     for _, workspace in workspaces do
         if workspace.ref == ref then return workspace.label end
     end
@@ -178,11 +323,6 @@ tip_text = ""
 effect(function()
     if tip_open then tip_text = tip_label(tip_ref) end
 end)
-
-local function stop(handle)
-    if handle then task.cancel(handle) end
-    return nil
-end
 
 -- The tip starts at the bar's outer edge, whatever the control's width.
 local function gap_to_edge(ref)
@@ -235,13 +375,15 @@ function onWorkspace(id)
     workspaces_model.focus(id)
 end
 
-function onSettings()
-    pcall(mesh.shell.toggle_surface, "@mesh/settings")
+-- Scrolling the levels button changes the volume without opening its panel.
+function onLevelsScroll(event)
+    audio.step(event and event.delta and event.delta.y, 5)
 end
 
-function onSession()
-    pcall(mesh.shell.toggle_surface, SESSION)
+function onSettings()
+    mesh.shell.toggle_surface("@mesh/settings")
 end
+
 </script>
 
 <style>
@@ -257,12 +399,38 @@ end
         color: var(--color-on-surface);
     }
 
+    /* A drawer's control spans the bar, so a pointer resting against the
+    screen edge still meets it; its face carries the look. */
+    .power,
+    .clock,
+    .quick-button {
+        width: 52px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        flex-shrink: 0;
+        border-radius: 0;
+        background: transparent;
+    }
+
+    .power:focus-visible,
+    .clock:focus-visible,
+    .quick-button:focus-visible { outline: none; }
+
+    .power:focus-visible .power-face,
+    .clock:focus-visible .clock-face,
+    .quick-button:focus-visible .quick-face {
+        outline: var(--focus-ring-width) solid var(--color-focus-ring);
+        outline-offset: 0px;
+    }
+
     .logo,
     .settings,
-    .power {
-        width: 38px;
-        height: 38px;
+    .power-face {
+        width: 36px;
+        height: 36px;
         padding: 0;
+        flex-shrink: 0;
         justify-content: center;
         align-items: center;
         border-radius: 9999px;
@@ -272,32 +440,33 @@ end
             transform var(--animation-duration-medium) cubic-bezier(0.38, 1.21, 0.22, 1);
     }
 
-    .logo { color: var(--color-primary); }
+    .logo { width: 38px; height: 38px; color: var(--color-primary); }
     .settings { color: var(--color-on-surface); }
-    .power { color: var(--color-error); }
+    .power-face { color: var(--color-error); }
 
     .logo:hover,
+    .logo.drawer-open,
     .settings:hover,
-    .power:hover,
-    .clock:hover,
-    .clock:expanded {
+    .power:hover .power-face,
+    .power.drawer-open .power-face,
+    .clock:hover .clock-face,
+    .clock.drawer-open .clock-face {
         background: var(--color-surface-container-high);
         transform: scale(var(--animation-scale-hover));
     }
 
     .logo:active,
     .settings:active,
-    .power:active,
-    .clock:active {
+    .power:active .power-face,
+    .clock:active .clock-face {
         transform: scale(var(--animation-scale-press));
     }
 
     /* The bar is 52 px wide and flush to the screen edge; a ring hugging the
-    button keeps clear of that edge instead of grazing it. */
+    button keeps clear of that edge instead of grazing it, and of the ring
+    of the control next to it. */
     .logo:focus-visible,
     .settings:focus-visible,
-    .power:focus-visible,
-    .clock:focus-visible,
     .ws:focus-visible {
         outline-offset: 0px;
     }
@@ -307,10 +476,12 @@ end
     .power-glyph { width: 20px; height: 20px; color: inherit; }
 
     .workspaces {
+        position: relative;
         width: 34px;
         padding: 6px 0;
         gap: 0;
         align-items: center;
+        flex-shrink: 0;
         border-radius: 9999px;
         background: var(--color-surface-container);
     }
@@ -332,18 +503,35 @@ end
         height: 9px;
         border-radius: 9999px;
         background: var(--color-outline);
-        transition: height var(--animation-duration-medium) cubic-bezier(0.38, 1.21, 0.22, 1),
-            width var(--animation-duration-medium) cubic-bezier(0.38, 1.21, 0.22, 1),
-            background-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
+        transition: background-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
     }
 
     .ws-occupied { background: var(--color-on-surface); }
 
-    .ws-active {
+    /* The pill travels by transform: a box that resizes by a few pixels on an
+    idle surface lands at once instead of animating. */
+    .ws-pill {
+        position: absolute;
+        left: 12px;
+        top: 8px;
         width: 10px;
         height: 22px;
+        border-radius: 9999px;
         background: var(--color-primary);
+        opacity: 1;
+        pointer-events: none;
+        transition: transform var(--animation-duration-medium) cubic-bezier(0.38, 1.21, 0.22, 1),
+            opacity var(--animation-duration-short) var(--animation-curves-bezier-standard);
     }
+
+    .ws-pill-off { opacity: 0; }
+
+    .bar-snug { gap: 6px; }
+    .bar-tight .ws { height: 22px; }
+    .bar-tight .ws-pill { height: 18px; }
+    .bar-tightest { gap: 4px; }
+    .bar-tightest .ws { height: 20px; }
+    .bar-tightest .ws-pill { height: 16px; }
 
     .spacer { flex-grow: 1; }
 
@@ -352,6 +540,7 @@ end
         padding: 10px 0;
         gap: 8px;
         align-items: center;
+        flex-shrink: 0;
         border-radius: 9999px;
         background: var(--color-surface-container);
         color: var(--color-on-surface-variant);
@@ -381,7 +570,7 @@ end
         transform: rotate(90deg);
     }
 
-    .clock {
+    .clock-face {
         width: 40px;
         padding: 6px 0;
         gap: 0;
@@ -405,38 +594,72 @@ end
     .clock-hour { color: var(--color-primary); }
     .clock-minute { color: var(--color-on-surface); }
 
-    /* Read-only indicators: no capsule, so they do not read as a button. */
-    .status {
-        width: 34px;
-        padding: 4px 0;
-        gap: 9px;
+    /* Read-only: no capsule, so it does not read as a button. */
+    .battery {
+        width: 52px;
+        gap: 1px;
         align-items: center;
+        flex-shrink: 0;
+        color: var(--color-on-surface);
     }
 
-    .status-glyph { width: 20px; height: 20px; color: var(--color-on-surface); }
-    .status-off { color: var(--color-on-surface-variant); }
-    .status-low { color: var(--color-error); }
+    .battery-low { color: var(--color-error); }
+    .battery-glyph { width: 20px; height: 20px; color: inherit; }
 
-    .quick {
-        width: 34px;
-        gap: 2px;
+    .battery-value {
+        height: 15px;
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 1.3;
+        text-align: center;
+        color: inherit;
+    }
+
+    /* One pitch from the network control down to the power button. */
+    .tray {
+        width: 52px;
+        gap: 0;
         align-items: center;
         flex-shrink: 0;
     }
 
-    .quick-slot {
-        width: 34px;
-        height: 34px;
+    .power,
+    .quick-button { height: 40px; }
+    .settings { margin: 2px 0; }
+    .switcher { margin: 4px 0; }
+
+    .quick-face {
+        position: relative;
+        width: 36px;
+        height: 36px;
+        padding: 0;
         justify-content: center;
         align-items: center;
         flex-shrink: 0;
+        border-radius: 9999px;
+        background: transparent;
+        color: var(--color-on-surface);
+        transition: background-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
     }
 
-    .switcher-slot {
-        width: 32px;
-        height: 32px;
-        justify-content: center;
-        align-items: center;
-        flex-shrink: 0;
+    .quick-button:hover .quick-face,
+    .quick-button.drawer-open .quick-face { background: var(--color-surface-container-high); }
+    .quick-button:active .quick-face { transform: scale(var(--animation-scale-press)); }
+    .quick-quiet .quick-face { color: var(--color-on-surface-variant); }
+    .quick-glyph { width: 20px; height: 20px; color: inherit; }
+
+    .quick-count {
+        position: absolute;
+        top: 0px;
+        right: 0px;
+        min-width: 14px;
+        height: 14px;
+        padding: 0 3px;
+        border-radius: 9999px;
+        background: var(--color-primary);
+        color: var(--color-on-primary);
+        font-size: 9px;
+        font-weight: 700;
+        text-align: center;
     }
 </style>

@@ -57,7 +57,7 @@
 local placement = require("@mesh/overlay-kit/placement")
 open_side = computed(function() return placement.side(surface.edge, props.side) end)
 
-local session = require("@mesh/focus-timer/session")
+local session = require("@widgets/focus-timer/session")
 
 local notifications = require("mesh.notifications")
 local sounds = require("mesh.sounds")

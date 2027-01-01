@@ -1,7 +1,7 @@
 use super::*;
 use crate::shell::types::IpcActionResponse;
 
-const ISLAND: &str = "@mesh/dynamic-island";
+const ISLAND: &str = "@island/dynamic-island";
 
 fn shell_with(components: Vec<FrontendSurfaceComponent>) -> crate::shell::Shell {
     let mut shell = crate::shell::Shell::new();
@@ -59,7 +59,7 @@ fn focus_requests(shell: &crate::shell::Shell) -> usize {
         .len()
 }
 
-/// `mesh-shell action @mesh/dynamic-island search` from a compositor bind.
+/// `mesh-shell action @island/dynamic-island search` from a compositor bind.
 #[test]
 fn an_action_opens_the_island_panel_and_moves_the_keyboard_to_it() {
     let mut shell = island_shell();
@@ -110,7 +110,7 @@ fn undeclared_actions_and_unknown_surfaces_are_refused() {
 #[test]
 fn an_action_two_surfaces_declare_must_name_one() {
     let catalog = GlassCatalog::with_extra_modules(&["dynamic-island"]);
-    let instances = ["@mesh/dynamic-island#a", "@mesh/dynamic-island#b"];
+    let instances = ["@island/dynamic-island#a", "@island/dynamic-island#b"];
     let shell = shell_with(
         instances
             .iter()

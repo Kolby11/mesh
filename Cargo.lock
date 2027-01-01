@@ -2732,6 +2732,7 @@ version = "0.1.0"
 dependencies = [
  "ahash",
  "futures-util",
+ "image",
  "libc",
  "mesh-core-capability",
  "mesh-core-component",

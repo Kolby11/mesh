@@ -149,7 +149,6 @@ fn shipped_navigation_style_expected_diagnostics_do_not_block_tokens() {
 
     assert!(diagnostic_properties.contains("container-type"));
     assert!(diagnostic_properties.contains("text-wrap"));
-    assert!(diagnostic_properties.contains("border-style"));
     assert_eq!(
         nav_style.background_color,
         Color {

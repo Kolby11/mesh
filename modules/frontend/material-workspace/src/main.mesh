@@ -116,7 +116,7 @@ local player = require("@mesh/media/model")
 media = computed(player.now_playing)
 local apps = require("mesh.apps")
 local settings = require("mesh.settings")
-local grid = require("@mesh/material-workspace/grid")
+local grid = require("@material/workspace/grid")
 -- Pointer travel, in pixels, before a press on a handle becomes a drag.
 local DRAG_SLOP = 8
 WATER_GOAL = 8

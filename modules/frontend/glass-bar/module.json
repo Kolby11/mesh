@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/glass-bar",
+  "name": "@glass/bar",
   "version": "0.1.0",
   "description": "Floating top bar of liquid-glass pills: launcher, clock, date, workspaces, now playing, weather, system tray and system status.",
   "mesh": {
@@ -83,7 +83,7 @@
         "@mesh/overlay-kit": ">=0.1.0",
         "@mesh/tray-interface": "^2.1.0",
         "@mesh/volume-mixer": ">=0.1.0",
-        "@mesh/focus-timer": ">=0.1.0",
+        "@widgets/focus-timer": ">=0.1.0",
         "@mesh/workspaces": ">=0.1.0",
         "@mesh/media": ">=0.1.0",
         "@mesh/network": ">=0.1.0",
@@ -91,7 +91,7 @@
         "@mesh/power": ">=0.1.0",
         "@mesh/brightness": ">=0.1.0",
         "@mesh/app-launcher": ">=0.1.0",
-        "@mesh/glass-material": ">=0.1.0",
+        "@glass/material": ">=0.1.0",
         "@mesh/profile-switcher": ">=0.1.0",
         "@mesh/audio": ">=0.1.0",
         "@mesh/weather": ">=0.1.0",

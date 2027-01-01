@@ -28,7 +28,7 @@
           "tokenContract": "1.5",
           "recommends": {
             "sounds": ["@mesh/sounds-calm"],
-            "composition": "@mesh/material-desktop",
+            "composition": "@material/desktop",
             "fonts": [
               "Inter",
               "Noto Sans"

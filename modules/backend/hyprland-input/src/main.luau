@@ -29,8 +29,6 @@ local IDLE_POLL_MS = 60000
 local EVENT_DELAY_MS = 300
 local event_stream = nil
 local reopen = false
--- The host polls right after `start`, which has just read everything.
-local just_started = false
 -- Hyprland's request socket beside the event socket; option reads go there
 -- instead of starting `hyprctl` once per option.
 local request_socket = nil
@@ -50,7 +48,12 @@ end
 
 local function hyprland_session()
     if session == nil then
-        session = shell_value("printf '%s' \"$HYPRLAND_INSTANCE_SIGNATURE\"") or false
+        if type(mesh.env) == "function" and mesh.service.has_capability("env.read:HYPRLAND_INSTANCE_SIGNATURE") then
+            local sig = mesh.env("HYPRLAND_INSTANCE_SIGNATURE")
+            session = (sig and sig ~= "") and sig or false
+        else
+            session = shell_value("printf '%s' \"$HYPRLAND_INSTANCE_SIGNATURE\"") or false
+        end
     end
     return session or nil
 end
@@ -59,7 +62,7 @@ local function socket_directories()
     local sig = hyprland_session()
     if not sig then return {} end
     local dirs = {}
-    runtime_dir = runtime_dir or shell_value("printf '%s' \"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\"")
+    runtime_dir = runtime_dir or (mesh.paths and mesh.paths.runtime) or shell_value("printf '%s' \"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\"")
     if runtime_dir then dirs[#dirs + 1] = runtime_dir .. "/hypr/" .. sig end
     dirs[#dirs + 1] = "/tmp/hypr/" .. sig
     return dirs
@@ -520,9 +523,10 @@ function on_demand(self, active)
     if event_stream then mesh.close_stream(event_stream) end
     event_stream = nil
     dirty = false
-    just_started = false
+    skip_first_poll = false
 end
 
+local skip_first_poll = false
 local RESTORED = { "pointer_speed", "natural_scroll", "tap_to_click", "disable_while_typing", "left_handed", "cursor_size" }
 
 function start(self)
@@ -544,7 +548,7 @@ function start(self)
     restore_keyboard(self)
     if mesh.service.has_consumers() then
         refresh()
-        just_started = state.available
+        skip_first_poll = event_stream ~= nil
     end
 end
 
@@ -553,9 +557,10 @@ function on_poll(self)
         mesh.service.set_poll_interval(0)
         return
     end
-    local fresh = just_started and event_stream ~= nil and not reopen and not dirty
-    just_started = false
-    if fresh then return end
+    if skip_first_poll then
+        skip_first_poll = false
+        if event_stream ~= nil and not dirty and not reopen then return end
+    end
     -- Hyprland drops a subscriber that falls behind while it keeps running.
     if reopen or not event_stream then
         reopen = false

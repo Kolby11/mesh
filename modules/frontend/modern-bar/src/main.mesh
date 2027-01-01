@@ -88,8 +88,8 @@ function screenTime()
 end
 function focus(id) workspaces.focus(id) end
 function settings() collapse(); mesh.shell.show_surface("@mesh/settings") end
-function launcher() collapse(); mesh.shell.toggle_surface("@mesh/launchpad") end
-function controls() collapse(); mesh.shell.toggle_surface("@mesh/glass-dashboard") end
+function launcher() collapse(); mesh.shell.toggle_surface("@launcher/launchpad") end
+function controls() collapse(); mesh.shell.toggle_surface("@glass/dashboard") end
 effect(function()
     local list = {}
     for _, w in workspaces.list({min_slots=5,max_slots=5}) do
@@ -156,7 +156,7 @@ function nextTrack() media.next() end
 .art { width: 104px; height: 104px; border-radius: 18px; overflow: hidden; align-items: center; justify-content: center; background: #242529; }
 .cover { width: 104px; height: 104px; }
 .track { flex-grow: 1; min-width: 0; gap: 4px; }
-.title, .artist { text-overflow: ellipsis; text-wrap: none; }
+.title, .artist { text-overflow: ellipsis; white-space: nowrap; }
 .title { font-size: 15px; font-weight: 650; }
 .artist { font-size: 13px; }
 .controls { gap: 8px; margin-top: 10px; }

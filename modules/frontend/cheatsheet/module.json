@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/cheatsheet",
+  "name": "@widgets/cheatsheet",
   "version": "0.1.0",
   "description": "Compositor shortcut cheatsheet: a dark sheet of the window manager's described keybinds, grouped by section into columns of keycaps and labels.",
   "mesh": {

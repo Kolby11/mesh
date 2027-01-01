@@ -480,6 +480,55 @@ impl FrontendSurfaceComponent {
         Some((output_width as f32 - margins).max(1.0))
     }
 
+    /// Axes on a non-compositor-bound layer surface whose incoming `width` /
+    /// `height` merely echo the component's previous measurement while the root
+    /// sizes itself from content (`width: fit`, intrinsic `height`). Laying the
+    /// synthetic `<surface>` box out as `auto` there lets content grow again
+    /// after a narrower or shorter state without pinning against the stale box.
+    fn self_sized_layer_root_axes(
+        &self,
+        tree: &WidgetNode,
+        width: u32,
+        height: u32,
+    ) -> (bool, bool) {
+        if tree.tag != "surface"
+            || self.compositor_bound_extent
+            || self.popup_promoted
+            || self.surface_layout.role != mesh_core_wayland::SurfaceRole::Layer
+        {
+            return (false, false);
+        }
+        let Some(root) = tree.children.first() else {
+            return (false, false);
+        };
+        let fit_w = self.initial_style_container_size.is_some()
+            && matches!(root.computed_style.width, mesh_core_elements::Dimension::Fit)
+            && !matches!(
+                root.computed_style.max_width,
+                mesh_core_elements::Dimension::Percent(_)
+            )
+            && self.last_measured_size.is_some_and(|(mw, _)| mw == width);
+        let docked_side = matches!(
+            self.surface_layout.edge,
+            mesh_core_wayland::Edge::Left | mesh_core_wayland::Edge::Right
+        ) && !matches!(
+            root.computed_style.surface_exclusive_zone,
+            mesh_core_elements::style::SurfaceExclusiveZone::None
+                | mesh_core_elements::style::SurfaceExclusiveZone::Ignore
+        );
+        let fit_h = !docked_side
+            && matches!(
+                root.computed_style.height,
+                mesh_core_elements::Dimension::Auto | mesh_core_elements::Dimension::Fit
+            )
+            && !matches!(
+                root.computed_style.max_height,
+                mesh_core_elements::Dimension::Percent(_)
+            )
+            && self.last_measured_size.is_some_and(|(_, mh)| mh == height);
+        (fit_w, fit_h)
+    }
+
     /// The space a paint lays the surface root out in. An axis neither the
     /// shell nor a measurement has sized yet offers the output's extent less
     /// the root's margins, the most the surface can be given. A popup is
@@ -487,18 +536,27 @@ impl FrontendSurfaceComponent {
     fn layout_available_size(&self, tree: &WidgetNode, width: u32, height: u32) -> (f32, f32) {
         let mut available = (width as f32, height as f32);
         if self.popup_promoted {
+            if let Some(output) = self.initial_style_container_size {
+                if self.unmeasured_root_axes.0 {
+                    available.0 = (output.0 as f32).max(1.0);
+                }
+                if self.unmeasured_root_axes.1 {
+                    available.1 = (output.1 as f32).max(1.0);
+                }
+            }
             return available;
         }
+        let (fit_w, fit_h) = self.self_sized_layer_root_axes(tree, width, height);
         let (Some(output), Some(root)) = (self.initial_style_container_size, tree.children.first())
         else {
             return available;
         };
         let margin = root.computed_style.margin;
         let (origin_x, origin_y) = self.surface_content_origin;
-        if self.unmeasured_root_axes.0 {
+        if self.unmeasured_root_axes.0 || fit_w {
             available.0 = (output.0 as f32 - margin.horizontal()).max(1.0) + origin_x as f32;
         }
-        if self.unmeasured_root_axes.1 {
+        if self.unmeasured_root_axes.1 || fit_h {
             available.1 = (output.1 as f32 - margin.vertical()).max(1.0) + origin_y as f32;
         }
         available
@@ -1489,6 +1547,14 @@ impl FrontendSurfaceComponent {
             );
         }
         if tree.tag == "surface" {
+            if self.popup_promoted
+                && let Some(root) = tree.children.first_mut()
+                && super::source_element_tag(root) == "popover"
+                && matches!(root.computed_style.width, mesh_core_elements::Dimension::Auto)
+            {
+                root.computed_style.width = mesh_core_elements::Dimension::Fit;
+            }
+            let (fit_w, fit_h) = self.self_sized_layer_root_axes(tree, width, height);
             // `auto` on an axis the shell has no size for yet: a definite box
             // built from the stand-in size shrinks the content to fit it (a
             // 56px bar in a 1px surface lays out 1px tall), and that collapsed
@@ -1499,10 +1565,12 @@ impl FrontendSurfaceComponent {
                     .map_or(mesh_core_elements::Dimension::Auto, |width| {
                         mesh_core_elements::Dimension::Px(width)
                     })
+            } else if fit_w {
+                mesh_core_elements::Dimension::Auto
             } else {
                 mesh_core_elements::Dimension::Px(width as f32)
             };
-            tree.computed_style.height = if self.unmeasured_root_axes.1 {
+            tree.computed_style.height = if self.unmeasured_root_axes.1 || fit_h {
                 mesh_core_elements::Dimension::Auto
             } else {
                 mesh_core_elements::Dimension::Px(height as f32)

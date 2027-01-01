@@ -65,7 +65,7 @@ local t = import("mesh.i18n", "t")
 local theme = require("mesh.theme")
 local wallpapers = require("mesh.wallpapers")
 
-local SURFACE = "@mesh/wallpaper-parallax"
+local SURFACE = "@wallpaper/parallax"
 -- Must match `.card` and `.panorama` in the stylesheet.
 local CARD_WIDTH = 220
 local CARD_HEIGHT = 440
@@ -241,7 +241,8 @@ effect(function()
         visible[#visible + 1] = {
             key = key,
             rank = rank,
-            panorama = wallpaper.panorama ~= nil and wallpaper.panorama ~= "" and wallpaper.panorama or wallpaper.path,
+            panorama = wallpaper.panorama ~= nil and wallpaper.panorama ~= "" and wallpaper.panorama
+                or wallpaper.thumbnail ~= nil and wallpaper.thumbnail ~= "" and wallpaper.thumbnail or wallpaper.path,
             shift = string.format("translateX(%.1fpx)", math.sign(rank) * growth),
             transform = string.format("scale(%.2f)", rank == 0 and SELECTED_SCALE or 1),
             pan = string.format("translateX(%.1fpx) skewX(%ddeg)", math.clamp(-rank * parallax, -limit, limit), skew),

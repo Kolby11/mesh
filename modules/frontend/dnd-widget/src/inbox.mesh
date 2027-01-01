@@ -9,11 +9,12 @@
     card = { type = "color", default = "var(--color-surface-container-high)" },
     radius = { type = "size", default = "var(--radius-lg)" },
     card_radius = { type = "size", default = "var(--radius-md)" },
+    flat = { type = "bool", default = false, label = "No border, rounding or shadow, for a host that draws the panel" },
 }
 </props>
 
 <template>
-    <column class="dnd-panel" style:max-height={max_height} style:width={panel_width}>
+    <column class="dnd-panel" class:dnd-panel-flat={props.flat} style:max-height={max_height} style:width={panel_width}>
       <row class="dnd-panel-head">
         <text class="dnd-panel-title" role="heading" aria-level="2">{t("dnd.title")}</text>
         <box class="dnd-spacer" />
@@ -127,6 +128,12 @@ end
     border: 1px solid prop(outline);
     color: prop(ink);
     box-shadow: var(--shadow-umbra-md);
+}
+
+.dnd-panel-flat {
+    border: 0px solid transparent;
+    border-radius: 0;
+    box-shadow: none;
 }
 
 .dnd-panel-head,

@@ -1,6 +1,6 @@
 local test = require("mesh.test")
 
-local BUBBLEGUM = "@mesh/bubblegum"
+local BUBBLEGUM = "@bubblegum/theme"
 
 local function event(h, id, title, hours, extra)
     local record = {

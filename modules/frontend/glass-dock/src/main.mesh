@@ -103,18 +103,18 @@ function onLeave() hovered_index = 0 end
 -- replaces whichever one is open.
 function onGrid()
     hovered_index = 0
-    mesh.shell.toggle_surface("@mesh/launchpad")
+    mesh.shell.toggle_surface("@launcher/launchpad")
 end
 -- The launcher is a popover, not an overlay surface, so it clears the
 -- overlays it would otherwise sit on itself.
-local OVERLAYS = { "@mesh/settings", "@mesh/glass-dashboard", "@mesh/wallpaper-parallax", "@mesh/launchpad", "@mesh/radial-launcher" }
+local OVERLAYS = { "@mesh/settings", "@glass/dashboard", "@wallpaper/parallax", "@launcher/launchpad", "@launcher/radial" }
 -- Opening a popup moves the pointer onto another surface without a leave
 -- event on the dock, so the magnified tile is released here.
 function onLauncherOpenChange(event)
     if not event.open then return end
     hovered_index = 0
     for _, other in OVERLAYS do
-        pcall(mesh.shell.hide_surface, other)
+        mesh.shell.hide_surface(other)
     end
 end
 

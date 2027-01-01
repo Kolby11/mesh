@@ -1,5 +1,5 @@
 {
-  "revision": 233,
+  "revision": 234,
   "schemaVersion": 1,
   "shell": {
     "fonts": {
@@ -12,6 +12,13 @@
     },
     "icons": {
       "default_pack": "Breeze_Light"
+    },
+    "keyboard": {
+      "assigned": {
+        "@glass/dock#default": {
+          "grid": "a"
+        }
+      }
     },
     "layout": {
       "dock_side": "right"
@@ -27,7 +34,7 @@
       }
     },
     "theme": {
-      "active": "@mesh/windows-xp:luna"
+      "active": "@xp/theme:luna"
     }
   }
 }

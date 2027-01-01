@@ -41,7 +41,7 @@ const MAX_EXPRESSION_CHARS: usize = 40;
 
 /// A person-facing name for a module id: the package name without its scope
 /// or instance suffix, dashes and underscores as spaces, first letter in
-/// upper case (`@mesh/glass-widgets#default` → `Glass widgets`).
+/// upper case (`@glass/widgets#default` → `Glass widgets`).
 pub fn readable_module_name(module_id: &str) -> String {
     let id = module_id.split('#').next().unwrap_or(module_id);
     let name = id.rsplit('/').next().unwrap_or(id);
@@ -207,9 +207,9 @@ mod tests {
 
     #[test]
     fn readable_names_drop_scope_instance_and_dashes() {
-        assert_eq!(readable_module_name("@mesh/glass-widgets"), "Glass widgets");
+        assert_eq!(readable_module_name("@glass/widgets"), "Glass widgets");
         assert_eq!(
-            readable_module_name("@mesh/glass-widgets#default"),
+            readable_module_name("@glass/widgets#default"),
             "Glass widgets"
         );
         assert_eq!(readable_module_name("weather_card"), "Weather card");
@@ -218,8 +218,8 @@ mod tests {
 
     #[test]
     fn runtime_failure_summary_is_the_underlying_error() {
-        let message = "frontend runtime '@mesh/glass-widgets#default' failed during render: \
-            component '@mesh/glass-widgets' script error: script init failed: runtime error: \
+        let message = "frontend runtime '@glass/widgets#default' failed during render: \
+            component '@glass/widgets' script error: script init failed: runtime error: \
             [string \"/home/user/projects/mesh/modules/frontend/glass-widgets/src/main.mesh\"]:42: \
             attempt to index nil with 'title'\nstack traceback:\n\t[C]: in ?; the failed work was \
             contained and the last successful tree or a bounded error placeholder is retained";
@@ -232,7 +232,7 @@ mod tests {
     #[test]
     fn template_failure_summary_keeps_the_expression() {
         let message = "template expression 'weather.now.temp' failed for frontend runtime \
-            '@mesh/glass-widgets#default': attempt to index nil with 'temp'; retaining the \
+            '@glass/widgets#default': attempt to index nil with 'temp'; retaining the \
             last-known-good tree or showing a bounded error placeholder until the expression recovers";
         assert_eq!(
             summarize_issue_message(message),

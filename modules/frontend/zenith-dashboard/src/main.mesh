@@ -1,30 +1,41 @@
+<props>
+{
+    wallpaper_picker = { type = "module", default = "", label = t("prop.wallpaper_picker", "Module that picks a wallpaper; empty hides its button") },
+}
+</props>
+
 <template>
-    <row class="drawer" onpointerleave={onLeave}>
+    <row class="drawer" onpointerenter={onEnter} onpointerleave={onLeave}>
         <box class="fillet">
             <box class="fillet-cut fillet-cut-left" />
         </box>
-        <column class="panel" aria-label={t("dashboard.title")}>
-            <row class="tabs" role="tablist">
-                <button class="tab" ref="tabHome" class:tab-active={page == "home"} role="tab" aria-selected={page == "home"} onclick={onTab("home")}>
-                    <icon class="tab-glyph" name="view-dashboard" size="18" />
-                    <text class="tab-label">{t("tab.dashboard")}</text>
-                </button>
-                <button class="tab" ref="tabMedia" class:tab-active={page == "media"} role="tab" aria-selected={page == "media"} onclick={onTab("media")}>
-                    <icon class="tab-glyph" name="audio-x-generic" size="18" />
-                    <text class="tab-label">{t("tab.media")}</text>
-                </button>
-                <button class="tab" ref="tabPerformance" class:tab-active={page == "performance"} role="tab" aria-selected={page == "performance"} onclick={onTab("performance")}>
-                    <icon class="tab-glyph" name="utilities-system-monitor" size="18" />
-                    <text class="tab-label">{t("tab.performance")}</text>
-                </button>
+        <column class="panel" class:panel-media={page == "media"} class:panel-performance={page == "performance"} aria-label={t("dashboard.title")}>
+            <row class="tabs-bar" onpointerenter={onTabsEnter} onpointerleave={onTabsLeave}>
+                <row class="tabs" role="tablist" aria-label={t("dashboard.title")}>
+                    <box class="tab-thumb" aria-hidden="true" style:transform={thumb} />
+                    <button class="tab" role="tab" ref="tabHome" class:tab-active={page == "home"} aria-selected={page == "home"} onclick={onTab("home")}>
+                        <icon class="tab-glyph" name="view-dashboard" size="18" />
+                        <text class="tab-label">{t("tab.dashboard")}</text>
+                    </button>
+                    <button class="tab" role="tab" ref="tabMedia" class:tab-active={page == "media"} aria-selected={page == "media"} onclick={onTab("media")}>
+                        <icon class="tab-glyph" name="audio-x-generic" size="18" />
+                        <text class="tab-label">{t("tab.media")}</text>
+                    </button>
+                    <button class="tab" role="tab" ref="tabPerformance" class:tab-active={page == "performance"} aria-selected={page == "performance"} onclick={onTab("performance")}>
+                        <icon class="tab-glyph" name="utilities-system-monitor" size="18" />
+                        <text class="tab-label">{t("tab.performance")}</text>
+                    </button>
+                </row>
                 <box class="tabs-spacer" />
+                <button class="close wallpapers" hidden={props.wallpaper_picker == ""} onclick={onWallpapers} title={t("dashboard.wallpapers")} aria-label={t("dashboard.wallpapers")}>
+                    <icon class="close-glyph" name="preferences-desktop-wallpaper" size="18" />
+                </button>
                 <button class="close" onclick={onClose} keybind="close" onkeybind={onClose} title={t("dashboard.close")} aria-label={t("dashboard.close")}>
                     <icon class="close-glyph" name="go-up" size="18" />
                 </button>
             </row>
 
-            {#if page == "home"}
-            <row class="grid">
+            <row class="page" class:page-in={entered == "home"} hidden={page ~= "home"}>
                 <column class="stack">
                     <row class="card user">
                         <box class="avatar">
@@ -99,8 +110,7 @@
                     </row>
                 </column>
             </row>
-            {:else if page == "media"}
-            <row class="grid">
+            <row class="page page-media" class:page-in={entered == "media"} hidden={page ~= "media"}>
                 <box class="art art-large">
                     <image class="art-image" src={track.art} alt="" hidden={track.art == ""} />
                     <icon class="art-glyph" name="audio-x-generic" size="56" hidden={track.art ~= ""} />
@@ -129,8 +139,7 @@
                     </row>
                 </column>
             </row>
-            {:else}
-            <row class="grid">
+            <row class="page page-performance" class:page-in={entered == "performance"} hidden={page ~= "performance"}>
                 {#for gauge in gauges key={gauge.id}}
                     <column class="card gauge" aria-label={gauge.label .. " " .. gauge.value}>
                         <icon class="gauge-glyph" name={gauge.glyph} size="26" />
@@ -143,7 +152,6 @@
                     </column>
                 {/for}
             </row>
-            {/if}
         </column>
         <box class="fillet">
             <box class="fillet-cut fillet-cut-right" />
@@ -159,15 +167,28 @@ local calendar = require("@mesh/clock/calendar")
 local weather = require("@mesh/weather/model")
 local device = require("mesh.device")
 
-local SURFACE = "@mesh/zenith-dashboard"
+local SURFACE = "@zenith/dashboard"
 local METER = 96
-local BAR = 160
+local BAR = 277
+
+local TAB_STEP = 158
+local PAGES = { home = 0, media = 1, performance = 2 }
 
 page = "home"
+-- The page a tab switch brought in, which plays the entrance; none when the
+-- drawer opens, so the page arrives with the panel.
+entered = ""
 
 function onTab(id)
+    if id ~= page then
+        entered = id
+    end
     page = id
 end
+
+thumb = computed(function()
+    return string.format("translateX(%dpx)", PAGES[page] * TAB_STEP)
+end)
 
 local function duration(up)
     if up.days > 0 then
@@ -310,8 +331,53 @@ function onClose()
     mesh.shell.hide_surface(SURFACE)
 end
 
+function onWallpapers()
+    onClose()
+    mesh.shell.show_surface(props.wallpaper_picker)
+end
+
+local sliding_out = false
+
+-- The bar and shortcuts hide the drawer too, so the reset follows the surface.
+effect(function()
+    if not surface.visible then
+        entered = ""
+        sliding_out = false
+    end
+end)
+
+-- Leaving upward may lead back to the frame edge that opened the drawer, so
+-- that waits for the shell's hover bridge; elsewhere the drawer goes sooner.
+local LEAVE_MS = 180
+local leaving = nil
+local in_tabs = false
+
+function onTabsEnter() in_tabs = true end
+function onTabsLeave() in_tabs = false end
+
+local function stay()
+    if leaving then task.cancel(leaving) end
+    leaving = nil
+end
+
+-- A pointer that returns to the drawer on its way out takes it back.
+function onEnter()
+    stay()
+    if sliding_out then mesh.shell.show_surface(SURFACE) end
+    sliding_out = false
+end
+
 function onLeave(event)
-    mesh.shell.hide_popover(event.surface.id, { defer = true })
+    stay()
+    if in_tabs then
+        mesh.shell.hide_popover(event.surface.id, { defer = true })
+        return
+    end
+    leaving = task.delay(LEAVE_MS, function()
+        leaving = nil
+        sliding_out = true
+        mesh.shell.hide_surface(SURFACE)
+    end)
 end
 </script>
 
@@ -323,17 +389,25 @@ end
         overflow: hidden;
         exclusive-zone: none;
         background: transparent;
+        open-origin: none;
+        /* A hiding surface stays mapped for its root's opacity transition. */
+        transition: opacity 340ms linear, width 480ms cubic-bezier(0.22, 1, 0.36, 1), height 480ms cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     .panel {
-        padding: 10px 20px 20px;
+        width: 992px;
+        padding: 0 20px 20px;
         gap: 14px;
+        overflow: hidden;
         border-radius: 0 0 25px 25px;
         background: var(--color-surface);
         color: var(--color-on-surface);
         transform: translateY(0px);
-        transition: transform var(--animation-duration-extra-long) cubic-bezier(0.38, 1.21, 0.22, 1);
+        transition: transform var(--animation-duration-extra-long) cubic-bezier(0.05, 0.7, 0.1, 1), width 480ms cubic-bezier(0.22, 1, 0.36, 1), height 480ms cubic-bezier(0.22, 1, 0.36, 1);
     }
+
+    .panel-media { width: 680px; }
+    .panel-performance { width: 820px; }
 
     .fillet {
         position: relative;
@@ -342,7 +416,36 @@ end
         overflow: hidden;
         background: transparent;
         transform: translateY(0px);
-        transition: transform var(--animation-duration-extra-long) cubic-bezier(0.38, 1.21, 0.22, 1);
+        transition: transform var(--animation-duration-extra-long) cubic-bezier(0.05, 0.7, 0.1, 1);
+    }
+
+    /* Surfaces open in their resting style, so the slide in is a keyframe
+    animation and only the slide out is a transition. A fillet covers its own
+    height while the panel covers its own. */
+    @keyframes drawer-in {
+        from { transform: translateY(-345px); }
+        to { transform: translateY(0px); }
+    }
+
+    @keyframes fillet-in {
+        from { transform: translateY(-25px); }
+        to { transform: translateY(0px); }
+    }
+
+    .panel { animation: drawer-in var(--animation-duration-extra-long) cubic-bezier(0.05, 0.7, 0.1, 1); }
+    .fillet { animation: fillet-in var(--animation-duration-extra-long) cubic-bezier(0.05, 0.7, 0.1, 1); }
+
+    /* Closing moves from its first frame and slows into the edge. */
+    .panel.mesh-surface-exiting {
+        animation: none;
+        transition: transform 340ms cubic-bezier(0.3, 0.2, 0.2, 1);
+        transform: translateY(-345px);
+    }
+
+    .fillet.mesh-surface-exiting {
+        animation: none;
+        transition: transform 340ms cubic-bezier(0.3, 0.2, 0.2, 1);
+        transform: translateY(-25px);
     }
 
     .fillet-cut {
@@ -359,27 +462,53 @@ end
     .fillet-cut-left { left: -25px; }
     .fillet-cut-right { left: 0px; }
 
-    .tabs {
+    .tabs-bar {
         width: 100%;
         gap: 6px;
         align-items: center;
+        padding: 10px 0 0;
+    }
+
+    .tabs {
+        position: relative;
+        flex-direction: row;
+        gap: 6px;
+        align-items: center;
+        background: transparent;
+    }
+
+    /* The step between two tabs is their width plus the gap, which the
+    script's TAB_STEP repeats. */
+    .tab-thumb {
+        position: absolute;
+        top: 0px;
+        left: 0px;
+        width: 152px;
+        height: 36px;
+        border-radius: 9999px;
+        background: var(--color-secondary-container);
+        transform: translateX(0px);
+        transition: transform var(--animation-duration-medium) var(--animation-curves-bezier-emphasized-decelerate);
     }
 
     .tab {
+        width: 152px;
         height: 36px;
-        padding: 0 16px;
+        padding: 0;
         gap: 8px;
+        justify-content: center;
         align-items: center;
         border-radius: 9999px;
         background: transparent;
         color: var(--color-on-surface-variant);
+        transition: color var(--animation-duration-short) var(--animation-curves-bezier-standard);
     }
 
     .tab:hover { background: var(--color-surface-container-high); }
 
     .tab-active,
     .tab-active:hover {
-        background: var(--color-secondary-container);
+        background: transparent;
         color: var(--color-on-secondary-container);
     }
 
@@ -401,11 +530,22 @@ end
     .close:hover { background: var(--color-surface-container-high); }
     .close-glyph { width: 18px; height: 18px; color: inherit; }
 
-    .grid {
-        height: 250px;
+    .page {
+        width: 100%;
+        height: 256px;
         gap: 12px;
         align-items: stretch;
     }
+
+    .page-media { height: 244px; }
+    .page-performance { height: 204px; }
+
+    @keyframes page-in {
+        0% { opacity: 0; transform: translateY(6px); }
+        100% { opacity: 1; transform: translateY(0px); }
+    }
+
+    .page-in { animation: page-in var(--animation-duration-medium) var(--animation-curves-bezier-emphasized-decelerate); }
 
     .card {
         padding: 16px;
@@ -502,6 +642,7 @@ end
     }
 
     .calendar {
+        flex-grow: 1;
         gap: 2px;
         align-items: center;
     }
@@ -594,9 +735,9 @@ end
     }
 
     .art-large {
-        width: 250px;
-        height: 250px;
-        border-radius: 25px;
+        width: 244px;
+        height: 244px;
+        border-radius: 22px;
     }
 
     .art-image {
@@ -663,12 +804,16 @@ end
     .control-glyph { color: inherit; }
 
     .now-playing {
-        width: 420px;
+        flex-grow: 1;
+        flex-basis: 0;
+        min-width: 0;
+        padding: 16px 28px;
         justify-content: center;
         gap: 6px;
     }
 
     .now-title {
+        width: 100%;
         height: 34px;
         font-size: 26px;
         font-weight: 500;
@@ -676,6 +821,7 @@ end
     }
 
     .now-artist {
+        width: 100%;
         height: 22px;
         font-size: 16px;
         color: var(--color-primary);
@@ -687,10 +833,13 @@ end
     .progress::fill { background: var(--color-primary); border-radius: 9999px; }
 
     .times { width: 100%; }
-    .controls-large { gap: 12px; margin-top: 4px; }
+    .controls-large { width: 100%; gap: 12px; margin-top: 4px; justify-content: center; }
 
     .gauge {
-        width: 200px;
+        flex-grow: 1;
+        flex-basis: 0;
+        min-width: 0;
+        padding: 16px 20px;
         justify-content: center;
         gap: 6px;
     }
@@ -704,7 +853,7 @@ end
     }
 
     .bar-track {
-        width: 160px;
+        width: 100%;
         height: 10px;
         margin-top: 10px;
         border-radius: 9999px;
@@ -713,7 +862,7 @@ end
     }
 
     .bar-fill {
-        width: 160px;
+        width: 100%;
         height: 10px;
         flex-shrink: 0;
         transform-origin: 0% 50%;

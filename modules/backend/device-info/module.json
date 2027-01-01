@@ -10,10 +10,10 @@
         "@mesh/device-interface": "^1.1.0"
       },
       "capabilities": [
-        "exec.argv:cat:[\"/etc/os-release\"]",
-        "exec.argv:cat:[\"/proc/cpuinfo\"]",
-        "exec.argv:cat:[\"/proc/meminfo\"]",
-        "exec.argv:cat:[\"/proc/uptime\"]",
+        "fs.read:/etc/os-release",
+        "fs.read:/proc/cpuinfo",
+        "fs.read:/proc/meminfo",
+        "fs.read:/proc/uptime",
         "exec.argv:hostname:[]",
         "exec.argv:uname:[\"-m\"]",
         "exec.argv:uname:[\"-r\"]",

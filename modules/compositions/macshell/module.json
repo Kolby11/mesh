@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/macshell",
+  "name": "@macshell/desktop",
   "version": "0.1.0",
   "description": "Mountain glass menu, calendar and music dock",
   "screenshots": ["screenshots/desktop.webp"],
@@ -28,31 +28,31 @@
           "version": ">=0.1.0",
           "optional": true
         },
-        "@mesh/liquid-glass": ">=0.1.0",
-        "@mesh/glass-wallpaper": ">=0.1.0",
-        "@mesh/glass-material": ">=0.1.0",
-        "@mesh/glass-notifications": ">=0.1.0",
-        "@mesh/launchpad": ">=0.1.0",
-        "@mesh/radial-launcher": ">=0.1.0",
-        "@mesh/wallpaper-parallax": ">=0.1.0",
+        "@glass/liquid-theme": ">=0.1.0",
+        "@glass/wallpaper": ">=0.1.0",
+        "@glass/material": ">=0.1.0",
+        "@glass/notifications": ">=0.1.0",
+        "@launcher/launchpad": ">=0.1.0",
+        "@launcher/radial": ">=0.1.0",
+        "@wallpaper/parallax": ">=0.1.0",
         "@mesh/keybind-help": ">=0.1.0",
-        "@mesh/window-switcher": ">=0.1.0",
-        "@mesh/cheatsheet": ">=0.1.0",
-        "@mesh/glass-power": ">=0.1.0",
+        "@widgets/window-switcher": ">=0.1.0",
+        "@widgets/cheatsheet": ">=0.1.0",
+        "@glass/power": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
         "@mesh/lock-screen": ">=0.1.0",
-        "@mesh/compact-controls": ">=0.1.0",
-        "@mesh/atlas-bar": ">=0.1.0",
-        "@mesh/atlas-desktop": ">=0.1.0",
-        "@mesh/glass-dock": ">=0.1.0",
-        "@mesh/lickintosh-widgets": ">=0.1.0"
+        "@compact/controls": ">=0.1.0",
+        "@atlas/bar": ">=0.1.0",
+        "@atlas/desktop": ">=0.1.0",
+        "@glass/dock": ">=0.1.0",
+        "@lickintosh/widgets": ">=0.1.0"
       }
     },
     "compose": {
       "defaultHost": "@mesh/host-hyprland",
       "roots": {
-        "@mesh/glass-wallpaper#default": {
-          "module": "@mesh/glass-wallpaper",
+        "@glass/wallpaper#default": {
+          "module": "@glass/wallpaper",
           "entrypoint": "main",
           "active": true
         },
@@ -72,23 +72,23 @@
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/glass-notifications#default": {
-          "module": "@mesh/glass-notifications",
+        "@glass/notifications#default": {
+          "module": "@glass/notifications",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/launchpad#default": {
-          "module": "@mesh/launchpad",
+        "@launcher/launchpad#default": {
+          "module": "@launcher/launchpad",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/radial-launcher#default": {
-          "module": "@mesh/radial-launcher",
+        "@launcher/radial#default": {
+          "module": "@launcher/radial",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/wallpaper-parallax#default": {
-          "module": "@mesh/wallpaper-parallax",
+        "@wallpaper/parallax#default": {
+          "module": "@wallpaper/parallax",
           "entrypoint": "main",
           "active": true
         },
@@ -97,18 +97,18 @@
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/window-switcher#default": {
-          "module": "@mesh/window-switcher",
+        "@widgets/window-switcher#default": {
+          "module": "@widgets/window-switcher",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/cheatsheet#default": {
-          "module": "@mesh/cheatsheet",
+        "@widgets/cheatsheet#default": {
+          "module": "@widgets/cheatsheet",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/glass-power#default": {
-          "module": "@mesh/glass-power",
+        "@glass/power#default": {
+          "module": "@glass/power",
           "entrypoint": "main",
           "active": true
         },
@@ -122,34 +122,34 @@
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/compact-controls#default": {
-          "module": "@mesh/compact-controls",
+        "@compact/controls#default": {
+          "module": "@compact/controls",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/atlas-bar#default": {
-          "module": "@mesh/atlas-bar",
+        "@atlas/bar#default": {
+          "module": "@atlas/bar",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/atlas-desktop#default": {
-          "module": "@mesh/atlas-desktop",
+        "@atlas/desktop#default": {
+          "module": "@atlas/desktop",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/glass-dock#default": {
-          "module": "@mesh/glass-dock",
+        "@glass/dock#default": {
+          "module": "@glass/dock",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/lickintosh-widgets#default": {
-          "module": "@mesh/lickintosh-widgets",
+        "@lickintosh/widgets#default": {
+          "module": "@lickintosh/widgets",
           "entrypoint": "main",
           "active": true
         }
       },
       "settings": {
-        "@mesh/glass-notifications": {
+        "@glass/notifications": {
           "props": {
             "global": {
               "compact": true
@@ -191,28 +191,28 @@
             }
           }
         },
-        "@mesh/compact-controls": {
+        "@compact/controls": {
           "props": {
             "global": {
               "variant": "lickintosh"
             }
           }
         },
-        "@mesh/atlas-bar": {
+        "@atlas/bar": {
           "props": {
             "global": {
               "variant": "macshell"
             }
           }
         },
-        "@mesh/atlas-desktop": {
+        "@atlas/desktop": {
           "props": {
             "global": {
               "variant": "macshell"
             }
           }
         },
-        "@mesh/lickintosh-widgets": {
+        "@lickintosh/widgets": {
           "props": {
             "global": {
               "mountain": true
@@ -222,7 +222,7 @@
       },
       "resources": {
         "sounds": ["@mesh/sounds-glass"],
-        "theme": "@mesh/liquid-glass",
+        "theme": "@glass/liquid-theme",
         "icons": [
           "@mesh/icons-material-symbols"
         ]

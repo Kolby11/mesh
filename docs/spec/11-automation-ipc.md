@@ -439,7 +439,7 @@ Rules:
   as one opened by `shell:show_surface` does.
 
 ```
-hl.bind("SUPER + D", hl.dsp.exec_cmd("mesh-shell action @mesh/dynamic-island launcher"))
+hl.bind("SUPER + D", hl.dsp.exec_cmd("mesh-shell action @island/dynamic-island launcher"))
 ```
 
 ## 5. Testing & tooling consumers

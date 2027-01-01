@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/graphite-sketchbook",
+  "name": "@graphite/sketchbook",
   "version": "0.1.0",
   "description": "A pencil sketchbook desktop: a spiral-bound paper page with grain, sketched cards taped at slight angles (a hand-lettered clock, a month calendar with today circled, a record player for media, a scribbles card for notifications) beside a perspective study, and a margin column of doodled status: launcher, circled page (workspace) numbers, time, Wi-Fi, volume, battery and notifications.",
   "mesh": {

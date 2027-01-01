@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/meridian-desktop",
+  "name": "@meridian/desktop",
   "version": "0.1.0",
   "description": "Touch-oriented task ribbon and command rail in amber and lilac.",
   "screenshots": ["screenshots/desktop.webp"],
@@ -13,7 +13,7 @@
       },
       "modules": {
         "@mesh/sounds-calm": ">=0.1.0",
-        "@mesh/glass-wallpaper": ">=0.1.0",
+        "@glass/wallpaper": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
         "@mesh/automation-consent": {
@@ -25,10 +25,10 @@
           "optional": true
         },
         "@mesh/keybind-help": ">=0.1.0",
-        "@mesh/window-switcher": ">=0.1.0",
-        "@mesh/meridian": ">=0.1.0",
-        "@mesh/meridian-ribbon": ">=0.1.0",
-        "@mesh/meridian-console": ">=0.1.0",
+        "@widgets/window-switcher": ">=0.1.0",
+        "@meridian/theme": ">=0.1.0",
+        "@meridian/ribbon": ">=0.1.0",
+        "@meridian/console": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
         "@mesh/lock-screen": ">=0.1.0"
       }
@@ -36,8 +36,8 @@
     "compose": {
       "defaultHost": "@mesh/host-hyprland",
       "roots": {
-        "@mesh/glass-wallpaper#default": {
-          "module": "@mesh/glass-wallpaper",
+        "@glass/wallpaper#default": {
+          "module": "@glass/wallpaper",
           "entrypoint": "main"
         },
         "@mesh/settings#default": {
@@ -58,13 +58,13 @@
           "module": "@mesh/keybind-help",
           "entrypoint": "main"
         },
-        "@mesh/window-switcher#default": {
-          "module": "@mesh/window-switcher",
+        "@widgets/window-switcher#default": {
+          "module": "@widgets/window-switcher",
           "entrypoint": "main"
         },
-        "@mesh/meridian-ribbon#default": {
+        "@meridian/ribbon#default": {
           "role": "panel",
-          "module": "@mesh/meridian-ribbon",
+          "module": "@meridian/ribbon",
           "entrypoint": "main",
           "surface": {
             "anchor": "top",
@@ -73,9 +73,9 @@
             "visible_on_start": true
           }
         },
-        "@mesh/meridian-console#default": {
+        "@meridian/console#default": {
           "role": "dock",
-          "module": "@mesh/meridian-console",
+          "module": "@meridian/console",
           "entrypoint": "main",
           "surface": {
             "anchor": "left",
@@ -101,7 +101,7 @@
           "@mesh/icons-material-symbols",
           "@mesh/icons-default"
         ],
-        "theme": "@mesh/meridian"
+        "theme": "@meridian/theme"
       },
       "settings": {
         "shell": {

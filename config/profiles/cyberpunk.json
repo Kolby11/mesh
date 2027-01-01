@@ -1,12 +1,12 @@
 {
   "schemaVersion": 3,
   "from": {
-    "module": "@mesh/cyberpunk"
+    "module": "@cyberpunk/desktop"
   },
   "settings": {
     "shell": {
       "theme": {
-        "active": "@mesh/neon-signal:neon-signal"
+        "active": "@themes/neon-signal:neon-signal"
       },
       "fonts": {
         "ui_family": "JetBrainsMono Nerd Font"

@@ -12,7 +12,7 @@
         ]
       },
       "modules": {
-        "@mesh/glass-material": ">=0.1.0"
+        "@glass/material": ">=0.1.0"
       }
     },
     "entry": "src/settings-group.mesh",

@@ -923,6 +923,7 @@ impl WaylandSurfaceBackend {
         };
         let pending = std::mem::take(&mut self.scene_pending);
         let mut waiting: Vec<PendingScene> = Vec::new();
+        let mut any_presented = false;
         for mut pending in pending {
             if self.gpu.ready().is_none() {
                 // A fault earlier in this pass took the GPU path away.
@@ -1026,6 +1027,7 @@ impl WaylandSurfaceBackend {
             }
             let presented = done.commit == pending.commit
                 && self.import_scene_output(&worker, &pending, done.output);
+            any_presented |= presented;
             self.scene_results.push(crate::SceneCompletion {
                 surface_id: pending.surface_id,
                 presented,
@@ -1033,6 +1035,9 @@ impl WaylandSurfaceBackend {
         }
         waiting.append(&mut self.scene_pending);
         self.scene_pending = waiting;
+        if any_presented {
+            let _ = self.flush_requests();
+        }
         if self.gpu.ready().is_none() {
             self.gpu_unavailable_fails_pending();
         }

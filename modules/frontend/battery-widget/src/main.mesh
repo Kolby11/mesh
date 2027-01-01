@@ -101,7 +101,7 @@ end)
         border-radius: var(--radius-full);
         background: transparent;
         color: var(--color-on-surface-variant);
-        text-wrap: none;
+        white-space: nowrap;
         transition: color var(--animation-duration-medium) var(--animation-curves-bezier-standard);
     }
 

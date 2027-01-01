@@ -1385,7 +1385,7 @@ impl FrontendSurfaceComponent {
     }
 
     /// A remembered deterministic creation failure for `instance_key`.
-    fn known_runtime_creation_failure(&self, instance_key: &str) -> Option<String> {
+    pub(super) fn known_runtime_creation_failure(&self, instance_key: &str) -> Option<String> {
         let failures = self.failed_runtime_creations.borrow();
         if failures.is_empty() {
             return None;

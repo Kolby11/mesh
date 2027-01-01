@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/paper-margin",
+  "name": "@paper/margin",
   "version": "0.1.0",
   "description": "A hairline left margin that opens into a typographic drawer on hover: applications, workspaces, sound, what is playing, power, network, letters, settings and the shell switcher.",
   "mesh": {

@@ -16,6 +16,8 @@
         <row class="strip" aria-hidden="true">
             {#if top_strip}
                 <box class="peek" onpointerenter={onPeek} onpointerleave={onPeekLeave} />
+            {:else if bottom_strip}
+                <box class="peek" onpointerenter={onBottomPeek} onpointerleave={onBottomPeekLeave} />
             {/if}
         </row>
     {/if}
@@ -23,8 +25,10 @@
 
 <script lang="luau">
 top_strip = computed(function() return surface.edge == "top" end)
+bottom_strip = computed(function() return surface.edge == "bottom" end)
 
-local DASHBOARD = "@mesh/zenith-dashboard"
+local DASHBOARD = "@zenith/dashboard"
+local LAUNCHER = "@zenith/launcher"
 
 local function optional(name)
     local ok, service = pcall(require, name)
@@ -40,11 +44,19 @@ rail_right = computed(function()
 end)
 
 function onPeek()
-    pcall(mesh.shell.show_surface, DASHBOARD)
+    mesh.shell.show_surface(DASHBOARD)
 end
 
 function onPeekLeave()
-    pcall(mesh.shell.hide_popover, DASHBOARD, { defer = true })
+    mesh.shell.hide_popover(DASHBOARD, { defer = true })
+end
+
+function onBottomPeek()
+    mesh.shell.show_surface(LAUNCHER)
+end
+
+function onBottomPeekLeave()
+    mesh.shell.hide_popover(LAUNCHER, { defer = true })
 end
 </script>
 

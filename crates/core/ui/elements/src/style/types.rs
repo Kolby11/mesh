@@ -760,6 +760,11 @@ const STYLE_PROFILE_PROPERTIES: &[StyleProfileProperty] = &[
         status: StyleProfileStatus::Implemented,
     },
     StyleProfileProperty {
+        property: "scrollbar-gutter",
+        category: "scroll",
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
         property: "filter",
         category: "filter",
         status: StyleProfileStatus::Implemented,
@@ -787,7 +792,12 @@ const STYLE_PROFILE_PROPERTIES: &[StyleProfileProperty] = &[
     StyleProfileProperty {
         property: "border-style",
         category: "border",
-        status: StyleProfileStatus::DiagnosticOnly,
+        status: StyleProfileStatus::Implemented,
+    },
+    StyleProfileProperty {
+        property: "object-fit",
+        category: "image",
+        status: StyleProfileStatus::Implemented,
     },
     StyleProfileProperty {
         property: "background-image",
@@ -1140,12 +1150,14 @@ pub struct ComputedStyle {
     pub surface_exclusive_zone: SurfaceExclusiveZone,
     pub open_origin: OpenOrigin,
     pub border_width: Edges,
+    pub border_style: BorderStyle,
     pub background_color: Color,
     pub background_paint: BackgroundPaint,
     /// `background-size` of `background_paint`.
     pub background_size: BackgroundSize,
     /// `background-repeat` of `background_paint`.
     pub background_repeat: BackgroundRepeat,
+    pub object_fit: ObjectFit,
     pub border_color: BorderColors,
     pub border_radius: Corners,
     pub corner_shape: CornerShapes,
@@ -1179,6 +1191,9 @@ pub struct ComputedStyle {
     pub animations: Arc<[AnimationStyle]>,
     pub overflow_x: Overflow,
     pub overflow_y: Overflow,
+    pub scrollbar_gutter: ScrollbarGutter,
+    pub scrollbar_gutter_explicit: bool,
+    pub fallback_scrollbar_thickness: Option<f32>,
     pub font_family: Arc<str>,
     pub font_size: f32,
     pub font_weight: u16,
@@ -1272,11 +1287,52 @@ pub struct ComputedStyle {
 impl ComputedStyle {
     /// Scrollbar bar thickness in logical pixels, `ui_scale` included (part
     /// styles resolve with their host): the `width` of the host's `::track`
-    /// part, or `None` for the built-in 6px.
+    /// part, else the resolved `--scrollbar-thickness`, or `None` for the
+    /// built-in 6px.
     pub fn scrollbar_thickness(&self) -> Option<f32> {
         match self.paint_parts.get("track").map(|part| part.width) {
             Some(Dimension::Px(width)) if width >= 1.0 => Some(width),
-            _ => None,
+            _ => self.fallback_scrollbar_thickness.filter(|&width| width >= 1.0),
+        }
+    }
+
+    /// Logical distance from the host's border-box edge to the inner side of
+    /// its scrollbar track: the 4px inset plus the bar thickness.
+    pub fn scrollbar_gutter_extent(&self) -> f32 {
+        4.0 * self.ui_scale + self.scrollbar_thickness().unwrap_or(6.0 * self.ui_scale)
+    }
+
+    /// Extra space between the inner border edge and the padding edge reserved
+    /// by `scrollbar-gutter` on scrollable axes.
+    pub fn scrollbar_gutter_insets(&self) -> Edges {
+        if self.scrollbar_gutter == ScrollbarGutter::Auto {
+            return Edges::zero();
+        }
+        let extent = self.scrollbar_gutter_extent();
+        let both = self.scrollbar_gutter == ScrollbarGutter::StableBothEdges;
+        let vertical = self.overflow_y.is_scrollable();
+        let horizontal = self.overflow_x.is_scrollable();
+        Edges {
+            top: if horizontal && both {
+                (extent - self.border_width.top).max(0.0)
+            } else {
+                0.0
+            },
+            right: if vertical {
+                (extent - self.border_width.right).max(0.0)
+            } else {
+                0.0
+            },
+            bottom: if horizontal {
+                (extent - self.border_width.bottom).max(0.0)
+            } else {
+                0.0
+            },
+            left: if vertical && both {
+                (extent - self.border_width.left).max(0.0)
+            } else {
+                0.0
+            },
         }
     }
 
@@ -1291,8 +1347,8 @@ impl ComputedStyle {
     /// its flex direction.
     pub fn main_axis_gap(&self) -> f32 {
         match self.direction {
-            FlexDirection::Column => self.row_gap.unwrap_or(self.gap),
-            FlexDirection::Row => self.column_gap.unwrap_or(self.gap),
+            FlexDirection::Column | FlexDirection::ColumnReverse => self.row_gap.unwrap_or(self.gap),
+            FlexDirection::Row | FlexDirection::RowReverse => self.column_gap.unwrap_or(self.gap),
         }
     }
 
@@ -1393,6 +1449,7 @@ impl ComputedStyle {
         probe.child_ancestry = self.child_ancestry;
         probe.explicit_properties = self.explicit_properties;
         probe.inherited_properties = self.inherited_properties;
+        probe.scrollbar_gutter_explicit = self.scrollbar_gutter_explicit;
         probe.background_color = self.background_color;
         probe.background_paint = self.background_paint.clone();
         probe.background_size = self.background_size;
@@ -1459,10 +1516,12 @@ impl Default for ComputedStyle {
             surface_exclusive_zone: SurfaceExclusiveZone::Auto,
             open_origin: OpenOrigin::Trigger,
             border_width: Edges::zero(),
+            border_style: BorderStyle::Solid,
             background_color: Color::TRANSPARENT,
             background_paint: BackgroundPaint::None,
             background_size: BackgroundSize::default(),
             background_repeat: BackgroundRepeat::default(),
+            object_fit: ObjectFit::Fill,
             border_color: BorderColors::all(Color::TRANSPARENT),
             border_radius: Corners::zero(),
             corner_shape: CornerShapes::default(),
@@ -1484,6 +1543,9 @@ impl Default for ComputedStyle {
             animations: Arc::clone(&DEFAULT_ANIMATIONS),
             overflow_x: Overflow::Visible,
             overflow_y: Overflow::Visible,
+            scrollbar_gutter: ScrollbarGutter::Auto,
+            scrollbar_gutter_explicit: false,
+            fallback_scrollbar_thickness: None,
             font_family: Arc::clone(&DEFAULT_FONT_FAMILY),
             font_size: 14.0,
             font_weight: 400,
@@ -1850,6 +1912,47 @@ impl Overflow {
 
     pub fn always_shows_scrollbar(self) -> bool {
         matches!(self, Self::Scroll)
+    }
+}
+
+/// Space reserved between the border edge and the padding edge for a scroll
+/// container's bars (`scrollbar-gutter` / `--scrollbar-gutter`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum ScrollbarGutter {
+    /// Overlay scrollbars: bars paint over the padding box and take no layout space.
+    #[default]
+    Auto,
+    /// Reserve the scrollbar extent (`4px` inset + bar thickness) on the
+    /// scrollable axis's bar edge (right for vertical, bottom for horizontal).
+    Stable,
+    /// Reserve the scrollbar extent on both edges of the scrollable axis so
+    /// centred and multi-column content stays symmetric.
+    StableBothEdges,
+}
+
+impl ScrollbarGutter {
+    pub fn from_css(raw: &str) -> Option<Self> {
+        let mut tokens = raw.split_whitespace();
+        match (tokens.next(), tokens.next(), tokens.next()) {
+            (Some(first), None, None) => {
+                if first.eq_ignore_ascii_case("auto") || first.eq_ignore_ascii_case("overlay") {
+                    Some(Self::Auto)
+                } else if first.eq_ignore_ascii_case("stable") {
+                    Some(Self::Stable)
+                } else {
+                    None
+                }
+            }
+            (Some(first), Some(second), None)
+                if (first.eq_ignore_ascii_case("stable")
+                    && second.eq_ignore_ascii_case("both-edges"))
+                    || (first.eq_ignore_ascii_case("both-edges")
+                        && second.eq_ignore_ascii_case("stable")) =>
+            {
+                Some(Self::StableBothEdges)
+            }
+            _ => None,
+        }
     }
 }
 
@@ -3279,7 +3382,9 @@ cursor_keywords! {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FlexDirection {
     Row,
+    RowReverse,
     Column,
+    ColumnReverse,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -3402,6 +3507,25 @@ pub enum WhiteSpace {
     #[default]
     Normal,
     Nowrap,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum BorderStyle {
+    #[default]
+    Solid,
+    Dashed,
+    Dotted,
+    None,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ObjectFit {
+    #[default]
+    Fill,
+    Contain,
+    Cover,
+    None,
+    ScaleDown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

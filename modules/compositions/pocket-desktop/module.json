@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/pocket-desktop",
+  "name": "@pocket/desktop",
   "version": "0.2.0",
   "description": "Handheld-style desktop: a lock-screen clock on the wallpaper and a notification shade pinned to the right edge with round quick toggles, fat sliders, now playing and a notification stack.",
   "screenshots": ["screenshots/desktop.webp"],
@@ -13,8 +13,8 @@
       },
       "modules": {
         "@mesh/sounds-pocket": ">=0.1.0",
-        "@mesh/pocket-workspace": ">=0.2.0",
-        "@mesh/pocket": ">=0.1.0",
+        "@pocket/workspace": ">=0.2.0",
+        "@pocket/theme": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
         "@mesh/automation-consent": {
@@ -22,8 +22,8 @@
           "optional": true
         },
         "@mesh/keybind-help": ">=0.1.0",
-        "@mesh/window-switcher": ">=0.1.0",
-        "@mesh/glass-notifications": ">=0.1.0",
+        "@widgets/window-switcher": ">=0.1.0",
+        "@glass/notifications": ">=0.1.0",
         "@mesh/debug-inspector": {
           "version": ">=0.1.0",
           "optional": true
@@ -35,8 +35,8 @@
     "compose": {
       "defaultHost": "@mesh/host-hyprland",
       "roots": {
-        "@mesh/pocket-workspace#home": {
-          "module": "@mesh/pocket-workspace",
+        "@pocket/workspace#home": {
+          "module": "@pocket/workspace",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -46,8 +46,8 @@
             "visible_on_start": true
           }
         },
-        "@mesh/pocket-workspace#shade": {
-          "module": "@mesh/pocket-workspace",
+        "@pocket/workspace#shade": {
+          "module": "@pocket/workspace",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -57,8 +57,8 @@
             "visible_on_start": true
           }
         },
-        "@mesh/glass-notifications#default": {
-          "module": "@mesh/glass-notifications",
+        "@glass/notifications#default": {
+          "module": "@glass/notifications",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -81,8 +81,8 @@
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/window-switcher#default": {
-          "module": "@mesh/window-switcher",
+        "@widgets/window-switcher#default": {
+          "module": "@widgets/window-switcher",
           "entrypoint": "main",
           "active": true
         },
@@ -108,7 +108,7 @@
           "@mesh/icons-material-symbols",
           "@mesh/icons-default"
         ],
-        "theme": "@mesh/pocket",
+        "theme": "@pocket/theme",
       "themeBinding": "paired"
       },
       "settings": {
@@ -117,14 +117,14 @@
             "ui_family": "Rubik"
           }
         },
-        "@mesh/pocket-workspace#shade": {
+        "@pocket/workspace#shade": {
           "props": {
             "global": {
               "view": "shade"
             }
           }
         },
-        "@mesh/glass-notifications": {
+        "@glass/notifications": {
           "props": {
             "global": {
               "side_inset": "18px"

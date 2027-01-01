@@ -848,12 +848,15 @@ fn apply_declaration_with_context(
 ) {
         "background" => {
             resolver.with_resolved_str(value, variables, |resolved| {
-                style.set_background_shorthand_paint(parse_background_image_with_current_color(
-                    resolved,
-                ));
-                style.set_background_color(
-                    parse_color_value(resolved).unwrap_or(ColorValue::TRANSPARENT),
-                );
+                if let Some(color) = parse_color_value(resolved) {
+                    style.set_background_shorthand_paint((BackgroundPaint::None, 0));
+                    style.set_background_color(color);
+                } else {
+                    style.set_background_shorthand_paint(
+                        parse_background_image_with_current_color(resolved),
+                    );
+                    style.set_background_color(ColorValue::TRANSPARENT);
+                }
             });
         }
         "background-color" => {
@@ -1143,6 +1146,16 @@ fn apply_declaration_with_context(
                 style.background_repeat = repeat;
             }
         }
+        "border-style" => {
+            if let Some(border_style) = resolver.with_resolved_str(value, variables, parse_border_style) {
+                style.border_style = border_style;
+            }
+        }
+        "object-fit" => {
+            if let Some(object_fit) = resolver.with_resolved_str(value, variables, parse_object_fit) {
+                style.object_fit = object_fit;
+            }
+        }
         "filter" => {
             style.filter =
                 resolver.with_resolved_str(value, variables, |resolved| parse_filter(resolved))
@@ -1264,6 +1277,14 @@ fn apply_declaration_with_context(
             style.overflow_y =
                 resolver.with_resolved_str(value, variables, |resolved| parse_overflow(resolved))
         }
+        "scrollbar-gutter" => {
+            if let Some(gutter) =
+                resolver.with_resolved_str(value, variables, ScrollbarGutter::from_css)
+            {
+                style.scrollbar_gutter = gutter;
+                style.scrollbar_gutter_explicit = true;
+            }
+        }
         "width" => style.set_box_size(
             FontLengthSlot::Width,
             resolver.with_resolved_str(value, variables, parse_box_size),
@@ -1350,7 +1371,9 @@ fn apply_declaration_with_context(
         }
         "flex-direction" => {
             style.direction = resolver.with_resolved_str(value, variables, |resolved| match resolved {
-                "column" | "column-reverse" => FlexDirection::Column,
+                "column" => FlexDirection::Column,
+                "column-reverse" => FlexDirection::ColumnReverse,
+                "row-reverse" => FlexDirection::RowReverse,
                 _ => FlexDirection::Row,
             });
         }

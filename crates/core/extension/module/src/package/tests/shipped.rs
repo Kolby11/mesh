@@ -743,51 +743,51 @@ fn shipped_side_docks_follow_the_dock_side_preference() {
     };
     let some = |anchor: &str| Some(anchor.to_owned());
 
-    let bubblegum = ["@mesh/glass-bar#default", "@mesh/glass-notifications#default"];
+    let bubblegum = ["@glass/bar#default", "@glass/notifications#default"];
     for side in ["layout", "left"] {
         assert_eq!(
-            anchors("@mesh/bubblegum-desktop", side, &bubblegum),
+            anchors("@bubblegum/desktop", side, &bubblegum),
             [some("left"), some("right")]
         );
     }
     assert_eq!(
-        anchors("@mesh/bubblegum-desktop", "right", &bubblegum),
+        anchors("@bubblegum/desktop", "right", &bubblegum),
         [some("right"), some("left")]
     );
 
-    let meridian = ["@mesh/meridian-console#default"];
-    assert_eq!(anchors("@mesh/meridian-desktop", "left", &meridian), [some("left")]);
-    assert_eq!(anchors("@mesh/meridian-desktop", "right", &meridian), [some("right")]);
+    let meridian = ["@meridian/console#default"];
+    assert_eq!(anchors("@meridian/desktop", "left", &meridian), [some("left")]);
+    assert_eq!(anchors("@meridian/desktop", "right", &meridian), [some("right")]);
 
     assert_eq!(
         anchors(
-            "@mesh/phosphor-desktop",
+            "@phosphor/desktop",
             "right",
-            &["@mesh/phosphor-rail#default", "@mesh/phosphor-workspace#default"]
+            &["@phosphor/rail#default", "@phosphor/workspace#default"]
         ),
         [some("right"), some("right")]
     );
     assert_eq!(
         anchors(
-            "@mesh/ledger-desktop",
+            "@ledger/desktop",
             "right",
-            &["@mesh/ledger-workspace#default", "@mesh/glass-notifications#default"]
+            &["@ledger/workspace#default", "@glass/notifications#default"]
         ),
         [some("right"), some("left")]
     );
     assert_eq!(
         anchors(
-            "@mesh/paper-desktop",
+            "@paper/desktop",
             "right",
-            &["@mesh/paper-margin#default", "@mesh/glass-notifications#default"]
+            &["@paper/margin#default", "@glass/notifications#default"]
         ),
         [some("right"), some("left")]
     );
     assert_eq!(
         anchors(
-            "@mesh/zenith-desktop",
+            "@zenith/desktop",
             "right",
-            &["@mesh/zenith-bar#default", "@mesh/zenith-osd#default"]
+            &["@zenith/bar#default", "@zenith/osd#default"]
         ),
         [some("right"), some("left")]
     );
@@ -795,9 +795,9 @@ fn shipped_side_docks_follow_the_dock_side_preference() {
     // A top bar is a dock too, and no preference moves it or its neighbours.
     assert_eq!(
         anchors(
-            "@mesh/liquid-glass-desktop",
+            "@glass/liquid-desktop",
             "left",
-            &["@mesh/glass-bar#default", "@mesh/glass-notifications#default"]
+            &["@glass/bar#default", "@glass/notifications#default"]
         ),
         [None, some("right")]
     );

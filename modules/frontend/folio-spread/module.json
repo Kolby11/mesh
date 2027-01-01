@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/folio-spread",
+  "name": "@folio/spread",
   "version": "0.1.0",
   "description": "A two-page magazine spread painted as the desktop: a masthead clock across the top, the current track set as a pull quote on the left page, and a contents page of applications with letters to the editor on the right.",
   "mesh": {

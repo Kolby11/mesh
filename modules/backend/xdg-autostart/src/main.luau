@@ -136,6 +136,15 @@ local function change(action, id)
     if id == "" or id:find("/", 1, true) or id:sub(1, 1) == "." then
         return { ok = false, error = "invalid entry id" }
     end
+    if action == "remove" and type(mesh.remove_file) == "function"
+        and mesh.service.has_capability("fs.write:~/.config/autostart/*.desktop") then
+        local result = mesh.remove_file("~/.config/autostart/" .. id .. ".desktop")
+        if not result.success then
+            log_warn(action .. " " .. id .. " failed: " .. (result.error or "unknown error"))
+        end
+        load()
+        return { ok = result.success, error = result.error }
+    end
     local result = mesh.exec("sh", { "-c", CHANGE_ENTRY, "sh", action, id })
     if not result.success then
         log_warn(action .. " " .. id .. " failed: " .. (result.stderr or "unknown error"))

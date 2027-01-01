@@ -135,7 +135,7 @@ slider:disabled::fill { background-color: var(--color-outline-variant); }
 /* Material is solid and tonal: the shared glass family keeps its role colours
    but draws opaque tonal fills and no backdrop blur, refraction or compositor
    blur region. */
-@module "@mesh/glass-material" {
+@module "@glass/material" {
   :root {
     --glass-control-shadow: none;
     --glass-control-rim: #404146;
@@ -158,7 +158,7 @@ slider:disabled::fill { background-color: var(--color-outline-variant); }
   }
 }
 
-@module "@mesh/glass-wallpaper" {
+@module "@glass/wallpaper" {
   :root {
     --wallpaper-base: url("ribbon.jpg");
     --wallpaper-glow-primary: none;

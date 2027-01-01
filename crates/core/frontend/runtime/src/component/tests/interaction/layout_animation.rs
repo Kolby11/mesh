@@ -827,6 +827,162 @@ function toggle() tall = not tall end
 }
 
 #[test]
+fn centered_fit_top_drawer_grows_and_shrinks_without_clipping_or_center_jump() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
+    use mesh_core_frontend_shell_adapter::{PaintOverflow, ShellComponent};
+    use mesh_core_wayland::SurfaceIntent;
+
+    let source = r#"
+<template>
+  <row class="drawer">
+    <box class="fillet" />
+    <column class="panel" class:media={page == "media"} class:perf={page == "perf"}>
+      <row class="tabs">
+        <button class="tab-home" onclick={goHome} />
+        <button class="tab-media" onclick={goMedia} />
+        <button class="tab-perf" onclick={goPerf} />
+      </row>
+      <row class="page" hidden={page ~= "home"} />
+      <row class="page page-media" hidden={page ~= "media"} />
+      <row class="page page-perf" hidden={page ~= "perf"} />
+    </column>
+    <box class="fillet" />
+  </row>
+</template>
+<script lang="luau">
+page = "home"
+function goHome() page = "home" end
+function goMedia() page = "media" end
+function goPerf() page = "perf" end
+</script>
+<style>
+.drawer { width: fit; overflow: hidden; exclusive-zone: none; transition: width 420ms cubic-bezier(0.05, 0.7, 0.1, 1), height 420ms cubic-bezier(0.05, 0.7, 0.1, 1); }
+.fillet { width: 25px; height: 25px; flex-shrink: 0; }
+.panel { width: 992px; padding: 0 20px 20px; gap: 14px; transition: width 420ms cubic-bezier(0.05, 0.7, 0.1, 1), height 420ms cubic-bezier(0.05, 0.7, 0.1, 1); }
+.panel.media { width: 680px; }
+.panel.perf { width: 820px; }
+.tabs { width: 100%; height: 46px; }
+.page { width: 100%; height: 256px; }
+.page-media { height: 244px; }
+.page-perf { height: 204px; }
+</style>
+"#;
+    let theme = default_theme();
+    let mut component = test_frontend_component(source);
+    component.set_initial_style_container_size((2880, 1800));
+    let mut stub = SurfaceIntent::default();
+    let mut current_content = (1u32, 1u32);
+    let mut current_overflow = PaintOverflow::default();
+    let mut known = (false, false);
+
+    let step = |component: &mut FrontendSurfaceComponent,
+                stub: &mut SurfaceIntent,
+                current_content: &mut (u32, u32),
+                current_overflow: &mut PaintOverflow,
+                known: &mut (bool, bool)|
+     -> (bool, (u32, u32)) {
+        let mut reconfigured = false;
+        for _pass in 0..2 {
+            let content = *current_content;
+            let overflow = *current_overflow;
+            let pad_x = overflow.left.max(overflow.right);
+            let pad_bottom = overflow.bottom;
+            let padded = (content.0 + pad_x * 2, content.1 + pad_bottom);
+            let extent_content = (
+                if known.0 { content.0 } else { 0 },
+                if known.1 { content.1 } else { 0 },
+            );
+            let extent = SurfaceExtent::padded(extent_content, padded)
+                .with_content_origin((pad_x, 0));
+            let mut buffer = PixelBuffer::new(padded.0.max(1), padded.1.max(1));
+            component
+                .paint_raster(&theme, extent, &mut buffer, 1.0)
+                .unwrap();
+            if component.wants_render() || component.measured_size.is_some() {
+                component.render(stub).unwrap();
+            }
+            let next_content = (stub.width.max(1), stub.height.max(1));
+            let next_overflow = component.paint_overflow();
+            *known = (stub.width > 0, stub.height > 0);
+            if next_content != *current_content || next_overflow != *current_overflow {
+                *current_content = next_content;
+                *current_overflow = next_overflow;
+                component.surface_size_changed(next_content.0, next_content.1);
+                reconfigured = true;
+                continue;
+            }
+            break;
+        }
+        let pad_x = current_overflow.left.max(current_overflow.right);
+        let padded = (
+            current_content.0 + pad_x * 2,
+            current_content.1 + current_overflow.bottom,
+        );
+        (reconfigured, padded)
+    };
+
+    for _ in 0..3 {
+        step(
+            &mut component,
+            &mut stub,
+            &mut current_content,
+            &mut current_overflow,
+            &mut known,
+        );
+    }
+    assert_eq!(current_content, (1042, 336));
+
+    for (button, expected) in [
+        ("tab-media", (730u32, 324u32)),
+        ("tab-perf", (870u32, 284u32)),
+        ("tab-media", (730u32, 324u32)),
+        ("tab-home", (1042u32, 336u32)),
+    ] {
+        call(&mut component, button, "click");
+        let mut frames = 0usize;
+        let mut reconfigs = 0usize;
+        let deadline = mesh_core_scripting::clock::now() + Duration::from_secs(3);
+        loop {
+            let (reconfigured, padded) = step(
+                &mut component,
+                &mut stub,
+                &mut current_content,
+                &mut current_overflow,
+                &mut known,
+            );
+            if reconfigured {
+                reconfigs += 1;
+            }
+            frames += 1;
+            let drawer = node(&component, "drawer");
+            let painted = drawer.paint_layout();
+            assert!(
+                painted.x >= -1.0
+                    && painted.y >= -1.0
+                    && painted.x + painted.width <= padded.0 as f32 + 1.0
+                    && painted.y + painted.height <= padded.1 as f32 + 1.0,
+                "{button}: drawer clipped: painted={painted:?} padded={padded:?} content={current_content:?} overflow={current_overflow:?}"
+            );
+            let screen_x = (2880.0 - padded.0 as f32) * 0.5 + painted.x;
+            let screen_center = screen_x + painted.width * 0.5;
+            assert!(
+                (screen_center - 1440.0).abs() <= 1.0,
+                "{button}: off-center jump: center={screen_center} painted={painted:?} padded={padded:?}"
+            );
+            if component.layout_animator.is_idle() && !reconfigured {
+                break;
+            }
+            assert!(mesh_core_scripting::clock::now() < deadline, "{button} did not settle");
+            mesh_core_scripting::clock::sleep(Duration::from_millis(16));
+        }
+        assert!(frames > 10, "{button} should animate smoothly over ~420ms, got {frames} frames");
+        assert!(reconfigs <= 2, "{button} reconfigured {reconfigs} times");
+        assert_eq!(current_content, expected, "{button} settled to wrong size");
+        assert_eq!(current_overflow, PaintOverflow::default());
+    }
+}
+
+#[test]
 fn shared_motion_across_a_branch_replacement_keeps_final_layout() {
     let mut component = test_frontend_component(
         r#"

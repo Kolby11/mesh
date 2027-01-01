@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/amber-tube",
+  "name": "@amber/tube",
   "version": "0.1.0",
   "description": "The amber terminal's tube and bezel, spanning the output beneath windows: a scanlined, vignetted CRT screen showing a glowing clock, a system monitor with box-drawing meters, running jobs, a message log and a tape-deck media player.",
   "mesh": {
@@ -13,7 +13,7 @@
         "@mesh/power": ">=0.1.0",
         "@mesh/system": ">=0.1.0",
         "@mesh/notifications": ">=0.1.0",
-        "@mesh/crt-material": ">=0.1.0"
+        "@amber/crt-material": ">=0.1.0"
       },
       "optionalInterfaces": {
         "mesh.system": ">=1.0",

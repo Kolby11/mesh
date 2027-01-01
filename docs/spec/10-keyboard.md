@@ -422,9 +422,9 @@ an unknown surface or alias and exit unsuccessfully.
 
 ```
 # Hyprland
-bind = SUPER, F10, exec, mesh-shell focus @mesh/glass-bar
+bind = SUPER, F10, exec, mesh-shell focus @glass/bar
 # sway
-bindsym Mod4+F10 exec mesh-shell focus @mesh/glass-bar
+bindsym Mod4+F10 exec mesh-shell focus @glass/bar
 ```
 
 No `on_demand` surface asks for focus by itself when the shell starts, so this
@@ -517,7 +517,7 @@ All keyboard user configuration lives in the settings store
     "hint_corner": "top-right",
     "sticky_keys": false,
     "shell_shortcuts": { "help": { "key": "F1" } },
-    "assigned": { "@mesh/glass-dock": { "radial": "a" } }
+    "assigned": { "@glass/dock": { "radial": "a" } }
   }
 }
 ```

@@ -49,6 +49,7 @@ struct SPluginState {
     } press;
 
     WP<CTitlebar>                         hovered;
+    PHLWINDOWREF                          activeWindow;
     WP<CTitlebar>                         lastCaption;
     std::chrono::steady_clock::time_point lastCaptionAt;
 

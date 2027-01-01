@@ -136,12 +136,12 @@ fn generated_error_placeholder_is_bounded_after_restyle_constraints() {
     use mesh_core_elements::style::{Overflow, WhiteSpace};
 
     let message = format!(
-        "frontend runtime '@mesh/glass-widgets#default' failed during render: {}",
+        "frontend runtime '@glass/widgets#default' failed during render: {}",
         "missing interface ".repeat(100)
     );
     let content = error_placeholder::ErrorPlaceholderContent::new(
         &mesh_core_locale::LocaleSnapshot::new("en", "en"),
-        "@mesh/glass-widgets",
+        "@glass/widgets",
         &message,
     );
     let mut node = error_placeholder::error_placeholder_widget(&content, 0.0);
@@ -211,7 +211,7 @@ fn error_placeholder_is_one_line_in_a_host_shorter_than_the_card() {
 
     let content = error_placeholder::ErrorPlaceholderContent::new(
         &mesh_core_locale::LocaleSnapshot::new("en", "en"),
-        "@mesh/glass-widgets",
+        "@glass/widgets",
         "attempt to call a nil value (global 'boom')",
     );
     fn classes(node: &WidgetNode) -> Vec<String> {
@@ -270,14 +270,14 @@ fn error_placeholder_is_one_line_in_a_host_shorter_than_the_card() {
 
 #[test]
 fn error_placeholder_names_the_component_and_strips_internal_detail() {
-    let message = "frontend runtime '@mesh/glass-widgets#default' failed during render: \
-        component '@mesh/glass-widgets' script error: script init failed: runtime error: \
+    let message = "frontend runtime '@glass/widgets#default' failed during render: \
+        component '@glass/widgets' script error: script init failed: runtime error: \
         [string \"/home/user/mesh/modules/frontend/glass-widgets/src/main.mesh\"]:42: \
         attempt to call a nil value (global 'boom'); the failed work was contained and the \
         last successful tree or a bounded error placeholder is retained";
     let content = error_placeholder::ErrorPlaceholderContent::new(
         &mesh_core_locale::LocaleSnapshot::new("en", "en"),
-        "@mesh/glass-widgets",
+        "@glass/widgets",
         message,
     );
     assert_eq!(content.title, "Glass widgets ran into a problem");
@@ -312,7 +312,7 @@ fn error_placeholder_uses_core_translations() {
     }
     let content = error_placeholder::ErrorPlaceholderContent::new(
         &locale.snapshot(),
-        "@mesh/glass-widgets",
+        "@glass/widgets",
         "boom",
     );
     assert_eq!(content.title, "V module Glass widgets nastala chyba");
@@ -445,8 +445,12 @@ fn ref_metrics_keep_scroll_offsets_from_unpublished_ancestors() {
     let mut refs = serde_json::Map::new();
     let mut ref_keys = HashMap::new();
     collect_element_metrics(
-        MetricReader::Surface("@test/surface"),
+        MetricReader::Surface {
+            module: "@test/surface",
+            instance_key: "",
+        },
         &root,
+        "",
         0.0,
         0.0,
         false,
@@ -481,8 +485,12 @@ fn element_metrics_move_last_preserves_all_publications() {
     let mut refs = serde_json::Map::new();
     let mut ref_keys = HashMap::new();
     collect_element_metrics(
-        MetricReader::Surface("@test/surface"),
+        MetricReader::Surface {
+            module: "@test/surface",
+            instance_key: "",
+        },
         &node,
+        "",
         0.0,
         0.0,
         true,

@@ -46,7 +46,7 @@
     --window-rules: terminal opacity(0.92 0.86) blur(on), auth-prompt dim-around(on);
 }
 
-@module "@mesh/glass-material" {
+@module "@glass/material" {
   :root {
     --glass-settings-surface: linear-gradient(#101109, #101109);
     --glass-settings-text: #e3e1d6;
@@ -74,7 +74,7 @@
   }
 }
 
-@module "@mesh/compact-controls" {
+@module "@compact/controls" {
   :root {
     --console-panel: transparent;
     --console-sheen: linear-gradient(rgba(38,37,26,0.95), rgba(16,16,9,0.95) 30%, rgba(14,14,8,0.95));
@@ -89,7 +89,7 @@
   }
 }
 
-@module "@mesh/prompt-island" {
+@module "@prompt/island" {
   :root {
     --prompt-panel: linear-gradient(rgba(38,37,26,0.95), rgba(16,16,9,0.95) 30%, rgba(14,14,8,0.95));
     --prompt-rim: #45432f;
@@ -98,7 +98,7 @@
   }
 }
 
-@module "@mesh/audio-flyout" {
+@module "@widgets/audio-flyout" {
   :root {
     --mixer-panel: rgba(12,13,7,0.97);
     --mixer-rim: #45432f;

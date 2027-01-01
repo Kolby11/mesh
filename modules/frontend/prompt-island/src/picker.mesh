@@ -193,7 +193,7 @@ function scan() wallpapers.refresh() end
     .grow { flex-grow: 1; min-width: 0; }
     .accent { color: var(--prompt-accent); }
     .dim, .path { color: var(--prompt-dim); font-size: 13px; }
-    .path { text-overflow: ellipsis; text-wrap: none; }
+    .path { text-overflow: ellipsis; white-space: nowrap; }
     .plain { height: 26px; min-width: 24px; padding: 0 2px; justify-content: center; border-radius: 6px; background: transparent; color: var(--prompt-accent); }
     .plain:hover { background: var(--prompt-chosen); }
     .plain:disabled { opacity: 0.45; }
@@ -206,6 +206,6 @@ function scan() wallpapers.refresh() end
     .chosen { border-color: var(--prompt-accent); background: var(--prompt-chosen); color: var(--prompt-accent); }
     .art { width: 72px; height: 72px; margin-top: 52px; object-fit: contain; color: var(--prompt-accent); }
     .photo { width: 100%; height: 178px; margin-top: 0; object-fit: cover; }
-    .name { width: 100%; height: 20px; font-size: 12px; text-align: center; text-wrap: none; text-overflow: ellipsis; }
+    .name { width: 100%; height: 20px; font-size: 12px; text-align: center; white-space: nowrap; text-overflow: ellipsis; }
     .none { width: 100%; color: var(--prompt-dim); }
 </style>

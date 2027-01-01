@@ -46,7 +46,7 @@ test("selecting a side card previews it and applying uses its original image", f
     h.expect(ui:calls("mesh.theme")).count(0)
     ui:find({ class = "card-selected" }):click()
     h.expect(ui:calls("mesh.theme")[1].args.path).equals("/walls/2.jpg")
-    h.expect(ui:surface_requests("hide")[1].surface).equals("@mesh/wallpaper-parallax")
+    h.expect(ui:surface_requests("hide")[1].surface).equals("@wallpaper/parallax")
 end)
 
 test("a single wallpaper can be applied without closing the picker", function(h)

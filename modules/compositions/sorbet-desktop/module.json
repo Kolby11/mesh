@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/sorbet-desktop",
+  "name": "@sorbet/desktop",
   "version": "0.2.0",
   "description": "Playful pastel desktop: a sprinkle-strewn sorbet wallpaper with a big friendly clock and a cluster of pastel bubbles in the top-right corner that swell on hover into clock, music, workspace, volume, status, notification, app and power controls.",
   "screenshots": ["screenshots/desktop.webp"],
@@ -13,8 +13,8 @@
       },
       "modules": {
         "@mesh/sounds-timber": ">=0.1.0",
-        "@mesh/sorbet-workspace": ">=0.2.0",
-        "@mesh/sorbet": ">=0.1.0",
+        "@sorbet/workspace": ">=0.2.0",
+        "@sorbet/theme": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
         "@mesh/automation-consent": {
@@ -22,8 +22,8 @@
           "optional": true
         },
         "@mesh/keybind-help": ">=0.1.0",
-        "@mesh/window-switcher": ">=0.1.0",
-        "@mesh/glass-notifications": ">=0.1.0",
+        "@widgets/window-switcher": ">=0.1.0",
+        "@glass/notifications": ">=0.1.0",
         "@mesh/debug-inspector": {
           "version": ">=0.1.0",
           "optional": true
@@ -35,8 +35,8 @@
     "compose": {
       "defaultHost": "@mesh/host-hyprland",
       "roots": {
-        "@mesh/sorbet-workspace#desk": {
-          "module": "@mesh/sorbet-workspace",
+        "@sorbet/workspace#desk": {
+          "module": "@sorbet/workspace",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -46,9 +46,9 @@
             "visible_on_start": true
           }
         },
-        "@mesh/sorbet-workspace#bubbles": {
+        "@sorbet/workspace#bubbles": {
           "role": "panel",
-          "module": "@mesh/sorbet-workspace",
+          "module": "@sorbet/workspace",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -58,8 +58,8 @@
             "visible_on_start": true
           }
         },
-        "@mesh/glass-notifications#default": {
-          "module": "@mesh/glass-notifications",
+        "@glass/notifications#default": {
+          "module": "@glass/notifications",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -82,8 +82,8 @@
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/window-switcher#default": {
-          "module": "@mesh/window-switcher",
+        "@widgets/window-switcher#default": {
+          "module": "@widgets/window-switcher",
           "entrypoint": "main",
           "active": true
         },
@@ -109,7 +109,7 @@
           "@mesh/icons-material-symbols",
           "@mesh/icons-default"
         ],
-        "theme": "@mesh/sorbet",
+        "theme": "@sorbet/theme",
       "themeBinding": "paired"
       },
       "settings": {
@@ -118,14 +118,14 @@
             "ui_family": "Gabarito"
           }
         },
-        "@mesh/sorbet-workspace#bubbles": {
+        "@sorbet/workspace#bubbles": {
           "props": {
             "global": {
               "view": "bubbles"
             }
           }
         },
-        "@mesh/glass-notifications": {
+        "@glass/notifications": {
           "props": {
             "global": {
               "side_inset": "0px"

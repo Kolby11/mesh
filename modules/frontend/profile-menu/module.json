@@ -28,6 +28,11 @@
       "required": ["object-select"]
     },
     "entry": "src/main.mesh",
+    "provides": {
+      "components": {
+        "list": { "entry": "src/list.mesh" }
+      }
+    },
     "i18n": { "defaultLocale": "en" },
     "contributes": {
       "i18n": [

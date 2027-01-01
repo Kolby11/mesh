@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/nocturne-moon",
+  "name": "@nocturne/moon",
   "version": "0.1.0",
   "description": "A crescent moon rising over the top-right corner of the nocturne desktop: the time and status rest in its earthshine, workspaces circle its lit edge as moon phases, the current track follows its rim, and the moon opens a quiet night panel with media, levels, notifications and session controls.",
   "mesh": {

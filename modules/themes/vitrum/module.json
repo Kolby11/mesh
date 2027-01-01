@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/vitrum",
+  "name": "@glass/vitrum",
   "version": "0.1.0",
   "description": "Vitrum palette on Material surfaces: violet accent with a mint second hue, solid tonal surfaces and elevation shadows, with dark and light modes.",
   "mesh": {

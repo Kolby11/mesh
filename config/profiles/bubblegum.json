@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "revision": 2,
   "from": {
-    "module": "@mesh/bubblegum-desktop"
+    "module": "@bubblegum/desktop"
   },
   "roots": {},
   "backgroundServices": [],
@@ -13,13 +13,13 @@
     "shell": {
       "keyboard": {
         "assigned": {
-          "@mesh/glass-dock#default": {
+          "@glass/dock#default": {
             "radial": "a"
           }
         }
       },
       "theme": {
-        "active": "@mesh/bubblegum:bubblegum"
+        "active": "@bubblegum/theme:bubblegum"
       }
     }
   }

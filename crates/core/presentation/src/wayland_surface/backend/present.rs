@@ -10,6 +10,8 @@ struct PreparedSurfaceState {
     opaque_region_staged: bool,
     window_geometry: Option<DamageRect>,
     blur_staged: bool,
+    layer_commit_staged: bool,
+    popup_reposition_staged: bool,
 }
 
 impl PreparedSurfaceState {
@@ -18,6 +20,8 @@ impl PreparedSurfaceState {
             || self.opaque_region_staged
             || self.window_geometry.is_some()
             || self.blur_staged
+            || self.layer_commit_staged
+            || self.popup_reposition_staged
     }
 }
 
@@ -277,6 +281,10 @@ impl WaylandSurfaceBackend {
         if !entry.configured {
             return Ok(SurfaceStateStatus::NotReady);
         }
+        #[cfg(feature = "gpu")]
+        if self.scene_in_flight(surface_id) {
+            return Ok(SurfaceStateStatus::NotReady);
+        }
         let prepared_state = self.prepare_surface_state(surface_id, None);
         if !prepared_state.has_commit_work() {
             return Ok(SurfaceStateStatus::Unchanged);
@@ -298,11 +306,39 @@ impl WaylandSurfaceBackend {
         surface_id: &str,
         frame_extent: Option<(u32, u32)>,
     ) -> PreparedSurfaceState {
+        let pending_popup_reposition = self
+            .state
+            .surfaces
+            .get_mut(surface_id)
+            .and_then(|entry| match &mut entry.role {
+                WaylandRole::Popup(role) => role.pending_reposition.take(),
+                _ => None,
+            });
+        let popup_reposition_staged = if let Some(config) = pending_popup_reposition {
+            if let Err(error) = self.reposition_popup(surface_id, &config) {
+                tracing::warn!("layer_shell: deferred popup reposition for {surface_id} failed: {error}");
+                false
+            } else {
+                true
+            }
+        } else {
+            false
+        };
         let qh = self.state.qh.clone();
         let output_size = self.output_logical_size_for_surface(surface_id);
         let state = &mut self.state;
         let Some(entry) = state.surfaces.get_mut(surface_id) else {
             return PreparedSurfaceState::default();
+        };
+        let layer_commit_staged = if let Some(cfg) = entry.pending_layer_config.take() {
+            if let Some(layer_surface) = entry.role.as_layer() {
+                apply_config(layer_surface, &cfg);
+                true
+            } else {
+                false
+            }
+        } else {
+            false
         };
         let extent = match frame_extent {
             Some(frame) if matches!(entry.role, WaylandRole::Window(_)) => frame,
@@ -332,10 +368,13 @@ impl WaylandSurfaceBackend {
             opaque_region_staged,
             window_geometry,
             blur_staged,
+            layer_commit_staged,
+            popup_reposition_staged,
         }
     }
 
     fn mark_surface_state_committed(entry: &mut SurfaceEntry, prepared: PreparedSurfaceState) {
+        entry.pending_ack_commit = false;
         if prepared.input_region_staged {
             entry.mark_input_region_committed(prepared.input_region);
         }

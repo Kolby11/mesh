@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/glass-dashboard",
+  "name": "@glass/dashboard",
   "version": "0.1.0",
   "description": "Liquid-glass dashboard overlay: system load, the current track with a live spectrum, notifications and weather.",
   "mesh": {
@@ -29,7 +29,7 @@
         "@mesh/system": ">=0.1.0",
         "@mesh/weather": ">=0.1.0",
         "@mesh/notifications": ">=0.1.0",
-        "@mesh/glass-material": ">=0.1.0"
+        "@glass/material": ">=0.1.0"
       },
       "resources": {
         "icons": [

@@ -1,0 +1,441 @@
+<props>
+{
+    side = { type = "enum", options = { "left", "right" }, default = "right" },
+    open = { type = "bool", default = false },
+}
+</props>
+
+<template>
+    <Drawer side={props.side} anchor_ref="zenithLinks" travel={344} open={props.open} label={t("links.panel")} onchange={onOpenChange} onenter={onEnter} onleave={onLeave}>
+        <column class="links-content">
+            <text class="links-title" role="heading" aria-level="2">{t("links.panel")}</text>
+
+            <column class="link-card">
+                <row class="link-head">
+                    <icon class="link-glyph" name={link.icon} size="20" aria-hidden="true" />
+                    <column class="link-copy">
+                        <text class="link-name">{t("status.wifi")}</text>
+                        <text class="link-state">{wifi_state}</text>
+                    </column>
+                    <switch class="link-switch" checked={link.wifi_enabled} disabled={not link.available} onchange={onWifi} aria-label={t("status.wifi")} />
+                </row>
+                <column class="link-body link-body-wifi">
+                    <scroll class="link-scroll" hidden={#networks == 0}>
+                        <column class="link-list">
+                            {#for item in networks key={item.id}}
+                                <button class="link-row" class:link-on={item.connected} class:link-bad={item.failed} onclick={onNetwork(item.id)} aria-pressed={item.connected}>
+                                    <icon class="link-row-glyph" name={item.icon} size="18" aria-hidden="true" />
+                                    <text class="link-row-name">{item.ssid}</text>
+                                    <text class="link-row-detail">{item.detail}</text>
+                                </button>
+                            {/for}
+                        </column>
+                    </scroll>
+                    <text class="link-empty" hidden={#networks > 0}>{wifi_empty}</text>
+                    <text class="link-note" role="status" hidden={failed_network == ""}>{t("links.failed")}</text>
+                </column>
+            </column>
+
+            {#if adapter.available}
+                <column class="link-card">
+                    <row class="link-head">
+                        <icon class="link-glyph" name="bluetooth" size="20" aria-hidden="true" />
+                        <column class="link-copy">
+                            <text class="link-name">{t("links.bluetooth")}</text>
+                            <text class="link-state">{bluetooth_state}</text>
+                        </column>
+                        <switch class="link-switch" checked={adapter.powered} onchange={onBluetooth} aria-label={t("links.bluetooth")} />
+                    </row>
+                    <column class="link-body link-body-bluetooth">
+                        <scroll class="link-scroll" hidden={#devices == 0}>
+                            <column class="link-list">
+                                {#for item in devices key={item.id}}
+                                    <button class="link-row" class:link-on={item.connected} class:link-bad={item.failed} onclick={onDevice(item.id)} aria-pressed={item.connected}>
+                                        <icon class="link-row-glyph" name={item.icon} size="18" aria-hidden="true" />
+                                        <text class="link-row-name">{item.name}</text>
+                                        <text class="link-row-detail">{item.detail}</text>
+                                    </button>
+                                {/for}
+                            </column>
+                        </scroll>
+                        <text class="link-empty" hidden={#devices > 0}>{t(adapter.powered and "links.no_paired" or "links.bluetooth_off")}</text>
+                    </column>
+                </column>
+            {/if}
+
+            <button class="link-more" onclick={onMore}>
+                <text class="link-more-label">{t("links.more")}</text>
+                <icon class="link-more-glyph" name="go-next" size="18" aria-hidden="true" />
+            </button>
+        </column>
+    </Drawer>
+</template>
+
+<script lang="luau">
+local Drawer = require("./drawer.mesh")
+local network = require("@mesh/network/model")
+local bluetooth = require("@mesh/bluetooth/model")
+local network_service = require("mesh.network")
+local bluetooth_service = require("mesh.bluetooth")
+
+-- The drawer's exit lasts 400 ms; the lists keep their order until it is over.
+local RELEASE_MS = 450
+-- A radio that was just switched on lists nothing until its first scan ends.
+local RADIO_SCAN_MS = 8000
+
+onchange = nil
+onenter = nil
+onleave = nil
+
+function onEnter()
+    if onenter then onenter() end
+end
+
+function onLeave()
+    if onleave then onleave() end
+end
+
+joining = ""
+failed_network = ""
+scanning = false
+pending_device = ""
+failed_device = ""
+-- While set, rows keep their place: a scan that reorders networks by strength
+-- must not move a row from under the pointer.
+holding_order = false
+local release_timer = nil
+local network_order = {}
+
+link = computed(network.status)
+adapter = computed(bluetooth.status)
+
+-- A provider reports a refused command as `result.ok = false`; the shell
+-- reports one it could not deliver through the call's status.
+local UNDELIVERED = {
+    failed = true, rejected = true, denied = true, error = true, cancelled = true, refused = true,
+    timed_out = true, queue_full = true, capability_denied = true,
+}
+
+local function succeeded(ok, completion)
+    if not ok or type(completion) ~= "table" then return false end
+    if type(completion.result) == "table" and completion.result.ok == false then return false end
+    return not UNDELIVERED[tostring(completion.status)]
+end
+
+wifi_state = computed(function()
+    if not link.available then return t("levels.unavailable") end
+    if link.kind == "ethernet" then return t("status.wired") end
+    if not link.wifi_enabled then return t("links.off") end
+    if not link.connected then return t("links.disconnected") end
+    return link.ssid ~= "" and link.ssid or t("links.connected")
+end)
+
+wifi_empty = computed(function()
+    if not link.available then return t("links.unavailable") end
+    if not link.wifi_enabled then return t("links.wifi_off") end
+    return t(scanning and "links.searching" or "links.no_networks")
+end)
+
+local function held_order(found)
+    local by_id, list = {}, {}
+    for _, item in found do by_id[item.id] = item end
+    for _, id in network_order do
+        if by_id[id] then
+            list[#list + 1] = by_id[id]
+            by_id[id] = nil
+        end
+    end
+    for _, item in found do
+        if by_id[item.id] then list[#list + 1] = item end
+    end
+    return list
+end
+
+networks = computed(function()
+    local found = {}
+    if link.wifi_enabled then
+        for _, item in network.networks() do
+            if item.ssid ~= "" then found[#found + 1] = item end
+        end
+    end
+    if holding_order then found = held_order(found) end
+    local list = {}
+    network_order = {}
+    for index, item in found do
+        network_order[index] = item.id
+        local bad = failed_network == item.id
+        list[index] = {
+            id = item.id,
+            ssid = item.ssid,
+            icon = item.icon,
+            connected = item.connected,
+            failed = bad,
+            detail = joining == item.id and t("links.connecting")
+                or bad and t("links.failed_short")
+                or item.connected and t("links.connected")
+                or item.secured and t("links.secured")
+                or t("links.open"),
+        }
+    end
+    return list
+end)
+
+bluetooth_state = computed(function()
+    if not adapter.powered then return t("links.off") end
+    if adapter.connected > 1 then return t("links.devices", { count = adapter.connected }) end
+    return adapter.device ~= "" and adapter.device or t("links.no_device")
+end)
+
+-- Nearby devices need a discovery scan and pairing, which stay in Settings.
+devices = computed(function()
+    local list = {}
+    if not adapter.powered then return list end
+    for _, device in bluetooth.devices() do
+        if device.paired then
+            local bad = failed_device == device.id
+            local detail = pending_device == device.id and t(device.connected and "links.disconnecting" or "links.connecting")
+                or bad and t("links.failed_short")
+                or device.connected and (device.battery > 0 and t("links.battery", { value = device.battery }) or t("links.connected"))
+                or t("links.paired")
+            list[#list + 1] = {
+                id = device.id,
+                name = device.name,
+                icon = device.icon,
+                connected = device.connected,
+                failed = bad,
+                detail = detail,
+            }
+        end
+    end
+    return list
+end)
+
+local function scan()
+    local call = network.scan_async()
+    if call == nil then return end
+    scanning = true
+    task.spawn(function()
+        pcall(function() return call:await() end)
+        scanning = false
+    end)
+end
+
+-- The host closes the drawer through `open`, which core reports no change for.
+local was_open = false
+
+effect(function()
+    local open = props.open == true
+    if open == was_open then return end
+    was_open = open
+    if release_timer then task.cancel(release_timer) end
+    release_timer = nil
+    if open then
+        holding_order = true
+        if network.status().wifi_enabled then scan() end
+        return
+    end
+    release_timer = task.delay(RELEASE_MS, function()
+        release_timer = nil
+        holding_order = false
+        network_order = {}
+        failed_network = ""
+        failed_device = ""
+    end)
+end)
+
+function onOpenChange(value, reason)
+    if onchange then onchange("links", value, reason) end
+end
+
+function onWifi(value)
+    failed_network = ""
+    network.set_wifi_enabled(value == true)
+    if value == true then
+        scanning = true
+        task.delay(RADIO_SCAN_MS, function() scanning = false end)
+    end
+end
+
+function onNetwork(id)
+    if joining ~= "" then return end
+    for _, item in networks do
+        if item.id == id and item.connected then return end
+    end
+    joining = id
+    failed_network = ""
+    task.spawn(function()
+        local ok, completion = pcall(function() return network_service.connect(id):await() end)
+        joining = ""
+        if not succeeded(ok, completion) then failed_network = id end
+    end)
+end
+
+function onBluetooth(value)
+    failed_device = ""
+    bluetooth.set_enabled(value == true)
+end
+
+function onDevice(id)
+    if pending_device ~= "" then return end
+    local connected = false
+    for _, device in devices do
+        if device.id == id then connected = device.connected end
+    end
+    pending_device = id
+    failed_device = ""
+    task.spawn(function()
+        local ok, completion = pcall(function()
+            local call = connected and bluetooth_service.disconnect(id) or bluetooth_service.connect(id)
+            return call:await()
+        end)
+        pending_device = ""
+        if not succeeded(ok, completion) then failed_device = id end
+    end)
+end
+
+function onMore()
+    if onchange then onchange("links", false, "") end
+    pcall(mesh.shell.show_surface, "@mesh/settings")
+end
+</script>
+
+<style>
+    .links-content {
+        width: 336px;
+        padding: 16px 18px 14px 16px;
+        gap: 10px;
+        color: var(--color-on-surface);
+    }
+
+    .links-title {
+        height: 26px;
+        padding: 0 4px;
+        font-size: 17px;
+        font-weight: 600;
+    }
+
+    .link-card {
+        width: 100%;
+        padding: 10px;
+        gap: 8px;
+        border-radius: 17px;
+        background: var(--color-surface-container);
+    }
+
+    .link-head {
+        width: 100%;
+        padding: 0 4px;
+        gap: 12px;
+        align-items: center;
+    }
+
+    .link-switch { flex-shrink: 0; border-radius: 9999px; }
+
+    .link-glyph { width: 20px; height: 20px; flex-shrink: 0; color: var(--color-primary); }
+
+    .link-copy {
+        flex-grow: 1;
+        min-width: 0;
+        gap: 0;
+    }
+
+    .link-name,
+    .link-state,
+    .link-row-name {
+        width: 100%;
+        height: 18px;
+        font-size: 13px;
+        font-weight: 500;
+        text-overflow: ellipsis;
+    }
+
+    .link-state { font-size: 12px; font-weight: 400; color: var(--color-on-surface-variant); }
+
+    /* Fixed heights: scan results, a failed connection or a radio switched
+       off change what is listed, never the drawer's size. */
+    .link-body {
+        width: 100%;
+        gap: 6px;
+    }
+
+    .link-body-wifi { height: 142px; }
+    .link-body-bluetooth { height: 106px; }
+
+    .link-scroll {
+        width: 100%;
+        flex-grow: 1;
+        min-height: 0;
+        overflow-y: auto;
+        overflow-x: hidden;
+    }
+
+    .link-empty {
+        width: 100%;
+        flex-grow: 1;
+        padding: 0 12px;
+        font-size: 12px;
+        line-height: 1.4;
+        text-align: center;
+        align-self: center;
+        color: var(--color-on-surface-variant);
+    }
+
+    .link-list { width: 100%; gap: 2px; }
+
+    .link-row {
+        width: 100%;
+        height: 34px;
+        padding: 0 18px 0 6px;
+        gap: 10px;
+        align-items: center;
+        flex-shrink: 0;
+        border-radius: 11px;
+        background: transparent;
+        color: var(--color-on-surface);
+    }
+
+    .link-row:hover { background: var(--color-surface-container-high); }
+    .link-row:focus-visible { outline-offset: -2px; }
+    .link-on { background: var(--color-surface-container-high); }
+    .link-row-glyph { width: 18px; height: 18px; flex-shrink: 0; color: inherit; }
+    .link-row-name { flex-grow: 1; min-width: 0; width: auto; }
+
+    /* One width for every state, so a row's name is cut at the same place
+       whether it reads "Open" or "Disconnecting…". */
+    .link-row-detail {
+        width: 98px;
+        height: 16px;
+        flex-shrink: 0;
+        text-align: right;
+        text-overflow: ellipsis;
+        font-size: 11px;
+        color: var(--color-on-surface-variant);
+    }
+
+    .link-on .link-row-detail { color: var(--color-primary); }
+    .link-bad .link-row-detail { color: var(--color-error); }
+
+    .link-note {
+        width: 100%;
+        flex-shrink: 0;
+        padding: 0 6px;
+        font-size: 12px;
+        line-height: 1.4;
+        color: var(--color-error);
+    }
+
+    .link-more {
+        width: 100%;
+        height: 36px;
+        padding: 0 14px;
+        justify-content: space-between;
+        align-items: center;
+        border-radius: 9999px;
+        background: transparent;
+        color: var(--color-on-surface-variant);
+    }
+
+    .link-more:hover { background: var(--color-surface-container-high); }
+    .link-more-label { height: 18px; font-size: 13px; font-weight: 500; color: inherit; }
+    .link-more-glyph { width: 18px; height: 18px; color: inherit; }
+</style>

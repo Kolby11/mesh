@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/radial-launcher",
+  "name": "@launcher/radial",
   "version": "0.1.0",
   "description": "Ring launcher of running and pinned apps around a clock hub with media controls.",
   "mesh": {
@@ -15,7 +15,7 @@
       "modules": {
         "@mesh/media": ">=0.1.0",
         "@mesh/drawing": ">=0.1.0",
-        "@mesh/drawing-canvas": ">=0.1.0"
+        "@widgets/drawing-canvas": ">=0.1.0"
       },
       "interfaces": {
         "mesh.apps": ">=1.0"

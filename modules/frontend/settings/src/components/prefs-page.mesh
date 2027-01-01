@@ -212,6 +212,7 @@ local search = require("@mesh/settings/search")
 hidden = false
 
 local raw_t = import("mesh.i18n", "t")
+local t_optional = import("mesh.i18n", "t_optional")
 -- An empty or missing key yields no text instead of the "!!" miss marker.
 local function t(key, ...)
     if key == nil or key == "" then return "" end
@@ -245,7 +246,7 @@ local function published_graph()
 end
 local theme = optional("mesh.theme")
 local catalog = require("@mesh/theme-catalog/model")
-local glass_backdrops = require("@mesh/glass-material/strength")
+local glass_backdrops = require("@glass/material/strength")
 local net = require("@mesh/network/model")
 local nd = optional("mesh.network-details@>=1.0")
 local bt = require("@mesh/bluetooth/model")
@@ -291,9 +292,7 @@ secret_text = ""
 -- A copy key that has no catalog entry renders nothing rather than the miss marker.
 local function tc(key)
     if key == nil or key == "" then return "" end
-    local value = raw_t(key)
-    if string.sub(value, 1, 2) == "!!" then return "" end
-    return value
+    return t_optional(key) or ""
 end
 
 local function usable(service)
@@ -848,7 +847,7 @@ TOKENS.high_contrast = {
     },
     off = { ["color-outline"] = "null", ["color-outline-variant"] = "null", ["color-on-surface-variant"] = "null" },
 }
-local SETTINGS_SURFACE = "@mesh/glass-material.glass.settings.surface"
+local SETTINGS_SURFACE = "@glass/material.glass.settings.surface"
 local SOLID_SETTINGS_SURFACE = "linear-gradient(var(--glass-settings-solid), var(--glass-settings-solid))"
 local REDUCED_SURFACES = {
     ["effect-backdrop-blur-surface-radius"] = 0,

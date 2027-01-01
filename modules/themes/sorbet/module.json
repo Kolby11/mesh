@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/sorbet",
+  "name": "@sorbet/theme",
   "version": "0.1.0",
   "description": "Playful pastel theme: strawberry, mint, lemon and lilac sorbet colours on cream with heavy rounded type.",
   "mesh": {
@@ -29,7 +29,7 @@
           "extends": "@mesh/material:material",
           "recommends": {
             "sounds": ["@mesh/sounds-timber"],
-            "composition": "@mesh/sorbet-desktop",
+            "composition": "@sorbet/desktop",
             "fonts": [
               "Gabarito",
               "sans-serif"

@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/lickintosh-widgets",
+  "name": "@lickintosh/widgets",
   "version": "0.1.0",
   "description": "Weather and calendar",
   "mesh": {

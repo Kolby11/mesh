@@ -328,7 +328,7 @@ fn shipped_orbit_widget_cards_share_the_column_through_flex_grow() {
     let compiled = compile_frontend_module(&manifest, &dir).unwrap();
     let mut entries = HashMap::new();
     entries.insert(
-        "@mesh/orbit-widgets".to_string(),
+        "@orbit/widgets".to_string(),
         FrontendCatalogEntry {
             module_dir: dir.clone(),
             compiled: compiled.clone().into(),
@@ -344,12 +344,12 @@ fn shipped_orbit_widget_cards_share_the_column_through_flex_grow() {
         mesh_core_frontend_shell_adapter::builtin_interface_catalog(),
         test_settings_store(),
     )
-    .with_instance_id("@mesh/orbit-widgets#default");
+    .with_instance_id("@orbit/widgets#default");
     component
         .mount(ComponentContext {
-            component_id: "@mesh/orbit-widgets".into(),
-            surface_id: "@mesh/orbit-widgets#default".into(),
-            diagnostics: Diagnostics::new("@mesh/orbit-widgets".to_string()),
+            component_id: "@orbit/widgets".into(),
+            surface_id: "@orbit/widgets#default".into(),
+            diagnostics: Diagnostics::new("@orbit/widgets".to_string()),
         })
         .unwrap();
     component.visible = true;

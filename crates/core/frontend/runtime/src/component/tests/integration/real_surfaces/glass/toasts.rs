@@ -3,7 +3,7 @@ use mesh_core_scripting::clock::ManualClock;
 
 const WIDTH: u32 = 520;
 const HEIGHT: u32 = 700;
-const SURFACE: &str = "@mesh/glass-notifications";
+const SURFACE: &str = "@glass/notifications";
 
 fn toast_host() -> FrontendSurfaceComponent {
     let mut catalog = GlassCatalog::new();
@@ -255,17 +255,17 @@ fn a_new_shell_error_toasts_and_details_opens_settings_on_it() {
     let clock = ManualClock::hold();
     let mut component = toast_host();
     publish(&mut component, &[]);
-    let issue_id = "@mesh/glass-widgets|@mesh/glass-widgets#default|frontend-runtime:render";
+    let issue_id = "@glass/widgets|@glass/widgets#default|frontend-runtime:render";
     let issue = serde_json::json!({
         "id": issue_id,
-        "module_id": "@mesh/glass-widgets",
+        "module_id": "@glass/widgets",
         "module_name": "Glass widgets",
-        "instance_id": "@mesh/glass-widgets#default",
+        "instance_id": "@glass/widgets#default",
         "severity": "error",
         "category": "runtime",
         "title": "Glass widgets ran into a problem",
         "summary": "main.mesh:7: attempt to index nil with 'temp'",
-        "detail": "frontend runtime '@mesh/glass-widgets#default' failed during render: …",
+        "detail": "frontend runtime '@glass/widgets#default' failed during render: …",
         "source_path": null,
         "first_seen": std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

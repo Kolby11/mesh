@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/amber-crt",
+  "name": "@amber/theme",
   "version": "0.1.0",
   "description": "An amber mainframe terminal: phosphor on a dark tube, square edges, condensed monospace type and quick stepped motion.",
   "mesh": {
@@ -29,7 +29,7 @@
           "extends": "@mesh/material:material",
           "recommends": {
             "sounds": ["@mesh/sounds-terminal"],
-            "composition": "@mesh/amber-crt-desktop",
+            "composition": "@amber/desktop",
             "fonts": [
               "UbuntuMono Nerd Font Mono",
               "monospace"

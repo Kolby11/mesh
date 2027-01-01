@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/prism-desktop",
+  "name": "@prism/desktop",
   "version": "0.1.0",
   "description": "Prism desktop with a bottom capsule, tiled control center and graphite settings.",
   "screenshots": ["screenshots/desktop.webp"],
@@ -13,8 +13,8 @@
       },
       "modules": {
         "@mesh/sounds-glass": ">=0.1.0",
-        "@mesh/prism-shelf": ">=0.1.0",
-        "@mesh/glass-wallpaper": ">=0.1.0",
+        "@prism/shelf": ">=0.1.0",
+        "@glass/wallpaper": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
         "@mesh/automation-consent": {
@@ -26,8 +26,8 @@
           "optional": true
         },
         "@mesh/keybind-help": ">=0.1.0",
-        "@mesh/window-switcher": ">=0.1.0",
-        "@mesh/prism": ">=0.1.0",
+        "@widgets/window-switcher": ">=0.1.0",
+        "@prism/theme": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
         "@mesh/lock-screen": ">=0.1.0"
       }
@@ -35,12 +35,12 @@
     "compose": {
       "defaultHost": "@mesh/host-hyprland",
       "roots": {
-        "@mesh/prism-shelf#default": {
-          "module": "@mesh/prism-shelf",
+        "@prism/shelf#default": {
+          "module": "@prism/shelf",
           "entrypoint": "main"
         },
-        "@mesh/glass-wallpaper#default": {
-          "module": "@mesh/glass-wallpaper",
+        "@glass/wallpaper#default": {
+          "module": "@glass/wallpaper",
           "entrypoint": "main"
         },
         "@mesh/settings#default": {
@@ -61,8 +61,8 @@
           "module": "@mesh/keybind-help",
           "entrypoint": "main"
         },
-        "@mesh/window-switcher#default": {
-          "module": "@mesh/window-switcher",
+        "@widgets/window-switcher#default": {
+          "module": "@widgets/window-switcher",
           "entrypoint": "main"
         },
         "@mesh/auth-prompt#default": {
@@ -82,7 +82,7 @@
           "@mesh/icons-material-symbols",
           "@mesh/icons-default"
         ],
-        "theme": "@mesh/prism"
+        "theme": "@prism/theme"
       },
       "settings": {
         "shell": {

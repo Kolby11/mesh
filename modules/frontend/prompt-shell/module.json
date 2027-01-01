@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/prompt-shell",
+  "name": "@prompt/shell",
   "version": "0.1.0",
   "description": "A text-mode desktop inspired by 1980s command-line computers: a two-pane file-manager screen listing applications and system facts in double-line frames, a status line across the top, and a C:\\> command line with a block cursor and a function-key bar along the bottom.",
   "mesh": {

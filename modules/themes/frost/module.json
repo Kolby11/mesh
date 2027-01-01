@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/frost",
+  "name": "@frost/theme",
   "version": "0.1.0",
   "description": "A cool glass look inspired by late-2000s desktops: pale translucent title surfaces with a gloss line, cool white pages, sky-blue and teal accents, softly rounded controls and blurred window frames.",
   "mesh": {
@@ -29,7 +29,7 @@
           "extends": "@mesh/material:material",
           "recommends": {
             "sounds": ["@mesh/sounds-glass"],
-            "composition": "@mesh/frost-desktop",
+            "composition": "@frost/desktop",
             "fonts": [
               "DejaVu Sans",
               "Noto Sans",

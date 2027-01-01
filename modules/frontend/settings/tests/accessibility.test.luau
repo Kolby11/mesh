@@ -94,7 +94,7 @@ test("screen reader support stays on when requested by the desktop", function(h)
     h.expect(row.disabled).equals(true)
 end)
 
-for _, theme in { "@mesh/material", "@mesh/liquid-glass", "@mesh/tapedeck", "@mesh/sorbet", "@mesh/paper" } do
+for _, theme in { "@mesh/material", "@glass/liquid-theme", "@tapedeck/theme", "@sorbet/theme", "@paper/theme" } do
     test("no page has an accessibility defect in " .. theme, function(h)
         local ui = h.mount({
             theme = theme, width = 1200, output = { width = 1320, height = 900 },

@@ -22,10 +22,10 @@ fn onyx() -> Theme {
             Theme::compose_layers(
                 &default_theme(),
                 &shipped_theme_file("onyx", "dark.css"),
-                "@mesh/onyx",
+                "@themes/onyx",
                 "dark",
                 vec![ThemeModuleLayer {
-                    module_id: "@mesh/dynamic-island".into(),
+                    module_id: "@island/dynamic-island".into(),
                     module,
                     families: Vec::new(),
                 }],

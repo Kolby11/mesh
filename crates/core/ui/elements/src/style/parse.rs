@@ -68,7 +68,7 @@ impl ComputedStyle {
 pub(super) fn parse_edges_shorthand(value: &str) -> Edges {
     let mut values = [0.0; 4];
     let mut len = 0;
-    for token in value.split_whitespace().take(4) {
+    for token in shorthand_tokens(value).take(4) {
         values[len] = parse_px(token);
         len += 1;
     }
@@ -393,14 +393,21 @@ pub(super) fn apply_border_shorthand(style: &mut ComputedStyle, value: &str) {
 
     let mut color = None;
     let mut drawn = false;
+    let mut border_style = None;
     for token in shorthand_tokens(value) {
-        if token.ends_with("px") || token.parse::<f32>().is_ok() {
+        if token.ends_with("px") || token.starts_with("calc(") || token.parse::<f32>().is_ok() {
             style.border_width = Edges::all(parse_px(token));
         } else if let Some(parsed) = parse_color_value(token) {
             color = Some(parsed);
+        } else if let Some(parsed_style) = parse_border_style(token) {
+            border_style = Some(parsed_style);
+            drawn |= parsed_style != BorderStyle::None;
         } else {
             drawn |= is_drawn_line_style(token);
         }
+    }
+    if let Some(parsed_style) = border_style {
+        style.border_style = parsed_style;
     }
     if let Some(color) = omitted_color_default(color, drawn) {
         style.set_border_colors([color; 4]);
@@ -1019,8 +1026,131 @@ pub(super) fn parse_time_ms(value: &str) -> u32 {
         .unwrap_or(0)
 }
 
+pub(super) fn parse_border_style(value: &str) -> Option<BorderStyle> {
+    match value.trim() {
+        "solid" => Some(BorderStyle::Solid),
+        "dashed" => Some(BorderStyle::Dashed),
+        "dotted" => Some(BorderStyle::Dotted),
+        "none" => Some(BorderStyle::None),
+        _ => None,
+    }
+}
+
+pub(super) fn parse_object_fit(value: &str) -> Option<ObjectFit> {
+    match value.trim() {
+        "fill" => Some(ObjectFit::Fill),
+        "contain" => Some(ObjectFit::Contain),
+        "cover" => Some(ObjectFit::Cover),
+        "none" => Some(ObjectFit::None),
+        "scale-down" => Some(ObjectFit::ScaleDown),
+        _ => None,
+    }
+}
+
 pub(super) fn parse_px(s: &str) -> f32 {
-    trim_px_suffix(s.trim()).parse().unwrap_or(0.0)
+    let trimmed = s.trim();
+    if let Some(inner) = trimmed
+        .strip_prefix("calc(")
+        .and_then(|rest| rest.strip_suffix(')'))
+    {
+        return eval_calc_px(inner).unwrap_or(0.0);
+    }
+    trim_px_suffix(trimmed).parse().unwrap_or(0.0)
+}
+
+fn eval_calc_px(expr: &str) -> Option<f32> {
+    let mut tokens = Vec::new();
+    let mut chars = expr.char_indices().peekable();
+    while let Some(&(idx, ch)) = chars.peek() {
+        if ch.is_whitespace() {
+            chars.next();
+            continue;
+        }
+        if matches!(ch, '+' | '-' | '*' | '/' | '(' | ')') {
+            tokens.push(&expr[idx..idx + ch.len_utf8()]);
+            chars.next();
+            continue;
+        }
+        let start = idx;
+        let mut end = idx;
+        while let Some(&(next_idx, next_ch)) = chars.peek() {
+            if next_ch.is_whitespace() || matches!(next_ch, '+' | '*' | '/' | '(' | ')') {
+                break;
+            }
+            if next_ch == '-' && next_idx > start {
+                break;
+            }
+            end = next_idx + next_ch.len_utf8();
+            chars.next();
+        }
+        tokens.push(&expr[start..end]);
+    }
+    let mut pos = 0;
+    let value = eval_calc_add_sub(&tokens, &mut pos)?;
+    (pos == tokens.len() && value.is_finite()).then_some(value)
+}
+
+fn eval_calc_add_sub(tokens: &[&str], pos: &mut usize) -> Option<f32> {
+    let mut lhs = eval_calc_mul_div(tokens, pos)?;
+    while let Some(&op) = tokens.get(*pos) {
+        match op {
+            "+" => {
+                *pos += 1;
+                lhs += eval_calc_mul_div(tokens, pos)?;
+            }
+            "-" => {
+                *pos += 1;
+                lhs -= eval_calc_mul_div(tokens, pos)?;
+            }
+            _ => break,
+        }
+    }
+    Some(lhs)
+}
+
+fn eval_calc_mul_div(tokens: &[&str], pos: &mut usize) -> Option<f32> {
+    let mut lhs = eval_calc_primary(tokens, pos)?;
+    while let Some(&op) = tokens.get(*pos) {
+        match op {
+            "*" => {
+                *pos += 1;
+                lhs *= eval_calc_primary(tokens, pos)?;
+            }
+            "/" => {
+                *pos += 1;
+                let rhs = eval_calc_primary(tokens, pos)?;
+                if rhs == 0.0 {
+                    return None;
+                }
+                lhs /= rhs;
+            }
+            _ => break,
+        }
+    }
+    Some(lhs)
+}
+
+fn eval_calc_primary(tokens: &[&str], pos: &mut usize) -> Option<f32> {
+    let token = *tokens.get(*pos)?;
+    if token == "(" {
+        *pos += 1;
+        let value = eval_calc_add_sub(tokens, pos)?;
+        if tokens.get(*pos).copied() != Some(")") {
+            return None;
+        }
+        *pos += 1;
+        return Some(value);
+    }
+    if token == "-" {
+        *pos += 1;
+        return Some(-eval_calc_primary(tokens, pos)?);
+    }
+    if token == "+" {
+        *pos += 1;
+        return eval_calc_primary(tokens, pos);
+    }
+    *pos += 1;
+    trim_px_suffix(token).parse::<f32>().ok()
 }
 
 /// `str::trim_end_matches("px")` builds a two-way substring searcher for a
@@ -1155,6 +1285,10 @@ pub fn parse_background_image_with_current_color(value: &str) -> (BackgroundPain
         return (BackgroundPaint::Image(StyleImageSource { path }), 0);
     }
 
+    if let Some((paint, mask)) = parse_solid_background_image(trimmed) {
+        return (paint, mask);
+    }
+
     parse_linear_gradient(trimmed)
         .or_else(|| parse_radial_gradient(trimmed))
         .unwrap_or((BackgroundPaint::None, 0))
@@ -1165,8 +1299,28 @@ pub(super) fn is_supported_background_image(value: &str) -> bool {
     trimmed.is_empty()
         || trimmed == "none"
         || parse_background_url(trimmed).is_some()
+        || parse_solid_background_image(trimmed).is_some()
         || parse_linear_gradient(trimmed).is_some()
         || parse_radial_gradient(trimmed).is_some()
+}
+
+fn parse_solid_background_image(value: &str) -> Option<(BackgroundPaint, u64)> {
+    let inner = value
+        .strip_prefix("image(")
+        .and_then(|rest| rest.strip_suffix(')'))
+        .map(str::trim)
+        .unwrap_or(value);
+    let (color, mask) = match parse_color_value(inner)? {
+        ColorValue::Color(color) => (color, 0),
+        ColorValue::Current => (Color::TRANSPARENT, 0b11),
+    };
+    Some((
+        BackgroundPaint::LinearGradient(StyleLinearGradient {
+            from: color,
+            to: color,
+        }),
+        mask,
+    ))
 }
 
 fn parse_background_url(value: &str) -> Option<String> {

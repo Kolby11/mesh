@@ -234,16 +234,21 @@ impl FrontendSurfaceComponent {
                 change.before.y += dy;
             }
         }
-        let changed: Vec<NodeId> = changes.iter().map(|change| change.id).collect();
+        let mut changed: Vec<NodeId> = changes.iter().map(|change| change.id).collect();
         // A resized surface follows its new size, as a drag does the pointer.
         let surface_resized = std::mem::take(&mut self.surface_resized);
-        if !changes.is_empty() {
+        if surface_resized {
+            let active: Vec<NodeId> = self.layout_animator.animating_ids().collect();
+            self.layout_animator.snap(active.iter().copied());
+            self.layout_animator
+                .snap(changes.iter().map(|change| change.id));
+            changed.extend(active);
+        } else if !changes.is_empty() {
             let press_glides = std::mem::take(&mut self.slider_press_glides);
             let unattended = self
                 .last_user_input
                 .is_none_or(|at| now.saturating_duration_since(at) > INTERACTION_WINDOW);
-            if surface_resized
-                || snap_reason(self, style_geometry_sampled)
+            if snap_reason(self, style_geometry_sampled)
                 || (unattended
                     && !press_glides
                     && self.layout_animator.is_idle()
@@ -259,6 +264,7 @@ impl FrontendSurfaceComponent {
                     .snap(snapped.iter().map(|change| change.id));
                 if !animated.is_empty() {
                     let timing = self.layout_timing(tree, theme, &animated);
+                    let animated = self.pin_layer_surface_origins(tree, animated);
                     let mut animated = self.pin_promoted_popover_origins(tree, animated);
                     let (ox, oy) = self.layout_animation_origin_offset;
                     if ox != 0.0 || oy != 0.0 {
@@ -575,6 +581,98 @@ fn parse_duration(value: &str) -> Option<Duration> {
 }
 
 impl FrontendSurfaceComponent {
+    /// Express a non-spanning layer surface's previous content in its resized
+    /// layout coordinates. A centered top/bottom drawer or end-anchored side/
+    /// bottom layer moves its top-left buffer origin on screen by the anchor's
+    /// share of `(after - before)` when its measured root size changes;
+    /// shifting `before` (and any active mid-flight tracks) across the visible
+    /// root subtree makes the animation start at the exact pre-resize screen
+    /// pixels without an off-center jump.
+    fn pin_layer_surface_origins(
+        &mut self,
+        tree: &WidgetNode,
+        mut changes: Vec<LayoutChange>,
+    ) -> Vec<LayoutChange> {
+        use mesh_core_elements::Dimension;
+        use mesh_core_wayland::{Edge, SurfaceRole};
+        if self.surface_layout.role != SurfaceRole::Layer
+            || self.popup_promoted
+            || self.surface_fills_output
+        {
+            return changes;
+        }
+        let Some(root) = (if tree.tag == "surface" {
+            tree.children.first()
+        } else {
+            Some(tree)
+        }) else {
+            return changes;
+        };
+        let Some(root_change) = changes.iter().find(|change| change.id == root.id) else {
+            return changes;
+        };
+        let fills_output = matches!(self.surface_layout.edge, Edge::Top | Edge::Bottom)
+            && matches!(root.computed_style.height, Dimension::Percent(p) if p >= 100.0);
+        if fills_output {
+            return changes;
+        }
+        let spans_width = matches!(self.surface_layout.edge, Edge::Top | Edge::Bottom)
+            && match root.computed_style.width {
+                Dimension::Auto => true,
+                Dimension::Percent(p) => p >= 100.0,
+                _ => false,
+            };
+        let spans_height = self.surface_spans_height;
+        let before_x = if spans_width {
+            0.0
+        } else {
+            match self.surface_layout.edge {
+                Edge::Top | Edge::Bottom => 0.5,
+                Edge::Right | Edge::TopRight | Edge::BottomRight => 1.0,
+                _ => 0.0,
+            }
+        };
+        let before_y = if spans_height {
+            0.0
+        } else {
+            match self.surface_layout.edge {
+                Edge::Bottom | Edge::BottomLeft | Edge::BottomRight => 1.0,
+                Edge::Left | Edge::Right if self.surface_layout.center => 0.5,
+                _ => 0.0,
+            }
+        };
+        let dx = (root_change.after.width - root_change.before.width) * before_x;
+        let dy = (root_change.after.height - root_change.before.height) * before_y;
+        if dx.abs() < 0.01 && dy.abs() < 0.01 {
+            return changes;
+        }
+        self.surface_envelope_reserve = None;
+        let mut subtree = HashMap::new();
+        collect_visible_layouts(root, &mut subtree);
+        if let Some(snapshot) = self.last_frame_snapshot.as_ref() {
+            subtree.retain(|id, _| snapshot.node_by_id(*id).is_some());
+        }
+        for id in subtree.keys() {
+            self.layout_animator.translate(*id, (dx, dy));
+        }
+        for change in &mut changes {
+            if subtree.remove(&change.id).is_some() {
+                change.before.x += dx;
+                change.before.y += dy;
+            }
+        }
+        changes.extend(subtree.into_iter().map(|(id, layout)| LayoutChange {
+            id,
+            before: LayoutRect {
+                x: layout.x + dx,
+                y: layout.y + dy,
+                ..layout
+            },
+            after: layout,
+        }));
+        changes
+    }
+
     /// Express each promoted popup's previous content in its new layout
     /// coordinates. A popup is placed by its anchor and gravity, not by its
     /// position in the parent tree, so resizing it moves its content on

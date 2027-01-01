@@ -1,0 +1,575 @@
+<props>
+{
+    side_cards = { type = "int", default = 7, min = 2, max = 9, label = t("prop.side_cards", "Slice cards on each side") },
+    close_on_apply = { type = "bool", default = true, label = t("prop.close_on_apply", "Close after choosing a wallpaper") },
+}
+</props>
+
+<template>
+    <column class="backdrop" aria-label={t("slice.title")} onscroll={onScroll}>
+        <box class="scrim-tap" onclick={onClose} aria-hidden="true" />
+        <column class="stage-wrap" keybind="close" onkeybind={onClose}>
+            <row class="toolbar" keybind="previous" onkeybind={onPrevious}>
+                <button class="tool-btn" onclick={onReset} title={t("toolbar.reset")} aria-label={t("toolbar.reset")}>
+                    <icon class="tool-glyph" name="folder" size="16" />
+                </button>
+
+                <row class="categories" keybind="next" onkeybind={onNext}>
+                    {#for cat in categories key={cat.id}}
+                        <button
+                            class="cat-pill"
+                            class:cat-active={selected_category == cat.id}
+                            onclick={onCategory(cat.id)}
+                            aria-pressed={selected_category == cat.id}
+                        >
+                            <text class="cat-label">{cat.label}</text>
+                        </button>
+                    {/for}
+                </row>
+
+                <box class="divider" aria-hidden="true" />
+
+                <row class="swatches" keybind="apply" onkeybind={onApply}>
+                    <button
+                        class="swatch-all"
+                        class:swatch-active={selected_color == ""}
+                        onclick={onColor("")}
+                        title={t("toolbar.all_colors")}
+                        aria-label={t("toolbar.all_colors")}
+                        aria-pressed={selected_color == ""}
+                    >
+                        <icon class="swatch-all-glyph" name="view-grid" size="14" />
+                    </button>
+                    {#for swatch in SWATCHES key={swatch.id}}
+                        <button
+                            class="swatch"
+                            class:swatch-active={selected_color == swatch.id}
+                            style:background-color={swatch.hex}
+                            onclick={onColor(swatch.id)}
+                            title={t("toolbar.color", { name = t(swatch.label) })}
+                            aria-label={t("toolbar.color", { name = t(swatch.label) })}
+                            aria-pressed={selected_color == swatch.id}
+                        />
+                    {/for}
+                </row>
+
+                <box class="divider" aria-hidden="true" />
+
+                <row class="search-box">
+                    <icon class="search-glyph" name="system-search" size="14" aria-hidden="true" />
+                    <input
+                        class="search-input"
+                        ref="search"
+                        value={query}
+                        oninput={onSearch}
+                        placeholder={t("toolbar.search")}
+                        aria-label={t("toolbar.search")}
+                    />
+                </row>
+
+                <button class="tool-btn" onclick={onRandom} keybind="random" onkeybind={onRandom} title={t("toolbar.random")} aria-label={t("toolbar.random")}>
+                    <icon class="tool-glyph" name="media-playlist-shuffle" size="16" />
+                </button>
+                <button class="tool-btn" onclick={onSettings} title={t("toolbar.settings")} aria-label={t("toolbar.settings")}>
+                    <icon class="tool-glyph" name="preferences-system" size="16" />
+                </button>
+                <button class="tool-btn" onclick={onClose} title={t("toolbar.close")} aria-label={t("toolbar.close")}>
+                    <icon class="tool-glyph" name="window-close" size="16" />
+                </button>
+            </row>
+
+            <row class="carousel" hidden={#visible_cards == 0}>
+                {#for card in visible_cards key={card.key}}
+                    {#if card.center}
+                        <button
+                            class="card-center"
+                            onclick={onCard(card.index)}
+                            aria-label={card.name}
+                            aria-pressed={card.current}
+                        >
+                            <image class="card-image" src={card.src} alt="" />
+                            <box class="card-caption">
+                                <text class="card-caption-text">{card.name}</text>
+                            </box>
+                        </button>
+                    {:else}
+                        <button
+                            class="card-slice"
+                            style:opacity={card.opacity}
+                            onclick={onCard(card.index)}
+                            aria-label={card.name}
+                            aria-pressed={card.current}
+                            tabindex="-1"
+                        >
+                            <image class="card-image" src={card.src} alt="" />
+                        </button>
+                    {/if}
+                {/for}
+            </row>
+
+            <box class="empty" hidden={#visible_cards > 0}>
+                <text class="empty-text">{empty_message}</text>
+            </box>
+        </column>
+    </column>
+</template>
+
+<script lang="luau">
+local theme = require("mesh.theme")
+local wallpapers = require("mesh.wallpapers")
+
+local SURFACE = "@wallpaper/slice"
+
+SWATCHES = {
+    { id = "neutral", hex = "#8e9299", label = "color.neutral" },
+    { id = "red",     hex = "#e05a5a", label = "color.red" },
+    { id = "orange",  hex = "#e88b48", label = "color.orange" },
+    { id = "yellow",  hex = "#e6c34d", label = "color.yellow" },
+    { id = "green",   hex = "#58b878", label = "color.green" },
+    { id = "cyan",    hex = "#4cb8c4", label = "color.cyan" },
+    { id = "blue",    hex = "#4a8fe7", label = "color.blue" },
+    { id = "purple",  hex = "#9a6be2", label = "color.purple" },
+    { id = "pink",    hex = "#df6aa5", label = "color.pink" },
+}
+
+selected_category = ""
+selected_color = ""
+query = ""
+cursor = 1
+
+local function hex_to_rgb(hex)
+    if type(hex) ~= "string" then return nil end
+    local r, g, b = hex:match("^#(%x%x)(%x%x)(%x%x)$")
+    if not r then return nil end
+    return tonumber(r, 16), tonumber(g, 16), tonumber(b, 16)
+end
+
+local function color_family(hex)
+    local r, g, b = hex_to_rgb(hex)
+    if not r then return "" end
+    r, g, b = r / 255, g / 255, b / 255
+    local maxc = math.max(r, g, b)
+    local minc = math.min(r, g, b)
+    local delta = maxc - minc
+    if delta < 0.14 then return "neutral" end
+    local hue
+    if maxc == r then
+        hue = ((g - b) / delta) % 6
+    elseif maxc == g then
+        hue = (b - r) / delta + 2
+    else
+        hue = (r - g) / delta + 4
+    end
+    local deg = hue * 60
+    if deg < 18 or deg >= 342 then return "red"
+    elseif deg < 44 then return "orange"
+    elseif deg < 72 then return "yellow"
+    elseif deg < 160 then return "green"
+    elseif deg < 198 then return "cyan"
+    elseif deg < 252 then return "blue"
+    elseif deg < 296 then return "purple"
+    else return "pink"
+    end
+end
+
+local function category_of(path)
+    local dir = wallpapers.directory or ""
+    if dir ~= "" and path:sub(1, #dir) == dir then
+        local rel = path:sub(#dir + 1):gsub("^/+", "")
+        local folder = rel:match("^([^/]+)/")
+        if folder and folder ~= "" then return folder end
+    end
+    return ""
+end
+
+local function all_items()
+    return wallpapers.wallpapers or {}
+end
+
+categories = computed(function()
+    local seen = {}
+    local names = {}
+    for _, item in all_items() do
+        local cat = category_of(item.path)
+        if cat ~= "" and not seen[cat] then
+            seen[cat] = true
+            names[#names + 1] = cat
+        end
+    end
+    table.sort(names, function(a, b) return string.lower(a) < string.lower(b) end)
+    local list = { { id = "", label = t("category.all") } }
+    for _, name in names do
+        list[#list + 1] = { id = name, label = name }
+    end
+    return list
+end)
+
+local filtered = computed(function()
+    local q = string.lower((query or ""):match("^%s*(.-)%s*$"))
+    local out = {}
+    for _, item in all_items() do
+        local cat_ok = selected_category == "" or category_of(item.path) == selected_category
+        local col_ok = selected_color == "" or color_family(item.color) == selected_color
+        local q_ok = q == "" or string.find(string.lower(item.name or ""), q, 1, true) ~= nil
+        if cat_ok and col_ok and q_ok then
+            out[#out + 1] = item
+        end
+    end
+    return out
+end)
+
+local function wrap_index(idx, count)
+    return (idx - 1) % count + 1
+end
+
+effect(function()
+    local items = filtered()
+    if #items == 0 then
+        cursor = 1
+        return
+    end
+    if cursor < 1 or cursor > #items then
+        cursor = 1
+    end
+end)
+
+effect(function()
+    if not surface.visible then return end
+    local current = theme.backdrop_image
+    local items = filtered()
+    for i, item in items do
+        if item.path == current then
+            cursor = i
+            break
+        end
+    end
+end)
+
+visible_cards = computed(function()
+    local items = filtered()
+    local count = #items
+    if count == 0 then return {} end
+    local side = math.min(props.side_cards, math.max(0, math.floor((count - 1) / 2)))
+    local center_idx = wrap_index(cursor, count)
+    local cards = {}
+    for offset = -side, side do
+        local idx = wrap_index(center_idx + offset, count)
+        local item = items[idx]
+        local dist = math.abs(offset)
+        local opacity = offset == 0 and 1.0 or math.max(0.24, 0.94 - (dist - 1) * 0.11)
+        cards[#cards + 1] = {
+            key = string.format("%d:%s", offset, item.path),
+            index = idx,
+            center = offset == 0,
+            src = (offset == 0 and item.panorama ~= "" and item.panorama) or (item.thumbnail ~= "" and item.thumbnail) or item.path,
+            name = item.name,
+            current = item.path == theme.backdrop_image,
+            opacity = string.format("%.2f", opacity),
+        }
+    end
+    return cards
+end)
+
+empty_message = computed(function()
+    if #all_items() == 0 then return t("empty.none") end
+    return t("empty.filtered")
+end)
+
+local function apply_index(idx)
+    local items = filtered()
+    local item = items[idx]
+    if not item then return end
+    theme.set_backdrop_image(item.path)
+    if props.close_on_apply then
+        mesh.shell.hide_surface(SURFACE)
+    end
+end
+
+function onCard(idx)
+    local items = filtered()
+    local count = #items
+    if count == 0 then return end
+    local center_idx = wrap_index(cursor, count)
+    if idx == center_idx then
+        apply_index(idx)
+    else
+        cursor = idx
+    end
+end
+
+function onPrevious()
+    local count = #filtered()
+    if count == 0 then return end
+    cursor = wrap_index(cursor - 1, count)
+end
+
+function onNext()
+    local count = #filtered()
+    if count == 0 then return end
+    cursor = wrap_index(cursor + 1, count)
+end
+
+function onApply()
+    local items = filtered()
+    if #items == 0 then return end
+    apply_index(wrap_index(cursor, #items))
+end
+
+function onCategory(id)
+    selected_category = id
+    cursor = 1
+end
+
+function onColor(id)
+    if id ~= "" and selected_color == id then
+        selected_color = ""
+    else
+        selected_color = id
+    end
+    cursor = 1
+end
+
+function onSearch(value)
+    query = tostring(value or "")
+    cursor = 1
+end
+
+function onReset()
+    selected_category = ""
+    selected_color = ""
+    query = ""
+    cursor = 1
+end
+
+function onRandom()
+    local items = filtered()
+    if #items == 0 then return end
+    if #items == 1 then
+        apply_index(1)
+        return
+    end
+    local current = wrap_index(cursor, #items)
+    local pick = math.random(1, #items - 1)
+    if pick >= current then pick += 1 end
+    cursor = pick
+    apply_index(pick)
+end
+
+function onSettings()
+    onClose()
+    mesh.shell.show_surface("@mesh/settings")
+end
+
+function onClose()
+    mesh.shell.hide_surface(SURFACE)
+end
+
+function onScroll(event)
+    local dy = (event.dy or 0) + (event.dx or 0)
+    if dy > 0 then onNext() elseif dy < 0 then onPrevious() end
+end
+</script>
+
+<style>
+    .backdrop {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        justify-content: center;
+        align-items: center;
+        background: rgba(0, 0, 0, 0.38);
+    }
+
+    .scrim-tap {
+        position: absolute;
+        top: 0px;
+        left: 0px;
+        width: 100%;
+        height: 100%;
+        background: transparent;
+    }
+
+    .stage-wrap {
+        position: relative;
+        width: fit;
+        height: fit;
+        gap: 28px;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .toolbar {
+        width: fit;
+        padding: 6px 14px;
+        gap: 10px;
+        align-items: center;
+        border-radius: 9999px;
+        background: rgba(20, 24, 34, 0.92);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+        color: #e6ebf5;
+    }
+
+    .tool-btn {
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: transparent;
+        color: #cbd5e1;
+    }
+
+    .tool-btn:hover { background: rgba(255, 255, 255, 0.10); color: #ffffff; }
+    .tool-glyph { width: 16px; height: 16px; color: inherit; }
+
+    .categories { gap: 4px; align-items: center; }
+
+    .cat-pill {
+        height: 26px;
+        padding: 0 11px;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: transparent;
+        color: #cbd5e1;
+    }
+
+    .cat-pill:hover { background: rgba(255, 255, 255, 0.08); color: #ffffff; }
+
+    .cat-active,
+    .cat-active:hover {
+        background: var(--color-primary-container);
+        color: var(--color-on-primary-container);
+    }
+
+    .cat-label { font-size: 12px; font-weight: 500; color: inherit; }
+
+    .divider {
+        width: 1px;
+        height: 18px;
+        background: rgba(255, 255, 255, 0.16);
+    }
+
+    .swatches { gap: 7px; align-items: center; }
+
+    .swatch-all {
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        background: transparent;
+        color: #e2e8f0;
+        border: 1px solid transparent;
+    }
+
+    .swatch-all.swatch-active { border: 2px solid #ffffff; }
+    .swatch-all-glyph { width: 14px; height: 14px; color: inherit; }
+
+    .swatch {
+        width: 14px;
+        height: 14px;
+        padding: 0;
+        border-radius: 9999px;
+        border: 2px solid transparent;
+    }
+
+    .swatch:hover { transform: scale(1.15); }
+    .swatch.swatch-active { border: 2px solid #ffffff; transform: scale(1.15); }
+
+    .search-box {
+        width: 150px;
+        height: 28px;
+        padding: 0 10px;
+        gap: 6px;
+        align-items: center;
+        border-radius: 9999px;
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.10);
+    }
+
+    .search-glyph { width: 14px; height: 14px; color: #94a3b8; }
+
+    .search-input {
+        flex-grow: 1;
+        min-width: 0;
+        height: 24px;
+        padding: 0;
+        font-size: 12px;
+        background: transparent;
+        color: #f1f5f9;
+        border: none;
+    }
+
+    .carousel {
+        width: fit;
+        gap: 10px;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .card-slice {
+        width: 52px;
+        height: 280px;
+        padding: 0;
+        overflow: hidden;
+        border-radius: 12px;
+        background: #141822;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        transition: opacity var(--animation-duration-short) var(--animation-curves-bezier-standard),
+            transform var(--animation-duration-short) var(--animation-curves-bezier-standard);
+    }
+
+    .card-slice:hover { opacity: 1; transform: scale(1.03); }
+
+    .card-center {
+        position: relative;
+        width: 340px;
+        height: 340px;
+        padding: 0;
+        overflow: hidden;
+        border-radius: 18px;
+        background: #141822;
+        border: 2px solid var(--color-primary);
+        box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+    }
+
+    .card-image {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    .card-caption {
+        position: absolute;
+        left: 0px;
+        bottom: 0px;
+        width: 100%;
+        padding: 24px 16px 12px;
+        justify-content: center;
+        align-items: center;
+        background: linear-gradient(transparent, rgba(0, 0, 0, 0.72));
+    }
+
+    .card-caption-text {
+        font-size: 13px;
+        font-weight: 500;
+        color: #ffffff;
+        text-align: center;
+        text-overflow: ellipsis;
+    }
+
+    .empty {
+        padding: 28px 36px;
+        border-radius: 18px;
+        background: rgba(20, 24, 34, 0.88);
+    }
+
+    .empty-text {
+        font-size: 14px;
+        color: #cbd5e1;
+    }
+</style>

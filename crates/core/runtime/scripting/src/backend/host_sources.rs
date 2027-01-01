@@ -84,6 +84,7 @@ where
     state.insert_process(StreamProcess {
         stream: stream.clone(),
         stop: Some(stop_tx),
+        signal: None,
         task,
         child_accounted: accounted,
     });
@@ -460,6 +461,10 @@ impl Inotify {
         let mask = libc::IN_MODIFY
             | libc::IN_CLOSE_WRITE
             | libc::IN_ATTRIB
+            | libc::IN_CREATE
+            | libc::IN_DELETE
+            | libc::IN_MOVED_TO
+            | libc::IN_MOVED_FROM
             | libc::IN_DELETE_SELF
             | libc::IN_MOVE_SELF;
         let watch = unsafe { libc::inotify_add_watch(fd.as_raw_fd(), path.as_ptr(), mask) };
@@ -512,7 +517,16 @@ impl Inotify {
                         "inotify queue overflow; resync required",
                     ));
                 }
-                if event.mask & (libc::IN_MODIFY | libc::IN_CLOSE_WRITE | libc::IN_ATTRIB) != 0 {
+                if event.mask
+                    & (libc::IN_MODIFY
+                        | libc::IN_CLOSE_WRITE
+                        | libc::IN_ATTRIB
+                        | libc::IN_CREATE
+                        | libc::IN_DELETE
+                        | libc::IN_MOVED_TO
+                        | libc::IN_MOVED_FROM)
+                    != 0
+                {
                     summary.modified = true;
                 }
                 if event.mask & (libc::IN_DELETE_SELF | libc::IN_MOVE_SELF | libc::IN_IGNORED) != 0

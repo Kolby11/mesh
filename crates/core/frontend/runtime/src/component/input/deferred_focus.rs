@@ -16,7 +16,7 @@ const MAX_DEFERRED_INPUTS: usize = 64;
 pub(in crate::component) struct DeferredScriptFocus {
     ref_name: String,
     requested_at: Instant,
-    awaiting_frame: bool,
+    pub(in crate::component) awaiting_frame: bool,
     inputs: Vec<ComponentInput>,
     /// The request came from a key press handler. That key was a command,
     /// so the text the compositor sends for it right after is not typed into
@@ -40,7 +40,10 @@ impl FrontendSurfaceComponent {
     /// Defer a script focus request the retained tree cannot satisfy yet.
     /// Returns false when no frame is pending that could reveal the target.
     pub(in crate::component) fn defer_script_focus(&mut self, ref_name: &str) -> bool {
-        let frame_pending = self.dirty || self.style_only_dirty || !self.dirty_types.is_empty();
+        let frame_pending = self.dirty
+            || self.style_only_dirty
+            || !self.dirty_types.is_empty()
+            || self.last_tree.is_none();
         if !frame_pending {
             return false;
         }
@@ -115,7 +118,11 @@ impl FrontendSurfaceComponent {
         let Some(tree) = self.last_tree.take() else {
             return Ok(Vec::new());
         };
-        let key = self.ref_node_keys.borrow().get(&deferred.ref_name).cloned();
+        let key = crate::component::interaction_state::resolve_ref_target_key(
+            &self.ref_node_keys.borrow(),
+            &deferred.ref_name,
+        )
+        .cloned();
         let held = self.begin_held_tree_dispatch();
         let mut result = Ok(Vec::new());
         if let Some(key) = key

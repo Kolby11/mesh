@@ -1,0 +1,1800 @@
+<props>
+{
+    onopeneditor = { type = "string", default = "" },
+}
+</props>
+
+<template>
+    <column class="graph-shell" role="group" aria-label={t('advanced.graph.title')}>
+        <column class="graph-card">
+            <row class="graph-head">
+                <column class="graph-head-copy">
+                    <text class="kit-group-title" role="heading" aria-level="2">{t('advanced.graph.title')}</text>
+                    <text class="kit-group-description">{t('advanced.graph.subtitle')}</text>
+                </column>
+                <row class="graph-head-actions">
+                    <button class="kit-button kit-button-quiet" disabled={not can_undo} aria-label={t('advanced.graph.undo')} onclick={onUndo}>
+                        <icon name="go-previous" size="14" aria-hidden="true" />
+                        <text>{t('advanced.graph.undo')}</text>
+                    </button>
+                    <button class="kit-button kit-button-quiet" disabled={not can_redo} aria-label={t('advanced.graph.redo')} onclick={onRedo}>
+                        <icon name="go-next" size="14" aria-hidden="true" />
+                        <text>{t('advanced.graph.redo')}</text>
+                    </button>
+                    <button class="kit-button" aria-label={t('advanced.graph.live_edit')} onclick={onOpenSlotEditor}>
+                        <icon name="view-grid" size="14" aria-hidden="true" />
+                        <text>{t('advanced.graph.live_edit')}</text>
+                    </button>
+                </row>
+            </row>
+
+            <text class="graph-status" role="status" hidden={status_message == ""}>{status_message}</text>
+
+            <column class="screen-section" role="group" aria-label={t('advanced.graph.screen_map')}>
+                <row class="section-bar">
+                    <icon class="section-glyph" name="video-display" size="16" aria-hidden="true" />
+                    <text class="section-title">{t('advanced.graph.screen_map')}</text>
+                    <text class="section-hint">{t('advanced.graph.drag_hint')}</text>
+                </row>
+
+                <column class="screen-frame">
+                    <box class="desktop-stage" role="group" aria-label={t('advanced.graph.screen_map')}>
+                        {#for zone in stage_zones key={zone.id}}
+                            <button class="stage-zone"
+                                class:stage-zone-rail={zone.is_rail}
+                                class:stage-zone-hot={zone.hot}
+                                class:stage-zone-selected={zone.selected}
+                                style:left={zone.left} style:top={zone.top} style:width={zone.width} style:height={zone.height}
+                                aria-label={zone.aria} aria-pressed={zone.selected} title={zone.aria}
+                                onclick={onSelectZone(zone.id)}>
+                                <row class="zone-header" class:zone-header-end={not zone.is_rail and not zone.empty}>
+                                    <text class="zone-tag" hidden={not zone.is_rail and not zone.empty}>{zone.short_tag}</text>
+                                    <icon class="zone-plus" name="list-add" size="12" aria-hidden="true" />
+                                </row>
+                            </button>
+                        {/for}
+
+                        <column class="stage-center"
+                            role="group" aria-label={t('advanced.graph.zone_overlay')}>
+                            <text class="zone-tag">{t('advanced.graph.zone_overlay')}</text>
+                            <row class="center-chips">
+                                {#for node in center_zone key={node.key}}
+                                    <button class="map-chip map-chip-overlay"
+                                        class:map-chip-selected={node.selected}
+                                        class:map-chip-connected={node.connected}
+                                        aria-label={node.aria} aria-pressed={node.selected}
+                                        onclick={onSelectNode(node.key)}>
+                                        <icon class="chip-glyph" name={node.icon} size="14" aria-hidden="true" />
+                                        <text class="chip-label">{node.short_name}</text>
+                                    </button>
+                                {/for}
+                                <text class="zone-empty" hidden={#center_zone > 0}>{t('common.none')}</text>
+                            </row>
+
+                            <row class="backdrop-bar" hidden={#backdrop_zone == 0} role="group" aria-label={t('advanced.graph.zone_backdrop')}>
+                                <text class="zone-tag">{t('advanced.graph.zone_backdrop')}</text>
+                                {#for node in backdrop_zone key={node.key}}
+                                    <button class="map-chip map-chip-subtle"
+                                        class:map-chip-selected={node.selected}
+                                        class:map-chip-connected={node.connected}
+                                        aria-label={node.aria} aria-pressed={node.selected}
+                                        onclick={onSelectNode(node.key)}>
+                                        <icon class="chip-glyph" name={node.icon} size="13" aria-hidden="true" />
+                                        <text class="chip-label">{node.short_name}</text>
+                                    </button>
+                                {/for}
+                            </row>
+                        </column>
+
+                        {#for tile in stage_tiles key={tile.key}}
+                            <button class="stage-tile map-chip"
+                                class:map-chip-selected={tile.selected}
+                                class:map-chip-connected={tile.connected}
+                                class:stage-tile-dragging={tile.dragging}
+                                style:left={tile.left} style:top={tile.top} style:width={tile.width} style:height={tile.height}
+                                aria-label={tile.aria} aria-pressed={tile.selected} title={tile.aria}
+                                onclick={onSelectTile(tile.key)}
+                                onpointerdown={onTileDown(tile.key)}
+                                onpointermove={onTileMove(tile.key)}
+                                onpointerup={onTileUp(tile.key)}
+                                onkeydown={onTileKey(tile.key)}>
+                                <icon class="chip-glyph" name={tile.icon} size="14" aria-hidden="true" />
+                                <text class="chip-label">{tile.short_name}</text>
+                            </button>
+                        {/for}
+                    </box>
+                </column>
+            </column>
+
+            <column class="wiring-section" role="group" aria-label={t('advanced.graph.wiring_title')}>
+                <row class="section-bar">
+                    <icon class="section-glyph" name="view-dual" size="16" aria-hidden="true" />
+                    <text class="section-title">{t('advanced.graph.wiring_title')}</text>
+                    <text class="section-hint">{t('advanced.graph.wiring_hint')}</text>
+                </row>
+
+                <row class="graph-columns">
+                    <column class="graph-col" role="group" aria-label={t('advanced.graph.col_surfaces')}>
+                        <text class="graph-col-head">{t('advanced.graph.col_surfaces')}</text>
+                        <column class="graph-node-list">
+                            {#for node in surface_nodes key={node.key}}
+                                <button class="graph-node" class:graph-node-selected={node.selected} class:graph-node-connected={node.connected}
+                                    aria-label={node.aria} aria-pressed={node.selected} onclick={onSelectNode(node.key)}>
+                                    <row class="graph-node-top">
+                                        <icon class="graph-node-glyph" name={node.icon} size="16" aria-hidden="true" />
+                                        <text class="graph-node-title">{node.short_name}</text>
+                                        <text class="graph-badge">{node.placement_label}</text>
+                                    </row>
+                                    <text class="graph-node-sub">{node.summary}</text>
+                                </button>
+                            {/for}
+                        </column>
+                    </column>
+
+                    <column class="graph-connector-col" aria-hidden="true">
+                        <box class="graph-rail-line" />
+                        <icon class="graph-arrow" name="go-next" size="14" />
+                        <box class="graph-rail-line" />
+                    </column>
+
+                    <column class="graph-col" role="group" aria-label={t('advanced.graph.col_links')}>
+                        <text class="graph-col-head">{t('advanced.graph.col_links')}</text>
+                        <column class="graph-node-list">
+                            {#for link in link_nodes key={link.key}}
+                                <button class="graph-node" class:graph-node-selected={link.selected} class:graph-node-connected={link.connected}
+                                    aria-label={link.aria} aria-pressed={link.selected} onclick={onSelectNode(link.key)}>
+                                    <row class="graph-node-top">
+                                        <icon class="graph-node-glyph" name={link.icon} size="16" aria-hidden="true" />
+                                        <text class="graph-node-title">{link.target_short}</text>
+                                        <text class="graph-badge">{link.kind_badge}</text>
+                                    </row>
+                                    <text class="graph-node-sub">{link.wire_label}</text>
+                                </button>
+                            {/for}
+                            <text class="graph-empty" hidden={#link_nodes > 0}>{t('advanced.graph.no_links')}</text>
+                        </column>
+                    </column>
+
+                    <column class="graph-connector-col" aria-hidden="true">
+                        <box class="graph-rail-line" />
+                        <icon class="graph-arrow" name="go-next" size="14" />
+                        <box class="graph-rail-line" />
+                    </column>
+
+                    <column class="graph-col" role="group" aria-label={t('advanced.graph.col_providers')}>
+                        <text class="graph-col-head">{t('advanced.graph.col_providers')}</text>
+                        <column class="graph-node-list">
+                            {#for prov in provider_nodes key={prov.key}}
+                                <button class="graph-node" class:graph-node-selected={prov.selected} class:graph-node-connected={prov.connected}
+                                    aria-label={prov.aria} aria-pressed={prov.selected} onclick={onSelectNode(prov.key)}>
+                                    <row class="graph-node-top">
+                                        <icon class="graph-node-glyph" name="preferences-system" size="16" aria-hidden="true" />
+                                        <text class="graph-node-title">{prov.provider_short}</text>
+                                        <text class="graph-badge" hidden={not prov.swappable}>{prov.candidate_badge}</text>
+                                    </row>
+                                    <text class="graph-node-sub">{prov.interface}</text>
+                                </button>
+                            {/for}
+                            <text class="graph-empty" hidden={#provider_nodes > 0}>{t('advanced.no_bindings_published')}</text>
+                        </column>
+                    </column>
+                </row>
+            </column>
+
+            <column class="replace-tray" hidden={not inspector.open} role="region" aria-label={inspector.heading}>
+                <row class="replace-head">
+                    <column class="replace-head-copy">
+                        <row class="replace-title-row">
+                            <icon class="section-glyph" name={inspector.icon} size="18" aria-hidden="true" />
+                            <text class="replace-title" role="heading" aria-level="3">{inspector.heading}</text>
+                            <text class="graph-badge" hidden={inspector.current_id == ""}>{inspector.current_id}</text>
+                        </row>
+                        <text class="kit-group-description">{inspector.description}</text>
+                    </column>
+                    <button class="kit-button kit-button-quiet" aria-label={t('advanced.graph.close_inspector')} onclick={onClearSelection}>
+                        <icon name="window-close" size="14" aria-hidden="true" />
+                    </button>
+                </row>
+
+                <row class="edge-picker" hidden={not inspector.can_move_edge} role="group" aria-label={t('advanced.graph.edge_position')}>
+                    <text class="edge-picker-label">{t('advanced.graph.edge_position')}</text>
+                    {#for edge in edge_choices key={edge.id}}
+                        <button class="kit-button" class:kit-button-quiet={not edge.active} disabled={edge.active}
+                            aria-label={t('advanced.graph.move_to_edge') .. " " .. edge.label} onclick={onMoveSelectedEdge(edge.id)}>
+                            <text>{edge.label}</text>
+                        </button>
+                    {/for}
+                </row>
+
+                <row class="replace-toolbar">
+                    <input class="replace-search" value={replace_query} placeholder={t('advanced.graph.search_replacements')}
+                        label={t('advanced.graph.search_replacements')} onchange={onReplaceSearch} />
+                    <button class="kit-button kit-button-quiet" hidden={not inspector.is_ui or inspector.is_zone_add}
+                        aria-pressed={show_all_candidates} aria-label={t(show_all_candidates and 'advanced.graph.show_compatible' or 'advanced.graph.show_all_ui')}
+                        onclick={onToggleAllCandidates}>
+                        <text>{t(show_all_candidates and 'advanced.graph.show_compatible' or 'advanced.graph.show_all_ui')}</text>
+                    </button>
+                </row>
+
+                <column class="candidate-list" role="list" aria-label={inspector.heading}>
+                    {#for item in replacement_rows key={item.id}}
+                        <row class="candidate-row" class:candidate-row-current={item.current} role="listitem">
+                            <box class="kit-row-icon" aria-hidden="true">
+                                <icon class="kit-row-glyph" name={item.icon} size="18" />
+                            </box>
+                            <column class="candidate-copy">
+                                <row class="candidate-title-row">
+                                    <text class="candidate-title">{item.short_name}</text>
+                                    <text class="module-kind">{item.id}</text>
+                                    <text class="candidate-match" hidden={item.match_badge == ""}>{item.match_badge}</text>
+                                </row>
+                                <text class="candidate-meta">{item.meta}</text>
+                            </column>
+                            <button class="kit-button" disabled={item.current}
+                                aria-label={item.action_aria}
+                                onclick={onApplyReplacement(item.id)}>
+                                <icon name={item.action_icon} size="14" aria-hidden="true" />
+                                <text aria-hidden="true">{item.action_label}</text>
+                            </button>
+                        </row>
+                    {/for}
+                    <text class="graph-empty" hidden={#replacement_rows > 0}>{t('advanced.graph.no_replacements')}</text>
+                </column>
+            </column>
+        </column>
+    </column>
+</template>
+
+<script lang="luau">
+local packages = require("mesh.packages")
+local settings_service = require("mesh.settings")
+local search = require("@mesh/settings/search")
+
+local function optional(name)
+    local ok, service = pcall(require, name)
+    if ok then return service end
+    return nil
+end
+
+local composition = optional("mesh.composition")
+
+local raw_t = import("mesh.i18n", "t")
+local function t(key, ...)
+    if key == nil or key == "" then return "" end
+    return raw_t(key, ...)
+end
+
+local function lower(value)
+    return search.fold(value)
+end
+
+local function px(value)
+    return string.format("%dpx", math.floor(value + 0.5))
+end
+
+local function clamp(value, lo, hi)
+    if value < lo then return lo end
+    if value > hi then return hi end
+    return value
+end
+
+local function split_instance(instance_id)
+    local module_id, suffix = string.match(tostring(instance_id or ""), "^([^#]+)#(.+)$")
+    if module_id then return module_id, suffix end
+    return tostring(instance_id or ""), "default"
+end
+
+local function module_scope_and_leaf(id)
+    local text = tostring(id or "")
+    local without_instance = string.match(text, "^([^#]+)") or text
+    local scope, leaf = string.match(without_instance, "^(@[^/]+)/(.+)$")
+    if scope and leaf then
+        return scope, leaf
+    end
+    return "", without_instance
+end
+
+-- Preserve the family/domain prefix for non-@mesh scopes (e.g. "zenith/bar",
+-- "wallpaper/slice") so candidates across shell families stay distinct.
+local function short_module_name(id)
+    local scope, leaf = module_scope_and_leaf(id)
+    if scope == "" or scope == "@mesh" then
+        return leaf
+    end
+    return string.sub(scope, 2) .. "/" .. leaf
+end
+
+local function provider_binding(value)
+    if type(value) == "table" then
+        return tostring(value.interface or ""), tostring(value.provider or "")
+    end
+    local interface, provider = string.match(tostring(value or ""), "^([^=]+)=(.+)$")
+    return tostring(interface or ""), tostring(provider or "")
+end
+
+local CORE_INTERFACES = {
+    ["mesh.theme"] = true,
+    ["mesh.locale"] = true,
+    ["mesh.settings"] = true,
+    ["mesh.packages"] = true,
+    ["mesh.keybinds"] = true,
+    ["mesh.diagnostics"] = true,
+    ["mesh.composition"] = true,
+    ["mesh.automation"] = true,
+}
+
+local function classify_family(module_id, role, interfaces, prop_name)
+    local id = lower(module_id)
+    local scope, leaf = module_scope_and_leaf(id)
+    local r = lower(role or "")
+    local p = lower(prop_name or "")
+    if string.find(p, "wallpaper", 1, true) then
+        return "wallpaper-picker"
+    end
+    if string.find(p, "launcher", 1, true) then
+        return "launcher"
+    end
+    if id == "@glass/wallpaper" or r == "wallpaper" or (scope ~= "@wallpaper" and leaf == "wallpaper") then
+        return "wallpaper-backdrop"
+    end
+    if scope == "@wallpaper" or string.find(id, "wallpaper", 1, true) or interfaces["mesh.wallpapers"] then
+        if leaf ~= "settings" and leaf ~= "dashboard" and leaf ~= "launcher" and leaf ~= "desktop"
+            and not string.find(leaf, "settings", 1, true) and not string.find(leaf, "dashboard", 1, true) then
+            return "wallpaper-picker"
+        end
+    end
+    if scope == "@launcher" or r == "launcher" or leaf == "launcher" or leaf == "launchpad"
+        or string.find(leaf, "launcher", 1, true) or string.find(leaf, "launchpad", 1, true) then
+        return "launcher"
+    end
+    if r == "dashboard" or leaf == "dashboard" or leaf == "quick-settings" or leaf == "dynamic-island"
+        or string.find(leaf, "dashboard", 1, true) then
+        return "dashboard"
+    end
+    if r == "dock" or r == "bar" or leaf == "bar" or leaf == "dock" or leaf == "ribbon" or leaf == "shelf" or leaf == "panel"
+        or string.find(leaf, "%-bar", 1, false) or string.find(leaf, "%-dock", 1, false)
+        or string.find(leaf, "%-ribbon", 1, false) or string.find(leaf, "%-shelf", 1, false) then
+        return "bar"
+    end
+    if leaf == "notifications" or string.find(leaf, "notification", 1, true) then
+        return "notifications"
+    end
+    if leaf == "osd" or string.find(leaf, "osd", 1, true) then
+        return "osd"
+    end
+    if leaf == "lock" or string.find(leaf, "lock", 1, true) or interfaces["mesh.session-lock"] then
+        return "lock"
+    end
+    if leaf == "session" or string.find(leaf, "session", 1, true) then
+        return "session"
+    end
+    if leaf == "frame" or string.find(leaf, "frame", 1, true) then
+        return "frame"
+    end
+    return "surface"
+end
+
+local FAMILY_ICONS = {
+    ["wallpaper-picker"] = "emblem-photos",
+    ["wallpaper-backdrop"] = "emblem-photos",
+    ["launcher"] = "applications-all",
+    ["dashboard"] = "view-dashboard",
+    ["bar"] = "view-grid",
+    ["notifications"] = "notifications",
+    ["osd"] = "audio-volume-high",
+    ["lock"] = "lock",
+    ["session"] = "system-users",
+    ["frame"] = "video-display",
+    ["surface"] = "view-dashboard",
+}
+
+-- Symmetric 3x3 perimeter grid inside a 580x320 16:9 monitor canvas.
+local STAGE_W, STAGE_H = 580, 320
+local DRAG_SLOP = 6
+
+local STAGE_ZONE_SPECS = {
+    { id = "top-left", x = 8, y = 8, w = 132, h = 44, is_rail = false, tag_key = "advanced.graph.zone_top_left", label_key = "advanced.graph.edge_top_left" },
+    { id = "top", x = 148, y = 8, w = 284, h = 44, is_rail = false, tag_key = "advanced.graph.zone_top", label_key = "advanced.graph.edge_top" },
+    { id = "top-right", x = 440, y = 8, w = 132, h = 44, is_rail = false, tag_key = "advanced.graph.zone_top_right", label_key = "advanced.graph.edge_top_right" },
+    { id = "left", x = 8, y = 60, w = 132, h = 200, is_rail = true, tag_key = "advanced.graph.zone_left", label_key = "advanced.graph.edge_left" },
+    { id = "right", x = 440, y = 60, w = 132, h = 200, is_rail = true, tag_key = "advanced.graph.zone_right", label_key = "advanced.graph.edge_right" },
+    { id = "bottom-left", x = 8, y = 268, w = 132, h = 44, is_rail = false, tag_key = "advanced.graph.zone_bottom_left", label_key = "advanced.graph.edge_bottom_left" },
+    { id = "bottom", x = 148, y = 268, w = 284, h = 44, is_rail = false, tag_key = "advanced.graph.zone_bottom", label_key = "advanced.graph.edge_bottom" },
+    { id = "bottom-right", x = 440, y = 268, w = 132, h = 44, is_rail = false, tag_key = "advanced.graph.zone_bottom_right", label_key = "advanced.graph.edge_bottom_right" },
+}
+
+local ZONE_BY_ID = {}
+for _, z in ipairs(STAGE_ZONE_SPECS) do
+    ZONE_BY_ID[z.id] = z
+end
+
+local KEY_TRANSITIONS = {
+    ArrowUp = {
+        ["bottom"] = "top",
+        ["bottom-left"] = "left",
+        ["left"] = "top-left",
+        ["top-left"] = "top",
+        ["bottom-right"] = "right",
+        ["right"] = "top-right",
+        ["top-right"] = "top",
+    },
+    ArrowDown = {
+        ["top"] = "bottom",
+        ["top-left"] = "left",
+        ["left"] = "bottom-left",
+        ["bottom-left"] = "bottom",
+        ["top-right"] = "right",
+        ["right"] = "bottom-right",
+        ["bottom-right"] = "bottom",
+    },
+    ArrowLeft = {
+        ["right"] = "left",
+        ["top"] = "top-left",
+        ["top-right"] = "top",
+        ["top-left"] = "left",
+        ["bottom"] = "bottom-left",
+        ["bottom-right"] = "bottom",
+        ["bottom-left"] = "left",
+    },
+    ArrowRight = {
+        ["left"] = "right",
+        ["top"] = "top-right",
+        ["top-left"] = "top",
+        ["top-right"] = "right",
+        ["bottom"] = "bottom-right",
+        ["bottom-left"] = "bottom",
+        ["bottom-right"] = "right",
+    },
+}
+
+-- Point-to-rectangle distance ensures any drop whose center lands inside a
+-- rail or corner snaps to that exact zone rather than a nearby corner center.
+local function nearest_anchor_zone(cx, cy)
+    local best_id = "top"
+    local best_score = math.huge
+    for _, z in ipairs(STAGE_ZONE_SPECS) do
+        local dx = math.max(z.x - cx, 0, cx - (z.x + z.w))
+        local dy = math.max(z.y - cy, 0, cy - (z.y + z.h))
+        local rect_d2 = dx * dx + dy * dy
+        local zx, zy = z.x + z.w * 0.5, z.y + z.h * 0.5
+        local center_d2 = (cx - zx) * (cx - zx) + (cy - zy) * (cy - zy)
+        local score = rect_d2 * 10000 + center_d2
+        if score < best_score then
+            best_score = score
+            best_id = z.id
+        end
+    end
+    return best_id
+end
+
+selected_key = ""
+replace_query = ""
+show_all_candidates = false
+status_message = ""
+graph_revision = 0
+
+can_undo = false
+can_redo = false
+stage_zones = {}
+stage_tiles = {}
+center_zone = {}
+backdrop_zone = {}
+surface_nodes = {}
+link_nodes = {}
+provider_nodes = {}
+edge_choices = {}
+replacement_rows = {}
+inspector = {
+    open = false,
+    heading = "",
+    description = "",
+    current_id = "",
+    icon = "view-dashboard",
+    can_move_edge = false,
+    is_ui = true,
+    is_zone_add = false,
+}
+
+local selection_Index = {}
+local active_roots_cache = {}
+local prop_wires_cache = {}
+local catalog_by_id = {}
+local provider_candidates_by_iface = {}
+local cached_edge_buckets = {}
+local tile_geom_by_key = {}
+local drag = nil
+local hot_zone = ""
+
+local function edge_label(anchor)
+    local a = tostring(anchor or "")
+    local spec = ZONE_BY_ID[a]
+    if spec then return t(spec.label_key) end
+    return t("advanced.graph.edge_overlay")
+end
+
+local function rebuild_stage(connected_surfaces)
+    local conn = connected_surfaces or {}
+    local next_zones = {}
+    local next_tiles = {}
+    table.clear(tile_geom_by_key)
+
+    for _, z in ipairs(STAGE_ZONE_SPECS) do
+        local bucket = cached_edge_buckets[z.id] or {}
+        local z_key = "zone:" .. z.id
+        local label = t(z.label_key)
+        next_zones[#next_zones + 1] = {
+            id = z.id,
+            key = z_key,
+            is_rail = z.is_rail,
+            empty = #bucket == 0,
+            hot = hot_zone == z.id,
+            selected = selected_key == z_key,
+            short_tag = t(z.tag_key),
+            aria = t("advanced.graph.add_to_zone", { edge = label }),
+            left = px(z.x),
+            top = px(z.y),
+            width = px(z.w),
+            height = px(z.h),
+        }
+
+        local count = #bucket
+        if count > 0 then
+            if z.is_rail then
+                local avail_h = z.h - 28
+                local step_h = math.min(34, math.max(24, math.floor((avail_h - (count - 1) * 4) / count)))
+                for idx, item in ipairs(bucket) do
+                    local tx = z.x + 6
+                    local ty = z.y + 24 + (idx - 1) * (step_h + 4)
+                    local tw = z.w - 12
+                    local th = step_h
+                    local is_dragging = drag ~= nil and drag.moved == true and drag.key == item.key
+                    local draw_x = is_dragging and drag.x or tx
+                    local draw_y = is_dragging and drag.y or ty
+                    tile_geom_by_key[item.key] = {
+                        x = tx, y = ty, w = tw, h = th,
+                        instance = item.instance,
+                        module_id = item.module_id,
+                        anchor = item.anchor,
+                    }
+                    local is_sel = selected_key == item.key
+                    next_tiles[#next_tiles + 1] = {
+                        key = item.key,
+                        instance = item.instance,
+                        module_id = item.module_id,
+                        short_name = item.short_name,
+                        icon = item.icon,
+                        aria = item.aria,
+                        selected = is_sel,
+                        connected = not is_sel and (conn[item.key] == true or item.connected == true),
+                        dragging = is_dragging,
+                        left = px(draw_x),
+                        top = px(draw_y),
+                        width = px(tw),
+                        height = px(th),
+                    }
+                end
+            else
+                local avail_w = z.w - 28
+                local tile_w = math.max(40, math.floor((avail_w - (count - 1) * 4) / count))
+                for idx, item in ipairs(bucket) do
+                    local tx = z.x + 4 + (idx - 1) * (tile_w + 4)
+                    local ty = z.y + 5
+                    local tw = tile_w
+                    local th = 34
+                    local is_dragging = drag ~= nil and drag.moved == true and drag.key == item.key
+                    local draw_x = is_dragging and drag.x or tx
+                    local draw_y = is_dragging and drag.y or ty
+                    tile_geom_by_key[item.key] = {
+                        x = tx, y = ty, w = tw, h = th,
+                        instance = item.instance,
+                        module_id = item.module_id,
+                        anchor = item.anchor,
+                    }
+                    local is_sel = selected_key == item.key
+                    next_tiles[#next_tiles + 1] = {
+                        key = item.key,
+                        instance = item.instance,
+                        module_id = item.module_id,
+                        short_name = item.short_name,
+                        icon = item.icon,
+                        aria = item.aria,
+                        selected = is_sel,
+                        connected = not is_sel and (conn[item.key] == true or item.connected == true),
+                        dragging = is_dragging,
+                        left = px(draw_x),
+                        top = px(draw_y),
+                        width = px(tw),
+                        height = px(th),
+                    }
+                end
+            end
+        end
+    end
+
+    stage_zones = next_zones
+    stage_tiles = next_tiles
+end
+
+local function prop_overrides(module_id)
+    local namespaces = settings_service and settings_service.namespaces
+    local namespace = type(namespaces) == "table" and namespaces[module_id] or nil
+    local props = type(namespace) == "table" and namespace.props or nil
+    if type(props) ~= "table" then return {}, {} end
+    return type(props.global) == "table" and props.global or {},
+        type(props.instances) == "table" and props.instances or {}
+end
+
+local function interface_set(entry)
+    local set = {}
+    local list = {}
+    local uses = type(entry) == "table" and entry.uses or {}
+    for _, group in { uses.interfaces, uses.optional_interfaces } do
+        if type(group) == "table" then
+            for _, item in ipairs(group) do
+                local name = tostring(type(item) == "table" and item.interface or item or "")
+                if name ~= "" and not set[name] then
+                    set[name] = true
+                    list[#list + 1] = name
+                end
+            end
+        end
+    end
+    table.sort(list)
+    return set, list
+end
+
+local function is_ui_kind(kind)
+    local k = tostring(kind or "")
+    return k == "ui" or k == "frontend"
+end
+
+local function is_wire_prop(prop_name, prop_type, value, ui_modules)
+    if prop_type == "module" or prop_type == "surface" then return true end
+    if prop_type ~= "string" then return false end
+    local text = tostring(value or "")
+    if string.sub(text, 1, 1) == "@" then
+        local mod_id = split_instance(text)
+        if ui_modules[mod_id] then return true end
+    end
+    local n = lower(prop_name)
+    return string.find(n, "_picker", 1, true) ~= nil
+        or string.find(n, "_module", 1, true) ~= nil
+        or string.find(n, "_launcher", 1, true) ~= nil
+        or string.find(n, "_surface", 1, true) ~= nil
+end
+
+local function run_composition_edit(action, edits_payload, success_text)
+    if not composition or type(composition.profile_id) ~= "string" or composition.profile_id == "" then
+        status_message = t("advanced.update_failed")
+        return
+    end
+    status_message = t("advanced.applying_live")
+    local ok, call = pcall(function()
+        if edits_payload then
+            return composition.edit(composition.profile_id, action, composition.generation, edits_payload)
+        end
+        return composition.edit(composition.profile_id, action, composition.generation)
+    end)
+    if not ok or not call then
+        status_message = t("advanced.update_failed")
+        return
+    end
+    task.spawn(function()
+        local succeeded, completion = pcall(function() return call:await() end)
+        local status = succeeded and type(completion) == "table" and completion.status or "failed"
+        local result = succeeded and type(completion) == "table" and completion.result or nil
+        if (status ~= "ok" and status ~= "applied") or (type(result) == "table" and result.ok == false) then
+            status_message = t("advanced.update_failed")
+        else
+            status_message = success_text or ""
+        end
+        graph_revision += 1
+    end)
+end
+
+function onUndo()
+    run_composition_edit("undo", nil, t("advanced.graph.undone"))
+end
+
+function onRedo()
+    run_composition_edit("redo", nil, t("advanced.graph.redone"))
+end
+
+function onOpenSlotEditor()
+    mesh.shell.show_surface("@mesh/composition-editor")
+end
+
+function onSelectNode(key)
+    if selected_key == key then
+        selected_key = ""
+    else
+        selected_key = key
+        replace_query = ""
+        show_all_candidates = false
+    end
+    graph_revision += 1
+end
+
+function onSelectZone(zone_id)
+    local key = "zone:" .. tostring(zone_id or "")
+    if selected_key == key then
+        selected_key = ""
+    else
+        selected_key = key
+        replace_query = ""
+        show_all_candidates = true
+    end
+    graph_revision += 1
+end
+
+-- Stage tiles use idempotent selection so pointerdown + click never cancel out.
+function onSelectTile(key)
+    if selected_key ~= key then
+        selected_key = key
+        replace_query = ""
+        show_all_candidates = false
+        graph_revision += 1
+    end
+end
+
+function onTileDown(key, event)
+    if selected_key ~= key then
+        selected_key = key
+        replace_query = ""
+        show_all_candidates = false
+        graph_revision += 1
+    end
+    local ptr = type(event) == "table" and event.pointer or nil
+    local geom = tile_geom_by_key[key]
+    if not ptr or not geom then return end
+    drag = {
+        key = key,
+        instance = geom.instance,
+        module_id = geom.module_id,
+        anchor = geom.anchor,
+        px = ptr.x,
+        py = ptr.y,
+        x0 = geom.x,
+        y0 = geom.y,
+        w = geom.w,
+        h = geom.h,
+        x = geom.x,
+        y = geom.y,
+        moved = false,
+    }
+    hot_zone = ""
+end
+
+function onTileMove(key, event)
+    if not drag or drag.key ~= key then return end
+    local ptr = type(event) == "table" and event.pointer or nil
+    if not ptr then return end
+    local dx, dy = ptr.x - drag.px, ptr.y - drag.py
+    if not drag.moved and math.abs(dx) < DRAG_SLOP and math.abs(dy) < DRAG_SLOP then
+        return
+    end
+    drag.moved = true
+    drag.x = clamp(drag.x0 + dx, 4, STAGE_W - drag.w - 4)
+    drag.y = clamp(drag.y0 + dy, 4, STAGE_H - drag.h - 4)
+    hot_zone = nearest_anchor_zone(drag.x + drag.w * 0.5, drag.y + drag.h * 0.5)
+    rebuild_stage()
+end
+
+function onTileUp(key, event)
+    local finished = drag
+    drag = nil
+    hot_zone = ""
+    if not finished or finished.key ~= key then return end
+    if not finished.moved then
+        rebuild_stage()
+        return
+    end
+    local ptr = type(event) == "table" and event.pointer or nil
+    local end_x = ptr and clamp(finished.x0 + (ptr.x - finished.px), 4, STAGE_W - finished.w - 4) or finished.x
+    local end_y = ptr and clamp(finished.y0 + (ptr.y - finished.py), 4, STAGE_H - finished.h - 4) or finished.y
+    local snapped = nearest_anchor_zone(end_x + finished.w * 0.5, end_y + finished.h * 0.5)
+    rebuild_stage()
+    if snapped ~= "" and snapped ~= finished.anchor then
+        run_composition_edit("apply", {
+            { op = "root", instance = finished.instance, active = true, anchor = snapped },
+        }, t("advanced.graph.moved_edge", { module = short_module_name(finished.module_id), edge = edge_label(snapped) }))
+    end
+end
+
+function onTileKey(key, event)
+    local k = type(event) == "table" and event.key or ""
+    if k == "Escape" then
+        if drag then
+            drag = nil
+            hot_zone = ""
+            rebuild_stage()
+        elseif selected_key ~= "" then
+            onClearSelection()
+        end
+        return
+    end
+    local map = KEY_TRANSITIONS[k]
+    if not map then return end
+    local target = selection_Index[key]
+    if not target or target.node_kind ~= "surface" or target.instance == "" then return end
+    selected_key = key
+    local next_anchor = map[target.anchor]
+    if next_anchor and next_anchor ~= target.anchor then
+        run_composition_edit("apply", {
+            { op = "root", instance = target.instance, active = true, anchor = next_anchor },
+        }, t("advanced.graph.moved_edge", { module = short_module_name(target.module_id), edge = edge_label(next_anchor) }))
+    end
+end
+
+function onClearSelection()
+    selected_key = ""
+    replace_query = ""
+    graph_revision += 1
+end
+
+function onReplaceSearch(event)
+    local value = type(event) == "table" and event.value or event
+    replace_query = tostring(value or "")
+    graph_revision += 1
+end
+
+function onToggleAllCandidates()
+    show_all_candidates = not show_all_candidates
+    graph_revision += 1
+end
+
+function onMoveSelectedEdge(edge_id)
+    local target = selection_Index[selected_key]
+    if not target or target.node_kind ~= "surface" or target.instance == "" then return end
+    run_composition_edit("apply", {
+        { op = "root", instance = target.instance, active = true, anchor = edge_id },
+    }, t("advanced.graph.moved_edge", { module = short_module_name(target.module_id), edge = edge_label(edge_id) }))
+end
+
+local function resolve_target_instance(new_module_id)
+    local roots = composition and composition.roots or {}
+    if type(roots) == "table" then
+        for _, root in ipairs(roots) do
+            if tostring(root.module or "") == new_module_id then
+                return tostring(root.instance or (new_module_id .. "#default")), root.active == true
+            end
+        end
+    end
+    return new_module_id .. "#default", false
+end
+
+function onApplyReplacement(candidate_id)
+    local target = selection_Index[selected_key]
+    if not target or candidate_id == "" then return end
+
+    if target.node_kind == "zone" then
+        local new_instance = resolve_target_instance(candidate_id)
+        selected_key = "surface:" .. new_instance
+        run_composition_edit("apply", {
+            { op = "root", instance = new_instance, active = true, anchor = target.anchor },
+        }, t("advanced.graph.placed_on", { module = short_module_name(candidate_id), edge = edge_label(target.anchor) }))
+        return
+    end
+
+    if target.node_kind == "provider" then
+        if candidate_id == target.provider_id then return end
+        status_message = t("advanced.switching_live")
+        task.spawn(function()
+            local ok, completion = pcall(function()
+                return packages.set_provider(target.interface, candidate_id):await()
+            end)
+            local status = ok and type(completion) == "table" and completion.status or "failed"
+            if status ~= "ok" and status ~= "applied" then
+                status_message = t("advanced.update_failed")
+            else
+                status_message = t("advanced.graph.swapped", { module = short_module_name(candidate_id) })
+            end
+            graph_revision += 1
+        end)
+        return
+    end
+
+    local old_module = tostring(target.module_id or "")
+    local old_instance = tostring(target.instance or "")
+    if candidate_id == old_module then return end
+
+    local new_instance, already_active = resolve_target_instance(candidate_id)
+    local edits = {}
+    local _, old_suffix = split_instance(old_instance)
+    local preserve_anchor = (target.node_kind == "surface" and old_suffix ~= "default" and target.anchor ~= nil and target.anchor ~= "")
+        and target.anchor or nil
+
+    if not already_active or preserve_anchor ~= nil then
+        edits[#edits + 1] = {
+            op = "root",
+            instance = new_instance,
+            active = true,
+            anchor = preserve_anchor,
+        }
+    end
+
+    local updated_wires = {}
+    if target.node_kind == "wire" and target.host_instance ~= "" and target.prop_name ~= "" then
+        local wire_id = target.host_instance .. "\0" .. target.prop_name
+        updated_wires[wire_id] = true
+        edits[#edits + 1] = {
+            op = "prop",
+            instance = target.host_instance,
+            name = target.prop_name,
+            value = candidate_id,
+        }
+    end
+
+    local other_wires_keep_old = false
+    for _, wire in ipairs(prop_wires_cache) do
+        local wire_id = wire.host_instance .. "\0" .. wire.prop_name
+        if not updated_wires[wire_id] and (wire.target_module == old_module or wire.target_value == old_instance) then
+            if target.node_kind == "surface" then
+                updated_wires[wire_id] = true
+                edits[#edits + 1] = {
+                    op = "prop",
+                    instance = wire.host_instance,
+                    name = wire.prop_name,
+                    value = candidate_id,
+                }
+            else
+                other_wires_keep_old = true
+            end
+        end
+    end
+
+    if old_instance ~= "" and old_instance ~= new_instance and old_module ~= "@mesh/settings" and not other_wires_keep_old then
+        if active_roots_cache[old_instance] then
+            edits[#edits + 1] = {
+                op = "root",
+                instance = old_instance,
+                active = false,
+            }
+        end
+    end
+
+    if #edits == 0 then return end
+    if target.node_kind == "surface" then
+        selected_key = "surface:" .. new_instance
+    end
+    run_composition_edit("apply", edits, t("advanced.graph.swapped", { module = short_module_name(candidate_id) }))
+end
+
+effect(function()
+    local _ = graph_revision
+    local _settings_rev = settings_service and settings_service.revision
+    local _settings_ns = settings_service and settings_service.namespaces
+    local graph = packages and packages.modules
+    if type(graph) ~= "table" then graph = {} end
+
+    can_undo = composition ~= nil and composition.can_undo == true
+    can_redo = composition ~= nil and composition.can_redo == true
+
+    table.clear(catalog_by_id)
+    table.clear(provider_candidates_by_iface)
+    local ui_modules = {}
+    local active_providers = {}
+    local provider_order = {}
+
+    for _, entry in ipairs(graph) do
+        local id = tostring(entry.id or "")
+        if id ~= "" then
+            local iface_map, iface_list = interface_set(entry)
+            catalog_by_id[id] = {
+                entry = entry,
+                id = id,
+                kind = tostring(entry.kind or ""),
+                interfaces = iface_map,
+                interface_list = iface_list,
+            }
+            if is_ui_kind(entry.kind) then
+                ui_modules[id] = true
+            end
+            local uses = entry.uses or {}
+            for _, pair in ipairs(uses.active_providers or {}) do
+                local iface, prov = provider_binding(pair)
+                if iface ~= "" and prov ~= "" and not active_providers[iface] then
+                    active_providers[iface] = prov
+                    provider_order[#provider_order + 1] = iface
+                end
+            end
+            if entry.enabled ~= false and tostring(entry.kind or "") == "backend" then
+                for _, item in ipairs((entry.provides or {}).interfaces or {}) do
+                    local iface = tostring(type(item) == "table" and item.interface or item or "")
+                    if iface ~= "" then
+                        provider_candidates_by_iface[iface] = provider_candidates_by_iface[iface] or {}
+                        table.insert(provider_candidates_by_iface[iface], id)
+                    end
+                end
+            end
+        end
+    end
+    table.sort(provider_order)
+    for _, list in pairs(provider_candidates_by_iface) do
+        table.sort(list)
+    end
+
+    -- Collect active surface roots from mesh.composition, falling back to enabled UI modules.
+    local raw_roots = {}
+    local comp_roots = composition and composition.roots
+    if type(comp_roots) == "table" and #comp_roots > 0 then
+        for _, root in ipairs(comp_roots) do
+            if root.active == true then
+                raw_roots[#raw_roots + 1] = {
+                    instance = tostring(root.instance or ""),
+                    module = tostring(root.module or ""),
+                    role = root.role and tostring(root.role) or "",
+                    anchor = root.anchor and tostring(root.anchor) or "",
+                }
+            end
+        end
+    else
+        for _, entry in ipairs(graph) do
+            if is_ui_kind(entry.kind) and entry.enabled ~= false then
+                local id = tostring(entry.id or "")
+                local instances = (entry.provides or {}).settings_instances or {}
+                if #instances > 0 then
+                    for _, inst in ipairs(instances) do
+                        raw_roots[#raw_roots + 1] = { instance = tostring(inst), module = id, role = "", anchor = "top" }
+                    end
+                end
+            end
+        end
+    end
+    table.sort(raw_roots, function(a, b) return a.instance < b.instance end)
+
+    table.clear(active_roots_cache)
+    local first_instance_for_module = {}
+    for _, root in ipairs(raw_roots) do
+        active_roots_cache[root.instance] = root
+        if not first_instance_for_module[root.module] then
+            first_instance_for_module[root.module] = root.instance
+        end
+    end
+
+    -- Discover module-reference prop wires across active roots.
+    table.clear(prop_wires_cache)
+    local referenced_as_picker = {}
+    for _, root in ipairs(raw_roots) do
+        local info = catalog_by_id[root.module]
+        local schema = info and (info.entry.provides or {}).settings_schema or nil
+        local properties = type(schema) == "table" and schema.properties or nil
+        if type(properties) == "table" then
+            local global_ov, inst_ov = prop_overrides(root.module)
+            local per_inst = type(inst_ov[root.instance]) == "table" and inst_ov[root.instance] or {}
+            for prop_name, def in pairs(properties) do
+                local prop_type = tostring(def.type or "string")
+                local val = per_inst[prop_name]
+                if val == nil then val = global_ov[prop_name] end
+                if val == nil then val = def.default end
+                if is_wire_prop(prop_name, prop_type, val, ui_modules) then
+                    local target_mod = val ~= nil and tostring(val) ~= "" and (split_instance(tostring(val))) or ""
+                    local target_inst = target_mod ~= "" and (first_instance_for_module[target_mod] or (target_mod .. "#default")) or ""
+                    if target_mod ~= "" then
+                        referenced_as_picker[target_mod] = true
+                    end
+                    prop_wires_cache[#prop_wires_cache + 1] = {
+                        key = "wire:" .. root.instance .. ":" .. prop_name,
+                        host_instance = root.instance,
+                        host_module = root.module,
+                        prop_name = tostring(prop_name),
+                        target_value = tostring(val or ""),
+                        target_module = target_mod,
+                        target_instance = target_inst,
+                    }
+                end
+            end
+        end
+    end
+    table.sort(prop_wires_cache, function(a, b) return a.key < b.key end)
+
+    -- Discover customizable slot placements from mesh.composition.
+    local slot_links = {}
+    for _, slot in ipairs((composition and composition.slots) or {}) do
+        local host_inst = tostring(slot.root_instance or "")
+        local slot_name = tostring(slot.name or "")
+        for _, placed in ipairs(slot.nodes or {}) do
+            local use_ref = tostring(placed.use or "")
+            local target_mod = string.match(use_ref, "^([^:]+)") or use_ref
+            slot_links[#slot_links + 1] = {
+                key = "slot:" .. host_inst .. ":" .. slot_name .. ":" .. tostring(placed.id or use_ref),
+                host_instance = host_inst,
+                slot_name = slot_name,
+                use_ref = use_ref,
+                target_module = target_mod,
+            }
+        end
+    end
+
+    -- Build selection lookup & connectivity graph.
+    table.clear(selection_Index)
+    for _, z in ipairs(STAGE_ZONE_SPECS) do
+        local z_key = "zone:" .. z.id
+        selection_Index[z_key] = {
+            node_kind = "zone",
+            key = z_key,
+            anchor = z.id,
+            icon = "list-add",
+        }
+    end
+    local outgoing_counts = {}
+    for _, wire in ipairs(prop_wires_cache) do
+        outgoing_counts[wire.host_instance] = (outgoing_counts[wire.host_instance] or 0) + 1
+        local info = catalog_by_id[wire.target_module]
+        local ifaces = info and info.interfaces or {}
+        local family = classify_family(wire.target_module, "", ifaces, wire.prop_name)
+        selection_Index[wire.key] = {
+            node_kind = "wire",
+            key = wire.key,
+            host_instance = wire.host_instance,
+            host_module = wire.host_module,
+            prop_name = wire.prop_name,
+            module_id = wire.target_module,
+            instance = wire.target_instance,
+            family = family,
+            icon = FAMILY_ICONS[family] or "emblem-photos",
+            interfaces = ifaces,
+        }
+    end
+    for _, root in ipairs(raw_roots) do
+        local info = catalog_by_id[root.module]
+        local ifaces = info and info.interfaces or {}
+        local family = classify_family(root.module, root.role, ifaces, "")
+        local key = "surface:" .. root.instance
+        selection_Index[key] = {
+            node_kind = "surface",
+            key = key,
+            instance = root.instance,
+            module_id = root.module,
+            role = root.role,
+            anchor = root.anchor,
+            family = family,
+            icon = FAMILY_ICONS[family] or "view-dashboard",
+            interfaces = ifaces,
+        }
+    end
+    for _, iface in ipairs(provider_order) do
+        local prov = active_providers[iface]
+        local key = "provider:" .. iface
+        selection_Index[key] = {
+            node_kind = "provider",
+            key = key,
+            interface = iface,
+            provider_id = prov,
+            module_id = prov,
+            icon = "preferences-system",
+            interfaces = { [iface] = true },
+        }
+    end
+
+    if selected_key ~= "" and not selection_Index[selected_key] then
+        selected_key = ""
+    end
+    local sel = selection_Index[selected_key]
+
+    local connected_surfaces = {}
+    local connected_links = {}
+    local connected_ifaces = {}
+    if sel then
+        if sel.node_kind == "surface" then
+            for iface in pairs(sel.interfaces or {}) do
+                if not CORE_INTERFACES[iface] then connected_ifaces[iface] = true end
+            end
+            for _, wire in ipairs(prop_wires_cache) do
+                if wire.host_instance == sel.instance or wire.target_module == sel.module_id or wire.target_instance == sel.instance then
+                    connected_links[wire.key] = true
+                    connected_surfaces["surface:" .. wire.host_instance] = true
+                    if wire.target_instance ~= "" then
+                        connected_surfaces["surface:" .. wire.target_instance] = true
+                    end
+                end
+            end
+        elseif sel.node_kind == "wire" then
+            connected_surfaces["surface:" .. sel.host_instance] = true
+            if sel.instance ~= "" then
+                connected_surfaces["surface:" .. sel.instance] = true
+            end
+            for iface in pairs(sel.interfaces or {}) do
+                if not CORE_INTERFACES[iface] then connected_ifaces[iface] = true end
+            end
+        elseif sel.node_kind == "provider" then
+            for _, root in ipairs(raw_roots) do
+                local info = catalog_by_id[root.module]
+                if info and info.interfaces[sel.interface] then
+                    connected_surfaces["surface:" .. root.instance] = true
+                end
+            end
+            for _, wire in ipairs(prop_wires_cache) do
+                local info = catalog_by_id[wire.target_module]
+                if info and info.interfaces[sel.interface] then
+                    connected_links[wire.key] = true
+                end
+            end
+        end
+    end
+
+    -- Populate 8 stage edge buckets, center overlays, backdrop, and Column 1 surfaces.
+    table.clear(cached_edge_buckets)
+    for _, z in ipairs(STAGE_ZONE_SPECS) do
+        cached_edge_buckets[z.id] = {}
+    end
+    local next_center, next_backdrop = {}, {}
+    local next_surfaces = {}
+    local active_shell_scope = ""
+
+    for _, root in ipairs(raw_roots) do
+        local r_scope = module_scope_and_leaf(root.module)
+        if active_shell_scope == "" and r_scope ~= "" and r_scope ~= "@mesh" and r_scope ~= "@wallpaper" and r_scope ~= "@launcher" then
+            active_shell_scope = r_scope
+        end
+
+        local key = "surface:" .. root.instance
+        local meta = selection_Index[key]
+        local info = catalog_by_id[root.module]
+        local _, suffix = split_instance(root.instance)
+        local base_short = short_module_name(root.module)
+        local label = suffix ~= "default" and (base_short .. "#" .. suffix) or base_short
+        local domain_ifaces = 0
+        for _, iface in ipairs(info and info.interface_list or {}) do
+            if not CORE_INTERFACES[iface] then domain_ifaces += 1 end
+        end
+        local links_out = outgoing_counts[root.instance] or 0
+        local summary_parts = { root.module }
+        if links_out > 0 then
+            summary_parts[#summary_parts + 1] = tostring(links_out) .. " " .. t("advanced.graph.links_unit")
+        end
+        if domain_ifaces > 0 then
+            summary_parts[#summary_parts + 1] = tostring(domain_ifaces) .. " " .. t("advanced.interface_count")
+        end
+
+        local is_selected = selected_key == key
+        local is_connected = not is_selected and connected_surfaces[key] == true
+        local node_item = {
+            key = key,
+            instance = root.instance,
+            module_id = root.module,
+            anchor = root.anchor,
+            short_name = label,
+            icon = meta.icon,
+            placement_label = edge_label(root.anchor),
+            summary = table.concat(summary_parts, " · "),
+            selected = is_selected,
+            connected = is_connected,
+            aria = label .. " (" .. edge_label(root.anchor) .. ")",
+        }
+
+        local is_passive_frame = meta.family == "frame" and suffix ~= "default"
+        if not is_passive_frame then
+            next_surfaces[#next_surfaces + 1] = node_item
+        end
+
+        local overlay_modal = meta.family == "wallpaper-picker"
+            or meta.family == "lock"
+            or referenced_as_picker[root.module] == true
+            or root.module == "@mesh/settings"
+            or root.module == "@mesh/auth-prompt"
+            or root.module == "@mesh/monitor-identify"
+            or root.module == "@mesh/automation-consent"
+
+        if meta.family == "wallpaper-backdrop" or meta.family == "frame" then
+            if suffix == "default" then
+                next_backdrop[#next_backdrop + 1] = node_item
+            end
+        elseif overlay_modal or root.anchor == "" then
+            next_center[#next_center + 1] = node_item
+        else
+            local bucket = cached_edge_buckets[root.anchor] or cached_edge_buckets["top"]
+            bucket[#bucket + 1] = node_item
+        end
+    end
+
+    center_zone = next_center
+    backdrop_zone = next_backdrop
+    surface_nodes = next_surfaces
+    rebuild_stage(connected_surfaces)
+
+    -- Populate Column 2 (Prop Wires + Slot Placements).
+    local next_links = {}
+    for _, wire in ipairs(prop_wires_cache) do
+        local meta = selection_Index[wire.key]
+        local is_selected = selected_key == wire.key
+        local is_connected = not is_selected and connected_links[wire.key] == true
+        local target_short = wire.target_module ~= "" and short_module_name(wire.target_module) or t("common.none")
+        local host_short = short_module_name(wire.host_module)
+        next_links[#next_links + 1] = {
+            key = wire.key,
+            icon = meta.icon,
+            target_short = target_short,
+            kind_badge = wire.prop_name,
+            wire_label = host_short .. " → " .. (wire.target_module ~= "" and wire.target_module or t("common.none")),
+            selected = is_selected,
+            connected = is_connected,
+            aria = host_short .. " " .. wire.prop_name .. ": " .. target_short,
+        }
+    end
+    for _, slot in ipairs(slot_links) do
+        local target_key = first_instance_for_module[slot.target_module]
+            and ("surface:" .. first_instance_for_module[slot.target_module])
+            or ""
+        next_links[#next_links + 1] = {
+            key = target_key ~= "" and target_key or slot.key,
+            icon = "view-grid",
+            target_short = short_module_name(slot.target_module),
+            kind_badge = slot.slot_name,
+            wire_label = short_module_name(slot.host_instance) .. " · " .. slot.use_ref,
+            selected = false,
+            connected = sel ~= nil and sel.node_kind == "surface" and sel.instance == slot.host_instance,
+            aria = slot.slot_name .. ": " .. slot.use_ref,
+        }
+    end
+    link_nodes = next_links
+
+    -- Populate Column 3 (Backend Providers).
+    local next_providers = {}
+    for _, iface in ipairs(provider_order) do
+        if not CORE_INTERFACES[iface] then
+            local prov = active_providers[iface]
+            local key = "provider:" .. iface
+            local candidates = provider_candidates_by_iface[iface] or {}
+            local is_selected = selected_key == key
+            local is_connected = not is_selected and connected_ifaces[iface] == true
+            next_providers[#next_providers + 1] = {
+                key = key,
+                interface = iface,
+                provider_short = short_module_name(prov),
+                swappable = #candidates > 1,
+                candidate_badge = tostring(#candidates) .. "×",
+                selected = is_selected,
+                connected = is_connected,
+                aria = iface .. ": " .. prov,
+            }
+        end
+    end
+    provider_nodes = next_providers
+
+    -- Populate Inspector & Compatible Replacements Tray.
+    if not sel then
+        inspector = {
+            open = false,
+            heading = "",
+            description = "",
+            current_id = "",
+            icon = "view-dashboard",
+            can_move_edge = false,
+            is_ui = true,
+            is_zone_add = false,
+        }
+        edge_choices = {}
+        replacement_rows = {}
+        return
+    end
+
+    local query = lower(replace_query)
+    if sel.node_kind == "zone" then
+        local rows = {}
+        for id, info in pairs(catalog_by_id) do
+            if is_ui_kind(info.kind) and id ~= "@mesh/settings" and id ~= "@mesh/composition-editor" then
+                local cand_family = classify_family(id, "", info.interfaces, "")
+                local cand_scope = module_scope_and_leaf(id)
+                if cand_family ~= "wallpaper-backdrop" and cand_family ~= "frame" and cand_family ~= "lock" then
+                    if query == "" or string.find(lower(id), query, 1, true) or string.find(lower(cand_family), query, 1, true) then
+                        local same_shell = active_shell_scope ~= "" and cand_scope == active_shell_scope
+                        local already_here = false
+                        for _, placed in ipairs(cached_edge_buckets[sel.anchor] or {}) do
+                            if placed.module_id == id then already_here = true end
+                        end
+                        local score = (same_shell and 60 or 0)
+                            + ((cand_family == "bar" or cand_family == "dashboard" or cand_family == "notifications" or cand_family == "osd") and 30 or 10)
+                            - (already_here and 100 or 0)
+                        local meta_list = {}
+                        for _, iface in ipairs(info.interface_list) do
+                            if not CORE_INTERFACES[iface] then meta_list[#meta_list + 1] = iface end
+                        end
+                        rows[#rows + 1] = {
+                            id = id,
+                            short_name = short_module_name(id),
+                            icon = FAMILY_ICONS[cand_family] or "view-dashboard",
+                            current = already_here,
+                            score = score,
+                            match_badge = same_shell and t("advanced.graph.same_family") or "",
+                            meta = #meta_list > 0 and (t("advanced.uses") .. ": " .. table.concat(meta_list, ", ")) or t("advanced.module"),
+                            action_label = t(already_here and "common.active" or "advanced.graph.place_here"),
+                            action_aria = t(already_here and "common.active" or "advanced.graph.place_here") .. " " .. id,
+                            action_icon = already_here and "object-select" or "list-add",
+                        }
+                    end
+                end
+            end
+        end
+        table.sort(rows, function(a, b)
+            if a.score ~= b.score then return a.score > b.score end
+            return a.id < b.id
+        end)
+        inspector = {
+            open = true,
+            heading = t("advanced.graph.add_to_zone", { edge = edge_label(sel.anchor) }),
+            description = t("advanced.graph.zone_add_hint"),
+            current_id = edge_label(sel.anchor),
+            icon = "list-add",
+            can_move_edge = false,
+            is_ui = true,
+            is_zone_add = true,
+        }
+        edge_choices = {}
+        replacement_rows = rows
+        return
+    end
+
+    if sel.node_kind == "provider" then
+        local candidates = provider_candidates_by_iface[sel.interface] or { sel.provider_id }
+        local rows = {}
+        for _, cand_id in ipairs(candidates) do
+            if query == "" or string.find(lower(cand_id), query, 1, true) then
+                local is_cur = cand_id == sel.provider_id
+                rows[#rows + 1] = {
+                    id = cand_id,
+                    short_name = short_module_name(cand_id),
+                    icon = "preferences-system",
+                    current = is_cur,
+                    match_badge = t("advanced.graph.compatible"),
+                    meta = t("advanced.provides") .. ": " .. sel.interface,
+                    action_label = t(is_cur and "common.active" or "advanced.graph.use_module"),
+                    action_aria = t(is_cur and "common.active" or "advanced.graph.replace_with") .. " " .. cand_id,
+                    action_icon = is_cur and "object-select" or "view-refresh",
+                }
+            end
+        end
+        inspector = {
+            open = true,
+            heading = t("advanced.graph.replace_provider_for", { interface = sel.interface }),
+            description = t("advanced.graph.provider_hint"),
+            current_id = sel.provider_id,
+            icon = "preferences-system",
+            can_move_edge = false,
+            is_ui = false,
+            is_zone_add = false,
+        }
+        edge_choices = {}
+        replacement_rows = rows
+        return
+    end
+
+    local can_move = sel.node_kind == "surface" and sel.anchor ~= nil and sel.anchor ~= "" and sel.module_id ~= "@mesh/settings"
+    if can_move then
+        local choices = {}
+        for _, z in ipairs(STAGE_ZONE_SPECS) do
+            choices[#choices + 1] = {
+                id = z.id,
+                label = t(z.label_key),
+                active = sel.anchor == z.id,
+            }
+        end
+        edge_choices = choices
+    else
+        edge_choices = {}
+    end
+
+    local sel_scope = module_scope_and_leaf(sel.module_id ~= "" and sel.module_id or (sel.host_module or ""))
+    local target_ifaces = sel.interfaces or {}
+    local rows = {}
+    for id, info in pairs(catalog_by_id) do
+        if is_ui_kind(info.kind) and id ~= "@mesh/settings" and id ~= "@mesh/composition-editor" then
+            local cand_family = classify_family(id, "", info.interfaces, "")
+            local cand_scope = module_scope_and_leaf(id)
+            local shared = {}
+            for _, iface in ipairs(info.interface_list) do
+                if not CORE_INTERFACES[iface] and target_ifaces[iface] then
+                    shared[#shared + 1] = iface
+                end
+            end
+            local same_family = sel.family ~= "surface" and cand_family == sel.family
+            local same_scope = sel_scope ~= "" and sel_scope ~= "@mesh" and cand_scope == sel_scope
+            local is_current = id == sel.module_id
+            local compatible = is_current or same_family or (#shared > 0 and sel.family == "surface")
+            if (compatible or show_all_candidates) and (query == "" or string.find(lower(id), query, 1, true) or string.find(lower(cand_family), query, 1, true)) then
+                local score = (is_current and 100) or ((same_family and (50 + #shared) or #shared) + (same_scope and 5 or 0))
+                local meta_list = {}
+                for _, iface in ipairs(info.interface_list) do
+                    if not CORE_INTERFACES[iface] then
+                        meta_list[#meta_list + 1] = iface
+                    end
+                end
+                local badge = ""
+                if same_family and same_scope then
+                    badge = t("advanced.graph.same_family")
+                elseif same_family then
+                    badge = t("advanced.graph.compatible")
+                elseif #shared > 0 then
+                    badge = t("advanced.graph.shared_services")
+                end
+                rows[#rows + 1] = {
+                    id = id,
+                    short_name = short_module_name(id),
+                    icon = FAMILY_ICONS[cand_family] or "view-dashboard",
+                    current = is_current,
+                    score = score,
+                    match_badge = badge,
+                    meta = #meta_list > 0 and (t("advanced.uses") .. ": " .. table.concat(meta_list, ", ")) or t("advanced.module"),
+                    action_label = t(is_current and "common.active" or "advanced.graph.use_module"),
+                    action_aria = t(is_current and "common.active" or "advanced.graph.replace_with") .. " " .. id,
+                    action_icon = is_current and "object-select" or "view-refresh",
+                }
+            end
+        end
+    end
+    table.sort(rows, function(a, b)
+        if a.score ~= b.score then return a.score > b.score end
+        return a.id < b.id
+    end)
+
+    local current_label = sel.module_id ~= "" and sel.module_id or t("common.none")
+    local heading = sel.node_kind == "wire"
+        and t("advanced.graph.replace_wire", { prop = sel.prop_name, host = short_module_name(sel.host_module) })
+        or t("advanced.graph.replace_surface", { module = short_module_name(sel.module_id) })
+    local desc = sel.node_kind == "wire"
+        and t("advanced.graph.wire_replace_hint", { host = sel.host_instance, prop = sel.prop_name })
+        or t("advanced.graph.surface_replace_hint")
+
+    inspector = {
+        open = true,
+        heading = heading,
+        description = desc,
+        current_id = current_label,
+        icon = sel.icon,
+        can_move_edge = can_move,
+        is_ui = true,
+        is_zone_add = false,
+    }
+    replacement_rows = rows
+end)
+</script>
+
+<style>
+    .graph-shell { width: 100%; height: auto; flex-shrink: 0; gap: 12px; }
+    .graph-card {
+        width: 100%;
+        height: auto;
+        flex-shrink: 0;
+        gap: 14px;
+        padding: 16px;
+        border-radius: var(--glass-radius-card);
+        border-width: var(--glass-border-width);
+        border-style: solid;
+        border-color: var(--glass-settings-rim);
+        background: var(--glass-settings-inset);
+    }
+    .graph-head { width: 100%; height: auto; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .graph-head-copy { flex-grow: 1; min-width: 220px; height: auto; gap: 2px; }
+    .graph-head-actions { flex-shrink: 0; height: auto; gap: 6px; align-items: center; }
+    .graph-status {
+        width: 100%;
+        height: auto;
+        padding: 6px 10px;
+        border-radius: var(--glass-radius-control);
+        background: var(--glass-control-fill-hover);
+        color: var(--glass-settings-text);
+        font-size: var(--typography-size-xs);
+        font-weight: 600;
+    }
+
+    .screen-section, .wiring-section { width: 100%; height: auto; gap: 8px; }
+    .section-bar { width: 100%; height: auto; align-items: center; gap: 8px; }
+    .section-glyph { color: var(--color-primary); flex-shrink: 0; }
+    .section-title { font-size: var(--typography-size-sm); font-weight: 700; color: var(--glass-settings-text); }
+    .section-hint { flex-grow: 1; min-width: 0; font-size: var(--typography-size-xs); color: var(--glass-settings-text-muted); text-overflow: ellipsis; }
+
+    .screen-frame {
+        width: 100%;
+        height: auto;
+        align-items: center;
+        justify-content: center;
+        padding: 12px;
+        border-radius: var(--glass-radius-card);
+        border: 1px solid var(--glass-settings-rim);
+        background: var(--glass-settings-group-fill);
+    }
+    .desktop-stage {
+        position: relative;
+        width: 580px;
+        max-width: 100%;
+        height: 320px;
+        flex-shrink: 0;
+        border-radius: var(--glass-radius-card);
+        border: 1px solid var(--glass-settings-rim);
+        background: var(--glass-settings-inset);
+    }
+    .stage-zone {
+        position: absolute;
+        padding: 4px 8px;
+        align-items: center;
+        justify-content: center;
+        border-radius: var(--glass-radius-control);
+        border: 1px dashed var(--glass-settings-rim);
+        background: transparent;
+        color: var(--glass-settings-text-muted);
+    }
+    .stage-zone-rail {
+        flex-direction: column;
+        justify-content: flex-start;
+        align-items: stretch;
+    }
+    .stage-zone:hover {
+        background: var(--glass-control-fill-hover);
+        border-color: var(--color-primary);
+    }
+    .stage-zone-hot, .stage-zone-selected {
+        border-style: solid;
+        border-color: var(--color-primary);
+        background: var(--glass-control-fill-hover);
+        color: var(--glass-settings-text);
+    }
+    .zone-header {
+        width: 100%;
+        height: 16px;
+        gap: 4px;
+        align-items: center;
+        justify-content: center;
+    }
+    .zone-header-end {
+        justify-content: flex-end;
+    }
+    .zone-plus {
+        color: inherit;
+        opacity: 0.7;
+        flex-shrink: 0;
+    }
+    .stage-center {
+        position: absolute;
+        left: 148px;
+        top: 60px;
+        width: 284px;
+        height: 200px;
+        padding: 10px;
+        gap: 8px;
+        justify-content: space-between;
+        align-items: center;
+        border-radius: var(--glass-radius-control);
+        border: 1px dashed var(--glass-settings-rim);
+        background: transparent;
+    }
+    .stage-tile {
+        position: absolute;
+        justify-content: center;
+        overflow: hidden;
+        cursor: grab;
+    }
+    .stage-tile-dragging {
+        opacity: 0.88;
+        cursor: grabbing;
+        border-color: var(--color-primary);
+    }
+
+    .zone-tag {
+        font-size: 10px;
+        font-weight: 700;
+        color: var(--glass-settings-text-muted);
+        flex-shrink: 0;
+    }
+    .zone-empty { font-size: var(--typography-size-xs); color: var(--glass-settings-text-muted); }
+    .center-chips { flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; }
+    .backdrop-bar { width: 100%; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: center; }
+
+    .map-chip {
+        height: 28px;
+        padding: 0 10px;
+        gap: 6px;
+        align-items: center;
+        border-radius: var(--radius-full);
+        border: 1px solid var(--glass-settings-rim);
+        background: var(--glass-settings-step-fill);
+        color: var(--glass-settings-text);
+    }
+    .map-chip:hover { background: var(--glass-settings-step-hover); }
+    .map-chip-subtle { height: 24px; padding: 0 8px; opacity: 0.9; }
+    .map-chip-connected { border-color: var(--color-primary); }
+    .map-chip-selected {
+        border-color: var(--color-primary);
+        background-image: var(--glass-settings-selected);
+        color: var(--glass-settings-selected-text);
+    }
+    .chip-glyph { color: inherit; flex-shrink: 0; }
+    .chip-label { font-size: var(--typography-size-xs); font-weight: 600; color: inherit; text-overflow: ellipsis; }
+
+    .graph-columns { width: 100%; height: auto; gap: 6px; align-items: stretch; }
+    .graph-col {
+        flex-grow: 1;
+        flex-basis: 0;
+        min-width: 0;
+        padding: 10px;
+        gap: 8px;
+        border-radius: var(--glass-radius-control);
+        border: 1px solid var(--glass-settings-rim);
+        background: var(--glass-settings-group-fill);
+    }
+    .graph-col-head { font-size: 11px; font-weight: 700; color: var(--glass-settings-text-muted); }
+    .graph-node-list { width: 100%; height: auto; gap: 6px; }
+    .graph-connector-col { width: 18px; flex-shrink: 0; align-items: center; justify-content: center; gap: 4px; }
+    .graph-rail-line { width: 2px; flex-grow: 1; background: var(--glass-settings-rim); border-radius: 999px; }
+    .graph-arrow { color: var(--glass-settings-text-muted); flex-shrink: 0; }
+
+    .graph-node {
+        width: 100%;
+        height: auto;
+        flex-direction: column;
+        align-items: flex-start;
+        padding: 8px 10px;
+        gap: 3px;
+        border-radius: var(--glass-radius-control);
+        border: 1px solid var(--glass-settings-rim);
+        background: var(--glass-settings-inset);
+        color: var(--glass-settings-text);
+    }
+    .graph-node:hover { background: var(--glass-settings-step-hover); }
+    .graph-node-connected { border-color: var(--color-primary); }
+    .graph-node-selected {
+        border-color: var(--color-primary);
+        background-image: var(--glass-settings-selected);
+        color: var(--glass-settings-selected-text);
+    }
+    .graph-node-top { width: 100%; height: auto; align-items: center; gap: 6px; }
+    .graph-node-glyph { color: inherit; flex-shrink: 0; }
+    .graph-node-title { flex-grow: 1; min-width: 0; font-size: var(--typography-size-xs); font-weight: 700; color: inherit; text-overflow: ellipsis; }
+    .graph-node-sub { width: 100%; font-size: 11px; color: var(--glass-settings-text-muted); text-overflow: ellipsis; }
+    .graph-node-selected .graph-node-sub { color: var(--glass-settings-selected-text); opacity: 0.85; }
+    .graph-badge {
+        flex-shrink: 0;
+        padding: 1px 6px;
+        border-radius: var(--radius-full);
+        background: var(--glass-control-fill-hover);
+        color: var(--glass-settings-text-muted);
+        font-size: 10px;
+        font-weight: 600;
+    }
+    .graph-node-selected .graph-badge { color: var(--glass-settings-selected-text); }
+    .graph-empty { width: 100%; font-size: var(--typography-size-xs); color: var(--glass-settings-text-muted); padding: 6px 2px; }
+
+    .replace-tray {
+        width: 100%;
+        height: auto;
+        padding: 14px;
+        gap: 10px;
+        border-radius: var(--glass-radius-control);
+        border: 1px solid var(--color-primary);
+        background: var(--glass-settings-group-fill);
+    }
+    .replace-head { width: 100%; height: auto; align-items: flex-start; gap: 10px; }
+    .replace-head-copy { flex-grow: 1; min-width: 0; gap: 3px; }
+    .replace-title-row { width: 100%; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .replace-title { font-size: var(--typography-size-sm); font-weight: 700; color: var(--glass-settings-text); }
+
+    .edge-picker { width: 100%; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .edge-picker-label { font-size: var(--typography-size-xs); font-weight: 600; color: var(--glass-settings-text-muted); margin-right: 4px; }
+
+    .replace-toolbar { width: 100%; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .replace-search { flex-grow: 1; min-width: 180px; height: 32px; }
+
+    .candidate-list { width: 100%; height: auto; gap: 6px; }
+    .candidate-row {
+        width: 100%;
+        height: auto;
+        padding: 8px 10px;
+        gap: 10px;
+        align-items: center;
+        border-radius: var(--glass-radius-control);
+        border: 1px solid var(--glass-settings-rim);
+        background: var(--glass-settings-inset);
+    }
+    .candidate-row-current { border-color: var(--color-primary); }
+    .candidate-copy { flex-grow: 1; min-width: 0; gap: 2px; }
+    .candidate-title-row { width: 100%; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .candidate-title { font-size: var(--typography-size-sm); font-weight: 700; color: var(--glass-settings-text); }
+    .candidate-match {
+        padding: 1px 7px;
+        border-radius: var(--radius-full);
+        background: var(--color-primary-container);
+        color: var(--color-on-primary-container);
+        font-size: 10px;
+        font-weight: 700;
+    }
+    .candidate-meta { width: 100%; font-size: var(--typography-size-xs); color: var(--glass-settings-text-muted); text-overflow: ellipsis; }
+</style>

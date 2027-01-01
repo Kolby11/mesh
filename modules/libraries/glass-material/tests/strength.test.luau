@@ -1,6 +1,6 @@
 local test = require("mesh.test")
-local strength = require("@mesh/glass-material/strength")
-local prefix = "@mesh/glass-material.glass.backdrop."
+local strength = require("@glass/material/strength")
+local prefix = "@glass/material.glass.backdrop."
 
 test("reduced transparency clears every tier, including the flat flare and lens", function(h)
     local reset = {}

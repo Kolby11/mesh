@@ -13,21 +13,34 @@ pub(in crate::component) fn input_accepts_char(node: &WidgetNode, ch: char) -> b
     }
 }
 
-/// Which module a set of element metrics is collected for.
+pub(in crate::component) fn scoped_ref_target(instance_key: &str, name: &str) -> String {
+    format!("{instance_key}\u{0}{name}")
+}
+
+/// Which module or component instance a set of element metrics is collected for.
 #[derive(Clone, Copy)]
 pub(in crate::component) enum MetricReader<'a> {
     /// The surface's own module. It composed the surface, so it sees every
     /// element, but not the text of another module's masked input.
-    Surface(&'a str),
-    /// A component imported from another module: only its own elements.
-    Imported(&'a str),
+    Surface {
+        module: &'a str,
+        instance_key: &'a str,
+    },
+    /// A specific component instance: only its own elements.
+    Instance {
+        module: &'a str,
+        instance_key: &'a str,
+    },
 }
 
 impl MetricReader<'_> {
-    fn owns(self, node: &WidgetNode) -> bool {
+    fn owns(self, node: &WidgetNode, effective_instance: &str) -> bool {
         match self {
-            Self::Surface(module) => node.module_id().is_none_or(|owner| owner == module),
-            Self::Imported(module) => node.module_id() == Some(module),
+            Self::Surface { module, .. } => node.module_id().is_none_or(|owner| owner == module),
+            Self::Instance {
+                module,
+                instance_key,
+            } => node.module_id() == Some(module) && effective_instance == instance_key,
         }
     }
 }
@@ -42,6 +55,7 @@ fn remove_value(snapshot: &mut serde_json::Value) {
 pub(in crate::component) fn collect_element_metrics(
     reader: MetricReader<'_>,
     node: &WidgetNode,
+    current_instance: &str,
     offset_x: f32,
     offset_y: f32,
     collect_elements: bool,
@@ -51,8 +65,12 @@ pub(in crate::component) fn collect_element_metrics(
     ref_keys: &mut HashMap<String, String>,
     published: &mut HashMap<NodeId, u64>,
 ) {
-    let owned = reader.owns(node);
-    let visible = owned || matches!(reader, MetricReader::Surface(_));
+    let subtree_instance = node.memo_instance().unwrap_or(current_instance);
+    let effective_instance = node
+        .template_bindings()
+        .map_or(subtree_instance, |bindings| bindings.instance_key.as_ref());
+    let owned = reader.owns(node, effective_instance);
+    let visible = owned || matches!(reader, MetricReader::Surface { .. });
     let (publish_elements, publish_refs) = (collect_elements && visible, collect_refs && visible);
     let node_key = node.mesh_key();
     let id = publish_refs
@@ -86,33 +104,35 @@ pub(in crate::component) fn collect_element_metrics(
     }
     // Map each `refs.<name>` to the node's runtime key so imperative element
     // actions (focus/blur/…) can resolve a name back to the live widget node.
+    // Record both the instance-scoped key and (as a first-writer-wins fallback)
+    // the unscoped name so sibling instances never collide.
     if publish_refs && metrics.is_some() {
-        if let Some(id) = id {
-            refs.insert(
-                id.to_owned(),
-                clone_or_take_last_metric(&mut metrics, &mut remaining_publications),
-            );
+        let mut insert_ref = |name: &str, value: serde_json::Value| {
+            refs.insert(name.to_owned(), value);
             if let Some(key) = node_key {
-                ref_keys.insert(id.to_owned(), key.to_owned());
+                match reader {
+                    MetricReader::Surface { instance_key, .. } => {
+                        ref_keys
+                            .entry(scoped_ref_target(instance_key, name))
+                            .or_insert_with(|| key.to_owned());
+                    }
+                    MetricReader::Instance { instance_key, .. } => {
+                        ref_keys.insert(scoped_ref_target(instance_key, name), key.to_owned());
+                    }
+                }
             }
+        };
+        if let Some(id) = id {
+            let value = clone_or_take_last_metric(&mut metrics, &mut remaining_publications);
+            insert_ref(id, value);
         }
         if let Some(reference) = reference {
-            refs.insert(
-                reference.to_owned(),
-                clone_or_take_last_metric(&mut metrics, &mut remaining_publications),
-            );
-            if let Some(key) = node_key {
-                ref_keys.insert(reference.to_owned(), key.to_owned());
-            }
+            let value = clone_or_take_last_metric(&mut metrics, &mut remaining_publications);
+            insert_ref(reference, value);
         }
         if let Some(binding) = binding {
-            refs.insert(
-                binding.to_owned(),
-                clone_or_take_last_metric(&mut metrics, &mut remaining_publications),
-            );
-            if let Some(key) = node_key {
-                ref_keys.insert(binding.to_owned(), key.to_owned());
-            }
+            let value = clone_or_take_last_metric(&mut metrics, &mut remaining_publications);
+            insert_ref(binding, value);
         }
     }
 
@@ -125,6 +145,7 @@ pub(in crate::component) fn collect_element_metrics(
         collect_element_metrics(
             reader,
             child,
+            subtree_instance,
             child_offset_x,
             child_offset_y,
             collect_elements,

@@ -161,7 +161,7 @@
 <script lang="luau">
 local PlaceIcon = require("./place-icon.mesh")
 local apps = require("mesh.apps")
-local places = require("@mesh/xp-shell/places")
+local places = require("@xp/shell/places")
 local session_lock = require("mesh.session-lock")
 local packages = require("mesh.packages")
 
@@ -346,12 +346,12 @@ end
 
 function onSettings()
     leave()
-    pcall(mesh.shell.toggle_surface, "@mesh/settings")
+    mesh.shell.toggle_surface("@mesh/settings")
 end
 
 function onHelp()
     leave()
-    pcall(mesh.shell.toggle_surface, "@mesh/keybind-help")
+    mesh.shell.toggle_surface("@mesh/keybind-help")
 end
 
 function onShells()
@@ -376,7 +376,7 @@ end
 
 function onTurnOff()
     leave()
-    pcall(mesh.shell.show_surface, "@mesh/xp-shell#turnoff")
+    mesh.shell.show_surface("@xp/shell#turnoff")
 end
 </script>
 

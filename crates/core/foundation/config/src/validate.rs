@@ -814,7 +814,7 @@ mod tests {
     fn retired_side_keys_name_their_replacement() {
         for retired in ["right_aligned", "right_inset"] {
             let diagnostic = unknown_key_diagnostic_from(
-                "@mesh/glass-notifications",
+                "@glass/notifications",
                 "",
                 retired,
                 &["side_inset"],
@@ -842,7 +842,7 @@ mod tests {
         });
         let mut diagnostics = Vec::new();
         let accepted = validate_json_schema(
-            "@mesh/glass-notifications",
+            "@glass/notifications",
             "",
             &schema,
             &serde_json::json!({ "right_aligned": true, "right_inset": "18px", "side_inset": "12px" }),

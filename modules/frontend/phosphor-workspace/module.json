@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/phosphor-workspace",
+  "name": "@phosphor/workspace",
   "version": "0.1.0",
   "description": "The phosphor instrument lab: a drawer beside the instrument rail with an epoch decoder, radix viewer, Unix permission bits, a Unicode reader, an RGB decoder and a URL component tool.",
   "mesh": {
@@ -13,7 +13,7 @@
         ]
       },
       "modules": {
-        "@mesh/crt-material": ">=0.1.0"
+        "@amber/crt-material": ">=0.1.0"
       },
       "optionalInterfaces": {},
       "capabilities": [

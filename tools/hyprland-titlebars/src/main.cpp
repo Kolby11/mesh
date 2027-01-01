@@ -148,6 +148,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
     g_state         = makeUnique<SPluginState>();
     g_state->handle = handle;
+    g_state->activeWindow = Desktop::focusState()->window();
     HyprlandAPI::addLuaFunction(handle, "mesh_titlebars", "configure", ::configure);
     HyprlandAPI::addLuaFunction(handle, "mesh_titlebars", "menu", ::menu);
     listen();

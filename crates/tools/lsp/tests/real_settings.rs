@@ -92,7 +92,7 @@ fn discovers_the_shipped_themes() {
     std::fs::write(config.join("active-profile"), "theme-discovery\n").unwrap();
     std::fs::write(
         config.join("profiles/theme-discovery.json"),
-        r#"{"schemaVersion":3,"resources":{"theme":"@mesh/gruvbox-dark"}}"#,
+        r#"{"schemaVersion":3,"resources":{"theme":"@themes/gruvbox-dark"}}"#,
     )
     .unwrap();
     let registry = ModuleRegistry::try_discover(root.path()).expect("theme discovery registry");

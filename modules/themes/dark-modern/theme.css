@@ -30,7 +30,7 @@
     --window-animation-curve: cubic-bezier(0.22, 1, 0.36, 1);
     --window-rules: terminal opacity(0.96 0.92) blur(on), auth-prompt dim-around(on);
 }
-@module "@mesh/glass-material" {
+@module "@glass/material" {
   :root {
     --glass-settings-surface: linear-gradient(to bottom, #101010, #101010);
     --glass-settings-backdrop: none;

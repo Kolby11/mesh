@@ -160,7 +160,7 @@ fn object_provider_setting_replaces_the_stored_object() {
             include_str!("../../../../../../modules/interfaces/compositor/module.json"),
         ],
     ));
-    let theme = "@mesh/liquid-glass:liquid-glass";
+    let theme = "@glass/liquid-theme:liquid-glass";
     shell
         .apply_provider_setting(
             provider,
@@ -318,7 +318,7 @@ fn answered_failed_calls(shell: &Shell) -> usize {
 fn applied_profile_switch_can_retire_its_caller_without_a_lifecycle_error() {
     let mut shell = Shell::new();
     for (call_id, module_id, instance_id) in [
-        (1, "@mesh/profile-menu", "@mesh/atlas-bar#default/import:ProfileMenu"),
+        (1, "@mesh/profile-menu", "@atlas/bar#default/import:ProfileMenu"),
         (2, "@mesh/settings", "@mesh/settings#default"),
     ] {
         shell.pending_service_call_routes.insert(

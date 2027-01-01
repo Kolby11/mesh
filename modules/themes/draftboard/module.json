@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/draftboard",
+  "name": "@draftboard/theme",
   "version": "0.1.0",
   "description": "A drafting table: green cutting mat, cream acrylic rulers with black ink, brass and walnut fittings and a red time cursor.",
   "mesh": {
@@ -34,7 +34,7 @@
           "extends": "@mesh/material:material",
           "recommends": {
             "sounds": ["@mesh/sounds-timber"],
-            "composition": "@mesh/draftboard-desktop",
+            "composition": "@draftboard/desktop",
             "fonts": [
               "Gabarito",
               "TeX Gyre Adventor",

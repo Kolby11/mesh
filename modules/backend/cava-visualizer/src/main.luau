@@ -9,8 +9,17 @@
 -- instead of redrawing every consumer thirty times a second for no visible
 -- change, and a frame equal to the previous one is not published.
 
-local CAVA = "c=\"${XDG_RUNTIME_DIR:-/tmp}/mesh-cava.conf\"; printf '[general]\\nbars = 24\\nframerate = 30\\nsleep_timer = 1\\n[output]\\nmethod = raw\\nraw_target = /dev/stdout\\ndata_format = ascii\\nascii_max_range = 1000\\nbar_delimiter = 59\\nframe_delimiter = 10\\n[smoothing]\\nnoise_reduction = 77\\n' > \"$c\" && exec cava -p \"$c\""
-local WIDE_CAVA = CAVA:gsub("bars = 24", "bars = 138")
+local function config_path()
+    return (mesh.paths.runtime or "/tmp") .. "/mesh-cava.conf"
+end
+
+local function cava_config(count)
+    return string.format(
+        "[general]\nbars = %d\nframerate = 30\nsleep_timer = 1\n[output]\nmethod = raw\nraw_target = /dev/stdout\ndata_format = ascii\nascii_max_range = 1000\nbar_delimiter = 59\nframe_delimiter = 10\n[smoothing]\nnoise_reduction = 77\n",
+        count
+    )
+end
+
 local function band_count()
     local config = mesh.config()
     return type(config) == "table" and config.wide_spectrum and 138 or 24
@@ -40,7 +49,14 @@ local function schedule_restart()
 end
 
 local function launch()
-    source = mesh.exec_stream("sh", { "-c", bands == 138 and WIDE_CAVA or CAVA })
+    local path = config_path()
+    local wrote = mesh.write_file(path, cava_config(bands))
+    if not wrote.success then
+        state = { available = false, active = false, bars = silent_bars() }
+        schedule_restart()
+        return
+    end
+    source = mesh.exec_stream("cava", { "-p", path })
     if not source then
         state = { available = false, active = false, bars = silent_bars() }
         schedule_restart()

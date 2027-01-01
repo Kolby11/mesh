@@ -6,8 +6,8 @@
 
 <template>
     {#if props.part == "mat"}
-    <box class="db-mat" ref="dbMatRoot" aria-label={t("mat.label")}>
-        <box class="db-mat-surface" ref="dbTile" material={mat_material} material-values={mat_values} aria-hidden="true" />
+    <box class="db-mat" ref="dbMatRoot" onresize={onMeasureResize} aria-label={t("mat.label")}>
+        <box class="db-mat-surface" ref="dbTile" onresize={onMeasureResize} material={mat_material} material-values={mat_values} aria-hidden="true" />
 
 
         <shape class="db-angles" type="path" path-fill="none" view-box="0 0 600 600" d={angle_lines} aria-hidden="true" />
@@ -278,17 +278,10 @@ if props.part == "mat" then
             return function() ticker:cancel() end
         end
     end)
+end
 
-    task.spawn(function()
-        for _ = 1, 40 do
-            task.sleep(250)
-            if measure() then break end
-        end
-        while true do
-            task.sleep(5000)
-            measure()
-        end
-    end)
+function onMeasureResize()
+    measure()
 end
 
 function onPrevious()
@@ -326,11 +319,7 @@ function onDraftKey(event)
     end
     draft = ""
     save_jots(list)
-    -- The field applies its own key handling after this handler returns, so
-    -- clearing it waits for the next tick.
-    task.delay(0, function()
-        if refs.dbJot.present then refs.dbJot:set_value("") end
-    end)
+    return true
 end
 
 function onForget(id)

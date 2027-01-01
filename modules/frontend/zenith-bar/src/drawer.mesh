@@ -1,0 +1,195 @@
+<props>
+{
+    side = { type = "enum", options = { "left", "right" }, default = "right" },
+    anchor_ref = { type = "string", default = "" },
+    -- From the control's edge to the bar's.
+    gap = { type = "number", default = 0 },
+    -- How far the panel slides: a little more than its width.
+    travel = { type = "number", default = 300 },
+    open = { type = "bool", default = false },
+    -- "center" centers the panel vertically on the control; "end" lines its
+    -- lower corner up with the control and grows upward; "start" hangs it from
+    -- `rise` px above the control's top, for a control near the top edge.
+    align = { type = "enum", options = { "center", "end", "start" }, default = "center" },
+    rise = { type = "number", default = 0 },
+    -- Thickness of the frame strip a "start" panel hangs from; the panel's
+    -- outer side joins the strip's lower edge with a fillet there.
+    ledge = { type = "number", default = 0 },
+    label = { type = "string", default = "" },
+}
+</props>
+
+<template>
+    <popover class="shell" open={props.open} anchor-ref={props.anchor_ref} anchor={anchor} gravity={gravity}
+        offset-x={offset} offset-y={offset_y}
+        style:--drawer-travel={slide} open-on="hover" onopenchange={onOpenChange} aria-label={props.label}>
+        <column class="drawer" class:rail-right={props.side == "left"} onmouseenter={onEnter} onmouseleave={onLeave} onpresswithin={onPress}>
+            {#if not hang}<box class="fillet"><box class="fillet-cut fillet-cut-top" /></box>{/if}
+            <row class="drawer-body">
+                <column class="panel" class:panel-hung={hang}><slot /></column>
+                {#if hang}<box class="fillet fillet-ledge" style:margin-top={ledge_top}><box class="fillet-cut fillet-cut-bottom" /></box>{/if}
+            </row>
+            <box class="fillet"><box class="fillet-cut fillet-cut-bottom" /></box>
+        </column>
+    </popover>
+</template>
+
+<script lang="luau">
+-- A panel that grows out of the bar beside the control that opens it, like
+-- the session drawer: square against the bar, rounded toward the desktop,
+-- with concave fillets joining the bar above and below. The host owns `open`.
+onchange = nil
+onenter = nil
+onleave = nil
+
+hang = computed(function() return props.align == "start" end)
+
+anchor = computed(function()
+    local edge = props.side == "left" and "left" or "right"
+    if props.align == "center" then return edge end
+    return (hang and "top-" or "bottom-") .. edge
+end)
+
+gravity = computed(function()
+    local edge = props.side == "left" and "left" or "right"
+    if props.align == "center" then return edge end
+    return (hang and "bottom-" or "top-") .. edge
+end)
+
+offset_y = computed(function()
+    if props.align == "center" then return 0 end
+    return hang and -props.rise or 25
+end)
+
+ledge_top = computed(function() return string.format("%dpx", props.ledge) end)
+
+-- Subtracted from zero: a negated zero gap would be written "-0", which is
+-- not an offset.
+offset = computed(function()
+    return props.side == "left" and 0 - props.gap or props.gap
+end)
+
+slide = computed(function()
+    return string.format("%dpx", props.side == "left" and props.travel or -props.travel)
+end)
+
+-- A pointer that returns to a panel on its way out takes it back.
+function onEnter()
+    if onenter then onenter() end
+    if not props.open and onchange then onchange(true, "return") end
+end
+
+-- Once pressed, a drawer closes on core's own timer, which waits for a drag
+-- that leaves the panel.
+local pressed = false
+
+function onPress()
+    pressed = true
+end
+
+function onLeave()
+    if onleave and not pressed then onleave() end
+end
+
+-- Core reports only the closes it makes itself; the host closes through `open`.
+effect(function()
+    if not props.open then pressed = false end
+end)
+
+function onOpenChange(event)
+    pressed = false
+    if onchange then onchange(event ~= nil and event.open == true, event and event.reason or "") end
+end
+</script>
+
+<style>
+    .shell {
+        width: fit;
+        height: fit;
+        overflow: hidden;
+        background: transparent;
+        open-origin: none;
+        /* A hiding surface stays mapped for its root's opacity transition.
+        Content that changes size lands in one frame: an animated resize
+        paints the rows it moves over the ones that appear. */
+        transition: opacity 340ms linear, width 0ms linear, height 0ms linear;
+    }
+
+    .drawer {
+        gap: 0;
+        align-items: flex-start;
+        background: transparent;
+    }
+
+    /* The slide must not pass its end: past it the panel leaves the bar. */
+    .panel {
+        width: fit;
+        height: fit;
+        gap: 0;
+        overflow: hidden;
+        border-radius: 0 25px 25px 0;
+        background: var(--color-surface);
+        color: var(--color-on-surface);
+        transform: translateX(0px);
+        transition: transform var(--animation-duration-extra-long) cubic-bezier(0.05, 0.7, 0.1, 1);
+    }
+
+    .fillet {
+        position: relative;
+        width: 25px;
+        height: 25px;
+        overflow: hidden;
+        background: transparent;
+        transform: translateX(0px);
+        transition: transform var(--animation-duration-extra-long) cubic-bezier(0.05, 0.7, 0.1, 1);
+    }
+
+    .fillet-cut {
+        position: absolute;
+        left: 0px;
+        width: 50px;
+        height: 50px;
+        border-radius: 25px;
+        outline: 30px solid var(--color-surface);
+        outline-offset: 0px;
+        background: transparent;
+    }
+
+    .drawer-body { width: fit; height: fit; gap: 0; justify-content: flex-start; align-items: flex-start; background: transparent; }
+    .panel-hung { border-radius: 0 0 25px 0; }
+
+    .fillet-cut-top { top: -25px; }
+    .fillet-cut-bottom { top: 0px; }
+
+    .panel.mesh-surface-entering { transform: translateX(var(--drawer-travel)); }
+    /* A fillet is the join to the bar, so it covers its own width while the
+    panel covers the travel: with the panel's distance it would trail in. */
+    .fillet.mesh-surface-entering { transform: translateX(-25px); }
+
+    /* Closing moves from its first frame, since it already waited for the
+    pointer to stay away, and slows into the bar. */
+    .panel.mesh-surface-exiting {
+        transform: translateX(var(--drawer-travel));
+        transition: transform 340ms cubic-bezier(0.3, 0.2, 0.2, 1);
+    }
+
+    .fillet.mesh-surface-exiting {
+        transform: translateX(-25px);
+        transition: transform 340ms cubic-bezier(0.3, 0.2, 0.2, 1);
+    }
+
+    .drawer.rail-right { align-items: flex-end; }
+    .rail-right .drawer-body { flex-direction: row-reverse; }
+    .rail-right .panel { border-radius: 25px 0 0 25px; }
+    .rail-right .panel-hung { border-radius: 0 0 0 25px; }
+    .rail-right .fillet-cut { left: -25px; }
+    .rail-right .fillet.mesh-surface-entering,
+    .rail-right .fillet.mesh-surface-exiting { transform: translateX(25px); }
+
+    /* This one joins the panel's outer side to the frame above, so it stays
+    beside the panel all the way. */
+    .fillet-ledge.mesh-surface-entering,
+    .fillet-ledge.mesh-surface-exiting,
+    .rail-right .fillet-ledge.mesh-surface-entering,
+    .rail-right .fillet-ledge.mesh-surface-exiting { transform: translateX(var(--drawer-travel)); }
+</style>

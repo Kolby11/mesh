@@ -4,7 +4,9 @@
 
         {#if library_available}<PackageLibrary />{/if}
 
-        <column class="kit-group kit-group-first" role="group" aria-label={t('advanced.installed_modules')}>
+        <ModuleGraph />
+
+        <column class="kit-group" role="group" aria-label={t('advanced.installed_modules')}>
             <row class="kit-group-head">
                 <column class="kit-group-copy">
                     <text class="kit-group-title" role="heading" aria-level="2">{t('advanced.installed_modules')}</text>
@@ -172,6 +174,7 @@
 </template>
 
 <script lang="luau">
+local ModuleGraph = require("./module-graph.mesh")
 local PackageLibrary = require("./package-library.mesh")
 local SettingsGroup = require("@mesh/settings-kit/group")
 local SettingsPageHead = require("@mesh/settings-kit/page-head")

@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/windows-xp",
+  "name": "@xp/theme",
   "version": "0.1.0",
   "description": "Windows XP in its seven B00merang colour schemes (Luna, Homestead, Metallic, Royale, Royale Noir, Zune and Embedded): beige dialogs, glossy buttons with an orange hover glow, green block progress bars, and title bar skins for the mesh-titlebars Hyprland plugin.",
   "mesh": {
@@ -48,7 +48,7 @@
           "extends": "@mesh/material:material",
           "recommends": {
             "sounds": ["@mesh/sounds-millennium"],
-            "composition": "@mesh/windows-xp-desktop",
+            "composition": "@xp/desktop",
             "fonts": [
               "Tahoma",
               "DejaVu Sans Condensed",
@@ -77,10 +77,10 @@
             }
           },
           "tokenContract": "1.5",
-          "extends": "@mesh/windows-xp:luna",
+          "extends": "@xp/theme:luna",
           "recommends": {
             "sounds": ["@mesh/sounds-millennium"],
-            "composition": "@mesh/windows-xp-desktop",
+            "composition": "@xp/desktop",
             "fonts": [
               "Tahoma",
               "DejaVu Sans Condensed",
@@ -109,10 +109,10 @@
             }
           },
           "tokenContract": "1.5",
-          "extends": "@mesh/windows-xp:luna",
+          "extends": "@xp/theme:luna",
           "recommends": {
             "sounds": ["@mesh/sounds-millennium"],
-            "composition": "@mesh/windows-xp-desktop",
+            "composition": "@xp/desktop",
             "fonts": [
               "Tahoma",
               "DejaVu Sans Condensed",
@@ -141,10 +141,10 @@
             }
           },
           "tokenContract": "1.5",
-          "extends": "@mesh/windows-xp:luna",
+          "extends": "@xp/theme:luna",
           "recommends": {
             "sounds": ["@mesh/sounds-millennium"],
-            "composition": "@mesh/windows-xp-desktop",
+            "composition": "@xp/desktop",
             "fonts": [
               "Tahoma",
               "DejaVu Sans Condensed",
@@ -173,10 +173,10 @@
             }
           },
           "tokenContract": "1.5",
-          "extends": "@mesh/windows-xp:luna",
+          "extends": "@xp/theme:luna",
           "recommends": {
             "sounds": ["@mesh/sounds-millennium"],
-            "composition": "@mesh/windows-xp-desktop",
+            "composition": "@xp/desktop",
             "fonts": [
               "Tahoma",
               "DejaVu Sans Condensed",
@@ -205,10 +205,10 @@
             }
           },
           "tokenContract": "1.5",
-          "extends": "@mesh/windows-xp:luna",
+          "extends": "@xp/theme:luna",
           "recommends": {
             "sounds": ["@mesh/sounds-millennium"],
-            "composition": "@mesh/windows-xp-desktop",
+            "composition": "@xp/desktop",
             "fonts": [
               "Tahoma",
               "DejaVu Sans Condensed",
@@ -237,10 +237,10 @@
             }
           },
           "tokenContract": "1.5",
-          "extends": "@mesh/windows-xp:luna",
+          "extends": "@xp/theme:luna",
           "recommends": {
             "sounds": ["@mesh/sounds-millennium"],
-            "composition": "@mesh/windows-xp-desktop",
+            "composition": "@xp/desktop",
             "fonts": [
               "Tahoma",
               "DejaVu Sans Condensed",

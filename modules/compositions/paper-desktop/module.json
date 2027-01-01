@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/paper-desktop",
+  "name": "@paper/desktop",
   "version": "0.2.0",
   "description": "Paper desktop: a calm e-ink page with one large typographic clock and an agenda column of calendar events and things to do; all other chrome waits in a hairline left margin that opens on hover. Flat, no shadows, one ink and one red.",
   "screenshots": ["screenshots/desktop.webp"],
@@ -16,10 +16,10 @@
       },
       "modules": {
         "@mesh/sounds-timber": ">=0.1.0",
-        "@mesh/paper": ">=0.1.0",
-        "@mesh/paper-page": ">=0.1.0",
-        "@mesh/paper-margin": ">=0.1.0",
-        "@mesh/glass-notifications": ">=0.1.0",
+        "@paper/theme": ">=0.1.0",
+        "@paper/page": ">=0.1.0",
+        "@paper/margin": ">=0.1.0",
+        "@glass/notifications": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
@@ -33,19 +33,19 @@
     "compose": {
       "defaultHost": "@mesh/host-hyprland",
       "roots": {
-        "@mesh/paper-page#default": {
-          "module": "@mesh/paper-page",
+        "@paper/page#default": {
+          "module": "@paper/page",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/paper-margin#default": {
+        "@paper/margin#default": {
           "role": "dock",
-          "module": "@mesh/paper-margin",
+          "module": "@paper/margin",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/glass-notifications#default": {
-          "module": "@mesh/glass-notifications",
+        "@glass/notifications#default": {
+          "module": "@glass/notifications",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -75,7 +75,7 @@
         }
       },
       "settings": {
-        "@mesh/glass-notifications": {
+        "@glass/notifications": {
           "props": {
             "global": {
               "side_inset": "40px"
@@ -94,7 +94,7 @@
       },
       "resources": {
         "sounds": ["@mesh/sounds-timber"],
-        "theme": "@mesh/paper",
+        "theme": "@paper/theme",
         "themeBinding": "paired",
         "icons": [
           "@mesh/icons-material-symbols",

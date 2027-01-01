@@ -1,72 +1,76 @@
 <props>
-{ side = { type = "enum", options = { "left", "right" }, default = "right" } }
+{
+    side = { type = "enum", options = { "left", "right" }, default = "right" },
+    open = { type = "bool", default = false },
+}
 </props>
 
 <template>
-    <popover class="shell" open={open} anchor-ref="zenithClock" anchor={props.side == "left" and "bottom-left" or "bottom-right"}
-        gravity={props.side == "left" and "top-left" or "top-right"} offset-x={props.side == "left" and -6 or 6} offset-y={25}
-        open-on="click" grab="click" onopenchange={onOpenChange} aria-label={t("clock.panel")}>
-        <column class="drawer" class:rail-right={props.side == "left"}>
-            <box class="fillet">
-                <box class="fillet-cut fillet-cut-top" />
-            </box>
-            <column class="panel">
-                <row class="heading">
-                    <column class="date-copy">
-                        <text class="weekday">{weekday_label}</text>
-                        <text class="date" aria-label={full_date} title={full_date}>{date_label}</text>
-                    </column>
-                    <row class="weather" hidden={not wx.available} title={wx.location} aria-label={weather_summary}>
-                        <icon class="weather-glyph" name={wx.icon} size="22" aria-hidden="true" />
-                        <text class="weather-temp">{wx.temperature_text}</text>
-                    </row>
+    <Drawer side={props.side} anchor_ref="zenithClock" open={props.open} label={t("clock.panel")} onchange={onOpenChange} onenter={onEnter} onleave={onLeave}>
+        <column class="clock-content">
+            <row class="heading">
+                <column class="date-copy">
+                    <text class="weekday">{weekday_label}</text>
+                    <text class="date" aria-label={full_date} title={full_date}>{date_label}</text>
+                </column>
+                <row class="weather" hidden={not wx.available} title={wx.location} aria-label={weather_summary}>
+                    <icon class="weather-glyph" name={wx.icon} size="22" aria-hidden="true" />
+                    <text class="weather-temp">{wx.temperature_text}</text>
                 </row>
+            </row>
 
-                <column class="calendar" aria-label={month_label}>
-                    <row class="month">
-                        <button class="nav" onclick={onPrevious} title={t("clock.previous")} aria-label={t("clock.previous")}>
-                            <icon class="nav-glyph" name="go-previous" size="18" />
-                        </button>
-                        <button class="month-label" onclick={onToday} title={t("clock.today")} aria-label={month_offset == 0 and month_label or t("clock.back_to_today", { month = month_label })}>
-                            <text class="month-text">{month_label}</text>
-                        </button>
-                        <button class="nav" onclick={onNext} title={t("clock.next")} aria-label={t("clock.next")}>
-                            <icon class="nav-glyph" name="go-next" size="18" />
-                        </button>
-                    </row>
+            <column class="calendar" aria-label={month_label}>
+                <row class="month">
+                    <button class="nav" onclick={onPrevious} title={t("clock.previous")} aria-label={t("clock.previous")}>
+                        <icon class="nav-glyph" name="go-previous" size="18" />
+                    </button>
+                    <button class="month-label" onclick={onToday} title={t("clock.today")} aria-label={month_offset == 0 and month_label or t("clock.back_to_today", { month = month_label })}>
+                        <text class="month-text">{month_label}</text>
+                    </button>
+                    <button class="nav" onclick={onNext} title={t("clock.next")} aria-label={t("clock.next")}>
+                        <icon class="nav-glyph" name="go-next" size="18" />
+                    </button>
+                </row>
+                <row class="week">
+                    {#for name in weekdays key={name.key}}
+                        <text class="cell cell-head">{name.label}</text>
+                    {/for}
+                </row>
+                {#for week in weeks key={week.id}}
                     <row class="week">
-                        {#for name in weekdays key={name.key}}
-                            <text class="cell cell-head">{name.label}</text>
+                        {#for day in week.days key={day.id}}
+                            <text class="cell" class:cell-outside={not day.inside} class:cell-today={day.today} aria-label={day.label}>{day.text}</text>
                         {/for}
                     </row>
-                    {#for week in weeks key={week.id}}
-                        <row class="week">
-                            {#for day in week.days key={day.id}}
-                                <text class="cell" class:cell-outside={not day.inside} class:cell-today={day.today} aria-label={day.label}>{day.text}</text>
-                            {/for}
-                        </row>
-                    {/for}
-                </column>
-
-                <button class="dashboard" onclick={onDashboard} aria-label={t("clock.dashboard")}>
-                    <icon class="dashboard-glyph" name="view-dashboard" size="18" />
-                    <text class="dashboard-label">{t("clock.dashboard")}</text>
-                </button>
+                {/for}
             </column>
-            <box class="fillet">
-                <box class="fillet-cut fillet-cut-bottom" />
-            </box>
+
+            <button class="dashboard" onclick={onDashboard} aria-label={t("clock.dashboard")}>
+                <icon class="dashboard-glyph" name="view-dashboard" size="18" />
+                <text class="dashboard-label">{t("clock.dashboard")}</text>
+            </button>
         </column>
-    </popover>
+    </Drawer>
 </template>
 
 <script lang="luau">
+local Drawer = require("./drawer.mesh")
 local calendar = require("@mesh/clock/calendar")
 local weather = require("@mesh/weather/model")
 
-local DASHBOARD = "@mesh/zenith-dashboard"
+local DASHBOARD = "@zenith/dashboard"
 
-open = false
+onchange = nil
+onenter = nil
+onleave = nil
+
+function onEnter()
+    if onenter then onenter() end
+end
+
+function onLeave()
+    if onleave then onleave() end
+end
 month_offset = 0
 now = os.time()
 local DAYS = { "day.mo", "day.tu", "day.we", "day.th", "day.fr", "day.sa", "day.su" }
@@ -100,7 +104,7 @@ month_label = computed(function()
     return year == os.date("%Y", now) and name or name .. " " .. year
 end)
 
-weeks = computed(function() return calendar.weeks(now, first(), nil, true) end)
+weeks = computed(function() return calendar.weeks(now, first()) end)
 
 wx = computed(weather.current)
 
@@ -109,10 +113,9 @@ weather_summary = computed(function()
     return t("clock.weather", { temp = wx.temperature_text, place = wx.location })
 end)
 
-function onOpenChange(event)
-    if event.open then
-        month_offset = 0
-    end
+function onOpenChange(value, reason)
+    if value then month_offset = 0 end
+    if onchange then onchange("clock", value, reason) end
 end
 
 function onPrevious() month_offset -= 1 end
@@ -120,82 +123,18 @@ function onNext() month_offset += 1 end
 function onToday() month_offset = 0 end
 
 function onDashboard()
-    open = false
+    if onchange then onchange("clock", false, "") end
     pcall(mesh.shell.show_surface, DASHBOARD)
 end
 </script>
 
 <style>
-    /* The panel grows out of the bar beside the clock like the session
-    drawer: square against the bar, rounded toward the desktop, with concave
-    fillets joining the bar above and below. */
-    .shell {
-        width: fit;
-        height: fit;
-        overflow: hidden;
-        background: transparent;
-        open-origin: none;
-    }
-
-    .drawer {
-        gap: 0;
-        align-items: flex-start;
-        background: transparent;
-    }
-
-    .panel {
+    .clock-content {
         width: 292px;
         padding: 16px 18px 14px 16px;
         gap: 12px;
-        border-radius: 0 25px 25px 0;
-        background: var(--color-surface);
         color: var(--color-on-surface);
-        transform: translateX(0px);
-        transition: transform var(--animation-duration-extra-long) cubic-bezier(0.38, 1.21, 0.22, 1);
     }
-
-    .fillet {
-        position: relative;
-        width: 25px;
-        height: 25px;
-        overflow: hidden;
-        background: transparent;
-        transform: translateX(0px);
-        transition: transform var(--animation-duration-extra-long) cubic-bezier(0.38, 1.21, 0.22, 1);
-    }
-
-    .fillet-cut {
-        position: absolute;
-        left: 0px;
-        width: 50px;
-        height: 50px;
-        border-radius: 25px;
-        outline: 30px solid var(--color-surface);
-        outline-offset: 0px;
-        background: transparent;
-    }
-
-    .fillet-cut-top { top: -25px; }
-    .fillet-cut-bottom { top: 0px; }
-
-    .panel.mesh-surface-entering,
-    .fillet.mesh-surface-entering {
-        transform: translateX(-340px);
-    }
-
-    .panel.mesh-surface-exiting,
-    .fillet.mesh-surface-exiting {
-        transform: translateX(-340px);
-        transition-duration: var(--animation-duration-medium);
-    }
-
-    .drawer.rail-right { align-items: flex-end; }
-    .rail-right .panel { border-radius: 25px 0 0 25px; }
-    .rail-right .fillet-cut { left: -25px; }
-    .rail-right .panel.mesh-surface-entering,
-    .rail-right .fillet.mesh-surface-entering,
-    .rail-right .panel.mesh-surface-exiting,
-    .rail-right .fillet.mesh-surface-exiting { transform: translateX(340px); }
 
     .heading {
         width: 100%;

@@ -81,7 +81,7 @@ native support or the exact fallback command, Caffeine is unavailable.
 
 On Island, the cup in the status row toggles the same session request as
 Settings → Power → Caffeine. The accent fill means it is enabled. Run
-`mesh-shell action @mesh/dynamic-island caffeine-on` or `caffeine-off` to
+`mesh-shell action @island/dynamic-island caffeine-on` or `caffeine-off` to
 set the state explicitly, or `caffeine` to toggle. Manual suspend and
 critical battery actions remain independent.
 

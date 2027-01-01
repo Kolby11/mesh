@@ -548,7 +548,7 @@ end
     }
 
     .bc-event-when { width: 86px; flex-shrink: 0; gap: 0; }
-    .bc-event-day { height: 15px; font-size: 11px; font-weight: 800; color: var(--color-primary); text-wrap: none; text-overflow: ellipsis; }
+    .bc-event-day { height: 15px; font-size: 11px; font-weight: 800; color: var(--color-primary); white-space: nowrap; text-overflow: ellipsis; }
     .bc-event-time { height: 17px; font-size: 13px; font-weight: 800; color: var(--color-on-surface); }
     .bc-event-what { flex-grow: 1; min-width: 0; gap: 0; }
 
@@ -557,7 +557,7 @@ end
         max-width: 100%;
         font-size: 14px;
         font-weight: 700;
-        text-wrap: none;
+        white-space: nowrap;
         text-overflow: ellipsis;
         color: var(--color-on-surface);
     }
@@ -566,7 +566,7 @@ end
         height: 15px;
         max-width: 100%;
         font-size: 11px;
-        text-wrap: none;
+        white-space: nowrap;
         text-overflow: ellipsis;
         color: var(--color-on-surface-variant);
     }
@@ -662,7 +662,7 @@ end
         max-width: 100%;
         font-size: 15px;
         font-weight: 700;
-        text-wrap: none;
+        white-space: nowrap;
         text-overflow: ellipsis;
         color: var(--color-on-surface);
     }

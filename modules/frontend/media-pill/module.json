@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/media-pill",
+  "name": "@widgets/media-pill",
   "version": "0.1.0",
   "description": "Compact now-playing pill with play/pause and a live elapsed time, written in TypeScript as the reference JS component.",
   "mesh": {

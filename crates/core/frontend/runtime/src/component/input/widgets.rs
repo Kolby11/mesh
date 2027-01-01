@@ -247,36 +247,39 @@ impl FrontendSurfaceComponent {
         }
     }
 
-    /// Whether `source` evaluates to `text` with the current script state. A
-    /// component's props are refreshed when its parent's template is, so a
-    /// binding that names a prop is followed to the parent's expression.
-    fn binding_yields(
+    /// Evaluate `node`'s `value` binding against current script state, if any.
+    pub(super) fn evaluate_bound_input_value(&self, node: &WidgetNode) -> Option<String> {
+        let bindings = node.template_bindings()?;
+        let (_, source) = bindings
+            .attributes
+            .iter()
+            .find(|(name, _)| name.prop() == Some(Prop::Value))?;
+        self.evaluate_binding_text(&bindings.instance_key, source, bindings.locals.as_ref())
+    }
+
+    fn evaluate_binding_text(
         &self,
         instance: &str,
         source: &str,
         locals: Option<&std::sync::Arc<mesh_core_elements::TemplateLocals>>,
-        text: &str,
-    ) -> bool {
+    ) -> Option<String> {
         use mesh_core_frontend::FrontendCompositionResolver;
 
-        let Ok(expression) = mesh_core_expression::compile_expression(source) else {
-            return false;
-        };
-        let current = self
+        let expression = mesh_core_expression::compile_expression(source).ok()?;
+        if let Some(result) = self
             .evaluate_template_expression_in(instance, &expression, locals)
             .filter(|result| !result.failed)
-            .is_some_and(|result| match &result.value {
-                serde_json::Value::String(value) => value == text,
-                serde_json::Value::Null => text.is_empty(),
-                value => value.to_string() == text,
+        {
+            return Some(match &result.value {
+                serde_json::Value::String(value) => value.clone(),
+                serde_json::Value::Null => String::new(),
+                value => value.to_string(),
             });
-        if current {
-            return true;
         }
         let name = source.trim();
         let name = name.strip_prefix("props.").unwrap_or(name);
         if locals.is_some_and(|locals| locals.get(name).is_some()) {
-            return false;
+            return None;
         }
         let passed = self
             .component_prop_recipes
@@ -290,7 +293,21 @@ impl FrontendSurfaceComponent {
                     .find(|(prop, _)| prop.as_str() == name)?;
                 Some((recipe.parent.clone(), source.clone()))
             });
-        passed.is_some_and(|(parent, source)| self.binding_yields(&parent, &source, None, text))
+        passed.and_then(|(parent, source)| self.evaluate_binding_text(&parent, &source, None))
+    }
+
+    /// Whether `source` evaluates to `text` with the current script state. A
+    /// component's props are refreshed when its parent's template is, so a
+    /// binding that names a prop is followed to the parent's expression.
+    fn binding_yields(
+        &self,
+        instance: &str,
+        source: &str,
+        locals: Option<&std::sync::Arc<mesh_core_elements::TemplateLocals>>,
+        text: &str,
+    ) -> bool {
+        self.evaluate_binding_text(instance, source, locals)
+            .is_some_and(|value| value == text)
     }
 
     pub(super) fn preserve_slider_value(
@@ -844,7 +861,10 @@ impl FrontendSurfaceComponent {
         x: f32,
         y: f32,
     ) -> Option<String> {
-        mesh_core_interaction::pointer_press_hit_pruned(
+        if self.surface_exiting {
+            return None;
+        }
+        let key = mesh_core_interaction::pointer_press_hit_pruned(
             tree,
             x,
             y,
@@ -853,7 +873,11 @@ impl FrontendSurfaceComponent {
                 .map(|extents| extents as &dyn mesh_core_interaction::PaintedExtents),
         )
         .target
-        .map(|target| target.key.to_owned())
+        .map(|target| target.key.to_owned())?;
+        if is_under_exiting_class(tree, &key) {
+            return None;
+        }
+        Some(key)
     }
 
     pub(in crate::component) fn captured_release_key(
@@ -2087,6 +2111,26 @@ fn collect_key_path<'a>(node: &'a WidgetNode, key: &str, path: &mut Vec<&'a str>
         path.pop();
     }
     false
+}
+
+fn is_under_exiting_class(tree: &WidgetNode, key: &str) -> bool {
+    fn walk(node: &WidgetNode, key: &str, exiting: bool) -> Option<bool> {
+        let exiting = exiting
+            || node
+                .attributes
+                .get(Prop::Class)
+                .is_some_and(|classes| classes.split_ascii_whitespace().any(|c| c == "mesh-surface-exiting"));
+        if node.mesh_key() == Some(key) {
+            return Some(exiting);
+        }
+        for child in &node.children {
+            if let Some(found) = walk(child, key, exiting) {
+                return Some(found);
+            }
+        }
+        None
+    }
+    walk(tree, key, false).unwrap_or(false)
 }
 
 /// Fused press-path lookup: returns the click-target key alongside the

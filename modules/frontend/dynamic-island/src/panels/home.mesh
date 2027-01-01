@@ -58,7 +58,7 @@
 <script lang="luau">
 local t = import("mesh.i18n", "t")
 local ProfileSwitcher = require("@mesh/profile-switcher")
-local icons = require("@mesh/dynamic-island/icons")
+local icons = require("@island/dynamic-island/icons")
 local media = require("@mesh/media/model")
 local weather = require("@mesh/weather/model")
 

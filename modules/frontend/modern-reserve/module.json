@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/modern-reserve",
+  "name": "@modern/reserve",
   "version": "0.1.0",
   "description": "Keep the compact bar clear while the player expands over windows.",
   "mesh": {

@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "revision": 3,
   "from": {
-    "module": "@mesh/windows-xp-desktop"
+    "module": "@xp/desktop"
   },
   "roots": {},
   "backgroundServices": [],
@@ -15,7 +15,7 @@
         "theme": "ocean"
       },
       "theme": {
-        "active": "@mesh/windows-xp:luna"
+        "active": "@xp/theme:luna"
       }
     }
   }

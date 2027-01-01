@@ -76,7 +76,7 @@
   --window-rules: auth-prompt dim-around(on);
 }
 
-@module "@mesh/dynamic-island" {
+@module "@island/dynamic-island" {
   :root {
     --island-fill: #f6f6f1eb;
     --island-text: #1b1b1d;
@@ -91,7 +91,7 @@
   }
 }
 
-@module "@mesh/glass-wallpaper" {
+@module "@glass/wallpaper" {
   :root {
     --wallpaper-base: linear-gradient(165deg, #f7eef6, #eceae3);
     --wallpaper-glow-primary: radial-gradient(ellipse at 22% 18%, #ffd7f3, transparent 68%);

@@ -227,7 +227,7 @@ switch::thumb {
   }
 }
 
-@module "@mesh/glass-material" {
+@module "@glass/material" {
   :root {
     --glass-shadow-group: none;
     --glass-shadow-artwork: 0 10px 28px rgba(0,0,0,0.5);
@@ -267,18 +267,18 @@ switch::thumb {
     --glass-radius-window: 6px;
     --glass-radius-round: 9999px;
     --glass-control-text-selected: var(--color-on-primary);
-    --glass-meter-cpu: linear-gradient(var(--color-primary), var(--color-primary));
+    --glass-meter-cpu: var(--color-primary);
     --glass-meter-memory: linear-gradient(#2f5d8a, #2f5d8a);
     --glass-meter-disk: linear-gradient(#3f8a3a, #3f8a3a);
     --glass-meter-temperature: linear-gradient(#b3261b, #b3261b);
-    --glass-meter-bar: linear-gradient(var(--color-primary), var(--color-primary));
-    --glass-surface-focused: linear-gradient(var(--color-primary), var(--color-primary));
-    --glass-surface-battery: linear-gradient(var(--color-primary), var(--color-primary));
+    --glass-meter-bar: var(--color-primary);
+    --glass-surface-focused: var(--color-primary);
+    --glass-surface-battery: var(--color-primary);
     --glass-fill-subtle: #c3c6ca;
     --glass-fill-artwork: #c3c6ca;
     --glass-settings-surface: linear-gradient(to bottom, #e4e6e8, #c3c6ca 6%, #d2d5d8 40%, #b8bbc0 88%, #a6aab0);
-    --glass-settings-navigation-selected: linear-gradient(var(--color-primary), var(--color-primary));
-    --glass-control-fill-selected: linear-gradient(var(--color-primary), var(--color-primary));
+    --glass-settings-navigation-selected: var(--color-primary);
+    --glass-control-fill-selected: var(--color-primary);
     --glass-text-heading: #1d1e20;
     --glass-text-strong: #1d1e20;
     --glass-text-muted: #4f5257;
@@ -299,7 +299,7 @@ switch::thumb {
   }
 }
 
-@module "@mesh/glass-wallpaper" {
+@module "@glass/wallpaper" {
   :root {
     --wallpaper-base: linear-gradient(to bottom, #1b1511, #120e0b 55%, #0b0907);
     --wallpaper-glow-primary: radial-gradient(ellipse at 50% 100%, #6b3f1c, transparent 62%);
@@ -307,7 +307,7 @@ switch::thumb {
   }
 }
 
-@module "@mesh/glass-notifications" {
+@module "@glass/notifications" {
   :root {
     --toast-radius: 4px;
   }
@@ -323,7 +323,7 @@ switch::thumb {
   }
 }
 
-@module "@mesh/glass-bar" {
+@module "@glass/bar" {
   :root {
     --date-panel-radius: 4px;
     --controls-link-radius: 3px;

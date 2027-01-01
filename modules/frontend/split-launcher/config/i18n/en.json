@@ -1,0 +1,8 @@
+{
+  "launcher.title": "Applications",
+  "launcher.search": "Search...",
+  "launcher.empty": "No applications installed",
+  "launcher.no_match": "No matching applications",
+  "keybind.category": "Launcher",
+  "keybind.close": "Close launcher"
+}

@@ -15,6 +15,7 @@
     "uses": {
       "capabilities": [
         "theme.read",
+        "env.read:HYPRLAND_INSTANCE_SIGNATURE",
         "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$HYPRLAND_INSTANCE_SIGNATURE\\\"\"]",
         "exec.argv:sh:[\"-c\",\"d=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr/mesh\\\"\\nmkdir -p \\\"$d\\\" && printf '%s' \\\"$1\\\" > \\\"$d/generated.lua.tmp\\\" && mv -f \\\"$d/generated.lua.tmp\\\" \\\"$d/generated.lua\\\" && printf '%s' \\\"$d/generated.lua\\\"\",\"sh\",\"*\"]",
         "exec.argv:sh:[\"-c\",\"c=\\\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr\\\"\\nprintf '%s' \\\"$c/mesh/generated.lua\\\"\\ngrep -qsF 'hypr/mesh/generated.lua' \\\"$c/hyprland.lua\\\"\"]",
@@ -183,7 +184,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "More binds: key chord -> mesh-shell arguments, e.g. {\"SUPER + O\": \"surface toggle @mesh/glass-widgets\"}."
+            "description": "More binds: key chord -> mesh-shell arguments, e.g. {\"SUPER + O\": \"surface toggle @glass/widgets\"}."
           },
           "window": {
             "type": "object",
@@ -450,7 +451,7 @@
             "additionalProperties": {
               "type": "object"
             },
-            "description": "Per-theme overrides, keyed by theme id: any setting here except enabled, e.g. {\"@mesh/liquid-glass:liquid-glass\": {\"glass\": true, \"window\": {\"rounding\": 22}, \"bind_launcher\": \"SUPER + Space\"}}. Applied while that theme is active; `window` and `window_rules` values lie over the profile's one by one."
+            "description": "Per-theme overrides, keyed by theme id: any setting here except enabled, e.g. {\"@glass/liquid-theme:liquid-glass\": {\"glass\": true, \"window\": {\"rounding\": 22}, \"bind_launcher\": \"SUPER + Space\"}}. Applied while that theme is active; `window` and `window_rules` values lie over the profile's one by one."
           }
         }
       }

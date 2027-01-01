@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/ledger",
+  "name": "@ledger/theme",
   "version": "0.1.0",
   "description": "Ledger: cream account-book paper ruled in blue-green with red margin lines, blue-black ink, ledger green and stamp red, Century Schoolbook text and typewriter figures, square corners and no shadows.",
   "mesh": {
@@ -34,7 +34,7 @@
           "extends": "@mesh/material:material",
           "recommends": {
             "sounds": ["@mesh/sounds-timber"],
-            "composition": "@mesh/ledger-desktop",
+            "composition": "@ledger/desktop",
             "fonts": [
               "TeX Gyre Schola",
               "TeX Gyre Heros Cn",

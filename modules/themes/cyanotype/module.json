@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/cyanotype",
+  "name": "@cyanotype/theme",
   "version": "0.1.0",
   "description": "A cyanotype drafting desk with Prussian blue prints, pale proofs and fine ruled controls.",
   "mesh": {
@@ -34,7 +34,7 @@
           "extends": "@mesh/material:material",
           "recommends": {
             "sounds": ["@mesh/sounds-terminal"],
-            "composition": "@mesh/cyanotype-desktop",
+            "composition": "@cyanotype/desktop",
             "fonts": [
               "TeX Gyre Heros Cn",
               "monospace"

@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/gruvbox-folio",
+  "name": "@folio/theme",
   "version": "0.1.0",
   "description": "Gruvbox Folio: a retro magazine in the Gruvbox palette \u2014 cream newsprint, warm charcoal ink, burnt-orange and red accents with a three-colour stripe, heavy display serif mastheads, book-face body text and monospaced kickers, square corners and offset print shadows.",
   "mesh": {
@@ -34,7 +34,7 @@
           "extends": "@mesh/material:material",
           "recommends": {
             "sounds": ["@mesh/sounds-timber"],
-            "composition": "@mesh/folio-desktop",
+            "composition": "@folio/desktop",
             "fonts": [
               "Noto Serif Display",
               "TeX Gyre Bonum",

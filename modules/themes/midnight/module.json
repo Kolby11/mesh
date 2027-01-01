@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/midnight",
+  "name": "@themes/midnight",
   "version": "0.1.0",
   "description": "Midnight blue windows with cobalt edges, lavender text and a soft blue halo.",
   "mesh": {
@@ -7,7 +7,7 @@
     "kind": "theme",
     "uses": {
       "modules": {
-        "@mesh/liquid-glass": ">=0.1.0"
+        "@glass/liquid-theme": ">=0.1.0"
       }
     },
     "contributes": {
@@ -26,10 +26,10 @@
             }
           },
           "tokenContract": "1.5",
-          "extends": "@mesh/liquid-glass:liquid-glass",
+          "extends": "@glass/liquid-theme:liquid-glass",
           "recommends": {
             "sounds": ["@mesh/sounds-glass"],
-            "composition": "@mesh/glass",
+            "composition": "@glass/desktop",
             "fonts": [
               "SF Pro Display",
               "SF Pro Text",

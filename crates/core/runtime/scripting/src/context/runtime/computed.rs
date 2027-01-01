@@ -59,6 +59,8 @@ struct ComputedNode {
     services: HashMap<String, (Option<Arc<Value>>, HashSet<String>)>,
     revision: u64,
     sources: HashMap<u64, u64>,
+    clock_second: Option<i64>,
+    clock_minute: Option<i64>,
     /// The version last published to the component state, for globals.
     published: Option<u64>,
 }
@@ -75,6 +77,7 @@ pub(super) struct Computeds {
     tracking_members: Arc<AtomicBool>,
     tracking_storage: Arc<AtomicBool>,
     service_reads: Arc<Mutex<HashMap<String, HashSet<String>>>>,
+    clock_reads: Arc<Mutex<Option<(bool, bool)>>>,
     services: Arc<Mutex<ServiceContextState>>,
     revision: Arc<AtomicU64>,
     budget: ResourceBudget,
@@ -126,6 +129,7 @@ impl ScriptContext {
             tracking_members: Arc::clone(&self.tracking_effect_members),
             tracking_storage: Arc::clone(&self.tracking_storage_reads),
             service_reads: Arc::clone(&self.tracked_service_fields),
+            clock_reads: Arc::clone(&self.clock_reads),
             services: Arc::clone(&self.service_context_state),
             revision: Arc::clone(&self.effect_revision),
             budget: self.budget.clone(),
@@ -328,6 +332,8 @@ impl Computeds {
                 services: HashMap::new(),
                 revision: 0,
                 sources: HashMap::new(),
+                clock_second: None,
+                clock_minute: None,
                 published: None,
             },
         );
@@ -436,6 +442,22 @@ impl Computeds {
         self.graph.lock().unwrap().frames.pop().unwrap_or_default()
     }
 
+    pub(super) fn next_clock_boundary_ms(&self) -> Option<u64> {
+        let graph = self.graph.lock().unwrap();
+        let mut earliest: Option<u64> = None;
+        for node in graph.nodes.values() {
+            if let Some(sec) = node.clock_second {
+                let next = (sec.max(0) as u64).saturating_add(1).saturating_mul(1_000);
+                earliest = Some(earliest.map_or(next, |e| e.min(next)));
+            }
+            if let Some(min) = node.clock_minute {
+                let next = (min.max(0) as u64).saturating_add(60).saturating_mul(1_000);
+                earliest = Some(earliest.map_or(next, |e| e.min(next)));
+            }
+        }
+        earliest
+    }
+
     pub(super) fn version(&self, id: u64) -> Option<u64> {
         self.graph
             .lock()
@@ -476,6 +498,7 @@ impl Computeds {
             || node.dirty
             || node.revision != self.revision.load(Ordering::Acquire)
             || self.services_changed(node)
+            || clock_changed(node)
         {
             return true;
         }
@@ -548,6 +571,7 @@ impl Computeds {
                 || node.dirty
                 || node.revision != self.revision.load(Ordering::Acquire)
                 || self.services_changed(node)
+                || clock_changed(node)
             {
                 drop(graph);
                 return self.recompute(lua, id);
@@ -619,6 +643,7 @@ impl Computeds {
             self.observe_compound_globals();
         }
         let previous_service_reads = std::mem::take(&mut *self.service_reads.lock().unwrap());
+        let previous_clock_reads = self.clock_reads.lock().unwrap().replace((false, false));
         let result = {
             let guard = self.budget.begin_context_callback(&self.realm_budget, lua);
             match callback.call::<LuaValue>(()) {
@@ -628,6 +653,15 @@ impl Computeds {
                     .map_err(mlua::Error::external),
                 Err(error) => Err(error),
             }
+        };
+        let (clock_second_read, clock_minute_read) = {
+            let mut guard = self.clock_reads.lock().unwrap();
+            let current = std::mem::replace(&mut *guard, previous_clock_reads).unwrap_or_default();
+            if let Some(outer) = guard.as_mut() {
+                outer.0 |= current.0;
+                outer.1 |= current.1;
+            }
+            current
         };
         let service_reads = {
             let mut tracked = self.service_reads.lock().unwrap();
@@ -679,6 +713,15 @@ impl Computeds {
         node.services = services;
         node.sources = sources;
         node.revision = revision;
+        let next_second = clock_second_read.then(super::helpers::current_unix_second);
+        let next_minute = clock_minute_read.then(super::helpers::current_unix_minute);
+        let clock_deadline_changed =
+            node.clock_second != next_second || node.clock_minute != next_minute;
+        node.clock_second = next_second;
+        node.clock_minute = next_minute;
+        if clock_deadline_changed {
+            super::tasks::schedule_changed();
+        }
         match result {
             Ok(value) => {
                 node.dirty = false;
@@ -791,6 +834,14 @@ fn computed_error(label: &str, error: mlua::Error) -> ScriptError {
         }
         error => error,
     }
+}
+
+fn clock_changed(node: &ComputedNode) -> bool {
+    node.clock_second
+        .is_some_and(|prev| prev != super::helpers::current_unix_second())
+        || node
+            .clock_minute
+            .is_some_and(|prev| prev != super::helpers::current_unix_minute())
 }
 
 fn is_transient_resource_error(error: &mlua::Error) -> bool {

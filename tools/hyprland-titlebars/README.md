@@ -21,7 +21,7 @@ runs. Supported: Hyprland 0.57.
 | `src/titlebar.*` | The window decoration and its textures |
 | `src/input.cpp` | Pointer, keyboard, window actions and the menu |
 | `src/main.cpp` | Plugin entry points and `hl.plugin.mesh_titlebars` |
-| `skins/aero.py` | Draws the skin of `@mesh/frutiger-aero` into the theme |
+| `skins/aero.py` | Draws the skin of `@aero/theme` into the theme |
 
 `make preview` builds a tool that paints a skin or a drawn bar to a PNG without
 a compositor. A window with the tag `mesh-no-titlebar` gets no bar; that is how

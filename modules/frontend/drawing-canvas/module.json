@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/drawing-canvas",
+  "name": "@widgets/drawing-canvas",
   "version": "0.1.0",
   "description": "Retained two-dimensional drawing commands and named interactive regions.",
   "mesh": {

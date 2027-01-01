@@ -12,8 +12,6 @@ local DESTINATION = "net.hadess.PowerProfiles"
 local PATH = "/net/hadess/PowerProfiles"
 local INTERFACE = "net.hadess.PowerProfiles"
 local monitor = nil
--- The host polls right after `start`, which has just read everything.
-local just_started = false
 local KNOWN = { ["power-saver"] = true, balanced = true, performance = true }
 
 local function log_warn(message)
@@ -69,11 +67,13 @@ local function subscribe()
     mesh.service.set_poll_interval(monitor and IDLE_POLL_MS or UNMONITORED_POLL_MS)
 end
 
+local skip_first_poll = false
+
 function start(self)
     if not mesh.service.has_consumers() then return end
     subscribe()
     refresh()
-    just_started = state.available
+    skip_first_poll = monitor ~= nil
 end
 
 function on_demand(self, active)
@@ -83,13 +83,14 @@ function on_demand(self, active)
     end
     if monitor then mesh.close_stream(monitor) end
     monitor = nil
-    just_started = false
+    skip_first_poll = false
 end
 
 function on_poll(self)
-    local fresh = just_started and monitor ~= nil
-    just_started = false
-    if fresh then return end
+    if skip_first_poll then
+        skip_first_poll = false
+        if monitor ~= nil then return end
+    end
     if not monitor then subscribe() end
     refresh()
 end

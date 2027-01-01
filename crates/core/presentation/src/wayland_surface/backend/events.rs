@@ -2,7 +2,9 @@ use super::*;
 
 impl WaylandSurfaceBackend {
     pub fn pump(&mut self) -> Result<(), PresentationError> {
+        self.flush_ready_popup_repositions()?;
         self.dispatch_available()?;
+        self.flush_acknowledged_configures()?;
         self.release_expired_surface_focus_grab()
     }
 
@@ -11,10 +13,74 @@ impl WaylandSurfaceBackend {
     /// progress the shared Wayland connection so independent surfaces can be
     /// prepared and painted before one outbound flush.
     pub fn finish_frame(&mut self) -> Result<(), PresentationError> {
+        self.flush_ready_popup_repositions()?;
         self.state.sync_outside_dismissal_grab();
         self.flush_requests()?;
         self.dispatch_queued_events()?;
+        self.flush_acknowledged_configures()?;
         self.release_expired_surface_focus_grab()
+    }
+
+    fn flush_ready_popup_repositions(&mut self) -> Result<(), PresentationError> {
+        let ready_ids: Vec<String> = self
+            .state
+            .surfaces
+            .iter()
+            .filter_map(|(id, entry)| {
+                let WaylandRole::Popup(role) = &entry.role else {
+                    return None;
+                };
+                role.pending_reposition.as_ref()?;
+                #[cfg(feature = "gpu")]
+                if self.scene_in_flight(id) {
+                    return None;
+                }
+                Some(id.clone())
+            })
+            .collect();
+        for id in ready_ids {
+            let config = self
+                .state
+                .surfaces
+                .get_mut(&id)
+                .and_then(|entry| match &mut entry.role {
+                    WaylandRole::Popup(role) => role.pending_reposition.take(),
+                    _ => None,
+                });
+            if let Some(config) = config {
+                self.reposition_popup(&id, &config)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn flush_acknowledged_configures(&mut self) -> Result<(), PresentationError> {
+        let ready_ids: Vec<String> = self
+            .state
+            .surfaces
+            .iter()
+            .filter_map(|(id, entry)| {
+                if !entry.configured || !entry.pending_ack_commit {
+                    return None;
+                }
+                #[cfg(feature = "gpu")]
+                if self.scene_in_flight(id) {
+                    return None;
+                }
+                Some(id.clone())
+            })
+            .collect();
+        if ready_ids.is_empty() {
+            return Ok(());
+        }
+        for id in ready_ids {
+            if let Some(entry) = self.state.surfaces.get_mut(&id) {
+                entry.wl_surface().commit();
+                entry.pending_ack_commit = false;
+            }
+        }
+        self.flush_requests()?;
+        Ok(())
     }
 
     /// The next instant a held key is due to repeat, so the shell loop can
@@ -29,6 +95,7 @@ impl WaylandSurfaceBackend {
 
     pub fn poll_events(&mut self) -> Result<Vec<DevWindowEvent>, PresentationError> {
         self.dispatch_available()?;
+        self.flush_acknowledged_configures()?;
         self.dispatched_since_input_poll = false;
         self.release_expired_surface_focus_grab()?;
         self.state.push_due_keyboard_repeats();
@@ -47,7 +114,8 @@ impl WaylandSurfaceBackend {
     }
 
     fn release_expired_surface_focus_grab(&mut self) -> Result<(), PresentationError> {
-        if self.state.release_expired_surface_focus_grab() {
+        let focused = self.state.settle_held_press();
+        if self.state.release_expired_surface_focus_grab() || focused {
             self.flush_requests()?;
         }
         Ok(())
@@ -291,7 +359,7 @@ impl WaylandSurfaceBackend {
         })
     }
 
-    fn flush_requests(&mut self) -> Result<bool, PresentationError> {
+    pub(super) fn flush_requests(&mut self) -> Result<bool, PresentationError> {
         flush_status(self.event_queue.flush())
             .map_err(|error| self.map_wayland_error("flush", error))
     }

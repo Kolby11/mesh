@@ -46,7 +46,7 @@ for _, case in {
         local ui = h.mount({
             output = { width = 1920, height = case.height },
             safe_area = { top = 32, bottom = 20 },
-            settings = { ["@mesh/paper-margin#test"] = { surface = { anchor = case.edge } } },
+            settings = { ["@paper/margin#test"] = { surface = { anchor = case.edge } } },
         })
         local available = case.height - 32 - 20
         local strip = ui:find({ ref = "marginStrip" })

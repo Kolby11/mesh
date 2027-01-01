@@ -53,7 +53,7 @@ end)
 
 test("Slovak Appearance labels fit above sliders and a scrolled reset takes a tap", function(h)
     local ui = h.mount({
-        theme = "@mesh/liquid-glass",
+        theme = "@glass/liquid-theme",
         width = 900, output = { width = 1024, height = 768 },
         settings = { shell = { i18n = { locale = "sk" }, fonts = { base_size = 16, shell_scale = 110 } } },
     })

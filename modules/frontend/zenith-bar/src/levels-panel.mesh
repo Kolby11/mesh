@@ -1,0 +1,173 @@
+<props>
+{
+    side = { type = "enum", options = { "left", "right" }, default = "right" },
+    open = { type = "bool", default = false },
+}
+</props>
+
+<template>
+    <Drawer side={props.side} anchor_ref="zenithLevels" open={props.open} label={t("levels.panel")} onchange={onOpenChange} onenter={onEnter} onleave={onLeave}>
+        <column class="levels-content">
+            <text class="title" role="heading" aria-level="2">{t("levels.panel")}</text>
+            <row class="level">
+                <button class="glyph-button" class:glyph-muted={volume.muted} onclick={onMute} disabled={not volume.available}
+                    aria-pressed={volume.muted} aria-label={t(volume.muted and "levels.unmute" or "levels.mute")} title={t(volume.muted and "levels.unmute" or "levels.mute")}>
+                    <icon class="glyph" name={volume.icon} size="20" />
+                </button>
+                <column class="copy">
+                    <row class="head">
+                        <text class="name">{t("levels.volume")}</text>
+                        <text class="value">{volume.available and volume.text or t("levels.unavailable")}</text>
+                    </row>
+                    <slider class="slider" min="0" max="100" value={volume.percent} disabled={not volume.available} onchange={onVolume} aria-label={t("levels.volume")} />
+                </column>
+            </row>
+            <row class="level">
+                <box class="glyph-box"><icon class="glyph" name={backlight.icon} size="20" aria-hidden="true" /></box>
+                <column class="copy">
+                    <row class="head">
+                        <text class="name">{t("levels.brightness")}</text>
+                        <text class="value">{backlight.available and backlight.text or t("levels.unavailable")}</text>
+                    </row>
+                    <slider class="slider" min="1" max="100" value={backlight.percent} disabled={not backlight.available} onchange={onBrightness} aria-label={t("levels.brightness")} />
+                </column>
+            </row>
+            <button class="more" hidden={not volume.available} onclick={onMixer} aria-expanded={mixer_open}>
+                <text class="more-label">{t("levels.mixer")}</text>
+                <icon class="more-glyph" name={mixer_open and "go-up" or "go-down"} size="18" aria-hidden="true" />
+            </button>
+            {#if mixer_open and volume.available}
+                <scroll class="mixer"><VolumeMixer fill="var(--color-surface-container-high)" /></scroll>
+            {/if}
+        </column>
+    </Drawer>
+</template>
+
+<script lang="luau">
+local Drawer = require("./drawer.mesh")
+local VolumeMixer = require("@mesh/volume-mixer")
+local audio = require("@mesh/audio/model")
+local brightness = require("@mesh/brightness/model")
+
+onchange = nil
+onenter = nil
+onleave = nil
+
+function onEnter()
+    if onenter then onenter() end
+end
+
+function onLeave()
+    if onleave then onleave() end
+end
+mixer_open = false
+volume = computed(audio.volume)
+backlight = computed(brightness.level)
+
+function onOpenChange(value, reason)
+    if value then mixer_open = false end
+    if onchange then onchange("levels", value, reason) end
+end
+
+function onVolume(value)
+    if audio.percent(value) ~= volume.percent then audio.set(value) end
+end
+
+function onMute() audio.set_muted(not volume.muted) end
+function onMixer() mixer_open = not mixer_open end
+
+-- The slider stops at 1 so it cannot black out the display.
+function onBrightness(value)
+    local level = math.max(1, brightness.percent(value))
+    if level ~= backlight.percent then brightness.set(level) end
+end
+</script>
+
+<style>
+    .levels-content {
+        width: 292px;
+        padding: 16px 18px 14px 16px;
+        gap: 10px;
+        color: var(--color-on-surface);
+    }
+
+    .title {
+        height: 26px;
+        padding: 0 4px;
+        font-size: 17px;
+        font-weight: 600;
+    }
+
+    .level {
+        width: 100%;
+        padding: 10px 14px 10px 10px;
+        gap: 12px;
+        align-items: center;
+        border-radius: 17px;
+        background: var(--color-surface-container);
+    }
+
+    .glyph-button,
+    .glyph-box {
+        width: 40px;
+        height: 40px;
+        padding: 0;
+        flex-shrink: 0;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9999px;
+        color: var(--color-primary);
+    }
+
+    .glyph-button { background: var(--color-surface-container-high); }
+    .glyph-button:hover { background: var(--color-surface-container-highest); }
+    .glyph-button:active { transform: scale(var(--animation-scale-press)); }
+    .glyph-muted { color: var(--color-on-surface-variant); }
+    .glyph { width: 20px; height: 20px; color: inherit; }
+
+    .copy {
+        flex-grow: 1;
+        min-width: 0;
+        gap: 4px;
+    }
+
+    .head {
+        width: 100%;
+        justify-content: space-between;
+        align-items: center;
+    }
+
+    .name,
+    .value {
+        height: 18px;
+        font-size: 13px;
+        font-weight: 500;
+    }
+
+    .value { color: var(--color-on-surface-variant); }
+    .slider { width: 100%; height: 24px; padding: 0; }
+
+    .more {
+        width: 100%;
+        height: 36px;
+        padding: 0 14px;
+        justify-content: space-between;
+        align-items: center;
+        border-radius: 9999px;
+        background: transparent;
+        color: var(--color-on-surface-variant);
+    }
+
+    .more:hover { background: var(--color-surface-container-high); }
+    .more-label { height: 18px; font-size: 13px; font-weight: 500; color: inherit; }
+    .more-glyph { width: 18px; height: 18px; color: inherit; }
+
+    .mixer {
+        width: 100%;
+        height: fit;
+        max-height: 260px;
+        padding: 0 4px;
+        overflow-y: auto;
+        overflow-x: hidden;
+    }
+</style>

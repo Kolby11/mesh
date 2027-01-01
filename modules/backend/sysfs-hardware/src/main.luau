@@ -13,17 +13,16 @@ state = {
 
 local POLL_MS = 30000
 local identity = nil
--- The host polls right after `start`, which has just read everything.
-local just_started = false
+local skip_first_poll = false
 
 local function trim(value)
     return ((value or ""):gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
 local function cat(path)
-    local result = mesh.exec("cat", { path })
+    local result = mesh.read_file(path)
     if not result.success then return "" end
-    return result.stdout or ""
+    return result.contents or ""
 end
 
 local function read_identity()
@@ -95,12 +94,12 @@ function start(self)
     mesh.service.set_poll_interval(POLL_MS)
     if not mesh.service.has_consumers() then return end
     refresh()
-    just_started = true
+    skip_first_poll = true
 end
 
 function on_poll(self)
-    if just_started then
-        just_started = false
+    if skip_first_poll then
+        skip_first_poll = false
         return
     end
     refresh()

@@ -201,7 +201,7 @@ scroll { width: 160px; height: 60px; overflow-y: auto; }
             120,
             ComponentInput::TwoFingerScroll {
                 x: 80.0,
-                y: 60.0,
+                y: 30.0,
                 dx: 0.0,
                 dy: -1.0,
             },

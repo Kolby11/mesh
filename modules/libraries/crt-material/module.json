@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/crt-material",
+  "name": "@amber/crt-material",
   "version": "0.1.0",
   "description": "Shared cathode-ray display roles: bezel plastic, tube glass, phosphor intensities, halo, scanline and vignette. Defaults follow any theme; the amber-crt and phosphor themes tune them with an @module block.",
   "mesh": {

@@ -322,7 +322,7 @@ impl FrontendRenderEngine {
             save
         });
         if let Some(src) = &icon_paint.src {
-            icon::draw_icon_from_path_in_session(
+            icon::draw_icon_from_path_in_session_with_fit(
                 session,
                 std::path::Path::new(src.as_ref()),
                 x,
@@ -331,6 +331,7 @@ impl FrontendRenderEngine {
                 h,
                 style.color,
                 icon_paint.multicolor,
+                style.object_fit,
             );
         } else if let Some(name) = &icon_paint.name {
             match module_id {
@@ -594,6 +595,7 @@ fn push_scroll_part_commands(
             commands,
             rect,
             &style.border_width,
+            style.border_style,
             radii,
             style.border_color,
             scale,

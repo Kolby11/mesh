@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/draftboard-desktop",
+  "name": "@draftboard/desktop",
   "version": "0.1.0",
   "description": "Draftboard desktop: a drafting table. An acrylic day ruler runs along the top edge (hour ticks, a red time cursor, the launcher in the brass corner) and a scale ruler down the left edge (workspace tab stops, network, volume, power, notifications, the profile switcher and a drawer of drafting tools). The desktop is a green cutting mat with angle guides, a set square and a pencil, a T-square whose blade carries the media controls, and a pinned paper card for notifications and jotted notes.",
   "screenshots": ["screenshots/desktop.webp"],
@@ -10,9 +10,9 @@
     "uses": {
       "modules": {
         "@mesh/sounds-timber": ">=0.1.0",
-        "@mesh/draftboard-table": ">=0.1.0",
-        "@mesh/draftboard-workspace": ">=0.1.0",
-        "@mesh/draftboard": ">=0.1.0",
+        "@draftboard/table": ">=0.1.0",
+        "@draftboard/workspace": ">=0.1.0",
+        "@draftboard/theme": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
@@ -26,14 +26,14 @@
     "compose": {
       "defaultHost": "@mesh/host-hyprland",
       "roots": {
-        "@mesh/draftboard-table#default": {
-          "module": "@mesh/draftboard-table",
+        "@draftboard/table#default": {
+          "module": "@draftboard/table",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/draftboard-table#top": {
+        "@draftboard/table#top": {
           "role": "panel",
-          "module": "@mesh/draftboard-table",
+          "module": "@draftboard/table",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -42,9 +42,9 @@
             "keyboard_mode": "on_demand"
           }
         },
-        "@mesh/draftboard-table#left": {
+        "@draftboard/table#left": {
           "role": "dock",
-          "module": "@mesh/draftboard-table",
+          "module": "@draftboard/table",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -53,8 +53,8 @@
             "keyboard_mode": "on_demand"
           }
         },
-        "@mesh/draftboard-workspace#default": {
-          "module": "@mesh/draftboard-workspace",
+        "@draftboard/workspace#default": {
+          "module": "@draftboard/workspace",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -87,14 +87,14 @@
         }
       },
       "settings": {
-        "@mesh/draftboard-table#top": {
+        "@draftboard/table#top": {
           "props": {
             "global": {
               "part": "ruler-top"
             }
           }
         },
-        "@mesh/draftboard-table#left": {
+        "@draftboard/table#left": {
           "props": {
             "global": {
               "part": "ruler-left"
@@ -113,7 +113,7 @@
       },
       "resources": {
         "sounds": ["@mesh/sounds-timber"],
-        "theme": "@mesh/draftboard",
+        "theme": "@draftboard/theme",
         "themeBinding": "paired",
         "icons": [
           "@mesh/icons-material-symbols",

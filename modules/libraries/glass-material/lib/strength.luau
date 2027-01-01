@@ -35,7 +35,7 @@ end
 return function(blur, liquid, fallback)
     local tokens = {}
     for name, tier in pairs(TIERS) do
-        tokens["@mesh/glass-material.glass.backdrop." .. name] =
+        tokens["@glass/material.glass.backdrop." .. name] =
             (blur ~= nil and liquid ~= nil) and backdrop_filter(tier, blur, liquid) or fallback
     end
     return tokens

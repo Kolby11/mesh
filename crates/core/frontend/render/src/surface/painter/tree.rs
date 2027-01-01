@@ -1778,6 +1778,7 @@ fn push_box_commands(
         commands,
         bounds,
         &style.border_width,
+        style.border_style,
         paint_radii,
         style.border_color,
         scale,
@@ -2294,12 +2295,13 @@ pub(super) fn push_border_commands(
     commands: &mut Vec<PainterCommand>,
     bounds: ClipRect,
     border_widths: &Edges,
+    border_style: mesh_core_elements::BorderStyle,
     radii: Corners,
     colors: mesh_core_elements::style::BorderColors,
     scale: f32,
     clip: ClipRect,
 ) {
-    if !colors.paints(border_widths) {
+    if border_style == mesh_core_elements::BorderStyle::None || !colors.paints(border_widths) {
         return;
     }
     let widths = Edges {
@@ -2309,14 +2311,14 @@ pub(super) fn push_border_commands(
         left: (border_widths.left * scale).max(0.0),
     };
     let Some(color) = colors.uniform(border_widths) else {
-        push_border_side_commands(commands, bounds, widths, radii, colors, clip);
+        push_border_side_commands(commands, bounds, widths, border_style, radii, colors, clip);
         return;
     };
     commands.push(PainterCommand::DrawBorder {
         rect: bounds,
         radii,
         widths,
-        paint: PainterPaint::fill(color),
+        paint: PainterPaint::fill(color).with_border_style(border_style),
         clip,
     });
 }
@@ -2329,6 +2331,7 @@ fn push_border_side_commands(
     commands: &mut Vec<PainterCommand>,
     bounds: ClipRect,
     widths: Edges,
+    border_style: mesh_core_elements::BorderStyle,
     radii: Corners,
     colors: mesh_core_elements::style::BorderColors,
     clip: ClipRect,
@@ -2407,7 +2410,7 @@ fn push_border_side_commands(
             rect: bounds,
             radii,
             widths,
-            paint: PainterPaint::fill(color),
+            paint: PainterPaint::fill(color).with_border_style(border_style),
             clip,
         });
         commands.push(PainterCommand::PopClip);

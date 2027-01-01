@@ -146,7 +146,7 @@ input {
 
 /* Zenith panels are solid tonal surfaces: no rims, blur or refraction. The
    panel surface matches the screen frame so drawers read as part of it. */
-@module "@mesh/glass-material" {
+@module "@glass/material" {
   :root {
     --glass-surface-media: linear-gradient(#292a2f, #292a2f);
     --glass-fill-inset: #1e1f25;
@@ -167,7 +167,7 @@ input {
   }
 }
 
-@module "@mesh/glass-wallpaper" {
+@module "@glass/wallpaper" {
   :root {
     --wallpaper-base: linear-gradient(160deg, #1b2240, #2b1f3a);
     --wallpaper-glow-primary: radial-gradient(ellipse at 20% 15%, #4d5c92, transparent 70%);

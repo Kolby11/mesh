@@ -418,14 +418,14 @@ end
         font-size: var(--lock-clock-size);
         font-weight: 300;
         line-height: 1;
-        text-wrap: none;
+        white-space: nowrap;
         color: var(--lock-text);
     }
 
     .clock-date {
         height: auto;
         font-size: var(--typography-size-md);
-        text-wrap: none;
+        white-space: nowrap;
         color: var(--lock-text-muted);
     }
 
@@ -472,7 +472,7 @@ end
         font-size: 40px;
         font-weight: 500;
         line-height: 1;
-        text-wrap: none;
+        white-space: nowrap;
         color: var(--lock-avatar-text);
     }
 
@@ -491,7 +491,7 @@ end
         max-width: 100%;
         font-size: var(--typography-size-lg);
         font-weight: 600;
-        text-wrap: none;
+        white-space: nowrap;
         text-overflow: ellipsis;
         color: var(--lock-text);
     }
@@ -583,7 +583,7 @@ end
         height: auto;
         max-width: 280px;
         font-size: var(--typography-size-sm);
-        text-wrap: none;
+        white-space: nowrap;
         text-overflow: ellipsis;
         color: var(--color-on-surface);
     }
@@ -667,7 +667,7 @@ end
     .music { align-items: center; gap: 46px; }
     .album { width: 196px; gap: 4px; }
     .sleeve { width: 196px; height: 196px; border-radius: 23px; object-fit: cover; margin-bottom: 6px; }
-    .song, .by, .lyric { text-wrap: none; text-overflow: ellipsis; overflow: hidden; width: 100%; }
+    .song, .by, .lyric { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; width: 100%; }
     .song { font-size: 16px; font-weight: 700; }
     .by { color: var(--color-on-surface-variant); font-size: 14px; }
     .rail { width: 100%; height: 4px; background: var(--lock-media-track); border-radius: 2px; margin-top: 6px; }

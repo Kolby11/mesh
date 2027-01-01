@@ -224,13 +224,13 @@ tooltip {
   }
 }
 
-/* Glass material: neutral white glass tinting the shared @mesh/glass-material
+/* Glass material: neutral white glass tinting the shared @glass/material
    token family. The glass itself is the compositor's: MESH exports each
    element's blur region and draws no rim, grain or refraction of its own, so
    a compositor glass effect (hyprglass) bends what is really behind the
    surface. Fills keep an even alpha above a contour mask threshold of 0.04 and
    shadows stay below it, so each shape gets its own glass edge. */
-@module "@mesh/glass-material" {
+@module "@glass/material" {
   :root {
     --glass-shadow-group: 0 4px 14px #00041073;
     --glass-control-shadow: none;
@@ -298,20 +298,20 @@ tooltip {
   }
 }
 
-@module "@mesh/glass-bar" {
+@module "@glass/bar" {
   :root {
     --island-surface: linear-gradient(155deg, #10282ff5, #12634ff2);
   }
 }
 
-@module "@mesh/glass-dashboard" {
+@module "@glass/dashboard" {
   :root {
     --dashboard-surface: linear-gradient(to bottom, #33445b82, #0d1625c7);
     --dashboard-tile: #121b2d8c;
   }
 }
 
-@module "@mesh/glass-wallpaper" {
+@module "@glass/wallpaper" {
   :root {
     --wallpaper-base: linear-gradient(160deg, #0b1030, #07101f);
     --wallpaper-glow-primary: radial-gradient(ellipse at 20% 20%, #2b6cff, transparent 60%);

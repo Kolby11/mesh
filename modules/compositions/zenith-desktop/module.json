@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/zenith-desktop",
+  "name": "@zenith/desktop",
   "version": "0.1.0",
   "description": "Zenith desktop: a thin frame around the screen with rounded inner corners, a vertical bar forming its left edge, and drawers that slide out of it — a dashboard from the top edge, a session menu from the bar beside its power button, volume and brightness levels from the right edge, plus notifications against it. Inspired by the Caelestia Quickshell shell.",
   "screenshots": ["screenshots/desktop.webp"],
@@ -14,15 +14,16 @@
       },
       "modules": {
         "@mesh/sounds-calm": ">=0.1.0",
-        "@mesh/zenith": ">=0.1.0",
-        "@mesh/zenith-frame": ">=0.1.0",
-        "@mesh/zenith-bar": ">=0.1.0",
-        "@mesh/zenith-dashboard": ">=0.1.0",
-        "@mesh/zenith-session": ">=0.1.0",
-        "@mesh/glass-wallpaper": ">=0.1.0",
-        "@mesh/glass-material": ">=0.1.0",
-        "@mesh/glass-notifications": ">=0.1.0",
-        "@mesh/zenith-osd": ">=0.1.0",
+        "@zenith/theme": ">=0.1.0",
+        "@zenith/frame": ">=0.1.0",
+        "@zenith/bar": ">=0.1.0",
+        "@zenith/dashboard": ">=0.1.0",
+        "@zenith/launcher": ">=0.1.0",
+        "@zenith/session": ">=0.1.0",
+        "@glass/wallpaper": ">=0.1.0",
+        "@glass/material": ">=0.1.0",
+        "@glass/notifications": ">=0.1.0",
+        "@zenith/osd": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
@@ -30,30 +31,32 @@
           "version": ">=0.1.0",
           "optional": true
         },
-        "@mesh/lock-screen": ">=0.1.0"
+        "@mesh/lock-screen": ">=0.1.0",
+        "@wallpaper/slice": ">=0.1.0",
+        "@wallpaper/honeycomb": ">=0.1.0"
       }
     },
     "compose": {
       "defaultHost": "@mesh/host-hyprland",
       "roots": {
-        "@mesh/glass-wallpaper#default": {
-          "module": "@mesh/glass-wallpaper",
+        "@glass/wallpaper#default": {
+          "module": "@glass/wallpaper",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/zenith-frame#default": {
-          "module": "@mesh/zenith-frame",
+        "@zenith/frame#default": {
+          "module": "@zenith/frame",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/zenith-bar#default": {
+        "@zenith/bar#default": {
           "role": "dock",
-          "module": "@mesh/zenith-bar",
+          "module": "@zenith/bar",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/zenith-frame#top": {
-          "module": "@mesh/zenith-frame",
+        "@zenith/frame#top": {
+          "module": "@zenith/frame",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -61,8 +64,8 @@
             "layer": "top"
           }
         },
-        "@mesh/zenith-frame#right": {
-          "module": "@mesh/zenith-frame",
+        "@zenith/frame#right": {
+          "module": "@zenith/frame",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -70,8 +73,8 @@
             "layer": "top"
           }
         },
-        "@mesh/zenith-frame#bottom": {
-          "module": "@mesh/zenith-frame",
+        "@zenith/frame#bottom": {
+          "module": "@zenith/frame",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -79,26 +82,31 @@
             "layer": "top"
           }
         },
-        "@mesh/zenith-dashboard#default": {
-          "module": "@mesh/zenith-dashboard",
+        "@zenith/dashboard#default": {
+          "module": "@zenith/dashboard",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/zenith-session#default": {
-          "module": "@mesh/zenith-session",
+        "@zenith/launcher#default": {
+          "module": "@zenith/launcher",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/glass-notifications#default": {
-          "module": "@mesh/glass-notifications",
+        "@zenith/session#default": {
+          "module": "@zenith/session",
+          "entrypoint": "main",
+          "active": true
+        },
+        "@glass/notifications#default": {
+          "module": "@glass/notifications",
           "entrypoint": "main",
           "active": true,
           "surface": {
             "anchor": "right"
           }
         },
-        "@mesh/zenith-osd#default": {
-          "module": "@mesh/zenith-osd",
+        "@zenith/osd#default": {
+          "module": "@zenith/osd",
           "entrypoint": "main",
           "active": true
         },
@@ -122,31 +130,36 @@
           "module": "@mesh/lock-screen",
           "entrypoint": "main",
           "active": true
+        },
+        "@wallpaper/slice#default": {
+          "module": "@wallpaper/slice",
+          "entrypoint": "main",
+          "active": true
         }
       },
       "settings": {
-        "@mesh/zenith-frame#top": {
+        "@zenith/frame#top": {
           "props": {
             "global": {
               "strip": true
             }
           }
         },
-        "@mesh/zenith-frame#right": {
+        "@zenith/frame#right": {
           "props": {
             "global": {
               "strip": true
             }
           }
         },
-        "@mesh/zenith-frame#bottom": {
+        "@zenith/frame#bottom": {
           "props": {
             "global": {
               "strip": true
             }
           }
         },
-        "@mesh/glass-notifications": {
+        "@glass/notifications": {
           "props": {
             "global": {
               "side_inset": "12px",
@@ -157,11 +170,21 @@
         "@mesh/hyprland-config": {
           "enabled": true,
           "keybinds": false
+        },
+        "@zenith/dashboard": {
+          "props": {
+            "global": {
+              "wallpaper_picker": "@wallpaper/slice"
+            }
+          }
+        },
+        "@mesh/wallpaper-directory": {
+          "subfolders": true
         }
       },
       "resources": {
         "sounds": ["@mesh/sounds-calm"],
-        "theme": "@mesh/zenith",
+        "theme": "@zenith/theme",
         "icons": [
           "@mesh/icons-material-symbols"
         ]

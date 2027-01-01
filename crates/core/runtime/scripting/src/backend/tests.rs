@@ -1235,6 +1235,18 @@ mesh.exec = function(program, args)
     end
     return { success = false, stdout = "" }
 end
+mesh.read_file = function(path)
+    if path == "/etc/os-release" then
+        return { success = true, contents = "NAME=Ubuntu\nVERSION_ID=\"24.04\"\n" }
+    elseif path == "/proc/cpuinfo" then
+        return { success = true, contents = "model name : MESH CPU 9000\n" }
+    elseif path == "/proc/meminfo" then
+        return { success = true, contents = "MemTotal:       8388608 kB\n" }
+    elseif path == "/proc/uptime" then
+        return { success = true, contents = "12345.67 67890.12\n" }
+    end
+    return { success = false }
+end
 "#,
         )
         .exec()
@@ -1620,6 +1632,8 @@ launches = 0
 closed_id = nil
 spawn_fails = false
 mesh.service.can_exec = function() return true end
+mesh.service.has_capability = function() return true end
+mesh.write_file = function() return { success = true } end
 mesh.exec = function() return { success = true } end
 mesh.exec_stream = function(program)
     launches += 1
@@ -1685,6 +1699,11 @@ writes = {}
 launches = {}
 local host_exec = mesh.exec
 mesh.service.can_exec = function() return true end
+mesh.service.has_capability = function() return true end
+mesh.write_file = function(_, contents)
+    table.insert(writes, contents)
+    return host_exec("true", {})
+end
 mesh.exec = function(_, args)
     table.insert(writes, args[4])
     return host_exec("true", {})
@@ -6295,7 +6314,7 @@ mesh.config = function() return { directory = "/library" } end
 mesh.service.set_poll_interval = function(ms) interval = ms end
 mesh.exec = function(_, argv)
     calls += 1
-    if #argv == 4 then return listing end
+    if #argv == 5 then return listing end
     return { success = false }
 end
 start({})
@@ -6345,7 +6364,7 @@ task.spawn = function(fn) pending = fn end
 mesh.config = function() return { directory = "/library" } end
 mesh.service.set_poll_interval = function() end
 mesh.exec = function(_, argv)
-    if #argv == 4 then
+    if #argv == 5 then
         local row = available and revision .. "\t" .. path .. "\0" or ""
         return { success = true, stdout = "/library\0" .. row }
     end
@@ -7231,6 +7250,8 @@ fn bundled_demand_sources_close_and_reopen_without_accepting_stale_events() {
                 reads += 1
                 return { success = false }
             end
+            mesh.paths = { home = "/home/test", config = "/home/test/.config", runtime = "/tmp" }
+            mesh.write_file = function() return { success = true } end
             mesh.watch_path = function() return nil end
         "#,
         )
@@ -7350,6 +7371,8 @@ fn bundled_cava_discards_superseded_frames_and_clears_on_exit() {
         .unwrap()
         .load(
             r#"
+        mesh.paths = { runtime = "/tmp" }
+        mesh.write_file = function() return { success = true } end
         mesh.exec_stream = function(program) return { id = source_id, program = program } end
     "#,
         )
@@ -7826,6 +7849,7 @@ fn hyprland_keybinds_group_described_binds_by_section_comment() {
         .unwrap()
         .load(
             r#"
+mesh.paths = { home = "/home/test" }
 mesh.exec = function(program, args)
     return { success = true, stderr = "", stdout = "/home/test" }
 end
@@ -8188,6 +8212,7 @@ fn wpctl_audio_devices(capabilities: &[&str]) -> BackendScriptContext {
 exec_calls = {{}}
 subscribes = 0
 subscribe_result = {{ program = "pipewire" }}
+mesh.pipewire_snapshot = function() return {{ success = false }} end
 mesh.pipewire_subscribe = function()
     subscribes += 1
     return subscribe_result

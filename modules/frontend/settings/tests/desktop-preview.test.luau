@@ -2,7 +2,7 @@ local test = require("mesh.test")
 
 local function mount(h, modern)
     local ui = h.mount({
-        props = { modern = modern }, theme = "@mesh/ink", width = 1200, output = { width = 1320, height = 900 },
+        props = { modern = modern }, theme = "@modern/ink", width = 1200, output = { width = 1320, height = 900 },
         services = {
             ["mesh.packages"] = {
                 active_profile = "live", profiles = { "live", "alternate", "unresolved" },
@@ -70,10 +70,10 @@ end)
 
 test("desktop preview wallpaper notice follows the active module declaration", function(h)
     local ui = h.mount({
-        theme = "@mesh/liquid-glass", width = 1200, output = { width = 1320, height = 900 },
+        theme = "@glass/liquid-theme", width = 1200, output = { width = 1320, height = 900 },
         services = {
             ["mesh.composition"] = { roots = {
-                { module = "@mesh/glass-wallpaper", role = "panel", active = true },
+                { module = "@glass/wallpaper", role = "panel", active = true },
                 { module = "@custom/paper", role = "wallpaper", active = false },
             } },
             ["mesh.wallpapers"] = { available = true, directory = "/w", wallpapers = {

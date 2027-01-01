@@ -1031,8 +1031,8 @@ mod tests {
     #[test]
     fn action_ipc_names_a_surface_and_an_action_and_reports_the_outcome() {
         assert_eq!(
-            parse_action_command("shell:action:@mesh/dynamic-island#default:launcher"),
-            Some(("@mesh/dynamic-island#default", "launcher"))
+            parse_action_command("shell:action:@island/dynamic-island#default:launcher"),
+            Some(("@island/dynamic-island#default", "launcher"))
         );
         for incomplete in ["shell:action:launcher", "shell:action::x", "shell:action:x:"] {
             assert_eq!(parse_action_command(incomplete), None, "{incomplete}");
@@ -1044,13 +1044,13 @@ mod tests {
             for (outcome, expected) in [
                 (
                     IpcActionResponse::Invoked {
-                        surface: "@mesh/dynamic-island#default".into(),
+                        surface: "@island/dynamic-island#default".into(),
                         action: "launcher".into(),
                     },
                     serde_json::json!({
                         "ok": true,
                         "status": "invoked",
-                        "surface": "@mesh/dynamic-island#default",
+                        "surface": "@island/dynamic-island#default",
                         "action": "launcher",
                     }),
                 ),

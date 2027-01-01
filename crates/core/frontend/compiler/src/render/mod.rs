@@ -359,12 +359,12 @@ pub(crate) fn append_widget_nodes(
                     serde_json::Value::Null | serde_json::Value::Bool(false)
                 )
             });
-            let children = if show_then {
-                &if_node.then_children
+            let (branch, children) = if show_then {
+                ("then", &if_node.then_children)
             } else {
-                &if_node.else_children
+                ("else", &if_node.else_children)
             };
-            for child in children {
+            for (child_index, child) in children.iter().enumerate() {
                 let position = output.len();
                 append_widget_nodes(
                     output,
@@ -378,16 +378,18 @@ pub(crate) fn append_widget_nodes(
                     composition,
                     None,
                 );
-                // Branches share positions. Without the name, a component
-                // would take over the typed text, scroll offsets and
-                // transitions of the one the other branch showed there.
-                if let TemplateNode::Component(component) = child
-                    && let Some(node) = output.get_mut(position)
+                // Branches share positions. Distinct branch+child identities
+                // keep layout geometry, text state, and transitions from
+                // morphing across sibling branch swaps.
+                if let Some(node) = output.get_mut(position)
+                    && node.loop_identity().is_none()
+                    && let TemplateNode::Component(component) = child
                 {
-                    node.set_loop_identity(format!(
-                        "{BRANCH_IDENTITY}{position}:{}",
-                        component.name
-                    ));
+                    let identity = format!(
+                        "{BRANCH_IDENTITY}{}:{branch}:{child_index}:{}",
+                        if_node.span.start, component.name
+                    );
+                    node.set_loop_identity(identity);
                 }
             }
         }
@@ -613,12 +615,13 @@ pub(crate) fn build_widget_node_inner(
                 ),
                 None => true,
             };
-            let active_children = if show_then {
-                &if_node.then_children
+            let (branch, active_children) = if show_then {
+                ("then", &if_node.then_children)
             } else {
-                &if_node.else_children
+                ("else", &if_node.else_children)
             };
             let mut node = WidgetNode::new("column");
+            node.set_loop_identity(format!("{BRANCH_IDENTITY}{}:{branch}", if_node.span.start));
             attach_module_id(&mut node, &manifest.package.id);
             node.computed_style = synthetic_wrapper_style();
             let child_context = child_style_context(&node.computed_style, container_context);
@@ -1085,8 +1088,12 @@ fn virtual_spacer(
     container_context: StyleContext,
 ) -> WidgetNode {
     let inline_style = match shape {
-        SpacerShape::Axis(FlexDirection::Column) => format!("height: {extent}px; flex-shrink: 0"),
-        SpacerShape::Axis(FlexDirection::Row) => format!("width: {extent}px; flex-shrink: 0"),
+        SpacerShape::Axis(FlexDirection::Column | FlexDirection::ColumnReverse) => {
+            format!("height: {extent}px; flex-shrink: 0")
+        }
+        SpacerShape::Axis(FlexDirection::Row | FlexDirection::RowReverse) => {
+            format!("width: {extent}px; flex-shrink: 0")
+        }
         SpacerShape::Line => format!("width: 100%; height: {extent}px; flex-shrink: 0"),
     };
     let mut node = WidgetNode::new("box");
@@ -1452,6 +1459,10 @@ fn record_template_bindings(
     state: &dyn VariableStore,
     namespace_handlers: bool,
 ) {
+    let has_anchor_ref = element
+        .attributes
+        .iter()
+        .any(|attribute| attribute.name == "anchor-ref");
     let attributes: Vec<(mesh_core_elements::AttrKey, String)> = element
         .attributes
         .iter()
@@ -1459,10 +1470,15 @@ fn record_template_bindings(
             AttributeValue::Binding(expression) | AttributeValue::TwoWayBinding(expression)
                 if !elements::is_event_handler_attribute(&attribute.name) =>
             {
-                Some((
-                    mesh_core_elements::AttrKey::new(&attribute.name),
-                    expression.clone(),
-                ))
+                let target_name = if attribute.name == "position-anchor-ref" {
+                    if has_anchor_ref {
+                        return None;
+                    }
+                    "anchor-ref"
+                } else {
+                    attribute.name.as_str()
+                };
+                Some((mesh_core_elements::AttrKey::new(target_name), expression.clone()))
             }
             _ => None,
         })
@@ -1843,6 +1859,16 @@ pub fn patch_template_bindings(
         );
         if failed {
             any_failed = true;
+            continue;
+        }
+        if target.prop() == Some(Prop::Ref)
+            && (matches!(value, serde_json::Value::Null)
+                || matches!(&value, serde_json::Value::String(text) if text.trim().is_empty()))
+        {
+            if node.attributes.remove(Prop::Ref).is_some() {
+                patch.change |=
+                    mesh_core_elements::ChangeClass::A11Y | mesh_core_elements::ChangeClass::STRUCTURE;
+            }
             continue;
         }
         // Slider annotation canonicalizes numeric values to text. JSON's

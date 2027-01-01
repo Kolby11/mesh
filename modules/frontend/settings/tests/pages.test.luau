@@ -186,7 +186,7 @@ test("notification sounds start on and interaction sounds start off", function(h
 end)
 
 test("a changed glass strength is kept as a custom style", function(h)
-    local ui = h.mount({ theme = "@mesh/liquid-glass", width = 1200, output = { width = 1320, height = 900 } })
+    local ui = h.mount({ theme = "@glass/liquid-theme", width = 1200, output = { width = 1320, height = 900 } })
     h.advance(200)
     ui:find({ role = "tab", name = "Appearance" }):click()
     h.advance(300)

@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/prompt-island",
+  "name": "@prompt/island",
   "version": "0.1.0",
   "description": "Top-centre panel that shows an app search, a wallpaper grid, a power strip or a recorder strip in one place, each opened by its surface alias.",
   "mesh": {

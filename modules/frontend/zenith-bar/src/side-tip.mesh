@@ -10,7 +10,7 @@
 
 <template>
     <popover class="tip-shell" open={props.open and props.anchor_ref ~= ""} anchor-ref={props.anchor_ref}
-        anchor={props.side} gravity={props.side} offset-x={props.side == "left" and -props.gap or props.gap}
+        anchor={props.side} gravity={props.side} offset-x={offset}
         aria-label={props.text}>
         <column class="tip" class:tip-left={props.side == "left"}>
             <box class="fillet"><box class="fillet-cut fillet-cut-top" /></box>
@@ -25,6 +25,12 @@
 -- surface as the bar, square against it, joined above and below by concave
 -- fillets, so it reads as the bar bulging rather than a floating tooltip.
 -- The bar owns hover timing and passes the anchor, text and gap to its edge.
+
+-- Subtracted from zero: a negated zero gap would be written "-0", which is
+-- not an offset.
+offset = computed(function()
+    return props.side == "left" and 0 - props.gap or props.gap
+end)
 </script>
 
 <style>
@@ -50,14 +56,14 @@
         border-radius: 0 17px 17px 0;
         background: var(--color-surface);
         transform: translateX(0px);
-        transition: transform var(--animation-duration-medium) cubic-bezier(0.38, 1.21, 0.22, 1);
+        transition: transform var(--animation-duration-medium) cubic-bezier(0.05, 0.7, 0.1, 1);
     }
 
     .label {
         height: 20px;
         font-size: 13px;
         font-weight: 600;
-        text-wrap: none;
+        white-space: nowrap;
         color: var(--color-on-surface);
     }
 
@@ -68,7 +74,7 @@
         overflow: hidden;
         background: transparent;
         transform: translateX(0px);
-        transition: transform var(--animation-duration-medium) cubic-bezier(0.38, 1.21, 0.22, 1);
+        transition: transform var(--animation-duration-medium) cubic-bezier(0.05, 0.7, 0.1, 1);
     }
 
     .fillet-cut {

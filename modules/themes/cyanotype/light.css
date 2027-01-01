@@ -119,7 +119,7 @@ input {
   border-radius: var(--radius-sm);
 }
 
-@module "@mesh/glass-material" {
+@module "@glass/material" {
   :root {
     --glass-surface-recording: linear-gradient(#f1c9c0, #f1c9c0);
     --glass-surface-weather: linear-gradient(#f4f0e4, #f4f0e4);
@@ -142,7 +142,7 @@ input {
   }
 }
 
-@module "@mesh/glass-wallpaper" {
+@module "@glass/wallpaper" {
   :root {
     --wallpaper-base: linear-gradient(145deg, #f4f0e4, #e2dbc6);
     --wallpaper-glow-primary: none;
@@ -150,7 +150,7 @@ input {
   }
 }
 
-@module "@mesh/cyanotype-sheet" {
+@module "@cyanotype/sheet" {
   :root {
     --sheet-paper: #f3efe3;
     --sheet-paper-edge: #ddd5bf;

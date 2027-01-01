@@ -4,7 +4,7 @@ local DEVICES = "mesh.audio-devices"
 
 local function playing(h)
     local ui = h.mount({
-        theme = "@mesh/frutiger-aero",
+        theme = "@aero/theme",
         services = {
             ["mesh.audio"] = { percent = 40, muted = false },
             [DEVICES] = {

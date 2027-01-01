@@ -83,8 +83,8 @@ fn help_lists_the_focused_surface_first_then_shell_then_the_rest() {
             payload: serde_json::json!({
                 "revision": "1",
                 "entries": [
-                    entry("@mesh/glass-bar", "dash", "Open dashboard", "d", "surface", false),
-                    entry("@mesh/glass-dock", "find", "Find an app", "f", "surface", true),
+                    entry("@glass/bar", "dash", "Open dashboard", "d", "surface", false),
+                    entry("@glass/dock", "find", "Find an app", "f", "surface", true),
                     entry("shell", "help", "Open key help", "F1", "shell", false),
                 ],
             }),
@@ -108,8 +108,8 @@ fn help_search_filters_rows_by_name_and_key() {
             payload: serde_json::json!({
                 "revision": "1",
                 "entries": [
-                    entry("@mesh/glass-bar", "dash", "Open dashboard", "d", "surface", false),
-                    entry("@mesh/glass-dock", "find", "Find an app", "f", "surface", false),
+                    entry("@glass/bar", "dash", "Open dashboard", "d", "surface", false),
+                    entry("@glass/dock", "find", "Find an app", "f", "surface", false),
                 ],
             }),
         })

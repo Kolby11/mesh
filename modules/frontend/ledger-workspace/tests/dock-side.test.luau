@@ -13,7 +13,7 @@ test("ledger-workspace flips page and tabs when anchored on the right edge", fun
 
     local right_ui = h.mount({
         settings = {
-            ["@mesh/ledger-workspace#test"] = { surface = { anchor = "right" } },
+            ["@ledger/workspace#test"] = { surface = { anchor = "right" } },
         },
         output = { width = 1920, height = 1080 },
     })

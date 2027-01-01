@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/compact-bar",
+  "name": "@compact/bar",
   "version": "0.1.0",
   "description": "Compact shell status bar",
   "mesh": {
@@ -66,11 +66,11 @@
         "@mesh/power-profile-interface": ">=0.1.0",
         "@mesh/tray-interface": ">=0.1.0",
         "@mesh/profile-menu": ">=0.1.0",
-        "@mesh/power-flyout": ">=0.1.0",
+        "@widgets/power-flyout": ">=0.1.0",
         "@mesh/recorder-interface": ">=1.0",
         "@mesh/input-interface": ">=1.1",
         "@mesh/keyboard-layout": ">=0.1.0",
-        "@mesh/audio-flyout": ">=0.1.0"
+        "@widgets/audio-flyout": ">=0.1.0"
       },
       "resources": {
         "icons": [

@@ -1,12 +1,12 @@
 {
   "schemaVersion": 3,
   "from": {
-    "module": "@mesh/pocket-dots"
+    "module": "@pocket/dots"
   },
   "settings": {
     "shell": {
       "theme": {
-        "active": "@mesh/pocket:pocket"
+        "active": "@pocket/theme:pocket"
       },
       "render": {
         "backdrop": {

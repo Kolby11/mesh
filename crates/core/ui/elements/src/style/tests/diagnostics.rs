@@ -239,14 +239,14 @@ fn style_diagnostics_browser_layout_properties_are_unsupported() {
 }
 
 #[test]
-fn style_diagnostics_border_style_is_diagnostic_only() {
+fn style_diagnostics_text_wrap_is_diagnostic_only() {
     let theme = mesh_core_theme::default_theme();
     let resolver = StyleResolver::new(&theme);
     let rules = vec![StyleRule {
         selector: Selector::Class("panel".to_string()),
         declarations: vec![Declaration {
-            property: "border-style".to_string(),
-            value: StyleValue::Literal("solid".to_string()),
+            property: "text-wrap".to_string(),
+            value: StyleValue::Literal("balance".to_string()),
         }],
         container_query: None,
         context: None,
@@ -255,9 +255,9 @@ fn style_diagnostics_border_style_is_diagnostic_only() {
     let (_style, diagnostics) = resolve_class(&resolver, &rules, "panel");
 
     assert_eq!(diagnostics.len(), 1);
-    assert_eq!(diagnostics[0].property, "border-style");
-    assert!(diagnostics[0].message.contains("diagnostic-only"));
-    assert!(diagnostics[0].message.contains("not lowered"));
+    assert_eq!(diagnostics[0].property, "text-wrap");
+    assert!(diagnostics[0].message.contains("out-of-scope"));
+    assert!(diagnostics[0].message.contains("MESH shell CSS profile"));
 }
 
 #[test]
@@ -283,7 +283,7 @@ fn style_diagnostics_shipped_navigation_fixture_expected_properties_are_exact() 
 
     assert_eq!(
         properties,
-        std::collections::BTreeSet::from(["border-style", "container-type", "text-wrap"])
+        std::collections::BTreeSet::from(["container-type", "text-wrap"])
     );
 }
 

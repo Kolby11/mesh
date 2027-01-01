@@ -284,6 +284,243 @@ pub(super) fn read_file(path: &str, limit: usize) -> Value {
     }
 }
 
+pub(super) fn write_file(path: &str, content: &[u8]) -> Value {
+    use std::io::Write;
+    let result = (|| -> Result<(), String> {
+        let target = std::path::Path::new(path);
+        let parent = target
+            .parent()
+            .ok_or_else(|| "mesh.write_file requires a file path with a parent directory".to_string())?;
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let seq = NEXT_OPERATION.fetch_add(1, Ordering::Relaxed);
+        let tmp_path = parent.join(format!(".mesh-tmp-{}-{}-{}", std::process::id(), seq, nonce));
+        let write_result = (|| -> Result<(), std::io::Error> {
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&tmp_path)?;
+            file.write_all(content)?;
+            file.sync_all()?;
+            Ok(())
+        })();
+        if let Err(error) = write_result {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(error.to_string());
+        }
+        if let Err(error) = std::fs::rename(&tmp_path, target) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(error.to_string());
+        }
+        Ok(())
+    })();
+    match result {
+        Ok(()) => serde_json::json!({"success": true, "error": ""}),
+        Err(error) => serde_json::json!({"success": false, "error": error}),
+    }
+}
+
+pub(super) fn remove_file(path: &str) -> Value {
+    match std::fs::remove_file(path) {
+        Ok(()) => serde_json::json!({"success": true, "error": ""}),
+        Err(error) => serde_json::json!({"success": false, "error": error.to_string()}),
+    }
+}
+
+pub(super) fn list_dir(path: &str) -> Value {
+    let result = (|| -> Result<Vec<Value>, String> {
+        let mut entries = Vec::new();
+        for entry in std::fs::read_dir(path).map_err(|error| error.to_string())? {
+            let entry = entry.map_err(|error| error.to_string())?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let full_path = entry.path().to_string_lossy().into_owned();
+            let file_type = entry.file_type().map_err(|error| error.to_string())?;
+            let is_symlink = file_type.is_symlink();
+            let (is_dir, is_file) = if is_symlink {
+                match std::fs::metadata(entry.path()) {
+                    Ok(meta) => (meta.is_dir(), meta.is_file()),
+                    Err(_) => (false, false),
+                }
+            } else {
+                (file_type.is_dir(), file_type.is_file())
+            };
+            entries.push(serde_json::json!({
+                "name": name,
+                "path": full_path,
+                "is_dir": is_dir,
+                "is_file": is_file,
+                "is_symlink": is_symlink,
+            }));
+        }
+        entries.sort_by(|a, b| {
+            a["name"]
+                .as_str()
+                .unwrap_or("")
+                .cmp(b["name"].as_str().unwrap_or(""))
+        });
+        Ok(entries)
+    })();
+    match result {
+        Ok(entries) => serde_json::json!({"success": true, "entries": entries, "error": ""}),
+        Err(error) => serde_json::json!({"success": false, "entries": [], "error": error}),
+    }
+}
+
+pub(super) fn stat(path: &str) -> Value {
+    match std::fs::symlink_metadata(path) {
+        Ok(sym_meta) => {
+            let is_symlink = sym_meta.is_symlink();
+            let target_meta = if is_symlink {
+                std::fs::metadata(path).ok()
+            } else {
+                None
+            };
+            let meta = target_meta.as_ref().unwrap_or(&sym_meta);
+            let modified_ms = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as i64);
+            serde_json::json!({
+                "success": true,
+                "exists": true,
+                "is_dir": meta.is_dir(),
+                "is_file": meta.is_file(),
+                "is_symlink": is_symlink,
+                "size": meta.len(),
+                "modified_ms": modified_ms,
+                "error": "",
+            })
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => serde_json::json!({
+            "success": true,
+            "exists": false,
+            "is_dir": false,
+            "is_file": false,
+            "is_symlink": false,
+            "size": 0,
+            "modified_ms": null,
+            "error": "",
+        }),
+        Err(error) => serde_json::json!({
+            "success": false,
+            "exists": false,
+            "is_dir": false,
+            "is_file": false,
+            "is_symlink": false,
+            "size": 0,
+            "modified_ms": null,
+            "error": error.to_string(),
+        }),
+    }
+}
+
+pub(super) fn image_thumbnail(
+    src_path: &str,
+    dst_path: &str,
+    max_width: u32,
+    max_height: u32,
+) -> Value {
+    let target_w = max_width.clamp(1, 4096);
+    let target_h = max_height.clamp(1, 4096);
+    let result = (|| -> Result<(u32, u32, String), String> {
+        let reader = image::io::Reader::open(src_path)
+            .map_err(|error| error.to_string())?
+            .with_guessed_format()
+            .map_err(|error| error.to_string())?;
+        let decoded = reader.decode().map_err(|error| error.to_string())?;
+        let thumb = decoded.resize_to_fill(
+            target_w,
+            target_h,
+            image::imageops::FilterType::Triangle,
+        );
+        let rgb = thumb.to_rgb8();
+        let (mut r_sum, mut g_sum, mut b_sum, mut count) = (0u64, 0u64, 0u64, 0u64);
+        for pixel in rgb.pixels() {
+            r_sum += pixel[0] as u64;
+            g_sum += pixel[1] as u64;
+            b_sum += pixel[2] as u64;
+            count += 1;
+        }
+        let dominant_hex = if count > 0 {
+            format!(
+                "#{:02x}{:02x}{:02x}",
+                (r_sum / count) as u8,
+                (g_sum / count) as u8,
+                (b_sum / count) as u8
+            )
+        } else {
+            "#000000".to_owned()
+        };
+
+        let dst = std::path::Path::new(dst_path);
+        let parent = dst
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| std::path::Path::new("."));
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+
+        let unique = NEXT_OPERATION.fetch_add(1, Ordering::Relaxed);
+        let tmp_name = format!(
+            ".thumb-{}-{}.tmp",
+            std::process::id(),
+            unique
+        );
+        let tmp_path = parent.join(tmp_name);
+        let write_result = (|| -> Result<(), String> {
+            let file = std::fs::File::create(&tmp_path).map_err(|error| error.to_string())?;
+            let mut writer = std::io::BufWriter::new(file);
+            let is_png = dst
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("png"));
+            if is_png {
+                thumb
+                    .write_to(&mut writer, image::ImageOutputFormat::Png)
+                    .map_err(|error| error.to_string())?;
+            } else {
+                let mut encoder =
+                    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut writer, 82);
+                encoder
+                    .encode_image(&rgb)
+                    .map_err(|error| error.to_string())?;
+            }
+            Ok(())
+        })();
+        if let Err(error) = write_result {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(error);
+        }
+        if let Err(error) = std::fs::rename(&tmp_path, dst) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(error.to_string());
+        }
+        Ok((rgb.width(), rgb.height(), dominant_hex))
+    })();
+
+    match result {
+        Ok((width, height, dominant_hex)) => serde_json::json!({
+            "success": true,
+            "path": dst_path,
+            "width": width,
+            "height": height,
+            "dominant_hex": dominant_hex,
+            "error": "",
+        }),
+        Err(error) => serde_json::json!({
+            "success": false,
+            "path": "",
+            "width": 0,
+            "height": 0,
+            "dominant_hex": "",
+            "error": error,
+        }),
+    }
+}
+
 #[cfg(test)]
 pub(super) fn active_workers() -> usize {
     ACTIVE_HOST_WORKERS.load(Ordering::Acquire)

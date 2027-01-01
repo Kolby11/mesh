@@ -9,8 +9,9 @@
     "uses": {
       "optionalCapabilities": [
         "wayland.inhibit_idle",
-        "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$1\\\" > \\\"${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf\\\"\",\"sh\",\"*\"]",
-        "exec.argv:sh:[\"-c\",\"exec hypridle -c \\\"${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf\\\"\"]",
+        "fs.write:/run/user/*/mesh-hypridle.conf",
+        "fs.write:/tmp/**/mesh-hypridle.conf",
+        "exec.argv:hypridle:[\"-c\",\"*\"]",
         "exec.argv:systemd-inhibit:[\"--what=idle\",\"--who=MESH\",\"--why=Caffeine\",\"--mode=block\",\"sleep\",\"infinity\"]"
       ],
       "binaries": [

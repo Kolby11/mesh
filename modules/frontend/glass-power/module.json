@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/glass-power",
+  "name": "@glass/power",
   "version": "0.1.0",
   "description": "Hidden power panel on the right screen edge: hovering the middle of the edge slides out sleep, restart and power-off buttons.",
   "mesh": {
@@ -15,7 +15,7 @@
         "mesh.session": ">=1.0"
       },
       "modules": {
-        "@mesh/glass-material": ">=0.1.0"
+        "@glass/material": ">=0.1.0"
       },
       "capabilities": [
         "shell.surface",

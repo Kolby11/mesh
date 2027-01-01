@@ -36,7 +36,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local icons = require("@mesh/dynamic-island/icons")
+local icons = require("@island/dynamic-island/icons")
 local ok, clipboard = pcall(require, "mesh.clipboard")
 
 local PREVIEW = 240
@@ -52,13 +52,7 @@ empty_detail = ""
 local copied_task = nil
 
 local function clip(text, limit)
-    if #text <= limit then return text end
-    local cut = string.sub(text, 1, limit)
-    for _ = 1, 3 do
-        if utf8.len(cut) then break end
-        cut = string.sub(cut, 1, -2)
-    end
-    return cut .. "…"
+    return mesh.locale.truncate(text, limit)
 end
 
 -- Counts minutes while the panel is open, so ages stay current.

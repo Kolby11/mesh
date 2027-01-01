@@ -164,7 +164,7 @@ def main():
             # A headless session has no audio server, which would show as an
             # error notification on top of the desktop.
             toasts = {root for compose in composes for root in compose.get("roots", {})
-                      if root.startswith("@mesh/glass-notifications#")}
+                      if root.startswith("@glass/notifications#")}
             if toasts:
                 profile["roots"] = {root: {"active": False} for root in toasts}
             (profiles / f"{name}.json").write_text(json.dumps(profile))

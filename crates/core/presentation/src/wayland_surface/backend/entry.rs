@@ -198,6 +198,7 @@ pub(in crate::wayland_surface) struct PopupRole {
     pub(in crate::wayland_surface) position: (i32, i32),
     pub(in crate::wayland_surface) next_reposition_token: u32,
     pub(in crate::wayland_surface) pending_reposition_token: Option<u32>,
+    pub(in crate::wayland_surface) pending_reposition: Option<PopupConfig>,
     /// Hyprland focus grab standing in for the `xdg_popup` grab of a
     /// click-opened popup; see [`PopupFocusGrab`].
     pub(in crate::wayland_surface) focus_grab: Option<HyprlandFocusGrabV1>,
@@ -366,6 +367,8 @@ pub(in crate::wayland_surface) struct SurfaceEntry {
     /// size to the client, so `width`/`height` keep the request there.
     pub(in crate::wayland_surface) configured_axes: (bool, bool),
     pub(in crate::wayland_surface) configured: bool,
+    pub(in crate::wayland_surface) pending_layer_config: Option<SurfaceConfig>,
+    pub(in crate::wayland_surface) pending_ack_commit: bool,
     /// Set until title/app_id have been pushed to the toplevel once. The first
     /// `apply_config` after creation sees a config equal to the one the entry
     /// was constructed with, so identity would otherwise never be sent.
@@ -434,6 +437,8 @@ impl SurfaceEntry {
             cfg,
             applied_keyboard_mode,
             configured: false,
+            pending_layer_config: None,
+            pending_ack_commit: false,
             applied_window_identity_pending: true,
             layer_namespace: None,
             shm_buffers: Vec::new(),
@@ -670,10 +675,20 @@ impl SurfaceEntry {
             new_wire = ?cfg.wire_size,
             "layer_shell: applying layer config"
         );
+        let atomic_fixed_resize =
+            self.configured && new_protocol.size.0 > 0 && new_protocol.size.1 > 0;
         if !protocol_unchanged {
             let effective_cfg = cfg.with_keyboard_mode(keyboard_mode);
-            apply_config(layer_surface, &effective_cfg);
-            layer_surface.commit();
+            if atomic_fixed_resize {
+                self.width = new_protocol.size.0;
+                self.height = new_protocol.size.1;
+                self.configured_axes = (true, true);
+                self.pending_layer_config = Some(effective_cfg);
+            } else {
+                self.pending_layer_config = None;
+                apply_config(layer_surface, &effective_cfg);
+                layer_surface.commit();
+            }
         }
         self.cfg = cfg;
         self.applied_keyboard_mode = keyboard_mode;
@@ -683,7 +698,10 @@ impl SurfaceEntry {
         // the compositor do not: compositors like sway skip sending another
         // configure when the arranged box does not change, so clearing
         // `configured` would stall every subsequent present and input update.
-        if requires_fresh_configure {
+        // An already-mapped fixed-size layer stages `set_size` so it commits
+        // atomically alongside the resized buffer instead of moving the
+        // container one frame ahead of its pixels.
+        if requires_fresh_configure && !atomic_fixed_resize {
             self.configured = false;
         }
     }
@@ -1114,6 +1132,8 @@ impl SurfaceEntry {
             );
         }
         wl_surface.commit();
+        self.pending_layer_config = None;
+        self.pending_ack_commit = false;
         self.generations.commit_buffer(buffer_generation);
         if self.frame_pending_since.is_some() {
             self.withheld_frames = self.withheld_frames.saturating_add(1);

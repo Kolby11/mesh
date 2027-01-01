@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/zenith",
+  "name": "@zenith/theme",
   "version": "0.1.0",
   "description": "Zenith palette: Material 3 tonal surfaces seeded from a periwinkle accent with an orchid third hue, Rubik type and generous 12–25 px rounding; dark (default) and light modes. Inspired by the Caelestia Quickshell shell.",
   "mesh": {
@@ -34,7 +34,7 @@
           "extends": "@mesh/material:material",
           "recommends": {
             "sounds": ["@mesh/sounds-calm"],
-            "composition": "@mesh/zenith-desktop",
+            "composition": "@zenith/desktop",
             "fonts": [
               "Rubik",
               "Google Sans Flex",

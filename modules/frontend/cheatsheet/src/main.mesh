@@ -40,7 +40,7 @@
 <script lang="luau">
 local keybinds = require("mesh.wm-keybinds")
 
-local SURFACE = "@mesh/cheatsheet"
+local SURFACE = "@widgets/cheatsheet"
 page = 1
 total = 1
 columns = {}

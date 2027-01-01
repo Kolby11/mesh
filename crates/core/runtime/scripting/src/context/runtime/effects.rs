@@ -40,6 +40,8 @@ struct EffectInputs {
     services: HashMap<String, (Option<Arc<serde_json::Value>>, HashSet<String>)>,
     /// Computeds the effect called, with the version each held.
     computeds: HashMap<u64, u64>,
+    clock_second: Option<i64>,
+    clock_minute: Option<i64>,
 }
 
 impl ScriptContext {
@@ -100,6 +102,43 @@ impl ScriptContext {
                     })
                     .map_err(lua_err)?,
             )
+            .map_err(lua_err)?;
+
+        let effect_member_reads = Arc::clone(&self.effect_member_reads);
+        let tracking_effect_members = Arc::clone(&self.tracking_effect_members);
+        let tracking_storage_reads = Arc::clone(&self.tracking_storage_reads);
+        let tracked_service_fields = Arc::clone(&self.tracked_service_fields);
+        let clock_reads = Arc::clone(&self.clock_reads);
+        let computeds = self.computeds.clone();
+        globals
+            .set(
+                "untrack",
+                self.lua()
+                    .create_function(move |_, callback: Function| {
+                        let outer_reads = effect_member_reads.lock().unwrap().take();
+                        let outer_tracking =
+                            tracking_effect_members.swap(false, Ordering::AcqRel);
+                        let outer_storage =
+                            tracking_storage_reads.swap(false, Ordering::AcqRel);
+                        let previous_services =
+                            std::mem::take(&mut *tracked_service_fields.lock().unwrap());
+                        let previous_clock = clock_reads.lock().unwrap().take();
+                        if let Some(computeds) = &computeds {
+                            computeds.push_frame();
+                        }
+                        let result = callback.call::<mlua::MultiValue>(());
+                        if let Some(computeds) = &computeds {
+                            let _ = computeds.pop_frame();
+                        }
+                        *clock_reads.lock().unwrap() = previous_clock;
+                        *tracked_service_fields.lock().unwrap() = previous_services;
+                        tracking_storage_reads.store(outer_storage, Ordering::Release);
+                        tracking_effect_members.store(outer_tracking, Ordering::Release);
+                        *effect_member_reads.lock().unwrap() = outer_reads;
+                        result
+                    })
+                    .map_err(lua_err)?,
+            )
             .map_err(lua_err)
     }
 
@@ -123,11 +162,33 @@ impl ScriptContext {
                 .any(|effect| self.effect_due(effect, false))
     }
 
+    pub(super) fn effect_clock_boundary_ms(&self) -> Option<u64> {
+        let effects = self.effects.lock().unwrap();
+        let mut earliest: Option<u64> = None;
+        for effect in effects.entries.values() {
+            if effect.cancelled.load(Ordering::Acquire) {
+                continue;
+            }
+            if let Some(inputs) = &effect.inputs {
+                if let Some(sec) = inputs.clock_second {
+                    let next = (sec.max(0) as u64).saturating_add(1).saturating_mul(1_000);
+                    earliest = Some(earliest.map_or(next, |e| e.min(next)));
+                }
+                if let Some(min) = inputs.clock_minute {
+                    let next = (min.max(0) as u64).saturating_add(60).saturating_mul(1_000);
+                    earliest = Some(earliest.map_or(next, |e| e.min(next)));
+                }
+            }
+        }
+        earliest
+    }
+
     fn effect_inputs(
         &self,
         reads: HashMap<String, HashSet<String>>,
-        mut members: HashSet<String>,
+        members: HashSet<String>,
         computeds: HashMap<u64, u64>,
+        (clock_second_read, clock_minute_read): (bool, bool),
     ) -> EffectInputs {
         let aliased = self
             .user_global_keys
@@ -140,11 +201,15 @@ impl ScriptContext {
                 (key.clone(), (self.global_table_identity(key), value))
             })
             .collect();
-        members.extend(["props".into(), "settings".into()]);
         let services = self.service_context_state.lock().unwrap();
+        if clock_second_read || clock_minute_read {
+            super::tasks::schedule_changed();
+        }
         EffectInputs {
             aliased,
             computeds,
+            clock_second: clock_second_read.then(super::helpers::current_unix_second),
+            clock_minute: clock_minute_read.then(super::helpers::current_unix_minute),
             generation: self.state.mutation_generation(),
             revision: self.effect_revision.load(Ordering::Acquire),
             public: members
@@ -178,9 +243,15 @@ impl ScriptContext {
             .compound_global_names
             .as_ref()
             .is_some_and(|(cached, _)| {
-                cached
+                cached.iter().eq(self
+                    .user_global_keys
                     .iter()
-                    .eq(self.user_global_keys.iter().filter(compound))
+                    .filter(compound)
+                    .map(String::as_str)
+                    .chain(["props", "settings"])
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .map(|s| s))
             });
         if !current {
             let cached: Vec<String> = self
@@ -188,6 +259,7 @@ impl ScriptContext {
                 .iter()
                 .filter(compound)
                 .cloned()
+                .chain(["props".to_string(), "settings".to_string()])
                 .collect();
             let Ok(table) = self
                 .lua()
@@ -275,7 +347,8 @@ impl ScriptContext {
         let next = self.state.variables.get(key);
         let changed = match (previous, next) {
             (Some(previous), Some(next)) => {
-                !Arc::ptr_eq(previous, next) && !same_input(previous, next)
+                !Arc::ptr_eq(previous, next)
+                    && !super::super::state::reactive_values_equal(previous, next)
             }
             (None, None) => false,
             _ => true,
@@ -302,6 +375,15 @@ impl ScriptContext {
             return true;
         };
         if inputs.revision != self.effect_revision.load(Ordering::Acquire) {
+            return true;
+        }
+        if inputs
+            .clock_second
+            .is_some_and(|prev| prev != super::helpers::current_unix_second())
+            || inputs
+                .clock_minute
+                .is_some_and(|prev| prev != super::helpers::current_unix_minute())
+        {
             return true;
         }
         if let Some(computeds) = &self.computeds
@@ -406,6 +488,7 @@ impl ScriptContext {
                 let previous_reads =
                     std::mem::take(&mut *self.tracked_service_fields.lock().unwrap());
                 *self.effect_member_reads.lock().unwrap() = Some(HashSet::new());
+                *self.clock_reads.lock().unwrap() = Some((false, false));
                 self.tracking_effect_members.store(true, Ordering::Release);
                 self.tracking_storage_reads.store(true, Ordering::Release);
                 self.observe_compound_global_reads();
@@ -437,11 +520,12 @@ impl ScriptContext {
                     .unwrap()
                     .take()
                     .unwrap_or_default();
+                let clock_reads = self.clock_reads.lock().unwrap().take().unwrap_or_default();
                 let reads = self.finish_service_reads(previous_reads);
                 self.sync_state_from_lua();
                 self.sync_side_channels();
                 self.tracking_effect_members.store(false, Ordering::Release);
-                effect.inputs = Some(self.effect_inputs(reads, members, computed_reads));
+                effect.inputs = Some(self.effect_inputs(reads, members, computed_reads, clock_reads));
                 match result {
                     Ok(LuaValue::Function(cleanup)) if effect.cancelled.load(Ordering::Acquire) => {
                         let guard = self.begin_callback();
@@ -524,22 +608,5 @@ impl ScriptContext {
             self.sync_state_from_lua();
             self.sync_side_channels();
         }
-    }
-}
-
-// Host integers round-trip through Luau as floats, including inside props.
-fn same_input(left: &serde_json::Value, right: &serde_json::Value) -> bool {
-    use serde_json::Value;
-    match (left, right) {
-        (Value::Number(a), Value::Number(b)) => a == b || a.as_f64() == b.as_f64(),
-        (Value::Array(a), Value::Array(b)) => {
-            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_input(a, b))
-        }
-        (Value::Object(a), Value::Object(b)) => {
-            a.len() == b.len()
-                && a.iter()
-                    .all(|(key, a)| b.get(key).is_some_and(|b| same_input(a, b)))
-        }
-        _ => left == right,
     }
 }

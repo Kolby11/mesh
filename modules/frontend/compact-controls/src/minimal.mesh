@@ -73,7 +73,7 @@
 </template>
 <script lang="luau">
 local Level = require("./level.mesh")
-local Power = require("@mesh/power-flyout")
+local Power = require("@widgets/power-flyout")
 local ProfileMenu = require("@mesh/profile-menu")
 local VolumeMixer = require("@mesh/volume-mixer")
 local clock = require("@mesh/clock/model")
@@ -220,8 +220,8 @@ function toggleBlue() bt.toggle() end
 function toggleQuiet() inbox.toggle_dnd() end
 function toggleAwake() idle.set_inhibited(not awake) end
 function focus(id) wm.focus(id) end
-function search() mesh.shell.hide_surface("@mesh/compact-controls") mesh.shell.show_surface("@mesh/launchpad") end
-function settings() mesh.shell.hide_surface("@mesh/compact-controls") mesh.shell.show_surface("@mesh/settings") end
+function search() mesh.shell.hide_surface("@compact/controls") mesh.shell.show_surface("@launcher/launchpad") end
+function settings() mesh.shell.hide_surface("@compact/controls") mesh.shell.show_surface("@mesh/settings") end
 </script>
 <style>
     .mn-deck { width: 600px; gap: 14px; color: var(--dial-ink); }
@@ -252,7 +252,7 @@ function settings() mesh.shell.hide_surface("@mesh/compact-controls") mesh.shell
     .mn-headline { height: 30px; border-bottom: 1px solid var(--dial-tick); }
     .mn-notice { height: 52px; }
     .mn-copy { flex-grow: 1; max-width: 470px; }
-    .mn-title, .mn-muted, .mn-empty { font-size: 14px; height: 20px; text-overflow: ellipsis; text-wrap: none; }
+    .mn-title, .mn-muted, .mn-empty { font-size: 14px; height: 20px; text-overflow: ellipsis; white-space: nowrap; }
     .mn-title { font-weight: 650; }
     .mn-muted, .mn-empty { color: var(--dial-dim); }
     .mn-empty { margin-top: 14px; }

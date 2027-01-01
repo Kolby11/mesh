@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/ledger-workspace",
+  "name": "@ledger/workspace",
   "version": "0.2.0",
   "description": "A ledger page bound to the left edge: the system state written as ruled ledger entries with tabular figures, and workspaces as index tabs sticking out of the page.",
   "mesh": {

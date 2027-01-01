@@ -132,19 +132,19 @@ fn shipped_layouts_resolve_without_lock_sources_or_host_requirements() {
         profile.settings.insert(
             "shell".into(),
             json!({
-                "theme":{"active":"@mesh/windows-xp:luna"},
+                "theme":{"active":"@xp/theme:luna"},
                 "i18n":{"locale":"sk"}
             }),
         );
         profile.settings = preferences::portable_settings(&graph, &profile.settings);
         assert_eq!(
             profile.settings["shell"],
-            json!({"theme":{"active":"@mesh/windows-xp:luna"}})
+            json!({"theme":{"active":"@xp/theme:luna"}})
         );
         let required = Requirements::for_profile(&profile, &graph, &lock)
             .unwrap_or_else(|error| panic!("{id} {error}"));
         assert!(required.modules.contains_key(id));
-        assert!(required.modules.contains_key("@mesh/windows-xp"));
+        assert!(required.modules.contains_key("@xp/theme"));
         assert!(
             hosts.is_none_or(|host| !required.modules.contains_key(host)),
             "{id}"

@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/glass-material",
+  "name": "@glass/material",
   "version": "0.1.0",
   "description": "Shared liquid-glass surface, text, accent, rim and shadow roles. Defaults follow any theme; themes tune them with an @module block.",
   "mesh": {
@@ -8,7 +8,7 @@
     "provides": {
       "libraries": [
         {
-          "namespace": "@mesh/glass-material",
+          "namespace": "@glass/material",
           "path": "lib"
         }
       ]

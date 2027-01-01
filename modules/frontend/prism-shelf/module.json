@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/prism-shelf",
+  "name": "@prism/shelf",
   "version": "0.1.0",
   "description": "Compact bottom status capsule and tiled desktop controls.",
   "mesh": {

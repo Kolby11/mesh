@@ -137,7 +137,7 @@ input {
 /* Material is solid and tonal: the shared glass family keeps its role colours
    but draws opaque tonal fills and no backdrop blur, refraction or compositor
    blur region. */
-@module "@mesh/glass-material" {
+@module "@glass/material" {
   :root {
     --glass-control-shadow: none;
     --glass-control-rim: #3a342c;

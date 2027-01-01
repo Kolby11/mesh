@@ -920,6 +920,11 @@ fn validate_template_nodes(
                     });
                 }
                 for attr in &element.attributes {
+                    if attr.name == "position-anchor-ref"
+                        && matches!(element.tag.as_str(), "popover" | "tooltip")
+                    {
+                        continue;
+                    }
                     if let Some(diagnostic) =
                         mesh_core_elements::unsupported_attribute(&element.tag, &attr.name)
                     {

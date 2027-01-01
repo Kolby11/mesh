@@ -1,6 +1,6 @@
 local test = require("mesh.test")
 test("Dark Modern expands and switches to local usage", function(h)
-    local ui = h.mount({width=1920,output={width=1920,height=1080},theme="@mesh/ink",services={
+    local ui = h.mount({width=1920,output={width=1920,height=1080},theme="@modern/ink",services={
         ["mesh.media"]={available=true,title="Example song",artist="Band",playback_state="playing",position=4,length=182,updated_at=1},
         ["mesh.insights"]={available=true,usage='[{"total":120,"bars":[0,120],"apps":[["kitty",120]]}]'},
     }})
@@ -17,7 +17,7 @@ test("Dark Modern expands and switches to local usage", function(h)
     h.expect(ui:diagnostics()).count(0)
 end)
 test("Hover opens the player and the report closes back to the clock", function(h)
-    local ui = h.mount({width=1920,output={width=1920,height=1080},theme="@mesh/ink"})
+    local ui = h.mount({width=1920,output={width=1920,height=1080},theme="@modern/ink"})
     h.advance(300)
     h.expect(ui:all({class="mini"})).count(1)
     ui:find({class="mini"}):hover()
@@ -39,7 +39,7 @@ test("Hover opens the player and the report closes back to the clock", function(
     h.expect(ui:diagnostics()).count(0)
 end)
 test("Escape closes the usage report from its trigger and from inside it", function(h)
-    local ui = h.mount({width=1920,output={width=1920,height=1080},theme="@mesh/ink"})
+    local ui = h.mount({width=1920,output={width=1920,height=1080},theme="@modern/ink"})
     h.advance(300)
     ui:find({ref="usage"}):press("Enter")
     h.advance(500)
@@ -56,7 +56,7 @@ test("Escape closes the usage report from its trigger and from inside it", funct
     h.expect(ui:diagnostics()).count(0)
 end)
 test("Escape closes a player opened from the keyboard", function(h)
-    local ui = h.mount({width=1920,output={width=1920,height=1080},theme="@mesh/ink",services={
+    local ui = h.mount({width=1920,output={width=1920,height=1080},theme="@modern/ink",services={
         ["mesh.media"]={available=true,title="Example song",artist="Band",playback_state="playing",position=4,length=182,updated_at=1},
     }})
     h.advance(500)

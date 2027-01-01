@@ -115,7 +115,7 @@ mod tests {
             mesh_core_presentation::PresentationEngine::testing_with_popup_support(false);
         let mut shortcuts = GlobalActions::default();
         for suffix in ["a", "b"] {
-            let instance = format!("@mesh/dynamic-island#{suffix}");
+            let instance = format!("@island/dynamic-island#{suffix}");
             shell.register_mounted_component(Box::new(
                 catalog.mount_instance("dynamic-island", &instance),
             ));
@@ -125,11 +125,11 @@ mod tests {
             assert!(!labels.contains_key("togglePanel"));
         }
         shell.profile_handoff = Some(crate::shell::profile::ProfileHandoff::retiring_only(
-            "@mesh/dynamic-island#a",
+            "@island/dynamic-island#a",
         ));
         let names = shortcuts.refresh(&shell, false);
-        assert!(!names.contains_key("@mesh/dynamic-island#a.search"));
-        assert_eq!(shortcuts.targets["search"].0, "@mesh/dynamic-island#b");
+        assert!(!names.contains_key("@island/dynamic-island#a.search"));
+        assert_eq!(shortcuts.targets["search"].0, "@island/dynamic-island#b");
         assert!(shortcuts.refresh(&shell, true).is_empty());
         assert!(shortcuts.targets.is_empty());
     }

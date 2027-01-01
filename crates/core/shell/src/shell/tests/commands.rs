@@ -1225,7 +1225,7 @@ fn media_seek_does_not_mask_live_position_or_track_changes() {
         "mesh.media",
         "seek",
         &serde_json::json!({"position":0.0}),
-        "@mesh/glass-widgets",
+        "@glass/widgets",
         &mesh_core_capability::CapabilitySet::from_ids(["service.media.control"]),
     );
     assert_eq!(result["ok"], true);

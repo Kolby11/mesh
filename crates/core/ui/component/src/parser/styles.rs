@@ -425,11 +425,14 @@ pub(super) fn prop_type_matches(prop_type: crate::PropType, domain: PropCssDomai
             prop_type,
             PropType::Number | PropType::Int | PropType::Bool | PropType::Token
         ),
-        PropCssDomain::Color => matches!(prop_type, PropType::Color | PropType::Token),
+        PropCssDomain::Color => matches!(
+            prop_type,
+            PropType::Color | PropType::Fill | PropType::Token
+        ),
         PropCssDomain::Time => matches!(prop_type, PropType::Duration | PropType::Token),
         PropCssDomain::Keyword => matches!(
             prop_type,
-            PropType::Enum | PropType::String | PropType::Icon | PropType::Token
+            PropType::Enum | PropType::String | PropType::Icon | PropType::Token | PropType::Fill
         ),
     }
 }

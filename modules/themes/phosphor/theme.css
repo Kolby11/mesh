@@ -124,7 +124,7 @@ input {
   background: var(--color-surface-container-lowest);
 }
 
-@module "@mesh/crt-material" {
+@module "@amber/crt-material" {
   :root {
     --crt-bezel: #0b110d;
     --crt-bezel-edge: #1f3326;
@@ -144,7 +144,7 @@ input {
 
 /* The shared glass family draws solid phosphor-tube fills: no translucency,
    backdrop blur, refraction or compositor blur region. */
-@module "@mesh/glass-material" {
+@module "@glass/material" {
   :root {
     --glass-surface-recording: linear-gradient(#7a2020, #7a2020);
     --glass-surface-focused: linear-gradient(#1f6b40, #1f6b40);

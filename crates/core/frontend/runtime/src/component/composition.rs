@@ -501,16 +501,18 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
             if let Some(binding) = bind_this.and_then(|value| simple_state_binding(&value)) {
                 self.bind_child_instance(host_instance_key, &binding, &instance_key);
             }
-            self.store_component_memo(
-                &instance_key,
-                props_fingerprint,
-                memo::MemoPropsRef::Component(props, prop_handler_calls),
-                projection_host,
-                container_width,
-                container_height,
-                marks_before,
-                &mut node,
-            );
+            if self.known_runtime_creation_failure(&instance_key).is_none() {
+                self.store_component_memo(
+                    &instance_key,
+                    props_fingerprint,
+                    memo::MemoPropsRef::Component(props, prop_handler_calls),
+                    projection_host,
+                    container_width,
+                    container_height,
+                    marks_before,
+                    &mut node,
+                );
+            }
             self.record_component_instance_build(
                 &instance_key,
                 &compiled.manifest.package.id,
@@ -647,16 +649,18 @@ impl FrontendCompositionResolver for FrontendSurfaceComponent {
             node.attributes.insert(Prop::Hidden, "true".into());
             node.mark_promoted_popover();
         }
-        self.store_component_memo(
-            &instance_key,
-            props_fingerprint,
-            memo::MemoPropsRef::Component(props, prop_handler_calls),
-            projection_host,
-            container_width,
-            container_height,
-            marks_before,
-            &mut node,
-        );
+        if self.known_runtime_creation_failure(&instance_key).is_none() {
+            self.store_component_memo(
+                &instance_key,
+                props_fingerprint,
+                memo::MemoPropsRef::Component(props, prop_handler_calls),
+                projection_host,
+                container_width,
+                container_height,
+                marks_before,
+                &mut node,
+            );
+        }
         self.record_component_instance_build(&instance_key, &module_id, build_started);
         record_recipe(&mut node, &instance_key);
         Some(node)
@@ -886,7 +890,7 @@ pub(super) fn annotate_source_file(node: &mut WidgetNode, source_path: &str) {
 fn embedded_root_is_popover(node: &WidgetNode) -> bool {
     node.children
         .first()
-        .is_some_and(|child| source_element_tag(child) == "popover")
+        .is_some_and(|child| source_element_tag(child) == "popover" || child.is_promoted_popover())
 }
 
 fn runtime_props_json(props: &AttributeMap) -> HashMap<String, serde_json::Value> {

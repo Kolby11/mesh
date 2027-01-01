@@ -74,7 +74,7 @@ test("the prompt is localized", function(h)
     h.expect(ui:find({ role = "button", name = "Nepovoliť" }).visible).equals(true)
 end)
 
-for _, theme in { "@mesh/material", "@mesh/liquid-glass", "@mesh/sorbet", "@mesh/tapedeck", "@mesh/paper", "@mesh/prompt" } do
+for _, theme in { "@mesh/material", "@glass/liquid-theme", "@sorbet/theme", "@tapedeck/theme", "@paper/theme", "@prompt/theme" } do
     test("the prompt is readable and keyboard operable in " .. theme, function(h)
         local ui = mount(h, asked({ name_taken = true }), { theme = theme })
         h.advance(900)

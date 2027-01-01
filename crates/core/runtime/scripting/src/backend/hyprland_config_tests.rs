@@ -121,9 +121,9 @@ generated = generate_config({{
     bind_settings = "",
     bind_inspector = "SUPER + SHIFT + I",
     extra_binds = {{
-        ["SUPER + O"] = "surface toggle @mesh/glass-widgets",
+        ["SUPER + O"] = "surface toggle @glass/widgets",
         ["SUPER + X"] = "surface toggle x; rm -rf ~",
-        ["SUPER + C"] = "action @mesh/dynamic-island clock",
+        ["SUPER + C"] = "action @island/dynamic-island clock",
     }},
     __shell = {{ theme = "liquid-glass", theme_color_scheme = "dark" }},
 }}, {TOKENS})
@@ -170,8 +170,8 @@ assert(binds["SUPER + I"] == nil, "an empty chord leaves the action unbound")
 assert(binds["SUPER + SHIFT + I"].command == "exec:mesh-shell surface toggle inspector")
 assert(binds["SUPER + F1"].command == "exec:mesh-shell keys help")
 assert(binds["CTRL + SUPER + P"].command == "exec:mesh-shell profile next")
-assert(binds["SUPER + O"].command == "exec:mesh-shell surface toggle @mesh/glass-widgets")
-assert(binds["SUPER + C"].command == "exec:mesh-shell action @mesh/dynamic-island clock")
+assert(binds["SUPER + O"].command == "exec:mesh-shell surface toggle @glass/widgets")
+assert(binds["SUPER + C"].command == "exec:mesh-shell action @island/dynamic-island clock")
 assert(binds["SUPER + X"] == nil, "shell metacharacters never reach an exec bind")
 
 assert(#configs == 1)
@@ -193,7 +193,7 @@ assert(config.decoration.active_opacity == nil and config.decoration.dim_inactiv
 local standard = curves.mesh_window
 assert(standard.type == "bezier")
 assert(standard.points[1][1] == 0.2 and standard.points[2][2] == 1)
-assert(animations == 8 and rules == 1)
+assert(animations == 8 and rules == 2)
 "#,
     )
     .exec()
@@ -231,7 +231,7 @@ generated = generate_config({{
     lua.globals().set("observed", calls).unwrap();
     lua.load(
         r#"
-assert(#observed == 2 and observed[1].kind == "config" and observed[2].kind == "layer_rule")
+assert(#observed == 3 and observed[1].kind == "config" and observed[2].kind == "layer_rule" and observed[3].kind == "layer_rule")
 local config = observed[1].args[1]
 assert(config.decoration.rounding == 4)
 assert(config.general.gaps_out == 20 and config.general.gaps_in == 4)
@@ -486,9 +486,9 @@ end
 assert(presets.mesh.edge_thickness_px == 44, "glass_edge sets the card lens")
 assert(presets["mesh-pill"].edge_thickness_px == 24 and presets["mesh-pill"].inherits == "mesh")
 assert(presets.mesh.refraction_strength == 0.4 and presets.mesh.blur_strength == 0.15)
-local bar = layers["@mesh/glass-bar#default"]
+local bar = layers["@glass/bar#default"]
 assert(bar.preset == "mesh-pill" and bar.mask_mode == "contour" and bar.mask_threshold == 0.04)
-assert(layers["@mesh/glass-dashboard#default"].mask_threshold == 0.4)
+assert(layers["@glass/dashboard#default"].mask_threshold == 0.4)
 assert(configs[1].enabled == false and configs[1].layers.enabled == true, "windows keep Hyprland blur")
 "#,
     )
@@ -513,7 +513,7 @@ for _, call in observed do
     elseif call.kind == "layer" then layers[call.args[1]] = call.args[2]
     elseif call.kind == "glass_config" then table.insert(configs, call.args[1]) end
 end
-assert(layers["@mesh/glass-widgets#default"].preset == "mesh-live")
+assert(layers["@glass/widgets#default"].preset == "mesh-live")
 assert(presets["mesh-live"].inherits == "mesh" and presets["mesh-live"].edge_thickness_px == 22)
 assert(presets["mesh-pill-live"].blur_iterations == 2)
 assert(configs[1].layers.enabled == false, "a solid theme's layer switch is kept")
@@ -534,10 +534,10 @@ local base = {{
     enabled = true,
     window = {{ rounding = 6, gaps_in = 3 }},
     themes = {{
-        ["@mesh/liquid-glass:liquid-glass"] = {{ window = {{ rounding = 24 }}, glass = true, bind_launcher = "SUPER + Space", enabled = false }},
+        ["@glass/liquid-theme:liquid-glass"] = {{ window = {{ rounding = 24 }}, glass = true, bind_launcher = "SUPER + Space", enabled = false }},
     }},
 }}
-base.__shell = {{ theme = "@mesh/liquid-glass:liquid-glass" }}
+base.__shell = {{ theme = "@glass/liquid-theme:liquid-glass" }}
 glass_theme, glass_id = effective_settings(base)
 glass_generated = generate_config(base, {TOKENS}, "/x/hyprglass.so")
 other = {{}}
@@ -551,7 +551,7 @@ other_generated = generate_config(other, {TOKENS}, "/x/hyprglass.so")
     .unwrap();
     lua.load(
         r#"
-assert(glass_id == "@mesh/liquid-glass:liquid-glass")
+assert(glass_id == "@glass/liquid-theme:liquid-glass")
 assert(glass_theme.window.rounding == 24 and glass_theme.glass == true)
 assert(glass_theme.window.gaps_in == 3, "a theme's window values lie over the profile's one by one")
 assert(glass_theme.enabled == true, "a theme cannot switch the integration off")
@@ -906,8 +906,8 @@ scoped = generate_config({{
     enabled = true,
     keybinds = false,
     window = {{ rounding = 10 }},
-    themes = {{ ["@mesh/amber-crt:amber-crt"] = {{ window = {{ rounding = 12 }} }} }},
-    __shell = {{ theme = "@mesh/amber-crt:amber-crt" }},
+    themes = {{ ["@amber/theme:amber-crt"] = {{ window = {{ rounding = 12 }} }} }},
+    __shell = {{ theme = "@amber/theme:amber-crt" }},
 }}, {SQUARE_TOKENS})
 "#
     ))
@@ -973,7 +973,7 @@ fn theme_and_profile_switches_regenerate_the_window_look() {
     let shell_fields = serde_json::json!({ "enabled": true, "keybinds": false });
     let (settings, updates) = tokio::sync::watch::channel(shell_settings(
         shell_fields.clone(),
-        "@mesh/liquid-glass:liquid-glass",
+        "@glass/liquid-theme:liquid-glass",
         rounded_tokens_json(),
     ));
     let mut ctx = loaded("@test/hyprland-config-switch", updates);
@@ -995,7 +995,7 @@ assert(#evals == 1 and not evals[1]:find("hl.bind", 1, true), "composition setti
     // switch arrives the same way.
     settings.send_replace(shell_settings(
         shell_fields.clone(),
-        "@mesh/amber-crt:amber-crt",
+        "@amber/theme:amber-crt",
         square_tokens_json(),
     ));
     let state = ctx.run_poll().unwrap().unwrap();
@@ -1004,7 +1004,7 @@ assert(#evals == 1 and not evals[1]:find("hl.bind", 1, true), "composition setti
     lua.load(
         r#"
 assert(#writes == 2 and writes[2]:find('["decoration.rounding"] = 0', 1, true), writes[2])
-assert(writes[2]:find("Theme: @mesh/amber-crt:amber-crt", 1, true))
+assert(writes[2]:find("Theme: @amber/theme:amber-crt", 1, true))
 assert(#evals == 2 and evals[2]:find('["decoration.rounding"] = 0', 1, true), "applied live as well")
 "#,
     )
@@ -1015,7 +1015,7 @@ assert(#evals == 2 and evals[2]:find('["decoration.rounding"] = 0', 1, true), "a
     // the new instance writes its look on its first poll.
     let (_restart, restarted_updates) = tokio::sync::watch::channel(shell_settings(
         serde_json::json!({ "enabled": true, "glass": false }),
-        "@mesh/amber-crt:amber-crt",
+        "@amber/theme:amber-crt",
         square_tokens_json(),
     ));
     let mut restarted = loaded("@test/hyprland-config-switch-restart", restarted_updates);
@@ -1040,7 +1040,7 @@ assert(evals[1]:find("MESH_GLASS = { on = false }", 1, true), "clear the previou
 fn disabled_integration_leaves_hyprland_untouched_across_switches() {
     let (settings, updates) = tokio::sync::watch::channel(shell_settings(
         serde_json::json!({ "enabled": false, "keybinds": false }),
-        "@mesh/liquid-glass:liquid-glass",
+        "@glass/liquid-theme:liquid-glass",
         rounded_tokens_json(),
     ));
     let mut ctx = loaded("@test/hyprland-config-disabled-switch", updates);
@@ -1050,7 +1050,7 @@ fn disabled_integration_leaves_hyprland_untouched_across_switches() {
     ctx.run_poll().unwrap();
     settings.send_replace(shell_settings(
         serde_json::json!({ "enabled": false, "keybinds": false }),
-        "@mesh/amber-crt:amber-crt",
+        "@amber/theme:amber-crt",
         square_tokens_json(),
     ));
     let state = ctx.run_poll().unwrap().unwrap();
@@ -1167,7 +1167,7 @@ fn shipped_themes_resolve_their_window_look() {
                 if look.get::<bool>("titlebar").unwrap() {
                     barred.insert(id.to_owned());
                 }
-                if ["@mesh/windows-xp", "@mesh/frutiger-aero"].contains(&module) {
+                if ["@xp/theme", "@aero/theme"].contains(&module) {
                     let config = lua.create_table().unwrap();
                     let bar: Table = titlebar_style
                         .call((config, lua.to_value(&tokens).unwrap()))
@@ -1385,7 +1385,7 @@ fn a_look_and_its_rules_leave_with_their_theme() {
             r#"
 assert(options["decoration.rounding"] == 0 and options["decoration.dim_inactive"] == true and options["decoration.dim_strength"] == 0.2)
 assert(leaves.windowsIn.bezier == "mesh_window" and leaves.windowsIn.style == "popin 85%")
-assert(#active_rules() == 3)
+assert(#active_rules() == 4)
 "#,
         )
         .exec()
@@ -1401,7 +1401,7 @@ assert(options["decoration.rounding"] == 0, "both themes set it")
 assert(options["decoration.dim_inactive"] == false and options["decoration.dim_strength"] == 0.5, "the dimming left with its theme")
 assert(leaves.windowsIn.bezier == "default" and leaves.windowsIn.speed == 7 and leaves.windowsIn.style == "slide")
 assert(leaves.fade.enabled == false)
-assert(#active_rules() == 1 and active_rules()[1].kind == "layer")
+assert(#active_rules() == 2 and active_rules()[1].kind == "layer" and active_rules()[2].kind == "layer")
 "#,
         )
         .exec()
@@ -1500,7 +1500,8 @@ for _, rule in windows do
     assert(rule.match.class ~= "^org[.]gnome[.]Clocks$", "a disabled rule is not written")
 end
 assert(terminal.opacity == "0.70 override 0.80 override 1.0 override" and terminal.no_blur == true)
-assert(layers[2].match.namespace == "^@mesh/dock([#:].*)?$" and layers[2].animation == "slide")
+assert(layers[1].match.namespace == "^@[a-z0-9_-]+/.*$" and layers[1].no_anim == true)
+assert(layers[3].match.namespace == "^@mesh/dock([#:].*)?$" and layers[3].animation == "slide" and layers[3].no_anim == false)
 "#,
     )
     .exec()

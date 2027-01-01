@@ -523,12 +523,12 @@ end
 
 function onSettings()
     menu_open = false
-    pcall(mesh.shell.toggle_surface, "@mesh/settings")
+    mesh.shell.toggle_surface("@mesh/settings")
 end
 
 function onShortcuts()
     menu_open = false
-    pcall(mesh.shell.toggle_surface, "@mesh/keybind-help")
+    mesh.shell.toggle_surface("@mesh/keybind-help")
 end
 
 function onShell()

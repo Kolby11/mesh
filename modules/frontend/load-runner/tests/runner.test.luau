@@ -1,5 +1,5 @@
 local test = require("mesh.test")
-local pace = require("@mesh/load-runner/pace")
+local pace = require("@widgets/load-runner/pace")
 
 local SYSTEM = "mesh.system"
 

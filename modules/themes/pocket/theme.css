@@ -116,13 +116,13 @@ input {
 /* Material is solid and tonal: the shared glass family keeps its role colours
    but draws opaque tonal fills and no backdrop blur, refraction or compositor
    blur region. */
-@module "@mesh/glass-material" {
+@module "@glass/material" {
   :root {
     --glass-fill-occupied: #2d3140;
   }
 }
 
-@module "@mesh/glass-wallpaper" {
+@module "@glass/wallpaper" {
   :root {
     --wallpaper-base: linear-gradient(165deg, #1b1446, #0b0c11);
     --wallpaper-glow-primary: none;

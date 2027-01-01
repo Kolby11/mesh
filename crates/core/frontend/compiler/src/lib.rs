@@ -1392,6 +1392,7 @@ local Unused = require("@test/kit/unused")
             compiled.watched_paths,
             vec![
                 compiled.source_path.clone(),
+                compiled.source_path.with_file_name("module-graph.mesh"),
                 compiled.source_path.with_file_name("package-library.mesh"),
             ]
         );

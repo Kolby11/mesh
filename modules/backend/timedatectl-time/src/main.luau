@@ -10,8 +10,6 @@ local POLL_MS = 10000
 -- poll only keeps the synchronization flag current.
 local IDLE_POLL_MS = 60000
 local subscription = nil
--- The host polls right after `start`, which has just read everything.
-local just_started = false
 local zones = {}
 
 local function log_warn(message)
@@ -50,12 +48,14 @@ local function subscribe()
     mesh.service.set_poll_interval(subscription and IDLE_POLL_MS or POLL_MS)
 end
 
+local skip_first_poll = false
+
 function start(self)
     if not mesh.service.has_consumers() then return end
     list_zones()
     subscribe()
     refresh()
-    just_started = state.available
+    skip_first_poll = subscription ~= nil
 end
 
 -- Without consumers a signal would still run timedatectl, so the
@@ -64,7 +64,7 @@ function on_demand(self, active)
     if not active then
         if subscription then mesh.close_stream(subscription) end
         subscription = nil
-        just_started = false
+        skip_first_poll = false
         return
     end
     if #zones == 0 then list_zones() end
@@ -72,9 +72,10 @@ function on_demand(self, active)
 end
 
 function on_poll(self)
-    local fresh = just_started and subscription ~= nil
-    just_started = false
-    if fresh then return end
+    if skip_first_poll then
+        skip_first_poll = false
+        if subscription ~= nil then return end
+    end
     if not subscription then subscribe() end
     refresh()
 end

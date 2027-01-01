@@ -29,7 +29,7 @@ end)
 -- The dashboard holds the full forecast; its exclusive group hides the other
 -- overlays.
 function onOpen()
-    mesh.shell.toggle_surface("@mesh/glass-dashboard")
+    mesh.shell.toggle_surface("@glass/dashboard")
 end
 </script>
 

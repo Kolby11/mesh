@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/graphite",
+  "name": "@graphite/theme",
   "version": "0.1.0",
   "description": "A pencil sketchbook: warm grained paper, graphite strokes, hand lettering and taped-in cards.",
   "mesh": {
@@ -29,7 +29,7 @@
           "extends": "@mesh/material:material",
           "recommends": {
             "sounds": ["@mesh/sounds-terminal"],
-            "composition": "@mesh/graphite-desktop",
+            "composition": "@graphite/desktop",
             "fonts": [
               "FantasqueSansM Nerd Font",
               "monospace"

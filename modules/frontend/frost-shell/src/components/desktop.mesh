@@ -138,7 +138,7 @@ function onLaunch(id)
 end
 
 function onSettings()
-    pcall(mesh.shell.toggle_surface, "@mesh/settings")
+    mesh.shell.toggle_surface("@mesh/settings")
 end
 </script>
 

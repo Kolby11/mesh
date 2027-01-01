@@ -42,6 +42,7 @@ zbus = { version = "~5.12.0", default-features = false, features = ["tokio"] }
 ureq = { version = "3.5", default-features = false, features = ["rustls", "gzip"] }
 url = "2.5"
 futures-util = "0.3"
+image = { version = "0.24", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "jpeg_rayon", "png", "webp"] }
 pipewire = "0.10"
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }

@@ -203,13 +203,13 @@
 </template>
 
 <script lang="luau">
-local GlassButton = require("@mesh/glass-controls")
+local GlassButton = require("@glass/controls")
 local PrefsPage = require("./prefs-page.mesh")
 local SettingsGroup = require("@mesh/settings-kit/group")
 local SettingsPageHead = require("@mesh/settings-kit/page-head")
 local SettingsRow = require("@mesh/settings-kit/row")
 local WriteNotice = require("./write-notice.mesh")
-local glass_backdrops = require("@mesh/glass-material/strength")
+local glass_backdrops = require("@glass/material/strength")
 local outcome = require("@mesh/settings/outcome")
 hidden = false
 
@@ -543,7 +543,7 @@ recommended_composition = ""
 effect(function()
     local composition = recommended_composition
     local selected = theme_value
-    glass_hidden = composition ~= "@mesh/glass"
+    glass_hidden = composition ~= "@glass/desktop"
     local id = (shell_profiles[composition] or {})[selected]
     shell_offer_hidden = id == nil
     shell_offer_profile = id or ""
@@ -687,7 +687,7 @@ end
 
 -- Glass material. Strength 100% is each tier's strongest glass; the saved
 -- `glass.strength.*` overrides record the choice, and the backdrop overrides
--- apply it to every module that uses @mesh/glass-material.
+-- apply it to every module that uses @glass/material.
 local GLASS_PRESETS = {
     liquid = { blur = 5, liquid = 100 },
     soft = { blur = 45, liquid = 45 },
@@ -718,7 +718,7 @@ styleTabs = {
 }
 function selectSection(id) section = id end
 
-local material = "@mesh/glass-material.glass."
+local material = "@glass/material.glass."
 local surfaceKey = material.."settings.surface"
 local controls = {
     {"typography-weight-regular","style.weight", 300, 800, 50, 400, "", ""},
@@ -985,7 +985,7 @@ end
     .wallpaper-frame { width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--glass-radius-control); }
     .wallpaper-choice-active { border: 2px solid var(--color-primary); }
     .wallpaper-image { width: 100%; height: 100%; object-fit: cover; }
-    .wallpaper-name { width: 100%; height: auto; font-size: var(--typography-size-xs); color: var(--glass-settings-text-muted); text-align: center; text-overflow: ellipsis; text-wrap: none; }
+    .wallpaper-name { width: 100%; height: auto; font-size: var(--typography-size-xs); color: var(--glass-settings-text-muted); text-align: center; text-overflow: ellipsis; white-space: nowrap; }
     .wallpaper-name-active { color: var(--glass-settings-text); font-weight: 700; }
 
     .theme-grid {

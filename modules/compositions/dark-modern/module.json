@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/dark-modern",
+  "name": "@modern/desktop",
   "version": "0.1.0",
   "description": "Dark Modern desktop with an expanding media bezel, activity cards and music lock screen.",
   "screenshots": ["screenshots/desktop.webp"],
@@ -28,30 +28,30 @@
           "version": ">=0.1.0",
           "optional": true
         },
-        "@mesh/glass-wallpaper": ">=0.1.0",
-        "@mesh/glass-material": ">=0.1.0",
-        "@mesh/glass-notifications": ">=0.1.0",
-        "@mesh/glass-dashboard": ">=0.1.0",
-        "@mesh/launchpad": ">=0.1.0",
-        "@mesh/radial-launcher": ">=0.1.0",
-        "@mesh/wallpaper-parallax": ">=0.1.0",
+        "@glass/wallpaper": ">=0.1.0",
+        "@glass/material": ">=0.1.0",
+        "@glass/notifications": ">=0.1.0",
+        "@glass/dashboard": ">=0.1.0",
+        "@launcher/launchpad": ">=0.1.0",
+        "@launcher/radial": ">=0.1.0",
+        "@wallpaper/parallax": ">=0.1.0",
         "@mesh/keybind-help": ">=0.1.0",
-        "@mesh/window-switcher": ">=0.1.0",
-        "@mesh/cheatsheet": ">=0.1.0",
-        "@mesh/glass-power": ">=0.1.0",
+        "@widgets/window-switcher": ">=0.1.0",
+        "@widgets/cheatsheet": ">=0.1.0",
+        "@glass/power": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
         "@mesh/lock-screen": ">=0.1.0",
-        "@mesh/modern-bar": ">=0.1.0",
-        "@mesh/modern-widgets": ">=0.1.0",
-        "@mesh/ink": ">=0.1.0",
-        "@mesh/modern-reserve": ">=0.1.0"
+        "@modern/bar": ">=0.1.0",
+        "@modern/widgets": ">=0.1.0",
+        "@modern/ink": ">=0.1.0",
+        "@modern/reserve": ">=0.1.0"
       }
     },
     "compose": {
       "defaultHost": "@mesh/host-hyprland",
       "roots": {
-        "@mesh/glass-wallpaper#default": {
-          "module": "@mesh/glass-wallpaper",
+        "@glass/wallpaper#default": {
+          "module": "@glass/wallpaper",
           "entrypoint": "main",
           "active": true
         },
@@ -71,28 +71,28 @@
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/glass-notifications#default": {
-          "module": "@mesh/glass-notifications",
+        "@glass/notifications#default": {
+          "module": "@glass/notifications",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/glass-dashboard#default": {
-          "module": "@mesh/glass-dashboard",
+        "@glass/dashboard#default": {
+          "module": "@glass/dashboard",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/launchpad#default": {
-          "module": "@mesh/launchpad",
+        "@launcher/launchpad#default": {
+          "module": "@launcher/launchpad",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/radial-launcher#default": {
-          "module": "@mesh/radial-launcher",
+        "@launcher/radial#default": {
+          "module": "@launcher/radial",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/wallpaper-parallax#default": {
-          "module": "@mesh/wallpaper-parallax",
+        "@wallpaper/parallax#default": {
+          "module": "@wallpaper/parallax",
           "entrypoint": "main",
           "active": true
         },
@@ -101,18 +101,18 @@
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/window-switcher#default": {
-          "module": "@mesh/window-switcher",
+        "@widgets/window-switcher#default": {
+          "module": "@widgets/window-switcher",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/cheatsheet#default": {
-          "module": "@mesh/cheatsheet",
+        "@widgets/cheatsheet#default": {
+          "module": "@widgets/cheatsheet",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/glass-power#default": {
-          "module": "@mesh/glass-power",
+        "@glass/power#default": {
+          "module": "@glass/power",
           "entrypoint": "main",
           "active": true
         },
@@ -126,18 +126,18 @@
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/modern-bar#default": {
-          "module": "@mesh/modern-bar",
+        "@modern/bar#default": {
+          "module": "@modern/bar",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/modern-widgets#default": {
-          "module": "@mesh/modern-widgets",
+        "@modern/widgets#default": {
+          "module": "@modern/widgets",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/modern-reserve#default": {
-          "module": "@mesh/modern-reserve",
+        "@modern/reserve#default": {
+          "module": "@modern/reserve",
           "entrypoint": "main",
           "active": true
         }
@@ -174,7 +174,7 @@
       },
       "resources": {
         "sounds": ["@mesh/sounds-calm"],
-        "theme": "@mesh/ink",
+        "theme": "@modern/ink",
         "icons": [
           "@mesh/icons-material-symbols"
         ]

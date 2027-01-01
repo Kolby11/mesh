@@ -26,7 +26,7 @@ test("a dark theme shows the night glyph", function(h)
 end)
 
 test("a light theme shows the sun glyph", function(h)
-    local ui = h.mount({ theme = "@mesh/paper" })
+    local ui = h.mount({ theme = "@paper/theme" })
     h.expect(glyph(ui)).equals("weather-clear")
     local light = h.mount({ theme = "@mesh/material", settings = { shell = { theme = { mode = "light" } } } })
     h.expect(glyph(light)).equals("weather-clear")

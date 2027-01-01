@@ -154,7 +154,7 @@ node {
   transition: none;
 }
 
-@module "@mesh/crt-material" {
+@module "@amber/crt-material" {
   :root {
     --crt-bezel: #1d1915;
     --crt-bezel-edge: #3a332b;
@@ -174,7 +174,7 @@ node {
 
 /* The shared glass family draws solid amber-tube fills: no translucency,
    backdrop blur, refraction or compositor blur region. */
-@module "@mesh/glass-material" {
+@module "@glass/material" {
   :root {
     --glass-surface-recording: linear-gradient(#7a2a0c, #7a2a0c);
     --glass-surface-focused: linear-gradient(#7a4a00, #7a4a00);

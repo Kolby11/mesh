@@ -1844,7 +1844,7 @@ impl Theme {
             }
         }
         // Overrides land before families are shared, so overriding a family
-        // token (`@mesh/glass-material.glass.rim`) reaches every module that
+        // token (`@glass/material.glass.rim`) reaches every module that
         // uses the family, not only the family's own entry.
         for (layer, source) in [
             (user_overrides, ThemeProvenance::UserOverride),
@@ -4592,30 +4592,30 @@ mod tests {
 
     #[test]
     fn extends_must_name_a_scoped_theme() {
-        let descriptor = catalog_descriptor("@mesh/nord", "nord");
+        let descriptor = catalog_descriptor("@themes/nord", "nord");
         assert!(descriptor.clone().with_extends(Some("material".into())).is_err());
-        assert!(descriptor.clone().with_extends(Some("@mesh/nord:nord".into())).is_err());
+        assert!(descriptor.clone().with_extends(Some("@themes/nord:nord".into())).is_err());
         assert!(descriptor.with_extends(Some("@mesh/material:material".into())).is_ok());
     }
 
     #[test]
     fn theme_catalog_resolves_a_bare_local_id_when_one_pack_claims_it() {
-        let catalog = ThemeCatalog::from_descriptors([catalog_descriptor("@mesh/nord", "nord")])
+        let catalog = ThemeCatalog::from_descriptors([catalog_descriptor("@themes/nord", "nord")])
             .expect("catalog is valid");
 
         assert_eq!(
-            catalog.get("@mesh/nord:nord").map(|d| d.id.as_str()),
-            Some("@mesh/nord:nord")
+            catalog.get("@themes/nord:nord").map(|d| d.id.as_str()),
+            Some("@themes/nord:nord")
         );
         assert_eq!(
             catalog.get("nord").map(|d| d.id.as_str()),
-            Some("@mesh/nord:nord"),
+            Some("@themes/nord:nord"),
             "settings name themes the readable way, so a bare local id must resolve"
         );
         assert!(catalog.get("missing").is_none());
         assert_eq!(
-            catalog.get("@mesh/nord").map(|d| d.id.as_str()),
-            Some("@mesh/nord:nord"),
+            catalog.get("@themes/nord").map(|d| d.id.as_str()),
+            Some("@themes/nord:nord"),
             "a module contributing one theme names it"
         );
     }
@@ -4623,7 +4623,7 @@ mod tests {
     #[test]
     fn theme_catalog_refuses_to_guess_an_owner_for_an_ambiguous_local_id() {
         let catalog = ThemeCatalog::from_descriptors([
-            catalog_descriptor("@mesh/nord", "nord"),
+            catalog_descriptor("@themes/nord", "nord"),
             catalog_descriptor("@other/pack", "nord"),
         ])
         .expect("catalog is valid");

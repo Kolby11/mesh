@@ -1,0 +1,220 @@
+<template>
+    <column class="backdrop" aria-label={t("launcher.title")} keybind="close" onkeybind={onClose}>
+        <box class="scrim-tap" onclick={onClose} aria-hidden="true" />
+        <row class="card">
+            <box class="art">
+                <image class="art-image" src={wallpaper} alt="" hidden={wallpaper == ""} />
+            </box>
+            <column class="pane">
+                <input
+                    class="search"
+                    ref="search"
+                    autofocus="true"
+                    listbox="results"
+                    value={query}
+                    oninput={onSearch}
+                    onselect={onSelect}
+                    onkeydown={onKey}
+                    placeholder={t("launcher.search")}
+                    aria-label={t("launcher.search")}
+                />
+                <scroll class="results-scroll" hidden={#filtered == 0}>
+                    <list class="results" ref="results" role="listbox" aria-label={t("launcher.title")}>
+                        {#for item in filtered key={item.id}}
+                            <list-item class="app-row" value={item.id} aria-label={item.name}>
+                                <icon class="app-icon" name={item.icon ~= "" and item.icon or "application-x-executable"} size="24" aria-hidden="true" />
+                                <text class="app-name">{item.name}</text>
+                            </list-item>
+                        {/for}
+                    </list>
+                </scroll>
+                <box class="empty" hidden={#filtered > 0}>
+                    <text class="empty-text">{#all_apps() == 0 and t("launcher.empty") or t("launcher.no_match")}</text>
+                </box>
+            </column>
+        </row>
+    </column>
+</template>
+
+<script lang="luau">
+local apps_service = require("mesh.apps")
+local theme = require("mesh.theme")
+
+local SURFACE = "@launcher/split"
+
+query = ""
+
+wallpaper = computed(function()
+    return theme.backdrop_image or ""
+end)
+
+local function all_apps()
+    return apps_service.installed or {}
+end
+
+filtered = computed(function()
+    local q = string.lower((query or ""):match("^%s*(.-)%s*$"))
+    local out = {}
+    for _, app in all_apps() do
+        if q == "" or string.find(string.lower(app.name or ""), q, 1, true) ~= nil then
+            out[#out + 1] = app
+        end
+    end
+    return out
+end)
+
+effect(function()
+    if not surface.visible then
+        query = ""
+    end
+end)
+
+function onSearch(value)
+    query = tostring(value or "")
+end
+
+function onLaunch(id)
+    if not id or id == "" then return end
+    apps_service.activate(id)
+    mesh.shell.hide_surface(SURFACE)
+end
+
+function onSelect(event)
+    if event and event.value and event.value ~= "" then
+        onLaunch(event.value)
+    elseif filtered[1] then
+        onLaunch(filtered[1].id)
+    end
+end
+
+function onKey(event)
+    if event.key == "Escape" then
+        onClose()
+    end
+end
+
+function onClose()
+    mesh.shell.hide_surface(SURFACE)
+end
+</script>
+
+<style>
+    .backdrop {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        justify-content: center;
+        align-items: center;
+        background: transparent;
+    }
+
+    .scrim-tap {
+        position: absolute;
+        top: 0px;
+        left: 0px;
+        width: 100%;
+        height: 100%;
+        background: transparent;
+    }
+
+    .card {
+        position: relative;
+        width: 680px;
+        height: 360px;
+        padding: 16px;
+        gap: 16px;
+        border-radius: 18px;
+        background: rgba(34, 34, 32, 0.88);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        box-shadow: 0 20px 56px rgba(0, 0, 0, 0.45);
+        color: #f1f1ec;
+    }
+
+    .art {
+        width: 290px;
+        height: 100%;
+        flex-shrink: 0;
+        overflow: hidden;
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.06);
+    }
+
+    .art-image {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    .pane {
+        flex-grow: 1;
+        min-width: 0;
+        height: 100%;
+        gap: 10px;
+    }
+
+    .search {
+        width: 100%;
+        height: 38px;
+        padding: 0 14px;
+        font-size: 14px;
+        border-radius: 10px;
+        background: rgba(255, 255, 255, 0.10);
+        border: 1px solid rgba(255, 255, 255, 0.10);
+        color: #f5f5f0;
+    }
+
+    .results-scroll {
+        flex-grow: 1;
+        width: 100%;
+        min-height: 0;
+    }
+
+    .results {
+        width: 100%;
+        gap: 4px;
+    }
+
+    .app-row {
+        width: 100%;
+        height: 44px;
+        padding: 0 12px;
+        gap: 12px;
+        align-items: center;
+        border-radius: 10px;
+        background: transparent;
+        color: #e6e6e0;
+    }
+
+    .app-row:hover,
+    .app-row:selected,
+    .app-row:focus-visible {
+        background: rgba(255, 255, 255, 0.16);
+        color: #ffffff;
+    }
+
+    .app-icon {
+        width: 24px;
+        height: 24px;
+        flex-shrink: 0;
+    }
+
+    .app-name {
+        flex-grow: 1;
+        min-width: 0;
+        font-size: 14px;
+        font-weight: 500;
+        color: inherit;
+        text-overflow: ellipsis;
+    }
+
+    .empty {
+        flex-grow: 1;
+        justify-content: center;
+        align-items: center;
+    }
+
+    .empty-text {
+        font-size: 13px;
+        color: rgba(255, 255, 255, 0.65);
+    }
+</style>

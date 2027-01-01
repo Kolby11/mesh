@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "revision": 2,
   "from": {
-    "module": "@mesh/halo"
+    "module": "@halo/desktop"
   },
   "roots": {},
   "backgroundServices": [],
@@ -13,7 +13,7 @@
     "shell": {
       "keyboard": {
         "assigned": {
-          "@mesh/halo-orb#default": {
+          "@halo/orb#default": {
             "launcher": "a"
           }
         }

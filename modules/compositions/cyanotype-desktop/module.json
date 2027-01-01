@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/cyanotype-desktop",
+  "name": "@cyanotype/desktop",
   "version": "0.1.0",
   "description": "Cyanotype desktop: the screen is an architectural blueprint sheet. A gridded Prussian-blue canvas carries a zoned drawing border and a flange drawing; edge strips keep windows inside the border; the bottom-right title block holds the clock, date, sheet (workspace) numbers, network, power, the drawing index launcher and profile switcher, beside general notes for media and revisions and dimension-line meters for volume, power and processor load.",
   "screenshots": ["screenshots/desktop.webp"],
@@ -10,8 +10,8 @@
     "uses": {
       "modules": {
         "@mesh/sounds-terminal": ">=0.1.0",
-        "@mesh/cyanotype-sheet": ">=0.1.0",
-        "@mesh/cyanotype": ">=0.1.0",
+        "@cyanotype/sheet": ">=0.1.0",
+        "@cyanotype/theme": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
@@ -25,13 +25,13 @@
     "compose": {
       "defaultHost": "@mesh/host-hyprland",
       "roots": {
-        "@mesh/cyanotype-sheet#default": {
-          "module": "@mesh/cyanotype-sheet",
+        "@cyanotype/sheet#default": {
+          "module": "@cyanotype/sheet",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/cyanotype-sheet#top": {
-          "module": "@mesh/cyanotype-sheet",
+        "@cyanotype/sheet#top": {
+          "module": "@cyanotype/sheet",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -40,8 +40,8 @@
             "keyboard_mode": "none"
           }
         },
-        "@mesh/cyanotype-sheet#left": {
-          "module": "@mesh/cyanotype-sheet",
+        "@cyanotype/sheet#left": {
+          "module": "@cyanotype/sheet",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -50,8 +50,8 @@
             "keyboard_mode": "none"
           }
         },
-        "@mesh/cyanotype-sheet#right": {
-          "module": "@mesh/cyanotype-sheet",
+        "@cyanotype/sheet#right": {
+          "module": "@cyanotype/sheet",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -60,9 +60,9 @@
             "keyboard_mode": "none"
           }
         },
-        "@mesh/cyanotype-sheet#title": {
+        "@cyanotype/sheet#title": {
           "role": "panel",
-          "module": "@mesh/cyanotype-sheet",
+          "module": "@cyanotype/sheet",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -94,28 +94,28 @@
         }
       },
       "settings": {
-        "@mesh/cyanotype-sheet#top": {
+        "@cyanotype/sheet#top": {
           "props": {
             "global": {
               "part": "reserve-top"
             }
           }
         },
-        "@mesh/cyanotype-sheet#left": {
+        "@cyanotype/sheet#left": {
           "props": {
             "global": {
               "part": "reserve-left"
             }
           }
         },
-        "@mesh/cyanotype-sheet#right": {
+        "@cyanotype/sheet#right": {
           "props": {
             "global": {
               "part": "reserve-right"
             }
           }
         },
-        "@mesh/cyanotype-sheet#title": {
+        "@cyanotype/sheet#title": {
           "props": {
             "global": {
               "part": "title"
@@ -134,7 +134,7 @@
       },
       "resources": {
         "sounds": ["@mesh/sounds-terminal"],
-        "theme": "@mesh/cyanotype",
+        "theme": "@cyanotype/theme",
         "themeBinding": "paired",
         "icons": [
           "@mesh/icons-material-symbols",

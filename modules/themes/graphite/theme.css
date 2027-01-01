@@ -142,7 +142,7 @@ node {
   transition: none;
 }
 
-@module "@mesh/glass-material" {
+@module "@glass/material" {
   :root {
     --glass-surface-recording: linear-gradient(#ecd2cc, #ecd2cc);
     --glass-surface-weather: linear-gradient(#f4f2ec, #f4f2ec);
@@ -165,7 +165,7 @@ node {
   }
 }
 
-@module "@mesh/glass-wallpaper" {
+@module "@glass/wallpaper" {
   :root {
     --wallpaper-base: linear-gradient(145deg, #f4f2ec, #e2ded3);
     --wallpaper-glow-primary: none;

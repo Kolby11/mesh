@@ -410,7 +410,14 @@ void Titlebars::listen() {
         if (g_state->menu.window.lock() == window)
             closeMenu();
     }));
-    listeners.emplace_back(events.window.active.listen([damage](PHLWINDOW, Desktop::eFocusReason) { damage(nullptr); }));
+    listeners.emplace_back(events.window.active.listen([damage](PHLWINDOW window, Desktop::eFocusReason) {
+        const auto PREVIOUS   = g_state->activeWindow.lock();
+        g_state->activeWindow = window;
+        if (PREVIOUS && PREVIOUS != window)
+            damage(PREVIOUS);
+        if (window)
+            damage(window);
+    }));
     listeners.emplace_back(events.window.title.listen([damage](PHLWINDOW window) { damage(window); }));
     listeners.emplace_back(events.window.fullscreen.listen([damage](PHLWINDOW window) { damage(window); }));
     listeners.emplace_back(events.input.mouse.button.listen([](IPointer::SButtonEvent event, Event::SCallbackInfo& info) {

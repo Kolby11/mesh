@@ -88,7 +88,7 @@
 </template>
 <script lang="luau">
 local t = import("mesh.i18n","t")
-local Power = require("@mesh/power-flyout")
+local Power = require("@widgets/power-flyout")
 local ProfileMenu = require("@mesh/profile-menu")
 local system = require("@mesh/system/model")
 local sound = require("@mesh/audio/model")
@@ -176,7 +176,7 @@ function quiet() inbox.toggle_dnd() end
 function previous() media.previous() end
 function nextSong() media.next() end
 function play() media.toggle() end
-function close() mesh.shell.hide_surface("@mesh/compact-controls") end
+function close() mesh.shell.hide_surface("@compact/controls") end
 function settings() open("@mesh/settings") end
 function wallpaper() open("wallpapers") end
 </script>
@@ -194,16 +194,16 @@ function wallpaper() open("wallpapers") end
     .fr-level::thumb { width: 12px; height: 12px; border-radius: 6px; background: var(--console-accent); }
     .fr-level:disabled::fill, .fr-level:disabled::thumb { background: transparent; }
     .fr-amount { width: 58px; text-align: right; }
-    .fr-tail { width: 188px; text-align: right; text-wrap: none; text-overflow: ellipsis; }
+    .fr-tail { width: 188px; text-align: right; white-space: nowrap; text-overflow: ellipsis; }
     .fr-space { flex-grow: 1; }
     .fr-player { height: 78px; gap: 12px; margin-top: 4px; }
     .fr-art { width: 72px; height: 72px; object-fit: cover; background: var(--console-art); align-items: center; justify-content: center; }
     .fr-main { flex-grow: 1; min-width: 0; height: 74px; gap: 0px; }
     .fr-controls { height: 26px; gap: 4px; }
-    .fr-track { max-width: 480px; text-wrap: none; text-overflow: ellipsis; height: 24px; }
+    .fr-track { max-width: 480px; white-space: nowrap; text-overflow: ellipsis; height: 24px; }
     .fr-artist { opacity: 0.82; }
     .fr-btn, .fr-accent { color: var(--console-accent); }
-    .fr-accent { max-width: 210px; text-wrap: none; text-overflow: ellipsis; }
+    .fr-accent { max-width: 210px; white-space: nowrap; text-overflow: ellipsis; }
     .fr-btn { background: transparent; padding: 2px 7px; min-width: 34px; min-height: 26px; justify-content: center; align-items: center; }
     .fr-btn icon { --icon-fill: 1; }
     .fr-end { width: 188px; padding-inline: 0; justify-content: flex-end; }

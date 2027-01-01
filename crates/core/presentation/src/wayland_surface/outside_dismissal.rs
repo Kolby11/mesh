@@ -8,7 +8,7 @@
 //! is the keyboard leaving for something that is not a MESH surface.
 
 use super::backend::{SurfaceEntry, WaylandRole};
-use super::state::State;
+use super::state::{QueuedInputEvent, SeatId, State};
 use super::*;
 use crate::OutsideInteraction;
 use std::sync::Arc;
@@ -70,6 +70,40 @@ impl OutsideDismissalWaiters {
     fn take_keyboard_left(&mut self) -> Option<Arc<str>> {
         self.keyboard_left.take()
     }
+}
+
+/// A pointer press that takes keyboard focus only once the dispatched events
+/// have shown that it was meant for the shell.
+///
+/// Under a grab, Hyprland sends a press outside the whitelist to the grabbed
+/// surface first, at whatever position the pointer entered it, and `cleared`
+/// right after. Asking for focus in between would take the keyboard from the
+/// window the user pressed, which Hyprland still counts as focused and so does
+/// not focus again on later presses.
+#[derive(Debug)]
+pub(super) struct HeldPress {
+    seat_id: SeatId,
+    surface_id: Arc<str>,
+    event: PointerEvent,
+    /// Length of the input queue before the press joined it.
+    queued_from: usize,
+}
+
+/// Take the button events queued for `surface_id` since `from` out of `events`.
+fn drop_button_events(events: &mut Vec<QueuedInputEvent>, from: usize, surface_id: &str) {
+    let mut index = 0;
+    events.retain(|queued| {
+        let since_press = index >= from;
+        index += 1;
+        let on_surface = match &queued.event {
+            DevWindowEvent::PointerButton { surface_id: id, .. }
+            | DevWindowEvent::PointerButtonWithIdentity { surface_id: id, .. } => {
+                id.as_ref() == surface_id
+            }
+            _ => false,
+        };
+        !(since_press && on_surface)
+    });
 }
 
 /// Whether a press on this surface should pass through the grab. A `none`
@@ -146,6 +180,46 @@ impl State {
         }
     }
 
+    /// Hold a press until [`Self::settle_held_press`]. Call it before queueing
+    /// the press.
+    pub(super) fn hold_press(
+        &mut self,
+        seat_id: &SeatId,
+        surface_id: &Arc<str>,
+        event: &PointerEvent,
+    ) {
+        self.held_press = Some(HeldPress {
+            seat_id: seat_id.clone(),
+            surface_id: surface_id.clone(),
+            event: event.clone(),
+            queued_from: self.events.len(),
+        });
+    }
+
+    /// Give a held primary press the keyboard, now that no `cleared` followed
+    /// it. Returns whether there was one.
+    pub(super) fn settle_held_press(&mut self) -> bool {
+        let Some(press) = self.held_press.take() else {
+            return false;
+        };
+        let PointerEventKind::Press { button, .. } = press.event.kind else {
+            return false;
+        };
+        if button != crate::PRIMARY_POINTER_BUTTON {
+            return false;
+        }
+        self.request_surface_focus(&press.seat_id, &press.surface_id, &press.event);
+        true
+    }
+
+    /// Forget a held press that cleared a grab, so the grabbed surface neither
+    /// takes focus nor reacts to it.
+    pub(super) fn drop_held_press(&mut self) {
+        if let Some(press) = self.held_press.take() {
+            drop_button_events(&mut self.events, press.queued_from, &press.surface_id);
+        }
+    }
+
     /// Drop the grab without reporting a press. Call it after committing a
     /// grab that replaces this one: destroying the object discards the
     /// `cleared` the replacement causes.
@@ -207,6 +281,7 @@ impl Dispatch<HyprlandFocusGrabV1, OutsideDismissalGrab, State> for State {
         }
         tracing::debug!("[focus] layer_shell: press outside every MESH surface");
         state.end_outside_dismissal_grab();
+        state.drop_held_press();
         for surface_id in state.outside_dismissal.pressed_outside() {
             state.queue_outside_interaction(surface_id, OutsideInteraction::Press);
         }
@@ -236,6 +311,43 @@ mod tests {
         waiters.set(&[]);
         waiters.set(&["island"]);
         assert!(waiters.wants_grab(), "it was opened again");
+    }
+
+    #[test]
+    fn a_press_that_cleared_the_grab_leaves_the_queue() {
+        let button = |surface_id: &str, pressed| QueuedInputEvent {
+            seat_id: None,
+            event: DevWindowEvent::PointerButton {
+                surface_id: Arc::from(surface_id),
+                x: 0.0,
+                y: 0.0,
+                button: crate::PRIMARY_POINTER_BUTTON,
+                pressed,
+            },
+        };
+        let mut events = vec![
+            button("island", false),
+            button("island", true),
+            button("bar", false),
+            QueuedInputEvent {
+                seat_id: None,
+                event: DevWindowEvent::PointerLeave {
+                    surface_id: Arc::from("island"),
+                },
+            },
+            button("island", false),
+        ];
+
+        drop_button_events(&mut events, 1, "island");
+
+        let kept = events
+            .iter()
+            .map(|queued| match &queued.event {
+                DevWindowEvent::PointerButton { surface_id, .. } => surface_id.as_ref(),
+                _ => "leave",
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(kept, ["island", "bar", "leave"]);
     }
 
     #[test]

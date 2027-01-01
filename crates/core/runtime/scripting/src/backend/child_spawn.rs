@@ -87,15 +87,20 @@ impl Helper {
         }
     }
 
-    /// SIGKILL the helper, and its process group if it leads one.
-    pub(super) fn kill(&mut self) {
+    /// Send a signal to the helper, and its process group if it leads one.
+    pub(super) fn send_signal(&mut self, signal: libc::c_int) {
         // A reaped pid may already name another process.
         if self.status.is_none() {
             let target = if self.process_group { -self.pid } else { self.pid };
             // SAFETY: kill takes no pointers, and the unreaped child still
             // owns its pid.
-            unsafe { libc::kill(target, libc::SIGKILL) };
+            unsafe { libc::kill(target, signal) };
         }
+    }
+
+    /// SIGKILL the helper, and its process group if it leads one.
+    pub(super) fn kill(&mut self) {
+        self.send_signal(libc::SIGKILL);
     }
 
     fn reap(&mut self, flags: libc::c_int) -> io::Result<Option<ExitStatus>> {

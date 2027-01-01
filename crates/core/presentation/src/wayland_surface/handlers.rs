@@ -207,6 +207,8 @@ impl LayerShellHandler for State {
             .values_mut()
             .find(|entry| entry.wl_surface() == layer.wl_surface());
         if let Some(entry) = entry {
+            let was_configured = entry.configured;
+            let old_size = (entry.width, entry.height);
             let (w, h) = configure.new_size;
             if w > 0 {
                 entry.width = w;
@@ -216,6 +218,13 @@ impl LayerShellHandler for State {
             }
             entry.configured_axes = (w > 0, h > 0);
             entry.accept_configure();
+            if was_configured {
+                if (entry.width, entry.height) != old_size {
+                    entry.needs_full_redraw = true;
+                } else {
+                    entry.pending_ack_commit = true;
+                }
+            }
             tracing::debug!(
                 requested = ?entry.cfg.surface_size(),
                 configured = ?(w, h),
@@ -598,9 +607,7 @@ impl PointerHandler for State {
                 }
                 PointerEventKind::Press { button, serial, .. } => {
                     self.move_pointer_focus(&seat_id, &surface_id);
-                    if button == crate::PRIMARY_POINTER_BUTTON {
-                        self.request_surface_focus(&seat_id, &surface_id, event);
-                    }
+                    self.hold_press(&seat_id, &surface_id, event);
                     let (x, y) = (event.position.0 as f32, event.position.1 as f32);
                     tracing::debug!(
                         "[hover] layer_shell: pointer press surface_id={surface_id} button={button} x={x:.1} y={y:.1}"
@@ -904,6 +911,7 @@ impl Dispatch<HyprlandFocusGrabV1, PopupFocusGrab, State> for State {
         tracing::debug!(
             "[popover] layer_shell: compositor cleared popup focus grab surface_id={surface_id}"
         );
+        state.drop_held_press();
         if state.teardown_surface_after_compositor_event(surface_id) {
             state.lifecycle_events.push(SurfaceLifecycleEvent::Dismissed {
                 surface_id: surface_id.to_string(),
@@ -1271,6 +1279,8 @@ impl PopupHandler for State {
             reposition = matches!(config.kind, ConfigureKind::Reposition { .. }),
             "layer_shell: popup configure"
         );
+        let was_configured = entry.configured;
+        let old_extent = (entry.width, entry.height);
         if let WaylandRole::Popup(role) = &mut entry.role {
             let extent = role.placement.extent_for_geometry(
                 entry.padding,
@@ -1296,7 +1306,11 @@ impl PopupHandler for State {
             }
         }
         entry.accept_configure();
-        entry.needs_full_redraw = true;
+        if !was_configured || (entry.width, entry.height) != old_extent {
+            entry.needs_full_redraw = true;
+        } else {
+            entry.pending_ack_commit = true;
+        }
     }
 
     fn done(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, popup: &Popup) {

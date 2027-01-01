@@ -85,11 +85,6 @@ function onAdd()
     if not string.find(draft, "%S") then return end
     if onadd then onadd(draft) end
     draft = ""
-    -- The field applies its own key handling after this handler returns, so
-    -- clearing it waits for the next tick.
-    task.delay(0, function()
-        if refs.noteDraft.present then refs.noteDraft:set_value("") end
-    end)
 end
 
 function onDraftKey(event)

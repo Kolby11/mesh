@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/kiln-workspace",
+  "name": "@kiln/workspace",
   "version": "0.2.0",
   "description": "Ceramics studio desktop: a wall of glazed tiles with clock, kiln-temperature dials, weather and now-playing set into it, and a curved shelf of glazed-pot buttons for apps, workspaces, sound, status, notifications and power.",
   "mesh": {

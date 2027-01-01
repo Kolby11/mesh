@@ -39,9 +39,6 @@ local hotplug_timer = nil
 -- there instead of starting `hyprctl`.
 local request_socket = nil
 local dirty = false
--- The host polls right after `start`. Set until then, or until another read,
--- when `start` has just read everything.
-local just_started = false
 -- The Hyprland instance signature. hyprctl cannot reach a compositor without
 -- it, so outside Hyprland the provider neither polls nor spawns helpers.
 local session = nil
@@ -61,7 +58,7 @@ end
 local function subscribe_events()
     if not session then return nil end
     local dirs = {}
-    runtime_dir = runtime_dir or shell_value("printf '%s' \"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\"")
+    runtime_dir = runtime_dir or (mesh.paths and mesh.paths.runtime) or shell_value("printf '%s' \"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\"")
     if runtime_dir then dirs[#dirs + 1] = runtime_dir .. "/hypr/" .. session end
     dirs[#dirs + 1] = "/tmp/hypr/" .. session
     for _, dir in dirs do
@@ -342,9 +339,10 @@ local function auto_apply(self)
 end
 
 local hotplug_self = nil
+local skip_first_poll = false
 
 local function refresh(force)
-    just_started = false
+    skip_first_poll = false
     local outputs, vrr = read_outputs()
     local kelvin = read_kelvin(force)
     local profiles, active = profile_views(outputs or {}, vrr)
@@ -524,9 +522,9 @@ function on_demand(self, active)
     if active then
         cancel_hotplug_timer()
     else
+        skip_first_poll = false
         local was_dirty = dirty
         dirty = false
-        just_started = false
         if was_dirty and has_auto_profiles() and session then
             schedule_hotplug_refresh()
         end
@@ -585,7 +583,12 @@ end
 function start(self)
     store = self.storage
     hotplug_self = self
-    session = shell_value("printf '%s' \"$HYPRLAND_INSTANCE_SIGNATURE\"")
+    if type(mesh.env) == "function" and mesh.service.has_capability("env.read:HYPRLAND_INSTANCE_SIGNATURE") then
+        local sig = mesh.env("HYPRLAND_INSTANCE_SIGNATURE")
+        session = (sig and sig ~= "") and sig or nil
+    else
+        session = shell_value("printf '%s' \"$HYPRLAND_INSTANCE_SIGNATURE\"")
+    end
     if not session then
         mesh.service.set_poll_interval(0)
         return
@@ -605,7 +608,7 @@ function start(self)
     if saved.restored_session == session then
         if mesh.service.has_consumers() then
             refresh(true)
-            just_started = state.available
+            skip_first_poll = event_stream ~= nil
         elseif has_auto_profiles() then
             local outputs = read_outputs()
             if outputs then known_key = output_key(outputs) end
@@ -637,15 +640,16 @@ function start(self)
     end
     if mesh.service.has_consumers() then
         if applied then refresh(true) end
-        just_started = state.available
+        skip_first_poll = event_stream ~= nil
     end
 end
 
 function on_poll(self)
     if not session or not mesh.service.has_consumers() then return end
-    local fresh = just_started and event_stream ~= nil and not dirty
-    just_started = false
-    if fresh then return end
+    if skip_first_poll then
+        skip_first_poll = false
+        if event_stream ~= nil and not dirty then return end
+    end
     -- Hyprland drops a subscriber that falls behind while it keeps running.
     subscribe()
     refresh(dirty)

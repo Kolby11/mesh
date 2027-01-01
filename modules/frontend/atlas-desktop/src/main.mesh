@@ -205,7 +205,7 @@ drawing = table.concat(paths," ")
     .album { width: 48px; height: 48px; border-radius: 8px; }
     .details { flex-grow: 1; flex-basis: 0; min-width: 0; }
     .place { width: 100%; text-overflow: ellipsis; }
-    .track { height: 21px; max-width: 190px; text-overflow: ellipsis; text-wrap: none; font-weight: 650; }
+    .track { height: 21px; max-width: 190px; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; }
     .sub { font-size: 12px; font-weight: 400; opacity: 0.75; }
     .transport { justify-content: center; }
     .progress { height: 3px; width: 100%; background: #a4a4b166; }

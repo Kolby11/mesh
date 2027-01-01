@@ -22,7 +22,7 @@ local t = import("mesh.i18n","t")
 local Picker = require("./picker.mesh")
 local Session = require("./session.mesh")
 local Recorder = require("./recorder.mesh")
-local SURFACE = "@mesh/prompt-island"
+local SURFACE = "@prompt/island"
 panel = props.panel
 function show(name) panel = name end
 function close() mesh.shell.hide_surface(SURFACE) end

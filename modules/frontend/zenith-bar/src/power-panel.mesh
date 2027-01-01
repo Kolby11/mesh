@@ -1,0 +1,37 @@
+<props>
+{
+    side = { type = "enum", options = { "left", "right" }, default = "right" },
+    open = { type = "bool", default = false },
+}
+</props>
+
+<template>
+    <Drawer side={props.side} anchor_ref="zenithPower" open={props.open} label={t("bar.session")} onchange={onOpenChange} onenter={onEnter} onleave={onLeave} align="end" travel={130}>
+        <SessionMenu onaction={close} />
+    </Drawer>
+</template>
+
+<script lang="luau">
+local Drawer = require("./drawer.mesh")
+local SessionMenu = require("@zenith/session/menu")
+
+onchange = nil
+onenter = nil
+onleave = nil
+
+function onEnter()
+    if onenter then onenter() end
+end
+
+function onLeave()
+    if onleave then onleave() end
+end
+
+function onOpenChange(value, reason)
+    if onchange then onchange("power", value, reason) end
+end
+
+function close()
+    if onchange then onchange("power", false, "") end
+end
+</script>

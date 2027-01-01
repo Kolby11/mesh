@@ -64,7 +64,7 @@ end)
 date_full = computed(function() return mesh.locale.format_date(now, "full") end)
 
 function onTools()
-    pcall(mesh.shell.toggle_surface, "@mesh/draftboard-workspace")
+    pcall(mesh.shell.toggle_surface, "@draftboard/workspace")
 end
 </script>
 

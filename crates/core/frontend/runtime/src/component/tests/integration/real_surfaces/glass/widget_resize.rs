@@ -33,7 +33,7 @@ fn widget_resize_drag_profile() {
     let (width, height) = (2880u32, 1200u32);
     let mut component = GlassCatalog::new().mount_instance(
         "glass-widgets",
-        &format!("@mesh/glass-widgets#drag-{}", std::process::id()),
+        &format!("@glass/widgets#drag-{}", std::process::id()),
     );
     update(&mut component, "mesh.media", media_payload());
     for _ in 0..40 {
@@ -95,7 +95,7 @@ fn weather_payload() -> serde_json::Value {
 fn widgets(label: &str) -> FrontendSurfaceComponent {
     let mut component = GlassCatalog::new().mount_instance(
         "glass-widgets",
-        &format!("@mesh/glass-widgets#{label}-{}", std::process::id()),
+        &format!("@glass/widgets#{label}-{}", std::process::id()),
     );
     reduce_motion(&mut component);
     update(&mut component, "mesh.media", media_payload());

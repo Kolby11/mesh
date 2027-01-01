@@ -414,7 +414,7 @@ fn showcase_workspaces_mount_their_localized_controls() {
         if let Some(view) = view {
             let mut settings = surface.settings.clone();
             Arc::make_mut(&mut settings).set_namespace(
-                &format!("@mesh/{module}"),
+                &catalog.module_id_for_dir(module),
                 json!({"props":{"global":{"view":view}}}),
             );
             surface.apply_settings(&settings).unwrap();
@@ -786,7 +786,7 @@ fn paper_agenda_restores_and_clears_finished_items_across_mounts() {
 
     let next_session = |surface: &mut FrontendSurfaceComponent, provider| {
         drop::<mesh_core_scripting::BackendScriptContext>(provider);
-        remount(surface, "@mesh/paper-page");
+        remount(surface, "@paper/page");
         let (provider, state) = start_task_provider();
         update(surface, "mesh.tasks", state);
         paint_settled(surface, &theme, SIZE.0, SIZE.1);
@@ -837,13 +837,13 @@ fn draftboard_notes_restore_and_stay_removed_across_mounts() {
         }
         texts
     };
-    remount(&mut surface, "@mesh/draftboard-table");
+    remount(&mut surface, "@draftboard/table");
     paint_settled(&mut surface, &theme, SIZE.0, SIZE.1);
     assert_eq!(notes(&surface), ["Order more vellum", "Check the gutter"]);
     click_node(&mut surface, &theme, SIZE, |tree| {
         crate::component::testing::first_node_with_attr_prefix(tree, "aria-label", "Remove this note")
     });
-    remount(&mut surface, "@mesh/draftboard-table");
+    remount(&mut surface, "@draftboard/table");
     paint_settled(&mut surface, &theme, SIZE.0, SIZE.1);
     assert_eq!(notes(&surface), ["Check the gutter"]);
 }
@@ -859,7 +859,7 @@ fn profile_filter_matches_names_and_ids_and_bounds_the_list() {
             "active_profile":"paper",
             "profiles":["paper","pocket","halo","island","ledger","workbench","liquid-glass","phosphor"],
             "profile_details": {
-                "liquid-glass": {"composition":"@mesh/liquid-glass-desktop","theme_label":"Nord"}
+                "liquid-glass": {"composition":"@glass/liquid-desktop","theme_label":"Nord"}
             }
         }),
     );
@@ -900,19 +900,28 @@ fn profile_theme(id: &str, file: &str, modules: &[&str]) -> mesh_core_theme::The
     };
     let mut layers = Vec::new();
     let mut libraries = Vec::new();
+    let lib_dirs: std::collections::HashMap<String, PathBuf> =
+        std::fs::read_dir(root().join("modules/libraries"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|e| {
+                let j = read(e.path());
+                (j["name"].as_str().unwrap().to_owned(), e.path())
+            })
+            .collect();
     for module in modules {
         let json = read(root().join("modules/frontend").join(module));
         let families: Vec<String> = json["mesh"]["uses"]["modules"]
             .as_object()
             .into_iter()
             .flat_map(|uses| uses.keys())
-            .filter(|name| root().join("modules/libraries").join(name.trim_start_matches("@mesh/")).is_dir())
+            .filter(|name| lib_dirs.contains_key(*name))
             .cloned()
             .collect();
         for library in &families {
             if !libraries.contains(library) {
                 libraries.push(library.clone());
-                let lib = read(root().join("modules/libraries").join(library.trim_start_matches("@mesh/")));
+                let lib = read(lib_dirs[library].clone());
                 layers.insert(0, ThemeModuleLayer {
                     module_id: library.clone(),
                     module: lib["mesh"].get("theme").map(|t| serde_json::from_value::<ThemeModule>(t.clone()).unwrap()).unwrap_or_default(),
@@ -921,12 +930,14 @@ fn profile_theme(id: &str, file: &str, modules: &[&str]) -> mesh_core_theme::The
             }
         }
         layers.push(ThemeModuleLayer {
-            module_id: format!("@mesh/{module}"),
+            module_id: json["name"].as_str().unwrap().to_owned(),
             module: json["mesh"].get("theme").map(|t| serde_json::from_value::<ThemeModule>(t.clone()).unwrap()).unwrap_or_default(),
             families,
         });
     }
-    mesh_core_theme::Theme::compose_layers(&default_theme(), &pack, &format!("@mesh/{id}"), "dark", layers, &std::collections::HashMap::new()).unwrap()
+    let theme_json = read(root().join("modules/themes").join(id));
+    let theme_mod_id = theme_json["name"].as_str().unwrap();
+    mesh_core_theme::Theme::compose_layers(&default_theme(), &pack, theme_mod_id, "dark", layers, &std::collections::HashMap::new()).unwrap()
 }
 
 /// The live readings every redesigned showcase surface reads.

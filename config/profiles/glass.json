@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "revision": 499,
   "from": {
-    "module": "@mesh/glass"
+    "module": "@glass/desktop"
   },
   "roots": {},
   "backgroundServices": [],
@@ -10,7 +10,7 @@
   "resources": {},
   "nodeSlots": {},
   "settings": {
-    "@mesh/glass-dock": {
+    "@glass/dock": {
       "props": {
         "global": {
           "show_search": false
@@ -43,7 +43,7 @@
       },
       "keyboard": {
         "assigned": {
-          "@mesh/glass-dock#default": {
+          "@glass/dock#default": {
             "grid": "a",
             "radial": "a"
           }
@@ -57,14 +57,14 @@
         }
       },
       "theme": {
-        "active": "@mesh/liquid-glass:liquid-glass",
+        "active": "@glass/liquid-theme:liquid-glass",
         "tokens": {
-          "@mesh/glass-material.glass.backdrop.card": "blur(1.2px) refract(18px 18px circle) dispersion(2.5px) reflection(0.7)",
-          "@mesh/glass-material.glass.backdrop.dock": "blur(1px) refract(22px 22px circle) dispersion(2.5px) reflection(0.7)",
-          "@mesh/glass-material.glass.backdrop.flare": "blur(1px) refract(0px 1px circle) reflection(0.7)",
-          "@mesh/glass-material.glass.backdrop.lens": "refract(14px 12px circle) dispersion(2px) reflection(0.7)",
-          "@mesh/glass-material.glass.backdrop.panel": "blur(1.6px) refract(22px 22px circle) dispersion(2.5px) reflection(0.7)",
-          "@mesh/glass-material.glass.backdrop.pill": "blur(0.8px) refract(10px 10px circle) dispersion(2px) reflection(0.7)",
+          "@glass/material.glass.backdrop.card": "blur(1.2px) refract(18px 18px circle) dispersion(2.5px) reflection(0.7)",
+          "@glass/material.glass.backdrop.dock": "blur(1px) refract(22px 22px circle) dispersion(2.5px) reflection(0.7)",
+          "@glass/material.glass.backdrop.flare": "blur(1px) refract(0px 1px circle) reflection(0.7)",
+          "@glass/material.glass.backdrop.lens": "refract(14px 12px circle) dispersion(2px) reflection(0.7)",
+          "@glass/material.glass.backdrop.panel": "blur(1.6px) refract(22px 22px circle) dispersion(2.5px) reflection(0.7)",
+          "@glass/material.glass.backdrop.pill": "blur(0.8px) refract(10px 10px circle) dispersion(2px) reflection(0.7)",
           "color-on-primary": "#ffffff",
           "color-on-primary-container": "var(--color-on-surface)",
           "color-primary": "#0a6fe0",

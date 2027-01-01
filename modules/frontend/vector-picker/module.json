@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/vector-picker",
+  "name": "@vector/picker",
   "version": "0.1.0",
   "description": "Seven slanted application shortcuts with expanding focus and hover states.",
   "mesh": {

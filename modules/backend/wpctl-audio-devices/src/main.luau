@@ -9,8 +9,7 @@ local IDLE_POLL_MS = 60000
 local DIRTY_POLL_MS = 250
 local monitor = nil
 local dirty = false
--- The host polls right after `start`, which has just read everything.
-local just_started = false
+local skip_first_poll = false
 -- Without PipeWire every retry subscribes and spawns a failing wpctl, so the
 -- retry delay doubles up to IDLE_POLL_MS until a read succeeds.
 local retry_ms = POLL_MS
@@ -88,7 +87,53 @@ local function camera_activity(sources, active)
     return nil
 end
 
+local function node_label(node)
+    if type(node.description) == "string" and node.description ~= "" then return node.description end
+    if type(node.nick) == "string" and node.nick ~= "" then return node.nick end
+    return tostring(node.name or "")
+end
+
+local function stream_label(node)
+    if type(node.app_name) == "string" and node.app_name ~= "" then return node.app_name end
+    local label = node_label(node)
+    return label ~= "" and label or tostring(node.media_name or "")
+end
+
+local function map_node(node, is_stream)
+    return {
+        id = tonumber(node.id),
+        name = is_stream and stream_label(node) or node_label(node),
+        default = not is_stream and node.default == true or false,
+        volume = math.floor((tonumber(node.volume) or 0) * 100 + 0.5),
+        muted = node.mute == true,
+        playback = is_stream and true or nil,
+    }
+end
+
 local function refresh()
+    if type(mesh.pipewire_snapshot) == "function"
+        and (mesh.service.has_capability("pipewire.observe") or mesh.service.has_capability("pipewire.control")) then
+        local ok, snap = pcall(mesh.pipewire_snapshot)
+        if ok and type(snap) == "table" and snap.success then
+            local sinks, sources, streams = {}, {}, {}
+            for _, node in ipairs(snap.sinks or {}) do
+                sinks[#sinks + 1] = map_node(node, false)
+            end
+            for _, node in ipairs(snap.sources or {}) do
+                sources[#sources + 1] = map_node(node, false)
+            end
+            for _, node in ipairs(snap.streams or {}) do
+                if node.media_class == "Stream/Output/Audio" then
+                    streams[#streams + 1] = map_node(node, true)
+                end
+            end
+            state = {
+                available = true, can_route = can_route(), sinks = sinks, sources = sources, streams = streams,
+                privacy_indicators = mesh.config().privacy_indicators ~= false,
+            }
+            return
+        end
+    end
     local result = mesh.exec("wpctl", { "status" })
     if not result.success then
         state = { available = false, can_route = false, sinks = {}, sources = {}, streams = {} }
@@ -196,7 +241,7 @@ function start(self)
     if not mesh.service.has_consumers() then return end
     subscribe()
     refresh()
-    just_started = state.available and monitor ~= nil and not dirty
+    skip_first_poll = monitor ~= nil
 end
 
 function on_demand(self, active)
@@ -207,13 +252,13 @@ function on_demand(self, active)
     if monitor then mesh.close_stream(monitor) end
     monitor = nil
     dirty = false
-    just_started = false
+    skip_first_poll = false
 end
 
 function on_poll(self)
-    if just_started then
-        just_started = false
-        return
+    if skip_first_poll then
+        skip_first_poll = false
+        if monitor ~= nil and not dirty then return end
     end
     -- A native monitor that closed (PipeWire restarted, a connection error)
     -- is retried here; polling every POLL_MS without it spawns wpctl forever.
@@ -235,7 +280,6 @@ end
 function on_stream_batch(self, program, _lines, id)
     if monitor == nil or id ~= monitor.id or dirty then return end
     dirty = true
-    just_started = false
     mesh.service.set_poll_interval(DIRTY_POLL_MS)
 end
 
@@ -243,7 +287,6 @@ function on_stream_closed(self, program, _success, id)
     if monitor ~= nil and id == monitor.id then
         monitor = nil
         dirty = false
-        just_started = false
         if state.available then
             mesh.service.set_poll_interval(POLL_MS)
         else
@@ -331,18 +374,40 @@ end
 function on_command_set_default(self)
     local id = mesh.service.payload().id
     if not valid_id(id) then return { ok = false, error = "invalid node" } end
-    return run({ "set-default", tostring(math.floor(id)) })
+    local node_id = math.floor(id)
+    if type(mesh.pipewire_set_default) == "function" and mesh.service.has_capability("pipewire.control") then
+        local res = mesh.pipewire_set_default(node_id)
+        if not res.success then log_warn("pipewire_set_default failed: " .. (res.error or "unknown error")) end
+        refresh()
+        return { ok = res.success, error = res.error }
+    end
+    return run({ "set-default", tostring(node_id) })
 end
 
 function on_command_set_volume(self)
     local payload = mesh.service.payload()
     if not valid_id(payload.id) then return { ok = false, error = "invalid node" } end
+    local node_id = math.floor(payload.id)
     local percent = math.max(0, math.min(150, math.floor(tonumber(payload.percent) or 0)))
-    return run({ "set-volume", tostring(math.floor(payload.id)), tostring(percent) .. "%" })
+    if type(mesh.pipewire_set_volume) == "function" and mesh.service.has_capability("pipewire.control") then
+        local res = mesh.pipewire_set_volume(node_id, percent / 100)
+        if not res.success then log_warn("pipewire_set_volume failed: " .. (res.error or "unknown error")) end
+        refresh()
+        return { ok = res.success, error = res.error }
+    end
+    return run({ "set-volume", tostring(node_id), tostring(percent) .. "%" })
 end
 
 function on_command_set_muted(self)
     local payload = mesh.service.payload()
     if not valid_id(payload.id) then return { ok = false, error = "invalid node" } end
-    return run({ "set-mute", tostring(math.floor(payload.id)), payload.muted == true and "1" or "0" })
+    local node_id = math.floor(payload.id)
+    local muted = payload.muted == true
+    if type(mesh.pipewire_set_mute) == "function" and mesh.service.has_capability("pipewire.control") then
+        local res = mesh.pipewire_set_mute(node_id, muted)
+        if not res.success then log_warn("pipewire_set_mute failed: " .. (res.error or "unknown error")) end
+        refresh()
+        return { ok = res.success, error = res.error }
+    end
+    return run({ "set-mute", tostring(node_id), muted and "1" or "0" })
 end

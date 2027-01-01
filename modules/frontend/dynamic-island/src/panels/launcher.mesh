@@ -2,6 +2,15 @@
     <column class="ln-launcher">
         <row class="ln-head">
             <text class="ln-heading" role="heading" aria-level="2">{heading}</text>
+            <row class="ln-bar">
+                <icon class="ln-bar-glyph" name="system-search" size="18" />
+                <input class="ln-field" ref="launcherSearch" value={query} oninput={onInput} onkeydown={onKey} placeholder={t("launcher.search")} aria-label={t("launcher.search")} />
+                {#if query ~= ""}
+                    <button class="ln-clear" onclick={clearQuery} aria-label={t("search.clear")} title={t("search.clear")}>
+                        <icon class="ln-clear-glyph" name="window-close" size="14" />
+                    </button>
+                {/if}
+            </row>
             <button class="ln-all" onclick={toggleAll} aria-label={show_all and t("launcher.pinned") or t("launcher.all")}>
                 <icon class="ln-all-glyph" name={show_all and "view-grid" or "applications-all"} size="18" />
                 <text class="ln-all-text">{show_all and t("launcher.pinned") or t("launcher.all")}</text>
@@ -9,13 +18,14 @@
         </row>
         {#if #apps_list == 0}
             <column class="ln-empty">
-                <text class="ln-empty-text">{t("launcher.empty")}</text>
+                <text class="ln-empty-text" role="status">{query ~= "" and t("search.none") or t("launcher.empty")}</text>
             </column>
         {:else}
-            <scroll class="ln-grid-scroll">
-                <row class="ln-grid">
+            <scroll class="ln-grid-scroll" ref="launcherGrid">
+                <row class="ln-grid" class:ln-grid-center={#apps_list < 4} role="menu" aria-label={heading}>
                     {#for app in apps_list key={app.id}}
-                        <button class={"ln-tile"} onclick={launch(app.id)} aria-label={app.name} title={app.name}>
+                        <button role="menuitem" class={app.index == selected and "ln-tile ln-tile-on" or "ln-tile"}
+                            onfocus={onTileFocus} onclick={launch(app.id)} aria-label={app.name} title={app.name}>
                             <icon class="ln-tile-icon" name={app.icon} size="48" />
                             <text class="ln-tile-name">{app.name}</text>
                             <box class={app.running and "ln-dot ln-dot-on" or "ln-dot"} />
@@ -29,86 +39,215 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
+local ranking = require("@island/dynamic-island/rank")
 local ok, apps = pcall(require, "mesh.apps")
 
 onresize = nil
 onclose = nil
 
 show_all = false
+query = ""
+-- The tile Enter launches from the search input; cleared when real focus moves onto the tiles.
+selected = 0
 heading = ""
 apps_list = {}
 
 local TILE_W = 150
 local TILE_H = 124
 local GAP = 10
-local PAD = 24
+local GRID_PAD = 6
+-- Panel border + 12 px panel padding on each side = 26 px; header (34) + gap (10) = 44 px.
+local PANEL_CHROME = 26
 local HEADER = 44
+local MIN_W = 610
 local MAX_COLUMNS = 6
 local MAX_ROWS = 4
+local SEARCH_ROWS = 2
 local FALLBACK_COUNT = 8
+local columns = 4
 
-effect(function()
-    local list = {}
-    local seen = {}
-    if ok and apps.available then
-        local source = show_all and apps.installed or apps.apps
-        for _, app in source do
-            if not seen[app.id] and (show_all or app.pinned or app.running) then
-                seen[app.id] = true
-                table.insert(list, {
-                    id = app.id,
-                    name = app.name,
-                    icon = app.icon ~= "" and app.icon or "application-x-executable",
-                    running = app.running,
-                })
+local function entry(app, rank)
+    return {
+        id = app.id,
+        name = app.name,
+        icon = app.icon ~= "" and app.icon or "application-x-executable",
+        running = app.running,
+        rank = rank,
+    }
+end
+
+local function collect(needle)
+    local list, seen = {}, {}
+    if not (ok and apps.available) then return list end
+    if needle ~= "" then
+        for _, group in { apps.apps, apps.installed } do
+            for _, app in group do
+                local rank = not seen[app.id] and ranking.score(app.name, needle)
+                if rank then
+                    seen[app.id] = true
+                    table.insert(list, entry(app, rank))
+                end
             end
         end
-        -- With nothing pinned or running, the first installed apps stand in.
-        if not show_all and #list == 0 then
-            for _, app in apps.installed do
-                if #list >= FALLBACK_COUNT then break end
-                table.insert(list, {
-                    id = app.id,
-                    name = app.name,
-                    icon = app.icon ~= "" and app.icon or "application-x-executable",
-                    running = app.running,
-                })
-            end
-        end
-        if show_all then
-            table.sort(list, function(a, b) return string.lower(a.name) < string.lower(b.name) end)
+        table.sort(list, ranking.before)
+        return list
+    end
+    for _, app in show_all and apps.installed or apps.apps do
+        if not seen[app.id] and (show_all or app.pinned or app.running) then
+            seen[app.id] = true
+            table.insert(list, entry(app, 0))
         end
     end
+    -- With nothing pinned or running, the first installed apps stand in.
+    if not show_all and #list == 0 then
+        for _, app in apps.installed do
+            if #list >= FALLBACK_COUNT then break end
+            table.insert(list, entry(app, 0))
+        end
+    end
+    if show_all then table.sort(list, ranking.before) end
+    return list
+end
+
+effect(function()
+    local needle = string.lower(string.match(query, "^%s*(.-)%s*$") or "")
+    local list = collect(needle)
+    for index, item in list do item.index = index end
     apps_list = list
     heading = show_all and t("launcher.all") or t("panel.launcher")
-    -- The panel grows with the app count, as the reference grid does.
     local count = math.max(1, #list)
-    local columns = math.clamp(count, 3, if show_all then MAX_COLUMNS else 4)
-    local rows = math.clamp(math.ceil(count / columns), 1, MAX_ROWS)
-    local width = math.max(560, columns * TILE_W + (columns - 1) * GAP + PAD + 16)
-    local height = rows * TILE_H + (rows - 1) * GAP + PAD + HEADER + 8
+    local rows
+    if needle ~= "" then
+        columns = math.clamp(count, 1, 4)
+        rows = math.clamp(math.ceil(count / math.max(1, columns)), 1, SEARCH_ROWS)
+    else
+        columns = math.clamp(count, 1, if show_all then MAX_COLUMNS else 4)
+        rows = math.clamp(math.ceil(count / columns), 1, MAX_ROWS)
+    end
+    local width = math.max(MIN_W, columns * TILE_W + (columns - 1) * GAP + 2 * GRID_PAD + PANEL_CHROME)
+    local height = PANEL_CHROME + HEADER + 2 * GRID_PAD + rows * TILE_H + (rows - 1) * GAP
     if onresize then onresize("launcher", width, height) end
 end)
 
+local function focus_field()
+    if refs.launcherSearch.present then refs.launcherSearch:focus() end
+end
+
+function init(self)
+    task.delay(0, focus_field)
+end
+
+function onTileFocus()
+    if selected ~= 0 then
+        selected = 0
+    end
+end
+
+local function select(index)
+    selected = index
+    if refs.launcherGrid.present then
+        refs.launcherGrid:scroll_to(math.max(0, math.ceil(index / math.max(1, columns)) - 1) * (TILE_H + GAP))
+    end
+end
+
+function onInput(value)
+    query = tostring(value or "")
+    select(string.find(query, "%S") and 1 or 0)
+end
+
+function clearQuery()
+    onInput("")
+    focus_field()
+end
+
 function toggleAll()
     show_all = not show_all
+    onInput("")
+    focus_field()
 end
 
 function launch(id)
     if ok and apps.available then apps.activate(id) end
     if onclose then onclose() end
 end
+
+local STEPS = { ArrowLeft = -1, ArrowRight = 1 }
+
+function onKey(event)
+    local key = event and event.key or ""
+    if key == "Escape" then
+        if onclose then onclose() end
+        return true
+    elseif key == "Enter" then
+        local item = apps_list[selected]
+        if item then launch(item.id) end
+        return true
+    end
+    local step = STEPS[key] or (key == "ArrowDown" and columns) or (key == "ArrowUp" and -columns)
+    if not step or #apps_list == 0 then return false end
+    if selected == 0 then
+        select(1)
+    else
+        select(math.clamp(selected + step, 1, #apps_list))
+    end
+    return true
+end
 </script>
 
 <style>
     .ln-launcher { width: 100%; height: 100%; gap: 10px; }
-    .ln-head { height: 34px; justify-content: space-between; align-items: center; padding: 0 4px; }
+    .ln-head { height: 34px; gap: 12px; align-items: center; padding: 0 6px; flex-shrink: 0; }
     .ln-heading { height: auto; font-size: 18px; font-weight: 700; color: var(--island-text); }
 
+    .ln-bar {
+        flex-grow: 1;
+        min-width: 0;
+        height: 32px;
+        gap: 4px;
+        padding: 0 5px 0 10px;
+        align-items: center;
+        border-radius: 16px;
+        background: var(--island-tile);
+    }
+
+    .ln-bar-glyph { width: 18px; height: 18px; color: var(--island-text-muted); }
+
+    .ln-field {
+        flex-grow: 1;
+        min-width: 0;
+        height: 26px;
+        padding: 0 10px;
+        border-width: 0px;
+        border-radius: 13px;
+        outline-offset: -2px;
+        background: transparent;
+        font-size: 14px;
+        color: var(--island-text);
+    }
+
+    .ln-clear {
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        border-width: 0px;
+        outline-offset: -2px;
+        align-items: center;
+        justify-content: center;
+        border-radius: 11px;
+        background: transparent;
+        color: var(--island-text);
+    }
+
+    .ln-clear:hover { background: var(--island-tile-hover); }
+    .ln-clear-glyph { width: 14px; height: 14px; color: inherit; }
+
     .ln-all {
+        flex-shrink: 0;
         height: 30px;
         padding: 0 12px;
         gap: 6px;
+        border-width: 0px;
+        outline-offset: -2px;
         align-items: center;
         border-radius: 15px;
         background: var(--island-tile);
@@ -120,8 +259,9 @@ end
     .ln-all-text { font-size: 12px; font-weight: 600; color: inherit; }
     .ln-empty { flex-grow: 1; align-items: center; justify-content: center; }
     .ln-empty-text { font-size: 14px; color: var(--island-text-muted); }
-    .ln-grid-scroll { flex-grow: 1; }
-    .ln-grid { gap: 10px; flex-wrap: wrap; }
+    .ln-grid-scroll { flex-grow: 1; min-height: 0; width: 100%; }
+    .ln-grid { width: 100%; height: auto; padding: 6px; gap: 10px; flex-wrap: wrap; align-content: flex-start; }
+    .ln-grid-center { justify-content: center; }
 
     .ln-tile {
         width: 150px;
@@ -130,6 +270,8 @@ end
         flex-direction: column;
         gap: 8px;
         padding: 14px 8px 8px 8px;
+        border-width: 0px;
+        outline-offset: -2px;
         align-items: center;
         justify-content: flex-start;
         border-radius: var(--island-tile-radius);
@@ -139,6 +281,7 @@ end
     }
 
     .ln-tile:hover { background: var(--island-tile-hover); transform: scale(1.03); }
+    .ln-tile.ln-tile-on { background: var(--island-tile-hover); }
     .ln-tile:active { transform: scale(0.97); }
     .ln-tile-icon { width: 48px; height: 48px; }
     .ln-tile-name { max-width: 134px; font-size: 13px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; color: inherit; }

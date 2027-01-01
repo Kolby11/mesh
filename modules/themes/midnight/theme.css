@@ -43,7 +43,7 @@
   --base16-base0D: #89a9ff;
 }
 
-@module "@mesh/glass-material" {
+@module "@glass/material" {
   :root {
     --glass-shadow-group: 0 0 14px #253cce55;
     --glass-radius-bar: 10px;

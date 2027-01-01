@@ -51,11 +51,11 @@ fn material_profile_switch_retires_its_roots_and_restores_them() {
         shell
             .components
             .iter()
-            .any(|runtime| runtime.surface_id == "@mesh/material-workspace#default")
+            .any(|runtime| runtime.surface_id == "@material/workspace#default")
     );
     for (profile, retired) in [
-        ("orbit", "@mesh/material-workspace#default"),
-        ("material", "@mesh/orbit-bar#default"),
+        ("orbit", "@material/workspace#default"),
+        ("material", "@orbit/bar#default"),
     ] {
         let (sender, mut receiver) = tokio::sync::oneshot::channel();
         let mut requests = shell.apply_switch_profile_with_ack(profile, Some(sender));
@@ -104,6 +104,6 @@ fn material_profile_switch_retires_its_roots_and_restores_them() {
         shell
             .components
             .iter()
-            .any(|runtime| runtime.surface_id == "@mesh/material-workspace#default")
+            .any(|runtime| runtime.surface_id == "@material/workspace#default")
     );
 }

@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/folio-footnotes",
+  "name": "@folio/footnotes",
   "version": "0.1.0",
   "description": "The Folio running footer: system status set as small-caps footnotes, workspaces as the spread's page numbers, and the index, settings and shell switcher at the outer margin.",
   "mesh": {

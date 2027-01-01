@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/bubblegum-desktop",
+  "name": "@bubblegum/desktop",
   "version": "0.1.0",
   "description": "Bubblegum desktop with workspaces, running apps and system controls in one left sidebar, and calendar and to-do cards on the right.",
   "screenshots": ["screenshots/desktop.webp"],
@@ -7,7 +7,7 @@
     "apiVersion": "0.1",
     "kind": "composition",
     "minRuntime": 6,
-    "extends": "@mesh/glass",
+    "extends": "@glass/desktop",
     "uses": {
       "optionalInterfaces": {
         "mesh.calendar": ">=1.0",
@@ -16,19 +16,19 @@
       "modules": {
         "@mesh/sounds-pocket": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
-        "@mesh/bubblegum": ">=0.1.0",
+        "@bubblegum/theme": ">=0.1.0",
         "@mesh/level-osd": ">=0.1.0",
-        "@mesh/bubblegum-cards": ">=0.1.0"
+        "@bubblegum/cards": ">=0.1.0"
       }
     },
     "compose": {
       "defaultHost": "@mesh/host-hyprland",
       "resources": {
         "sounds": ["@mesh/sounds-pocket"],
-        "theme": "@mesh/bubblegum"
+        "theme": "@bubblegum/theme"
       },
       "settings": {
-        "@mesh/glass-bar": {
+        "@glass/bar": {
           "props": {
             "global": {
               "desktop_layout": "rail"
@@ -43,19 +43,19 @@
             }
           }
         },
-        "@mesh/glass-widgets": {
+        "@glass/widgets": {
           "props": {
             "global": {
               "desktop_layout": "rail"
             }
           }
         },
-        "@mesh/glass-bar#default": {
+        "@glass/bar#default": {
           "surface": {
             "anchor": "left"
           }
         },
-        "@mesh/glass-notifications#default": {
+        "@glass/notifications#default": {
           "surface": {
             "anchor": "right"
           }
@@ -67,15 +67,15 @@
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/bubblegum-cards#default": {
-          "module": "@mesh/bubblegum-cards",
+        "@bubblegum/cards#default": {
+          "module": "@bubblegum/cards",
           "entrypoint": "main",
           "active": true
         },
         "@mesh/level-osd#default": {
           "module": "@mesh/level-osd"
         },
-        "@mesh/glass-dock#default": {
+        "@glass/dock#default": {
           "active": false
         }
       }

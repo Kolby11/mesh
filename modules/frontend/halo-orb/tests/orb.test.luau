@@ -6,8 +6,8 @@ test("the orb and its assigned keyboard shortcut toggle the same launcher", func
     ui:find({ role = "button", name = "Applications" }):tap()
     local requests = ui:surface_requests("toggle")
     h.expect(requests).count(2)
-    h.expect(requests[1].surface).equals("@mesh/radial-launcher")
-    h.expect(requests[2].surface).equals("@mesh/radial-launcher")
+    h.expect(requests[1].surface).equals("@launcher/radial")
+    h.expect(requests[2].surface).equals("@launcher/radial")
     h.expect(ui:diagnostics()).count(0)
 end)
 

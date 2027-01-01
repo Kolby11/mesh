@@ -6,8 +6,8 @@
 
 <template>
     {#if props.part == "page"}
-    <box class="gk-page" ref="gkPage" aria-label={t("page.label")}>
-        <box class="gk-paper" ref="gkTile" material={paper_material} material-values={paper_values} aria-hidden="true" />
+    <box class="gk-page" ref="gkPage" onresize={onMeasureResize} aria-label={t("page.label")}>
+        <box class="gk-paper" ref="gkTile" onresize={onMeasureResize} material={paper_material} material-values={paper_values} aria-hidden="true" />
 
 
         <row class="gk-spiral" aria-hidden="true">
@@ -341,17 +341,10 @@ if props.part == "page" then
             return function() ticker:cancel() end
         end
     end)
+end
 
-    task.spawn(function()
-        for _ = 1, 40 do
-            task.sleep(250)
-            if measure() then break end
-        end
-        while true do
-            task.sleep(5000)
-            measure()
-        end
-    end)
+function onMeasureResize()
+    measure()
 end
 
 function onPrevious()

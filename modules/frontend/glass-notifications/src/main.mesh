@@ -46,7 +46,7 @@ local notifications = require("@mesh/notifications/model")
 
 local diagnostics = require("mesh.diagnostics")
 
-local SURFACE = "@mesh/glass-notifications"
+local SURFACE = "@glass/notifications"
 local SETTINGS = "@mesh/settings"
 local MAX_TOASTS = 8
 -- New shell errors share the stack with notifications, newest first. A toast

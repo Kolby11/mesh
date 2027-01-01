@@ -1,6 +1,9 @@
 -- 60 s with no hypridle: `sh` starts and exits 127.
 local now, launches, missing = 0, 0, true
 os = setmetatable({ time = function() return now end }, { __index = os })
+mesh.paths = { runtime = "/tmp" }
+mesh.write_file = function() return { success = true } end
+mesh.service.has_capability = function() return true end
 mesh.exec_stream = function() launches += 1; return { id = launches, program = "sh" } end
 local function run(seconds)
     local stop, due = now + seconds, now + interval / 1000

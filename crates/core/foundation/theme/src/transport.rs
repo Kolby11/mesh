@@ -284,18 +284,18 @@ mod tests {
     #[test]
     fn large_host_catalogs_leave_the_theme_catalog_and_modes_inline() {
         let full = json!({
-            "theme_id": "@mesh/nord:nord",
+            "theme_id": "@themes/nord:nord",
             "tokens": {"color": "blue"},
             "system_resources": {"fonts": vec!["family".repeat(8); 4096]},
-            "themes": [{"id": "@mesh/nord:nord", "label": "Nord"}],
-            "available": ["@mesh/nord:nord"],
+            "themes": [{"id": "@themes/nord:nord", "label": "Nord"}],
+            "available": ["@themes/nord:nord"],
             "modes": ["dark"],
         });
         let inline = bounded_snapshot(full);
         assert!(inline.get("system_resources").is_none());
         assert_eq!(inline["themes"][0]["label"], "Nord");
         assert_eq!(inline["modes"], json!(["dark"]));
-        assert_eq!(inline["available"], json!(["@mesh/nord:nord"]));
+        assert_eq!(inline["available"], json!(["@themes/nord:nord"]));
     }
 
     #[test]

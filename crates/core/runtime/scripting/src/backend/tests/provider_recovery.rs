@@ -18,6 +18,9 @@ mesh = {
     log = { info = silent, warn = silent, debug = silent },
     diagnostics = { healthy = silent, degraded = silent, unavailable = silent },
     json = { decode = function(value) return value end },
+    paths = { home = "/home/test", config = "/home/test/.config", data = "/home/test/.local/share", cache = "/home/test/.cache", runtime = "/tmp" },
+    read_file = function() return { success = false } end,
+    write_file = function() return { success = true } end,
     config = function() return {} end,
     service = {
         set_poll_interval = function(ms) poll = ms end,
@@ -314,7 +317,7 @@ fn failing_wallpaper_previews_are_given_up_until_asked_again() {
 local spawned, conversions, revision = nil, 0, "a"
 task = { spawn = function(fn) spawned = fn end }
 answer = function(_, args)
-    if #args == 4 then return { stdout = "/library\0" .. revision .. "\t/library/broken.png\0" } end
+    if #args == 5 then return { stdout = "/library\0" .. revision .. "\t/library/broken.png\0" } end
     conversions += 1
     return { success = false, code = 1 }
 end

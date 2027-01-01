@@ -38,7 +38,7 @@ local PermissionBits = require("./components/permission-bits.mesh")
 local CodepointReader = require("./components/codepoint-reader.mesh")
 local RgbDecoder = require("./components/rgb-decoder.mesh")
 
-local SURFACE = "@mesh/phosphor-workspace"
+local SURFACE = "@phosphor/workspace"
 
 urlOpen = false
 function toggleUrl()

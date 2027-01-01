@@ -2,7 +2,7 @@ local test = require("mesh.test")
 
 local function open(h, tab, settings)
     local ui = h.mount({ width = 1440, scale = 2, output = { width = 1440, height = 900 },
-        theme = "@mesh/onyx", settings = settings })
+        theme = "@themes/onyx", settings = settings })
     h.advance(600)
     ui:find({ class = "st-glyph-button", name = tab.tabs }):click()
     h.advance(500)
@@ -53,7 +53,7 @@ test("panel header buttons are named in Slovak", function(h)
 end)
 
 test("the volume glyph names a missing sound service instead of a level", function(h)
-    local ui = h.mount({ width = 1440, output = { width = 1440, height = 900 }, theme = "@mesh/onyx" })
+    local ui = h.mount({ width = 1440, output = { width = 1440, height = 900 }, theme = "@themes/onyx" })
     h.advance(600)
     h.expect(ui:find({ class = "st-glyph-button", name = "Sound unavailable" }).attrs.title).equals("Sound unavailable")
     h.expect(ui:all({ name = "Volume 0%" })).count(0)

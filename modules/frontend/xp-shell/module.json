@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/xp-shell",
+  "name": "@xp/shell",
   "version": "0.1.0",
   "description": "An early-2000s desktop: a taskbar with a Start button, quick launch, one button per open window and a notification area with balloon notifications, a two-column Start menu, a Turn Off Computer dialog, and a desktop with shortcut icons over a drawn hill. Takes its colours from the Windows XP themes.",
   "mesh": {
@@ -173,7 +173,7 @@
       ],
       "libraries": [
         {
-          "namespace": "@mesh/xp-shell",
+          "namespace": "@xp/shell",
           "path": "lib"
         }
       ]

@@ -160,8 +160,8 @@ fn indexed_static_diagnostic_prototypes_match_uncached_resolution() {
         selector: Selector::Class("proof".into()),
         declarations: vec![
             Declaration {
-                property: "border-style".into(),
-                value: StyleValue::Literal("solid".into()),
+                property: "text-wrap".into(),
+                value: StyleValue::Literal("balance".into()),
             },
             Declaration {
                 property: "grid-template-columns".into(),
@@ -239,10 +239,10 @@ fn rebuilding_rule_index_invalidates_static_diagnostic_prototypes() {
     }
 
     let unsupported = diagnostics_for("unsupported-proof-property");
-    let diagnostic_only = diagnostics_for("border-style");
+    let diagnostic_only = diagnostics_for("text-wrap");
 
     assert_eq!(unsupported[0].property, "unsupported-proof-property");
-    assert_eq!(diagnostic_only[0].property, "border-style");
+    assert_eq!(diagnostic_only[0].property, "text-wrap");
     assert_ne!(unsupported[0].message, diagnostic_only[0].message);
 }
 

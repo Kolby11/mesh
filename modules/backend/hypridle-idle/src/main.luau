@@ -28,9 +28,10 @@ local STEADY_SECONDS = 60
 local REFUSED_SECONDS = 2
 -- What `sh` exits with when the command it should exec does not exist.
 local NOT_FOUND = 127
-local WRITE_CONF = 'printf \'%s\' "$1" > "${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf"'
-local RUN = 'exec hypridle -c "${XDG_RUNTIME_DIR:-/tmp}/mesh-hypridle.conf"'
 local INHIBIT_ARGS = { "--what=idle", "--who=MESH", "--why=Caffeine", "--mode=block", "sleep", "infinity" }
+local function config_path()
+    return (type(mesh.paths) == "table" and mesh.paths.runtime or "/tmp") .. "/mesh-hypridle.conf"
+end
 local source = nil
 local can_manage = false
 local native = false
@@ -93,8 +94,10 @@ function start(self)
     native = mesh.wayland_can_inhibit_idle and mesh.wayland_can_inhibit_idle() or false
     state.inhibit_available = native or mesh.service.can_exec("systemd-inhibit", INHIBIT_ARGS)
     state.inhibited = native and mesh.wayland_resume_idle_inhibition() or false
-    can_manage = mesh.service.can_exec("sh", { "-c", WRITE_CONF, "sh", "" })
-        and mesh.service.can_exec("sh", { "-c", RUN })
+    local can_write = mesh.service.has_capability("fs.write")
+        or mesh.service.has_capability("fs.write:/run/user/*/mesh-hypridle.conf")
+        or mesh.service.has_capability("fs.write:/tmp/**/mesh-hypridle.conf")
+    can_manage = can_write and mesh.service.can_exec("hypridle", { "-c", config_path() })
     local saved = self.storage
     state.managed = can_manage and saved.managed == true
     if saved.managed and not can_manage then log_warn("managed idle needs permission to configure and run hypridle") end
@@ -115,14 +118,15 @@ function on_poll(self)
     end
     -- The host serializes polls. A settings command may still run while the
     -- config write is suspended, so launch only if the written config is current.
-    local wrote = mesh.exec("sh", { "-c", WRITE_CONF, "sh", config })
+    local path = config_path()
+    local wrote = mesh.write_file(path, config)
     if config ~= desired_config then return end
     mesh.service.set_poll_interval(restart_ms)
     if not wrote.success then
-        log_warn("could not write the hypridle config: " .. (wrote.stderr or "unknown error"))
+        log_warn("could not write the hypridle config: " .. (wrote.error or "unknown error"))
         return
     end
-    source = mesh.exec_stream("sh", { "-c", RUN }) or nil
+    source = mesh.exec_stream("hypridle", { "-c", path }) or nil
     launched_at = os.time()
     state.running = source ~= nil
 end

@@ -98,8 +98,8 @@
 local ProfileMenu = require("@mesh/profile-menu")
 local PrivacyIndicator = require("@mesh/privacy-indicator")
 local t = import("mesh.i18n","t")
-local Power = require("@mesh/power-flyout")
-local AudioFlyout = require("@mesh/audio-flyout")
+local Power = require("@widgets/power-flyout")
+local AudioFlyout = require("@widgets/audio-flyout")
 local recorder = require("mesh.recorder")
 recording = false
 elapsed = ""
@@ -192,7 +192,7 @@ function onMixer(open) mixer_open = open end
 function nextLayout() input.next_keyboard_layout() end
 function activate(id) tray.activate(id,0,0) end
 function focus(id) wm.focus(id) end
-function dashboard() mesh.shell.toggle_surface("@mesh/compact-controls") end
+function dashboard() mesh.shell.toggle_surface("@compact/controls") end
 function launcher() mesh.shell.toggle_surface("launcher") end
 function lamp() mesh.shell.toggle_surface(props.variant == "forest" and "recorder" or "wallpapers") end
 function settings() mesh.shell.toggle_surface("@mesh/settings") end
@@ -214,7 +214,7 @@ function nextSong() media.next() end
     .dot, .led { width: 9px; height: 9px; border-radius: 6px; background: #e2e1d6; }
     .led { width: 12px; height: 12px; background: #f4ada8; }
     .recording { background: #fa4848; }
-    .song { max-width: 205px; text-overflow: ellipsis; text-wrap: none; }
+    .song { max-width: 205px; text-overflow: ellipsis; white-space: nowrap; }
     .capsule, .notch { background: rgba(10,12,17,0.84); border-radius: 22px; gap: 11px; height: 34px; padding-inline: 13px; }
     .capsule { margin-top: 6px; background: #1c2026; }
     .notch { min-width: 170px; }

@@ -507,7 +507,7 @@ end
         font-size: var(--typography-size-lg);
         font-weight: 700;
         line-height: 1;
-        text-wrap: none;
+        white-space: nowrap;
         opacity: 1;
         transition: none;
     }

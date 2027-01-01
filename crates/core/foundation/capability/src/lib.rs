@@ -136,6 +136,7 @@ pub const BUILTIN_CAPABILITIES: &[(&str, PrivilegeLevel)] = &[
     ("service.wm.read", PrivilegeLevel::Standard),
     ("service.session-lock.read", PrivilegeLevel::Standard),
     ("exec.launch-app", PrivilegeLevel::Elevated),
+    ("exec.open-path", PrivilegeLevel::Elevated),
     ("exec.locale", PrivilegeLevel::Elevated),
     ("shell.clipboard.write", PrivilegeLevel::Elevated),
     ("shell.drag.send", PrivilegeLevel::Elevated),
@@ -143,6 +144,7 @@ pub const BUILTIN_CAPABILITIES: &[(&str, PrivilegeLevel)] = &[
     ("shell.notification", PrivilegeLevel::Elevated),
     ("fs.write", PrivilegeLevel::Elevated),
     ("pipewire.observe", PrivilegeLevel::Elevated),
+    ("pipewire.control", PrivilegeLevel::Elevated),
     ("wayland.observe", PrivilegeLevel::Elevated),
     ("wayland.inhibit_idle", PrivilegeLevel::Elevated),
     ("net.netlink", PrivilegeLevel::Elevated),
@@ -284,12 +286,20 @@ impl CapabilityCatalog {
         if let Some(grant) = parse_dbus_subscribe_capability(id) {
             return Some(scoped_dbus_level(grant.system));
         }
-        if let Some((_, pattern)) = parse_fs_capability(id) {
-            return Some(if pattern.is_broad() {
-                PrivilegeLevel::Elevated
-            } else {
-                PrivilegeLevel::Standard
+        if let Some((access, pattern)) = parse_fs_capability(id) {
+            return Some(match access {
+                FsAccess::Write => PrivilegeLevel::Elevated,
+                FsAccess::Read | FsAccess::Watch => {
+                    if pattern.is_broad() {
+                        PrivilegeLevel::Elevated
+                    } else {
+                        PrivilegeLevel::Standard
+                    }
+                }
             });
+        }
+        if parse_env_read_capability(id).is_some() {
+            return Some(PrivilegeLevel::Standard);
         }
         BUILTIN_CAPABILITIES
             .iter()
@@ -392,8 +402,9 @@ pub fn parse_exec_stdin_capability(value: &str) -> Option<(String, Vec<String>)>
     Some((program.to_string(), serde_json::from_str(arguments).ok()?))
 }
 
-/// A `dbus.call:<bus>:<destination>:<interface>` grant: method calls on one
-/// interface, at one bus name or (`*`) at any name on that bus.
+/// A `dbus.call:<bus>:<destination>:<interface>[:<member>[:<property>]]`
+/// grant: method calls on one interface (optionally scoped to one member or
+/// property), at one bus name or (`*`) at any name on that bus.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DbusCallGrant {
     pub system: bool,
@@ -401,21 +412,101 @@ pub struct DbusCallGrant {
     /// StatusNotifier items that live at unpredictable unique names.
     pub destination: Option<String>,
     pub interface: String,
+    pub member: Option<String>,
+    pub property: Option<String>,
 }
 
 impl DbusCallGrant {
     pub fn permits(&self, system: bool, destination: &str, interface: &str) -> bool {
-        self.system == system
+        self.member.is_none()
+            && self.property.is_none()
+            && self.system == system
             && self.interface == interface
             && self
                 .destination
                 .as_deref()
                 .is_none_or(|granted| granted == destination)
     }
+
+    pub fn permits_call(
+        &self,
+        system: bool,
+        destination: &str,
+        interface: &str,
+        member: &str,
+        property_interface: Option<&str>,
+        property_name: Option<&str>,
+    ) -> bool {
+        if self.system != system
+            || !self
+                .destination
+                .as_deref()
+                .is_none_or(|granted| granted == destination)
+        {
+            return false;
+        }
+        let Some(granted_member) = self.member.as_deref() else {
+            return self.interface == interface;
+        };
+        let is_prop_op = matches!(member, "Get" | "GetAll" | "Set");
+        let matches_prop_member = granted_member == member
+            || matches!(
+                (granted_member, member),
+                ("Properties.Get", "Get")
+                    | ("Properties.GetAll", "GetAll")
+                    | ("Properties.Set", "Set")
+            );
+        match self.property.as_deref() {
+            None => {
+                (self.interface == interface && granted_member == member)
+                    || (interface == DBUS_PROPERTIES_INTERFACE
+                        && is_prop_op
+                        && property_interface == Some(self.interface.as_str())
+                        && matches_prop_member)
+            }
+            Some(granted_prop) => {
+                if self.interface == DBUS_PROPERTIES_INTERFACE && is_prop_op && granted_member == member {
+                    property_interface == Some(granted_prop)
+                } else {
+                    interface == DBUS_PROPERTIES_INTERFACE
+                        && is_prop_op
+                        && property_interface == Some(self.interface.as_str())
+                        && matches_prop_member
+                        && (granted_prop == "*" || property_name == Some(granted_prop))
+                }
+            }
+        }
+    }
+}
+
+fn dbus_member_name(name: &str) -> bool {
+    let check = name
+        .strip_prefix("Properties.")
+        .filter(|m| matches!(*m, "Get" | "GetAll" | "Set"))
+        .unwrap_or(name);
+    !check.is_empty()
+        && check.len() <= 255
+        && !check.starts_with(|c: char| c.is_ascii_digit())
+        && check
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn dbus_property_scope(name: &str, on_properties_iface: bool) -> bool {
+    if name == "*" {
+        return !on_properties_iface;
+    }
+    if on_properties_iface {
+        return dbus_dotted_name(name, false);
+    }
+    !name.is_empty()
+        && name.len() <= 255
+        && !name.starts_with(|c: char| c.is_ascii_digit())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 pub fn parse_dbus_call_capability(value: &str) -> Option<DbusCallGrant> {
-    let mut parts = value.strip_prefix("dbus.call:")?.splitn(3, ':');
+    let mut parts = value.strip_prefix("dbus.call:")?.split(':');
     let system = match parts.next()? {
         "system" => true,
         "session" => false,
@@ -427,10 +518,36 @@ pub fn parse_dbus_call_capability(value: &str) -> Option<DbusCallGrant> {
         _ => return None,
     };
     let interface = parts.next()?;
-    dbus_dotted_name(interface, false).then(|| DbusCallGrant {
+    if !dbus_dotted_name(interface, false) {
+        return None;
+    }
+    let member = match parts.next() {
+        Some(member) => {
+            if !dbus_member_name(member) {
+                return None;
+            }
+            Some(member.to_string())
+        }
+        None => None,
+    };
+    let property = match parts.next() {
+        Some(prop) => {
+            if !dbus_property_scope(prop, interface == DBUS_PROPERTIES_INTERFACE) {
+                return None;
+            }
+            Some(prop.to_string())
+        }
+        None => None,
+    };
+    if parts.next().is_some() {
+        return None;
+    }
+    Some(DbusCallGrant {
         system,
         destination,
         interface: interface.to_string(),
+        member,
+        property,
     })
 }
 
@@ -483,31 +600,51 @@ pub fn describe_capability(id: &str) -> String {
     }
     if let Some(grant) = parse_dbus_call_capability(id) {
         let destination = grant.destination.as_deref().unwrap_or("any service");
-        return format!(
-            "call {} methods on {destination} ({} bus)",
-            grant.interface,
-            bus(grant.system)
-        );
+        return match (&grant.member, &grant.property) {
+            (Some(member), Some(property)) => format!(
+                "call {}.{} ({property}) on {destination} ({} bus)",
+                grant.interface,
+                member,
+                bus(grant.system)
+            ),
+            (Some(member), None) => format!(
+                "call {}.{} on {destination} ({} bus)",
+                grant.interface,
+                member,
+                bus(grant.system)
+            ),
+            (None, _) => format!(
+                "call {} methods on {destination} ({} bus)",
+                grant.interface,
+                bus(grant.system)
+            ),
+        };
     }
     if let Some(grant) = parse_dbus_own_capability(id) {
         return format!("provide the {} service ({} bus)", grant.name, bus(grant.system));
+    }
+    if let Some(var) = parse_env_read_capability(id) {
+        return format!("read the {var} environment variable");
     }
     if let Some((access, _)) = parse_fs_capability(id) {
         let pattern = id.split_once(':').map_or("", |(_, pattern)| pattern);
         return match access {
             FsAccess::Read => format!("read files matching {pattern}"),
             FsAccess::Watch => format!("watch files matching {pattern} for changes"),
+            FsAccess::Write => format!("write files matching {pattern}"),
         };
     }
     let fixed = match id {
         "exec.command" => "run any command",
         "exec.launch-app" => "launch applications",
+        "exec.open-path" => "open files and links with their default application",
         "exec.locale" => "run commands in another language",
         "fs.write" => "write files",
         "net.http" => "make web requests",
         "net.socket" => "connect to local sockets",
         "net.netlink" => "observe network interfaces",
         "pipewire.observe" => "observe audio devices and streams",
+        "pipewire.control" => "control audio devices, volumes, and defaults",
         "wayland.observe" => "observe open windows",
         "wayland.inhibit_idle" => "delay idle actions such as screen locking",
         "shell.surface" => "show shell surfaces",
@@ -662,6 +799,7 @@ fn parse_bus(bus: &str) -> Option<bool> {
 pub enum FsAccess {
     Read,
     Watch,
+    Write,
 }
 
 /// An absolute path pattern from an `fs.read:` or `fs.watch:` grant. A
@@ -775,14 +913,25 @@ fn wildcard_match<T>(
     pattern[pattern_index..].iter().all(is_star)
 }
 
-/// Split an `fs.read:<pattern>` or `fs.watch:<pattern>` grant.
+/// Split an `fs.read:<pattern>`, `fs.watch:<pattern>`, or `fs.write:<pattern>` grant.
 pub fn parse_fs_capability(value: &str) -> Option<(FsAccess, PathPattern)> {
     let (access, pattern) = if let Some(pattern) = value.strip_prefix("fs.read:") {
         (FsAccess::Read, pattern)
+    } else if let Some(pattern) = value.strip_prefix("fs.watch:") {
+        (FsAccess::Watch, pattern)
     } else {
-        (FsAccess::Watch, value.strip_prefix("fs.watch:")?)
+        (FsAccess::Write, value.strip_prefix("fs.write:")?)
     };
     Some((access, PathPattern::parse(pattern)?))
+}
+
+/// Split an `env.read:<VAR>` grant.
+pub fn parse_env_read_capability(value: &str) -> Option<&str> {
+    let var = value.strip_prefix("env.read:")?;
+    let valid = !var.is_empty()
+        && !var.starts_with(|c: char| c.is_ascii_digit())
+        && var.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    valid.then_some(var)
 }
 
 /// A `dbus.own:<bus>:<name>` grant: owning one well-known name and exporting

@@ -5,7 +5,7 @@ test("Neon Signal keeps the grid and keyboard search",function(h)
     for i,name in {"Firefox","Files","A program with a long desktop entry name"} do
         list[i] = {id="app"..i,name=name,icon="",running=false,pinned=false,windows=0,focused=false}
     end
-    local ui = h.mount({theme="@mesh/neon-signal",width=800,output={width=800,height=600},
+    local ui = h.mount({theme="@themes/neon-signal",width=800,output={width=800,height=600},
         services={["mesh.apps"]={installed=list}}})
     h.expect(ui:all({class="tile"})).count(3)
     ui:find({ref="search"}):type("fire")

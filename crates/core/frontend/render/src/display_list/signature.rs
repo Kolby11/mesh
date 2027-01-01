@@ -375,10 +375,13 @@ pub(super) fn batch_barrier(
     }
     let translucent = match slot {
         DisplayPrimitiveSlot::Background => node.computed_style.background_color.a < 255,
-        DisplayPrimitiveSlot::Border => !node
-            .computed_style
-            .border_color
-            .is_opaque(&node.computed_style.border_width),
+        DisplayPrimitiveSlot::Border => {
+            node.computed_style.border_style != mesh_core_elements::BorderStyle::Solid
+                || !node
+                    .computed_style
+                    .border_color
+                    .is_opaque(&node.computed_style.border_width)
+        }
         DisplayPrimitiveSlot::Generic => false,
         DisplayPrimitiveSlot::Text | DisplayPrimitiveSlot::Icon => false,
     };

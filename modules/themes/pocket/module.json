@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/pocket",
+  "name": "@pocket/theme",
   "version": "0.1.0",
   "description": "Handheld theme: deep dusk wallpaper, near-black cards, lime accents and rounded phone-style type.",
   "mesh": {
@@ -29,7 +29,7 @@
           "extends": "@mesh/material:material",
           "recommends": {
             "sounds": ["@mesh/sounds-pocket"],
-            "composition": "@mesh/pocket-desktop",
+            "composition": "@pocket/desktop",
             "fonts": [
               "Rubik",
               "sans-serif"

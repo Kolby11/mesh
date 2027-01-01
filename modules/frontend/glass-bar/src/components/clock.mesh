@@ -39,7 +39,7 @@ full_label = ""
 compact_label = ""
 
 local function tick()
-    local parts = clock_model.parts()
+    local parts = clock_model.parts(mesh.clock and mesh.clock.minute() or os.time())
     today = calendar.day(parts.now)
     hours = parts.hh
     minutes = parts.mm
@@ -50,7 +50,6 @@ local function tick()
 end
 
 effect(tick)
-task.every(60000, tick, { align = "minute" })
 </script>
 
 <style>

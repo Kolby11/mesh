@@ -1,6 +1,6 @@
 local test = require("mesh.test")
 test("Dark Modern syncs the highlighted line and keeps password input", function(h)
-    local ui = h.mount({width=1280,output={width=1280,height=768},props={modern=true},theme="@mesh/ink",services={
+    local ui = h.mount({width=1280,output={width=1280,height=768},props={modern=true},theme="@modern/ink",services={
         ["mesh.media"]={available=true,player="spotify",title="Test",artist="Band",playback_state="paused",position=4,length=182,updated_at=1},
         ["mesh.insights"]={available=true,lyrics='{"title":"Test","artist":"Band","lines":[[1,"Earlier"],[3,"Current"],[6,"Later"]]}'},
     }})
@@ -12,7 +12,7 @@ test("Dark Modern syncs the highlighted line and keeps password input", function
 end)
 
 test("Dark Modern ignores stale lyrics and keeps controls within a laptop display", function(h)
-    local ui = h.mount({width=1366,output={width=1366,height=768},props={modern=true},theme="@mesh/ink",services={
+    local ui = h.mount({width=1366,output={width=1366,height=768},props={modern=true},theme="@modern/ink",services={
         ["mesh.media"]={available=true,player="spotify",title="Another track",artist="Band",art_path="/nonexistent/cover.jpg",playback_state="paused",position=4,length=182,updated_at=1},
         ["mesh.insights"]={available=true,lyrics='{"title":"Test","artist":"Band","lines":[[1,"Earlier"]]}'},
     }})

@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/halo",
+  "name": "@halo/desktop",
   "version": "0.1.0",
   "description": "A bare desktop with one orb that opens a radial launcher of apps, a clock hub and media wedges.",
   "screenshots": ["screenshots/desktop.webp"],
@@ -13,9 +13,9 @@
       },
       "modules": {
         "@mesh/sounds-calm": ">=0.1.0",
-        "@mesh/halo-orb": ">=0.1.0",
-        "@mesh/launchpad": ">=0.1.0",
-        "@mesh/radial-launcher": ">=0.1.0",
+        "@halo/orb": ">=0.1.0",
+        "@launcher/launchpad": ">=0.1.0",
+        "@launcher/radial": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
         "@mesh/automation-consent": {
@@ -27,7 +27,7 @@
           "optional": true
         },
         "@mesh/keybind-help": ">=0.1.0",
-        "@mesh/window-switcher": ">=0.1.0",
+        "@widgets/window-switcher": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
         "@mesh/lock-screen": ">=0.1.0"
       }
@@ -35,18 +35,18 @@
     "compose": {
       "defaultHost": "@mesh/host-hyprland",
       "roots": {
-        "@mesh/halo-orb#default": {
-          "module": "@mesh/halo-orb",
+        "@halo/orb#default": {
+          "module": "@halo/orb",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/launchpad#default": {
-          "module": "@mesh/launchpad",
+        "@launcher/launchpad#default": {
+          "module": "@launcher/launchpad",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/radial-launcher#default": {
-          "module": "@mesh/radial-launcher",
+        "@launcher/radial#default": {
+          "module": "@launcher/radial",
           "entrypoint": "main",
           "active": true
         },
@@ -74,8 +74,8 @@
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/window-switcher#default": {
-          "module": "@mesh/window-switcher",
+        "@widgets/window-switcher#default": {
+          "module": "@widgets/window-switcher",
           "entrypoint": "main",
           "active": true
         },

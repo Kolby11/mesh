@@ -163,6 +163,7 @@ pub struct StreamLine {
 pub(super) struct StreamProcess {
     pub(super) stream: StreamHandle,
     pub(super) stop: Option<oneshot::Sender<()>>,
+    pub(super) signal: Option<tokio::sync::mpsc::UnboundedSender<libc::c_int>>,
     pub(super) task: JoinHandle<()>,
     pub(super) child_accounted: Arc<AtomicBool>,
 }
@@ -376,6 +377,15 @@ impl StreamState {
         false
     }
 
+    pub(super) fn request_signal(&self, id: StreamId, signal: libc::c_int) -> bool {
+        if let Some(process) = self.processes.lock().unwrap().get(&id)
+            && let Some(tx) = &process.signal
+        {
+            return tx.send(signal).is_ok();
+        }
+        false
+    }
+
     pub(super) fn push_event(&self, event: StreamEvent) {
         let id = event.stream.id();
         let output_bytes = event.queued_output_bytes();
@@ -546,6 +556,7 @@ pub(crate) fn spawn_stream_with_launch_program(
         }
     };
     let (stop_tx, stop_rx) = oneshot::channel();
+    let (signal_tx, signal_rx) = tokio::sync::mpsc::unbounded_channel();
     let accounted = Arc::new(AtomicBool::new(false));
     let task_state = Arc::clone(state);
     let task_stream = stream.clone();
@@ -559,13 +570,23 @@ pub(crate) fn spawn_stream_with_launch_program(
         // Registration and Started publication must precede output, overflow
         // stop requests and terminal status updates on other executor threads.
         if start_rx.await.is_ok() {
-            run_stream(task_state, task_stream, child, stdout, stderr, stop_rx).await;
+            run_stream(
+                task_state,
+                task_stream,
+                child,
+                stdout,
+                stderr,
+                stop_rx,
+                signal_rx,
+            )
+            .await;
         }
     });
 
     state.insert_process(StreamProcess {
         stream: stream.clone(),
         stop: Some(stop_tx),
+        signal: Some(signal_tx),
         task,
         child_accounted: accounted,
     });
@@ -605,6 +626,7 @@ async fn run_stream(
     stdout: pipe::Receiver,
     stderr: pipe::Receiver,
     mut stop_rx: oneshot::Receiver<()>,
+    mut signal_rx: tokio::sync::mpsc::UnboundedReceiver<libc::c_int>,
 ) {
     let stdout_state = Arc::clone(&state);
     let stdout_stream = stream.clone();
@@ -623,6 +645,9 @@ async fn run_stream(
         }
         tokio::select! {
             result = child.wait() => break result,
+            Some(sig) = signal_rx.recv() => {
+                child.helper.send_signal(sig);
+            }
             _ = &mut stop_rx => {
                 stop_requested = true;
                 stream.set_status(StreamStatus::Stopping);

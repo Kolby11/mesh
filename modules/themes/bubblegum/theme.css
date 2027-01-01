@@ -109,7 +109,7 @@ input {
 /* Material is solid and tonal: the shared glass family keeps its role colours
    but draws opaque tonal fills and no backdrop blur, refraction or compositor
    blur region. */
-@module "@mesh/glass-material" {
+@module "@glass/material" {
   :root {
     --glass-shadow-group: 3px 3px 0 #34173f;
     --glass-settings-selected-shadow: 2px 2px 0 #34173f;
@@ -146,13 +146,13 @@ input {
   }
 }
 
-@module "@mesh/glass-widgets" {
+@module "@glass/widgets" {
   :root {
     --glass-shadow-card: 6px 6px 0 #34173f;
   }
 }
 
-@module "@mesh/glass-wallpaper" {
+@module "@glass/wallpaper" {
   :root {
     --wallpaper-base: linear-gradient(135deg, #ffd6e8, #f6b8d6);
     --wallpaper-glow-primary: radial-gradient(ellipse at 15% 25%, #ffb3d4, transparent 70%);

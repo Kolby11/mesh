@@ -93,12 +93,12 @@ function previous() media.previous() end
 function nextSong() media.next() end
 function play() media.toggle() end
 local function show(id)
-    mesh.shell.hide_surface("@mesh/compact-controls")
+    mesh.shell.hide_surface("@compact/controls")
     mesh.shell.show_surface(id)
 end
 function screen() show("@mesh/settings") end
-function wallpaper() show("@mesh/wallpaper-parallax") end
-function search() show("@mesh/launchpad") end
+function wallpaper() show("@wallpaper/parallax") end
+function search() show("@launcher/launchpad") end
 </script>
 <style>
     .li-center, .li-stack, .li-line { gap: 14px; align-items: center; }
@@ -113,7 +113,7 @@ function search() show("@mesh/launchpad") end
     .li-btn:hover { background: var(--tile-hover); }
     .li-btn:disabled { opacity: 0.55; }
     .li-slider:disabled { opacity: 0.55; }
-    .li-name, .li-sub, .li-track { max-width: 140px; height: 24px; font-size: 16px; font-weight: 650; text-wrap: none; text-overflow: ellipsis; }
+    .li-name, .li-sub, .li-track { max-width: 140px; height: 24px; font-size: 16px; font-weight: 650; white-space: nowrap; text-overflow: ellipsis; }
     .li-sub { max-width: 106px; font-size: 13px; font-weight: 450; color: var(--tile-dim); }
     .li-player { flex-shrink: 0; width: 198px; height: 198px; padding: 18px; gap: 7px; }
     .li-album { width: 74px; height: 74px; border-radius: 14px; background: var(--tile-badge); object-fit: cover; }

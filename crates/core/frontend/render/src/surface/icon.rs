@@ -1813,6 +1813,7 @@ pub fn draw_icon_from_path_with_options(
     }
 }
 
+#[cfg(test)]
 pub fn draw_icon_from_path_with_options_on_canvas(
     canvas: &Canvas,
     path: &Path,
@@ -1910,6 +1911,53 @@ fn last_painted_raster(path: &Path) -> Option<RasterVariant> {
     painted_rasters().lock().ok()?.get(path).cloned()
 }
 
+fn apply_object_fit(
+    box_x: f32,
+    box_y: f32,
+    box_w: f32,
+    box_h: f32,
+    src_w: f32,
+    src_h: f32,
+    fit: mesh_core_elements::ObjectFit,
+) -> (f32, f32, f32, f32) {
+    if src_w <= 0.0 || src_h <= 0.0 || box_w <= 0.0 || box_h <= 0.0 {
+        return (box_x, box_y, box_w, box_h);
+    }
+    let (w, h) = match fit {
+        mesh_core_elements::ObjectFit::Fill => return (box_x, box_y, box_w, box_h),
+        mesh_core_elements::ObjectFit::Contain => {
+            let s = (box_w / src_w).min(box_h / src_h);
+            (src_w * s, src_h * s)
+        }
+        mesh_core_elements::ObjectFit::Cover => {
+            let s = (box_w / src_w).max(box_h / src_h);
+            (src_w * s, src_h * s)
+        }
+        mesh_core_elements::ObjectFit::None => (src_w, src_h),
+        mesh_core_elements::ObjectFit::ScaleDown => {
+            let s = (box_w / src_w).min(box_h / src_h).min(1.0);
+            (src_w * s, src_h * s)
+        }
+    };
+    (box_x + (box_w - w) * 0.5, box_y + (box_h - h) * 0.5, w, h)
+}
+
+fn intrinsic_file_size(path: &Path) -> Option<(f32, f32)> {
+    match icon_file_kind(path)? {
+        IconFileKind::Bitmap => {
+            let img = load_raster_image(path)?;
+            Some((img.width() as f32, img.height() as f32))
+        }
+        IconFileKind::Svg => {
+            let svg = read_svg_source(path).ok()?;
+            let opt = resvg::usvg::Options::default();
+            let tree = resvg::usvg::Tree::from_str(&svg, &opt).ok()?;
+            let size = tree.size();
+            Some((size.width(), size.height()))
+        }
+    }
+}
+
 fn draw_file_icon_on_canvas(
     canvas: &Canvas,
     path: &Path,
@@ -1919,6 +1967,30 @@ fn draw_file_icon_on_canvas(
     dest_h: i32,
     tint: Color,
     multicolor: bool,
+) -> bool {
+    draw_file_icon_on_canvas_with_fit(
+        canvas,
+        path,
+        dest_x,
+        dest_y,
+        dest_w,
+        dest_h,
+        tint,
+        multicolor,
+        mesh_core_elements::ObjectFit::Fill,
+    )
+}
+
+fn draw_file_icon_on_canvas_with_fit(
+    canvas: &Canvas,
+    path: &Path,
+    dest_x: i32,
+    dest_y: i32,
+    dest_w: i32,
+    dest_h: i32,
+    tint: Color,
+    multicolor: bool,
+    object_fit: mesh_core_elements::ObjectFit,
 ) -> bool {
     if let Some(handle) = path.to_str().filter(|src| src.starts_with(FRAME_SCHEME)) {
         return draw_live_frame(canvas, handle, dest_x, dest_y, dest_w, dest_h);
@@ -1930,9 +2002,24 @@ fn draw_file_icon_on_canvas(
     } else {
         (NEUTRAL_RASTER_TINT, Some(tint))
     };
+    let (fit_x, fit_y, fit_w, fit_h) = if object_fit == mesh_core_elements::ObjectFit::Fill {
+        (dest_x as f32, dest_y as f32, dest_w as f32, dest_h as f32)
+    } else if let Some((src_w, src_h)) = intrinsic_file_size(path) {
+        apply_object_fit(
+            dest_x as f32,
+            dest_y as f32,
+            dest_w as f32,
+            dest_h as f32,
+            src_w,
+            src_h,
+            object_fit,
+        )
+    } else {
+        (dest_x as f32, dest_y as f32, dest_w as f32, dest_h as f32)
+    };
     let raster_scale = canvas_raster_scale(canvas);
     let (raster_w, raster_h) =
-        bounded_raster_size(dest_w as f32 * raster_scale, dest_h as f32 * raster_scale);
+        bounded_raster_size(fit_w * raster_scale, fit_h * raster_scale);
     let mut exact = true;
     let variant = match resolve_file_variant(path, raster_w, raster_h, raster_tint, multicolor) {
         FileVariant::Ready(variant) => {
@@ -1955,17 +2042,25 @@ fn draw_file_icon_on_canvas(
             return true;
         }
     };
-    let dest = Rect::from_xywh(dest_x as f32, dest_y as f32, dest_w as f32, dest_h as f32);
+    let box_rect = Rect::from_xywh(dest_x as f32, dest_y as f32, dest_w as f32, dest_h as f32);
+    let dest = Rect::from_xywh(fit_x, fit_y, fit_w, fit_h);
     let one_to_one = exact
         && raster_scale == 1.0
-        && variant.image.width() == dest_w
-        && variant.image.height() == dest_h;
+        && variant.image.width() as f32 == fit_w
+        && variant.image.height() as f32 == fit_h;
     let sampling = if one_to_one {
         SamplingOptions::default()
     } else {
         resampled_sampling()
     };
-    blit_variant_into_rect(canvas, &variant, dest, sampling, draw_tint);
+    if object_fit != mesh_core_elements::ObjectFit::Fill {
+        let save = canvas.save();
+        canvas.clip_rect(box_rect, None, false);
+        blit_variant_into_rect(canvas, &variant, dest, sampling, draw_tint);
+        canvas.restore_to_count(save);
+    } else {
+        blit_variant_into_rect(canvas, &variant, dest, sampling, draw_tint);
+    }
     true
 }
 
@@ -2355,6 +2450,7 @@ pub fn draw_named_icon_for_module(
 /// Session-aware variant of [`draw_icon_from_path`]. File-backed icons
 /// route through the active canvas; the session is unchanged for callers
 /// that interleave further Skia draws.
+#[allow(dead_code)]
 pub fn draw_icon_from_path_in_session(
     session: &mut PixelCanvasSession<'_>,
     path: &Path,
@@ -2365,9 +2461,34 @@ pub fn draw_icon_from_path_in_session(
     tint: Color,
     multicolor: bool,
 ) {
+    draw_icon_from_path_in_session_with_fit(
+        session,
+        path,
+        dest_x,
+        dest_y,
+        dest_w,
+        dest_h,
+        tint,
+        multicolor,
+        mesh_core_elements::ObjectFit::Fill,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn draw_icon_from_path_in_session_with_fit(
+    session: &mut PixelCanvasSession<'_>,
+    path: &Path,
+    dest_x: i32,
+    dest_y: i32,
+    dest_w: i32,
+    dest_h: i32,
+    tint: Color,
+    multicolor: bool,
+    object_fit: mesh_core_elements::ObjectFit,
+) {
     session.with_canvas(|canvas| {
-        draw_icon_from_path_with_options_on_canvas(
-            canvas, path, dest_x, dest_y, dest_w, dest_h, tint, multicolor,
+        draw_file_icon_on_canvas_with_fit(
+            canvas, path, dest_x, dest_y, dest_w, dest_h, tint, multicolor, object_fit,
         );
     });
 }

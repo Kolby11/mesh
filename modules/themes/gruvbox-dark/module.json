@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/gruvbox-dark",
+  "name": "@themes/gruvbox-dark",
   "version": "0.1.0",
   "description": "Gruvbox Dark theme palette on Material surfaces.",
   "mesh": {

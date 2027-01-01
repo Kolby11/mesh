@@ -154,6 +154,20 @@ impl FrontendSurfaceComponent {
         self.fire_dismiss(tree, keys, if focus_left { "focus" } else { "outside" })
     }
 
+    /// Handle Escape on active light-dismissible containers.
+    pub(super) fn light_dismiss_escape(
+        &mut self,
+        tree: &WidgetNode,
+    ) -> Result<Vec<CoreRequest>, ComponentError> {
+        let keys: Vec<String> = self
+            .light_dismissals
+            .entries
+            .iter()
+            .map(|entry| entry.key.clone())
+            .collect();
+        self.fire_dismiss(tree, keys, "escape")
+    }
+
     fn fire_dismiss(
         &mut self,
         tree: &WidgetNode,

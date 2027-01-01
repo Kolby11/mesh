@@ -138,7 +138,7 @@ input {
 /* Material is solid and tonal: the shared glass family keeps its role colours
    but draws opaque tonal fills and no backdrop blur, refraction or compositor
    blur region. */
-@module "@mesh/glass-material" {
+@module "@glass/material" {
   :root {
     --glass-surface-weather: linear-gradient(#1f2722, #1f2722);
     --glass-surface-media: linear-gradient(#1f2722, #1f2722);
@@ -156,13 +156,13 @@ input {
   }
 }
 
-@module "@mesh/glass-notifications" {
+@module "@glass/notifications" {
   :root {
     --toast-radius: 3px;
   }
 }
 
-@module "@mesh/ledger-workspace" {
+@module "@ledger/workspace" {
   :root {
     --ledger-paper: #232b26;
     --ledger-paper-edge: #1a211d;
@@ -181,7 +181,7 @@ input {
   }
 }
 
-@module "@mesh/ledger-desk" {
+@module "@ledger/desk" {
   :root {
     --desk-felt: #16271f;
     --desk-felt-light: #1e3429;

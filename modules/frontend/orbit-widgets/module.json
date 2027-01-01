@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/orbit-widgets",
+  "name": "@orbit/widgets",
   "version": "0.1.0",
   "description": "Orbit desktop cards: a market quote, screen-time activity, processor and resource use, and on wide outputs notifications and the weather.",
   "mesh": {

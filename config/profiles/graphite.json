@@ -2,19 +2,19 @@
   "schemaVersion": 3,
   "revision": 1,
   "from": {
-    "module": "@mesh/graphite-desktop"
+    "module": "@graphite/desktop"
   },
   "roots": {},
   "backgroundServices": [],
   "providers": {},
   "resources": {
-    "theme": "@mesh/graphite"
+    "theme": "@graphite/theme"
   },
   "nodeSlots": {},
   "settings": {
     "shell": {
       "theme": {
-        "active": "@mesh/graphite:graphite"
+        "active": "@graphite/theme:graphite"
       },
       "fonts": {
         "ui_family": "FantasqueSansM Nerd Font"

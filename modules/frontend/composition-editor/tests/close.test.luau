@@ -66,6 +66,28 @@ test("the move button follows the placed anchor regardless of shell role", funct
     })
 end)
 
+test("dragging a tile on the live desktop stage previews the new edge anchor live", function(h)
+    local ui = h.mount({ services = {
+        ["mesh.composition"] = {
+            profile_id = "fixture", generation = "original", mode = "normal",
+            previewing = false, can_undo = false, can_redo = false,
+            slots = {}, palette = {}, roots = {
+                {instance = "@test/bar#default", module = "@test/bar", active = true, role = "dock", anchor = "left"},
+            },
+        },
+    } })
+    h.advance(100)
+    local tile = ui:find({ class = "live-tile" })
+    tile:drag_by(420, 0)
+    h.advance(50)
+    local request = ui:calls("mesh.composition")[1]
+    h.expect(request.args.action).equals("preview")
+    h.expect(request.args.edits[1]).equals({
+        op = "root", instance = "@test/bar#default", active = true, anchor = "right",
+    })
+    h.expect(ui:diagnostics()).count(0)
+end)
+
 test("the style preview appends a public part rule", function(h)
     local ui = h.mount({ services = {
         ["mesh.composition"] = {

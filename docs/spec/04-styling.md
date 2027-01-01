@@ -172,7 +172,7 @@ no backdrop effects; a theme that wants glass sets the backdrop values.
 | `--material-rim` | `--color-outline-variant` at 25% |
 | `--material-rim-inset` | `var(--color-outline-variant)` |
 
-The `@mesh/glass-material` family's tokens of the same tiers
+The `@glass/material` family's tokens of the same tiers
 (`--glass-surface-pill`, `--glass-backdrop-panel`, `--glass-rim`, …) default
 to these roles (§4.1).
 
@@ -252,8 +252,8 @@ namespaces from this version.
 | `--typography-label-transform` | keyword | `none` | Case treatment for labels |
 | `--typography-numeric-features` | keyword | `tnum` | Font features for figures |
 
-**Scrollbar roles (1.3).** Four roles the platform stylesheet applies to
-`scroll::track` and `scroll::thumb` (§6.2); the defaults equal the built-in look
+**Scrollbar roles (1.3 / 1.5).** Five roles governing scrollbar appearance and
+layout reservation (§6.2); the defaults equal the built-in overlay look
 with `--color-on-surface` as the bar colour. There is no hover token or
 shipped hover rule: any `:hover` rule in a theme makes every component depend on
 hover state, so no shipped theme has one; a theme that accepts that cost may
@@ -265,6 +265,7 @@ write `scroll:hover::thumb`.
 | `--scrollbar-radius` | length | `3px` | Corner radius of track and thumb |
 | `--scrollbar-track-color` | color | `on-surface` at 20% | Track fill |
 | `--scrollbar-thumb-color` | color | `on-surface` at 64% | Thumb fill |
+| `--scrollbar-gutter` | keyword | `auto` | Default `scrollbar-gutter` on scroll containers (`auto`, `stable`, `stable both-edges`; added in 1.5) |
 
 **Context vocabulary (1.3).** The contract's `context` map names the keys of
 the inherited context set every node carries (§6.1, context rules), with each
@@ -312,7 +313,7 @@ around, most preferred first:
   "fonts": ["SF Pro Display", "Inter", "Google Sans Flex", "Noto Sans"],
   "icons": ["WhiteSur-dark", "Papirus-Dark"],
   "sounds": ["@mesh/sounds-glass"],
-  "composition": "@mesh/glass"
+  "composition": "@glass/desktop"
 }
 ```
 
@@ -324,7 +325,7 @@ the theme writes nothing for it ([13 §3](13-sounds.md#3-resolution)).
 advisory: selecting a theme never switches profile. `mesh.theme.themes[]
 .recommends.composition` publishes it, and Settings offers to switch to the
 profile of the same short name and shows the glass-strength controls only when
-the active theme recommends `@mesh/glass`. The shipped `material` theme
+the active theme recommends `@glass/desktop`. The shipped `material` theme
 recommends `@mesh/desk` and turns every `--glass-backdrop-*` token off.
 
 Selecting the theme writes the first installed font family to
@@ -467,11 +468,11 @@ defaults:
 nothing else theme-related. Every enabled module listing it in
 `mesh.uses.modules` sees those tokens in its subtree, so several components
 share one vocabulary that is not part of the core contract (for example
-`@mesh/glass-material`'s `--glass-rim`). Doctor and the LSP accept reads of
+`@glass/material`'s `--glass-rim`). Doctor and the LSP accept reads of
 family tokens in the modules that use the family. A family that becomes
 widely shared is a candidate for a future contract minor version.
 
-The shipped `@mesh/glass-material` family exposes
+The shipped `@glass/material` family exposes
 `--glass-backdrop-{pill,card,dock,panel,flare,lens}` as whole `backdrop-filter`
 values. Glass components consume those hooks for blur, refraction and dispersion.
 The family's surface, backdrop, shadow and rim tiers default to the contract's
@@ -550,7 +551,7 @@ no configured backdrop image. The backdrop image takes precedence when set.
 **Status: shipped.** A theme tunes a module or family with an `@module` block:
 
 ```css
-@module "@mesh/glass-material" {
+@module "@glass/material" {
   :root { --glass-rim: #ffdcff40; }   /* declared token: stable hook */
   button { border-radius: 8px; }      /* element rule: stable */
   .pill { opacity: 0.9; }             /* class/id: the module's internals */
@@ -642,7 +643,7 @@ not declare that mode resolves the mode whose color scheme has that name, then
 its default mode, so a light-only theme never makes the selection invalid.
 
 `tokens` is the sparse user override layer of the cascade (§3). An override of a
-token family entry (`@mesh/glass-material.glass.backdrop.panel`) reaches every
+token family entry (`@glass/material.glass.backdrop.panel`) reaches every
 module that uses the family. `mesh.theme.set_tokens({ name: value | null })`
 patches this layer where the active theme selection lives (`null` removes an
 entry; at most 64 entries per call) and recomposes the theme in the same
@@ -1085,7 +1086,14 @@ painter reads their style.
 `width` on `scroll::track` sets the bar thickness (default 6px; the scroll hit
 test follows it) and `width` on `scroll::thumb` a thumb narrower than the track,
 centred across it. The inset from the host edge (4px) is core geometry and not
-styleable yet. The platform stylesheet writes both parts from the scrollbar
+styleable yet. By default (`--scrollbar-gutter: auto`), scrollbars paint as
+overlays and consume no layout width; a theme with opaque classic bars (such as
+`@xp/theme`) or an individual scroll container may set `--scrollbar-gutter` /
+`scrollbar-gutter` to `stable` (reserving `4px` + bar thickness between the
+border and padding edge on the bar side of each scrollable axis) or
+`stable both-edges` (reserving that gutter symmetrically on both edges). An
+explicit `scrollbar-gutter: auto` on a container opts back into overlay bars
+even when the active theme sets `--scrollbar-gutter: stable`. The platform stylesheet writes both parts from the scrollbar
 tokens below (§2.1), so a theme restyles scrollbars by setting tokens, and adds
 `scroll::track` / `scroll::thumb` rules (borders, gradients) for anything more.
 With no rule at all the parts reproduce the original look: the track and thumb are the
@@ -1539,11 +1547,11 @@ wallpaper. While the plugin is loaded the Hyprland geometry provider reports
 **Shipped:** a theme states whether the plugin should draw behind MESH
 surfaces with `recommends.compositor_glass` (`true` for `liquid-glass`, `false`
 for the solid Material-style themes). `mesh.theme` publishes the active value as
-`compositor_glass`; `@mesh/glass-bar` forwards it to `mesh.wm.set_glass_enabled`,
+`compositor_glass`; `@glass/bar` forwards it to `mesh.wm.set_glass_enabled`,
 which the Hyprland backend applies by toggling hyprglass's layer glass. A theme
 that omits it leaves the compositor as configured. The plugin itself, its
 `mesh` presets and the layer list belong to the `glass` part of
-`@mesh/hyprland-config`, which loads and unloads it; the `@mesh/glass`
+`@mesh/hyprland-config`, which loads and unloads it; the `@glass/desktop`
 composition depends on that provider and turns the part on. `mesh.wm` glass
 requests only feed that definition and do nothing while the part is off
 ([compositor guide](../guides/compositor-integration.md#liquid-glass-hyprglass)).

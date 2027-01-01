@@ -86,13 +86,14 @@ pub use pseudo_state::{
     pseudo_state_mask, pseudo_state_specs,
 };
 pub use style::{
-    AlignContent, AlignItems, AlignSelf, BlendMode, BoxShadow, Color, ComputedStyle, CornerShape,
-    Outline,
-    CornerShapes, Corners, Dimension, Display, Edges, FlexDirection, FlexWrap, FontStyle, TextTransform,
-    JustifyContent, Overflow, Position, StepPosition, StyleContext, StyleResolver, StyleRuleIndex,
-    StyleVariables,
-    TextAlign, TextDirection, TextOverflow, TextShadow, Transform2D, TransitionEasing, TransitionProperties,
-    TransitionStyle, VisualFilter, WhiteSpace, retain_latest_theme_style_caches,
+    AlignContent, AlignItems, AlignSelf, BlendMode, BorderStyle, BoxShadow, Color, ComputedStyle,
+    CornerShape, Outline,
+    CornerShapes, Corners, Dimension, Display, Edges, FlexDirection, FlexWrap, FontStyle,
+    TextTransform, JustifyContent, ObjectFit, Overflow, Position, StepPosition, StyleContext,
+    StyleResolver, StyleRuleIndex, StyleVariables,
+    TextAlign, TextDirection, TextOverflow, TextShadow, Transform2D, TransitionEasing,
+    TransitionProperties, TransitionStyle, VisualFilter, WhiteSpace,
+    retain_latest_theme_style_caches,
 };
 pub use tree::EventHandlerCall;
 pub use tree::{

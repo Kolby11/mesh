@@ -1036,8 +1036,19 @@ impl Shell {
                 // its configure for want of a measurement takes the same second
                 // pass, so the configure it owes goes out in this frame instead
                 // of a later one.
+                let post_paint_measured =
+                    self.components[index].component.declared_or_measured_size();
+                let measured_size_changed = if is_popup {
+                    post_paint_measured != (0, 0) && post_paint_measured != (width, height)
+                } else {
+                    !compositor_bound
+                        && post_paint_measured != (0, 0)
+                        && ((inner_requested_width != 0 && post_paint_measured.0 != width)
+                            || (inner_requested_height != 0 && post_paint_measured.1 != height))
+                };
                 if (!self.components[index].component.wants_immediate_rerender()
                     && self.components[index].component.paint_overflow() == paint_overflow
+                    && !measured_size_changed
                     && !defer_popup_create
                     && !first_layer_configure
                     && !unmeasured_configure)

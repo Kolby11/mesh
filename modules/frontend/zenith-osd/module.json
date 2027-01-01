@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/zenith-osd",
+  "name": "@zenith/osd",
   "version": "0.1.0",
   "description": "Volume and brightness drawer that slides out of the right frame edge with two vertical level bars whenever either level changes, then hides.",
   "mesh": {

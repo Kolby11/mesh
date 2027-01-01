@@ -1,7 +1,7 @@
 local test = require("mesh.test")
 
 local function mount(h)
-    local ui = h.mount({width=1280,output={width=1280,height=800},props={forest=true}, theme="@mesh/forest-night",services={
+    local ui = h.mount({width=1280,output={width=1280,height=800},props={forest=true}, theme="@forest/theme",services={
         ["mesh.system"]={available=true,cpu=12,memory_total=100,memory_used=49},
         ["mesh.power"]={available=true,level=96},
     }})

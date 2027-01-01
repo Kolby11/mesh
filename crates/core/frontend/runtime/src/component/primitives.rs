@@ -17,6 +17,8 @@ pub(super) struct PrimitiveState {
     consumed_keys: HashSet<String>,
     /// The focused element each held key was pressed on.
     pressed_on: HashMap<String, Option<String>>,
+    /// Focusable `autofocus` elements already seen in the retained tree.
+    seen_autofocus_keys: HashSet<String>,
 }
 
 impl FrontendSurfaceComponent {
@@ -71,6 +73,21 @@ impl FrontendSurfaceComponent {
             let target = initial_focus_target(tree, scope)
                 .or_else(|| scope.mesh_key().map(str::to_owned));
             self.apply_primitive_focus(target);
+        }
+        let mut current_autofocus = HashSet::new();
+        let mut newly_mounted_autofocus = None;
+        collect_focusable_autofocus_keys(
+            tree,
+            tree,
+            &self.primitives.seen_autofocus_keys,
+            &mut current_autofocus,
+            &mut newly_mounted_autofocus,
+        );
+        self.primitives.seen_autofocus_keys = current_autofocus;
+        if self.deferred_script_focus.is_none()
+            && let Some(key) = newly_mounted_autofocus
+        {
+            self.apply_primitive_focus(Some(key));
         }
     }
 
@@ -565,4 +582,26 @@ fn scope_allows_initial_focus(scope: &WidgetNode) -> bool {
         .attributes
         .get(mesh_core_elements::Prop::Autofocus)
         .is_none_or(|value| value != "false")
+}
+
+fn collect_focusable_autofocus_keys(
+    root: &WidgetNode,
+    node: &WidgetNode,
+    seen: &HashSet<String>,
+    current: &mut HashSet<String>,
+    newly_mounted: &mut Option<String>,
+) {
+    if let Some(value) = node.attributes.get(mesh_core_elements::Prop::Autofocus)
+        && value != "false"
+        && let Some(key) = node.mesh_key()
+        && node_can_receive_interaction(root, key, InteractionTarget::Focus)
+    {
+        if !seen.contains(key) && newly_mounted.is_none() {
+            *newly_mounted = Some(key.to_owned());
+        }
+        current.insert(key.to_owned());
+    }
+    for child in &node.children {
+        collect_focusable_autofocus_keys(root, child, seen, current, newly_mounted);
+    }
 }

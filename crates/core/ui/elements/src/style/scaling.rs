@@ -104,6 +104,9 @@ impl ComputedStyle {
             Arc::make_mut(mask).scale_lengths(factor);
         }
         self.scroll_fade *= factor;
+        if let Some(thickness) = &mut self.fallback_scrollbar_thickness {
+            *thickness *= factor;
+        }
         if let Some((x, y)) = &mut self.tooltip_offset {
             *x *= factor;
             *y *= factor;

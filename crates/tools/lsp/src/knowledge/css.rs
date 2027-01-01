@@ -149,6 +149,11 @@ pub static CSS_PROPERTIES: &[CssProp] = &[
         description: "Text alignment.",
         values: &["left", "center", "right"],
     },
+    CssProp {
+        name: "object-fit",
+        description: "How an <image> scales and crops inside its box.",
+        values: &["fill", "contain", "cover", "none", "scale-down"],
+    },
     // Box model
     CssProp {
         name: "padding",
@@ -346,6 +351,11 @@ pub static CSS_PROPERTIES: &[CssProp] = &[
         name: "scroll-fade",
         description: "Fades a scroll container's edges over this length, only where content is scrolled past them.",
         values: &["none", "24px"],
+    },
+    CssProp {
+        name: "scrollbar-gutter",
+        description: "Reserves layout space for scrollbars (`auto` overlays without taking width; `stable` reserves the scrollbar extent on the bar edge; `stable both-edges` reserves it symmetrically on both edges). Defaults to `var(--scrollbar-gutter)`.",
+        values: &["auto", "stable", "stable both-edges"],
     },
     // Flexbox layout
     CssProp {

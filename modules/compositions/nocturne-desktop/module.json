@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/nocturne-desktop",
+  "name": "@nocturne/desktop",
   "version": "0.1.0",
   "description": "Nocturne desktop: a calm, starlit night with nothing on screen but a crescent moon rising over the top-right corner. Time and status rest in its earthshine, workspaces circle its lit edge as moon phases, the current track follows its rim, and the moon opens a quiet night panel.",
   "screenshots": ["screenshots/desktop.webp"],
@@ -14,11 +14,11 @@
       },
       "modules": {
         "@mesh/sounds-calm": ">=0.1.0",
-        "@mesh/nocturne": ">=0.1.0",
-        "@mesh/nocturne-sky": ">=0.1.0",
-        "@mesh/nocturne-moon": ">=0.1.0",
-        "@mesh/glass-material": ">=0.1.0",
-        "@mesh/glass-notifications": ">=0.1.0",
+        "@nocturne/theme": ">=0.1.0",
+        "@nocturne/sky": ">=0.1.0",
+        "@nocturne/moon": ">=0.1.0",
+        "@glass/material": ">=0.1.0",
+        "@glass/notifications": ">=0.1.0",
         "@mesh/level-osd": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
@@ -27,7 +27,7 @@
           "optional": true
         },
         "@mesh/keybind-help": ">=0.1.0",
-        "@mesh/window-switcher": ">=0.1.0",
+        "@widgets/window-switcher": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
         "@mesh/lock-screen": ">=0.1.0"
       }
@@ -35,13 +35,13 @@
     "compose": {
       "defaultHost": "@mesh/host-hyprland",
       "roots": {
-        "@mesh/nocturne-sky#default": {
-          "module": "@mesh/nocturne-sky",
+        "@nocturne/sky#default": {
+          "module": "@nocturne/sky",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/nocturne-moon#default": {
-          "module": "@mesh/nocturne-moon",
+        "@nocturne/moon#default": {
+          "module": "@nocturne/moon",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -51,8 +51,8 @@
             "visible_on_start": true
           }
         },
-        "@mesh/glass-notifications#default": {
-          "module": "@mesh/glass-notifications",
+        "@glass/notifications#default": {
+          "module": "@glass/notifications",
           "entrypoint": "main",
           "active": true
         },
@@ -77,8 +77,8 @@
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/window-switcher#default": {
-          "module": "@mesh/window-switcher",
+        "@widgets/window-switcher#default": {
+          "module": "@widgets/window-switcher",
           "entrypoint": "main",
           "active": true
         },
@@ -106,7 +106,7 @@
       },
       "resources": {
         "sounds": ["@mesh/sounds-calm"],
-        "theme": "@mesh/nocturne",
+        "theme": "@nocturne/theme",
         "themeBinding": "paired",
         "icons": [
           "@mesh/icons-material-symbols",

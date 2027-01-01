@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "revision": 1,
   "from": {
-    "module": "@mesh/draftboard-desktop"
+    "module": "@draftboard/desktop"
   },
   "roots": {},
   "backgroundServices": [],
@@ -12,7 +12,7 @@
   "settings": {
     "shell": {
       "theme": {
-        "active": "@mesh/draftboard:draftboard"
+        "active": "@draftboard/theme:draftboard"
       },
       "fonts": {
         "ui_family": "Gabarito"

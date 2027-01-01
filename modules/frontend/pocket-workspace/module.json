@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/pocket-workspace",
+  "name": "@pocket/workspace",
   "version": "0.2.0",
   "description": "Handheld-style desktop: a lock-screen clock on the wallpaper and a notification shade pinned to the right edge with big round quick toggles, fat sliders, now playing, a notification stack and a gesture handle that tucks it away.",
   "mesh": {

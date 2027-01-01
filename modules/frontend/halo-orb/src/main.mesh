@@ -45,7 +45,7 @@ tick()
 task.every(60000, tick, { align = "minute" })
 
 function onToggle()
-    mesh.shell.toggle_surface("@mesh/radial-launcher")
+    mesh.shell.toggle_surface("@launcher/radial")
 end
 
 function onSettings()

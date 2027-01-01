@@ -122,9 +122,9 @@ task.every(60000,tick,{align="minute"})
 function cycle() mode = mode % 3 + 1 end
 desks_ready = computed(function() return wm.status().available end)
 function focus(id) wm.focus(id) end
-function launcher() mesh.shell.toggle_surface("@mesh/launchpad") end
-function dashboard() mesh.shell.toggle_surface("@mesh/compact-controls") end
-function wallpaper() mesh.shell.toggle_surface("@mesh/wallpaper-parallax") end
+function launcher() mesh.shell.toggle_surface("@launcher/launchpad") end
+function dashboard() mesh.shell.toggle_surface("@compact/controls") end
+function wallpaper() mesh.shell.toggle_surface("@wallpaper/parallax") end
 function settings() mesh.shell.toggle_surface("@mesh/settings") end
 function mute() audio.toggle_mute() end
 function play() media.toggle() end
@@ -150,7 +150,7 @@ function nextSong() media.next() end
     button { height: 28px; min-width: 0; color: inherit; background: transparent; padding: 0 5px; gap: 4px; align-items: center; justify-content: center; border-radius: 10px; }
     button:hover { background: #9da2bc44; }
     .bold { font-weight: 700; }
-    .title { max-width: 160px; text-overflow: ellipsis; text-wrap: none; }
+    .title { max-width: 160px; text-overflow: ellipsis; white-space: nowrap; }
     .edge { background: #07080be8; padding: 0 10px; }
     .mac { background: #18243288; backdrop-filter: blur(20px); }
     .edge .hang { flex-grow: 1; }

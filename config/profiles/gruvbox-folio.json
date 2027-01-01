@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "revision": 3,
   "from": {
-    "module": "@mesh/folio-desktop"
+    "module": "@folio/desktop"
   },
   "roots": {},
   "backgroundServices": [],
@@ -18,7 +18,7 @@
         "default_pack": "Papirus"
       },
       "theme": {
-        "active": "@mesh/gruvbox-folio:gruvbox-folio"
+        "active": "@folio/theme:gruvbox-folio"
       }
     }
   }

@@ -573,6 +573,37 @@ impl<'a> StyleResolver<'a> {
                 *axis = value.filter(|value| value.is_finite());
             }
         }
+        if style.overflow_x.is_scrollable() || style.overflow_y.is_scrollable() {
+            let variables = variables_scope.variables();
+            if !style.scrollbar_gutter_explicit {
+                let raw = match variables.get("--scrollbar-gutter") {
+                    Some(value) => {
+                        Some(self.resolve_value_with_variables_mode(value, variables, false))
+                    }
+                    None => match self.cached_theme_token_value("--scrollbar-gutter") {
+                        CachedThemeTokenValue::String(value) => Some(value.to_string()),
+                        _ => None,
+                    },
+                };
+                if let Some(gutter) = raw.as_deref().and_then(ScrollbarGutter::from_css) {
+                    style.scrollbar_gutter = gutter;
+                }
+            }
+            let thickness = match variables.get("--scrollbar-thickness") {
+                Some(value) => Some(super::super::parse::parse_px(
+                    &self.resolve_value_with_variables_mode(value, variables, false),
+                )),
+                None => match self.cached_theme_token_value("--scrollbar-thickness") {
+                    CachedThemeTokenValue::Number(value) => Some(value as f32),
+                    CachedThemeTokenValue::String(value) => {
+                        Some(super::super::parse::parse_px(value.as_ref()))
+                    }
+                    _ => None,
+                },
+            };
+            style.fallback_scrollbar_thickness =
+                thickness.filter(|value| value.is_finite() && *value >= 1.0);
+        }
         style.custom_properties = variables_scope.finish();
         style.context = attrs.context;
         style.ancestry = ancestry;

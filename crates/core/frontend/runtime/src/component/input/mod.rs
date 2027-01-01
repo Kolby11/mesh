@@ -371,6 +371,19 @@ impl FrontendSurfaceComponent {
         tree: &WidgetNode,
         input: ComponentInput,
     ) -> Result<Vec<CoreRequest>, ComponentError> {
+        if self.surface_exiting
+            && matches!(
+                input,
+                ComponentInput::PointerButton { .. }
+                    | ComponentInput::Scroll { .. }
+                    | ComponentInput::TwoFingerScroll { .. }
+                    | ComponentInput::TouchDown { .. }
+                    | ComponentInput::TouchMove { .. }
+                    | ComponentInput::TouchUp { .. }
+            )
+        {
+            return Ok(Vec::new());
+        }
         let mut requests = Vec::new();
         // Compositors may deliver a press with no motion since the surface
         // regained pointer focus (a popup grab ending under a resting

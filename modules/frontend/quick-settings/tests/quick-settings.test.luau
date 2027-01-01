@@ -1,7 +1,7 @@
 local test = require("mesh.test")
 
 local function mount(h, services, theme)
-    return h.mount({ theme = theme or "@mesh/frutiger-aero", services = services })
+    return h.mount({ theme = theme or "@aero/theme", services = services })
 end
 
 local function slider(ui, name)
@@ -85,7 +85,7 @@ test("Dark and Light switch the active theme's mode and show which is on", funct
 end)
 
 test("a theme with only a dark mode leaves Light disabled", function(h)
-    local ui = mount(h, {}, "@mesh/nord")
+    local ui = mount(h, {}, "@themes/nord")
     h.advance(DETAILS_MS)
     h.expect(ui:find({ role = "button", name = "Dark" }).disabled).falsy()
     h.expect(ui:find({ role = "button", name = "Light" }).disabled).truthy()

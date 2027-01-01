@@ -1,6 +1,6 @@
 local test = require("mesh.test")
 
-local TAPEDECK = "@mesh/tapedeck"
+local TAPEDECK = "@tapedeck/theme"
 
 local function place(id, label, path, extra)
     local record = { id = id, label = label, path = path, kind = "folder", role = "", custom = false, present = true }

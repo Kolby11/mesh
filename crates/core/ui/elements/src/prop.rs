@@ -192,7 +192,7 @@ props! {
     OffsetX = "offset-x": Number, STRUCTURE;
     OffsetY = "offset-y": Number, STRUCTURE;
     Open = "open": Bool, LAYOUT | PAINT | A11Y | HIT | STRUCTURE;
-    OpenOn = "open-on": Token, STRUCTURE;
+    OpenOn = "open-on": Token, A11Y | STRUCTURE;
     Orient = "orient": Token, LAYOUT | PAINT;
     Overflow = "overflow": Text, LAYOUT | PAINT;
     OverflowX = "overflow-x": Text, LAYOUT | PAINT;

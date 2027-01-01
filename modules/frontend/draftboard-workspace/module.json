@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/draftboard-workspace",
+  "name": "@draftboard/workspace",
   "version": "0.1.0",
   "description": "A drafting sheet with a scale ruler, aspect fitter, baseline grid, print trim, pitch gauge and a whole-pixel column calculator.",
   "mesh": {

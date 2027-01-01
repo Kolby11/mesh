@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/tapedeck-room",
+  "name": "@tapedeck/room",
   "version": "0.1.0",
   "description": "Full-output wallpaper for the tapedeck desktop: a dim listening room with a walnut acoustic slat wall lit by a warm lamp from below.",
   "mesh": {

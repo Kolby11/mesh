@@ -49,33 +49,28 @@ length_text = "00:00"
 -- What the seek control shows while the player has not yet reported a seek.
 local seek = media.seeker()
 local dragging = false
--- A seek the player never reports is given up after this long; see the seeker.
-local SEEK_SETTLE_MS = 5000
-local settle = nil
+local wake = nil
 
 local function clock(seconds)
     seconds = math.max(0, math.floor(seconds or 0))
     return string.format("%02d:%02d", seconds // 60, seconds % 60)
 end
 
-local function update_progress()
-    position = math.min(length, seek.position())
+local function sample()
+    if wake then
+        wake:cancel()
+        wake = nil
+    end
+    if not has_track then
+        position, position_text = 0, "00:00"
+        return
+    end
+    local now = task.now()
+    local current = seek.position(now)
+    position = math.min(length, current)
     position_text = clock(position)
-end
-
--- Position advances once a second only while playing, so an idle dashboard
--- does not wake.
-local ticker = nil
-local function tick_while_playing()
-    if ticker then return end
-    ticker = task.every(1000, function()
-        if playing then
-            update_progress()
-        else
-            ticker:cancel()
-            ticker = nil
-        end
-    end)
+    local delay = seek.next_sample_ms(current, now)
+    if delay then wake = task.delay(delay, sample) end
 end
 
 effect(function()
@@ -87,19 +82,8 @@ effect(function()
     art = has_track and track.art or ""
     length = math.max(1, math.floor(track.length))
     length_text = clock(track.length)
-    update_progress()
-    if playing then tick_while_playing() end
+    sample()
 end)
-
-local function commit_seek(value)
-    if not seek.commit(value) then return end
-    -- A paused player has no ticker to notice that the request expired.
-    if settle then task.cancel(settle) end
-    settle = task.delay(SEEK_SETTLE_MS, function()
-        settle = nil
-        update_progress()
-    end)
-end
 
 function onSeekStart()
     dragging = true
@@ -110,18 +94,18 @@ function onSeek(value)
     if dragging then
         seek.preview(value)
     else
-        commit_seek(value)
+        seek.commit(value)
     end
-    update_progress()
+    sample()
 end
 
 -- A keyboard step also releases, after its change has sent the seek.
 function onSeekRelease(value)
     if dragging then
         dragging = false
-        commit_seek(value)
+        seek.commit(value)
     end
-    update_progress()
+    sample()
 end
 
 function onPrevious() media.previous() end

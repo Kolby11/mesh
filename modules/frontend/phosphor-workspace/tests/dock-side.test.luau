@@ -11,7 +11,7 @@ test("phosphor-workspace flips drawer padding to the right side on edge: right",
 
     local right_ui = h.mount({
         settings = {
-            ["@mesh/phosphor-workspace#test"] = { surface = { anchor = "right" } },
+            ["@phosphor/workspace#test"] = { surface = { anchor = "right" } },
         },
         output = { width = 1920, height = 1080 },
     })

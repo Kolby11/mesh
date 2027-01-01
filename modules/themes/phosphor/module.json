@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/phosphor",
+  "name": "@phosphor/theme",
   "version": "0.1.0",
   "description": "Green phosphor instrument panel: oscilloscope traces and radar sweeps on a black glass graticule, round gauges, geometric monospace type and slow phosphor-decay motion.",
   "mesh": {
@@ -29,7 +29,7 @@
           "extends": "@mesh/material:material",
           "recommends": {
             "sounds": ["@mesh/sounds-terminal"],
-            "composition": "@mesh/phosphor-desktop",
+            "composition": "@phosphor/desktop",
             "fonts": [
               "SpaceMono Nerd Font",
               "monospace"

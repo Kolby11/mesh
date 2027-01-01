@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/modern-widgets",
+  "name": "@modern/widgets",
   "version": "0.1.0",
   "description": "Dark Modern desktop cards: a market quote, local Git commits and recent replies.",
   "mesh": {

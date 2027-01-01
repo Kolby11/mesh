@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "revision": 3,
   "from": {
-    "module": "@mesh/lickintosh"
+    "module": "@lickintosh/desktop"
   },
   "roots": {},
   "backgroundServices": [],

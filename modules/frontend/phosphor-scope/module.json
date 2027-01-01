@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/phosphor-scope",
+  "name": "@phosphor/scope",
   "version": "0.1.0",
   "description": "Phosphor desktop instruments drawn beneath windows: a graticule backdrop, a radar scope whose contacts are the workspaces (busier ones sit nearer the centre; click one to switch), and a bench oscilloscope that traces the playing track with transport keys and a processor-load second channel.",
   "mesh": {
@@ -17,7 +17,7 @@
         "@mesh/workspaces": ">=0.1.0",
         "@mesh/media": ">=0.1.0",
         "@mesh/system": ">=0.1.0",
-        "@mesh/crt-material": ">=0.1.0"
+        "@amber/crt-material": ">=0.1.0"
       },
       "optionalInterfaces": {
         "mesh.wm": ">=1.2",

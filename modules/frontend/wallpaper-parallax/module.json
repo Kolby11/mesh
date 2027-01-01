@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/wallpaper-parallax",
+  "name": "@wallpaper/parallax",
   "version": "0.1.0",
   "description": "A wallpaper picker with slanted cards and panning previews. The strip fits the output and adds navigation buttons when only one card fits.",
   "mesh": {

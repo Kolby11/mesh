@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/material-workspace",
+  "name": "@material/workspace",
   "version": "0.1.0",
   "description": "Editable Material desktop with a persistent widget grid, picker, side rail and application dock.",
   "mesh": {
@@ -78,7 +78,7 @@
       ],
       "libraries": [
         {
-          "namespace": "@mesh/material-workspace",
+          "namespace": "@material/workspace",
           "path": "lib"
         }
       ]

@@ -1,12 +1,12 @@
 # Status
 
-**Updated:** 2026-12-30
+**Updated:** 2027-01-01
 
 Open work lives in [`docs/BACKLOG.md`](../docs/BACKLOG.md); history and measurements live in [`log/`](log/README.md).
 
 ## Now
 - Desktop integration continues in an isolated worktree. All 47 profile graphs match the earlier provider selections under a shared host preset. A private Hyprland session with GPU rendering covers title bars, the calendar, same-app window selection and output hot-plug during session lock. Grouped package review, update and rollback cover local sources and Git.
-- **The installed build** in the main checkout is newer, but the live Island shell started on 2026-12-27 still runs revision 4. The owner has to restart it; until then it keeps reloading the module graph on unrelated file writes ([log](log/performance-log.md)).
+- **The live shell** was restarted on 2027-01-01 into the release build (`PID 1965620`, runtime revision 12), including `--scrollbar-gutter`, clock reactivity deadlines, outer box-shadow interior cutout, `mesh.image_thumbnail`, and migrated modules/providers ([log](log/2027-01.md)).
 - **Parallel sweep:** all 24 areas of the 2026-12-30 sweep are merged on `main` ([log](log/2026-12.md), [performance log](log/performance-log.md)), including package GC (`mesh-shell gc`), running-shell health (`mesh-shell doctor --health`), manifest capability reload recovery, template XML entities, display-list paint-space reuse, and parallel test isolation. Runtime revision 10 adds `timeout_ms` to `mesh.exec`.
 - Idle requests restore within the compositor session. Two independent 15 minute checks with hypridle and three dual-output restart runs passed. Revision 9 adds a shared first weekday, keyboard calendars, scrolled pointer and accessibility bounds, and a mixer that reveals the output choices.
 - **Module library:** on `main`; the public site waits for the owner to enable Pages.

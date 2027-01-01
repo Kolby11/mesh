@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/amber-crt-desktop",
+  "name": "@amber/desktop",
   "version": "0.1.0",
   "description": "Amber CRT desktop: the whole screen is a terminal tube in a moulded bezel, with a status line of box-drawing meters across the top, a command-line launcher with function keys along the bottom, and a system monitor, job list, message log and tape-deck player printed on the desktop.",
   "screenshots": ["screenshots/desktop.webp"],
@@ -13,16 +13,16 @@
       },
       "modules": {
         "@mesh/sounds-terminal": ">=0.1.0",
-        "@mesh/amber-crt": ">=0.1.0",
+        "@amber/theme": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
         "@mesh/automation-consent": {
           "version": ">=0.1.0",
           "optional": true
         },
-        "@mesh/amber-tube": ">=0.1.0",
-        "@mesh/amber-status": ">=0.1.0",
-        "@mesh/amber-console": ">=0.1.0",
+        "@amber/tube": ">=0.1.0",
+        "@amber/status": ">=0.1.0",
+        "@amber/console": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
         "@mesh/lock-screen": ">=0.1.0"
       }
@@ -30,8 +30,8 @@
     "compose": {
       "defaultHost": "@mesh/host-hyprland",
       "roots": {
-        "@mesh/amber-tube#default": {
-          "module": "@mesh/amber-tube",
+        "@amber/tube#default": {
+          "module": "@amber/tube",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -40,8 +40,8 @@
             "keyboard_mode": "none"
           }
         },
-        "@mesh/amber-status#default": {
-          "module": "@mesh/amber-status",
+        "@amber/status#default": {
+          "module": "@amber/status",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -50,8 +50,8 @@
             "keyboard_mode": "none"
           }
         },
-        "@mesh/amber-console#default": {
-          "module": "@mesh/amber-console",
+        "@amber/console#default": {
+          "module": "@amber/console",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -84,7 +84,7 @@
       },
       "resources": {
         "sounds": ["@mesh/sounds-terminal"],
-        "theme": "@mesh/amber-crt",
+        "theme": "@amber/theme",
         "icons": [
           "@mesh/icons-material-symbols"
         ]

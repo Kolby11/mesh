@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/amber-console",
+  "name": "@amber/console",
   "version": "0.1.0",
   "description": "The amber terminal's command line along the bottom of the tube: type an application name or a command (HELP, APPS, WS, VOL, MUTE, PLAY, SETUP, TIME), with function keys for help, applications, settings, shell profiles and power, above the moulded bezel nameplate.",
   "mesh": {
@@ -11,7 +11,7 @@
         "@mesh/workspaces": ">=0.1.0",
         "@mesh/media": ">=0.1.0",
         "@mesh/audio": ">=0.1.0",
-        "@mesh/crt-material": ">=0.1.0",
+        "@amber/crt-material": ">=0.1.0",
         "@mesh/profile-switcher": ">=0.1.0"
       },
       "optionalInterfaces": {

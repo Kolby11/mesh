@@ -7,7 +7,7 @@
 
 <template>
     <column class="prose-root">
-        <row class="prose" ref="prose_para" aria-label={t("shell.label")}>
+        <row class="prose" ref="prose_para" onresize={onParaResize} aria-label={t("shell.label")}>
             {#for tok in tokens key={tok.id}}
                 <row class="prose-tok">
                     <text class="prose-punct" hidden={tok.pre == ""}>{tok.pre}</text>
@@ -495,8 +495,6 @@ local NOTE_ANCHORS = {
     "prose_volume", "prose_net", "prose_battery", "prose_notes", "prose_desk",
 }
 
--- Geometry is only known after the paragraph is laid out, so the lifts are
--- read on a later tick each time the sentences or the launcher change.
 local function measure_lifts()
     local para = refs.prose_para
     if not (para and para.present) then return end
@@ -515,12 +513,9 @@ local function measure_lifts()
     if changed then lifts = measured end
 end
 
-effect(function()
-    local _ = tokens
-    local _ = asking
-    task.delay(80, measure_lifts)
-    task.delay(700, measure_lifts)
-end)
+function onParaResize()
+    measure_lifts()
+end
 
 function onPhrase(key, event)
     if key == "track" then

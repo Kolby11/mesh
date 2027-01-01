@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/meridian",
+  "name": "@meridian/theme",
   "version": "0.1.0",
   "description": "Amber, ochre, lilac and warm black for a touch-oriented command deck.",
   "mesh": {
@@ -29,7 +29,7 @@
           "extends": "@mesh/material:material",
           "recommends": {
             "sounds": ["@mesh/sounds-calm"],
-            "composition": "@mesh/meridian-desktop",
+            "composition": "@meridian/desktop",
             "fonts": [
               "TeX Gyre Heros Cn",
               "Barlow Condensed"

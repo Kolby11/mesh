@@ -104,7 +104,7 @@ task.every(60000, function() now = os.time() end, { align = "minute" })
     .canvas { width: 100%; padding: 20px; gap: 20px; exclusive-zone: none; color: #ffffff; }
     .tile { width: 450px; height: 214px; background: rgba(99,111,144,0.54); backdrop-filter: blur(26px); border: 1px solid rgba(255,255,255,0.18); border-radius: 30px; padding: 18px 22px; align-items: center; }
     .left { width: 198px; height: 176px; gap: 2px; border-right: 1px solid rgba(255,255,255,0.25); }
-    .city { font-size: 20px; font-weight: 650; height: 27px; max-width: 185px; text-overflow: ellipsis; text-wrap: none; }
+    .city { font-size: 20px; font-weight: 650; height: 27px; max-width: 185px; text-overflow: ellipsis; white-space: nowrap; }
     .left icon { flex-shrink: 0; }
     .degrees { height: 67px; line-height: 1.05; font-size: 62px; font-weight: 300; }
     .description { font-size: 16px; height: 22px; }

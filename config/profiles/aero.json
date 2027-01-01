@@ -1,12 +1,12 @@
 {
   "schemaVersion": 3,
   "from": {
-    "module": "@mesh/aero"
+    "module": "@aero/desktop"
   },
   "settings": {
     "shell": {
       "theme": {
-        "active": "@mesh/frutiger-aero:frutiger-aero"
+        "active": "@aero/theme:frutiger-aero"
       },
       "render": {
         "backdrop": {

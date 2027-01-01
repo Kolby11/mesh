@@ -1194,7 +1194,7 @@ fn reopened_dashboard_shows_the_track_that_changed_while_hidden() {
     let dashboard = shell
         .components
         .iter()
-        .position(|runtime| runtime.surface_id.starts_with("@mesh/glass-dashboard"))
+        .position(|runtime| runtime.surface_id.starts_with("@glass/dashboard"))
         .expect("the Glass profile mounts the dashboard");
     let surface_id = shell.components[dashboard].surface_id.clone();
     let requests = shell.broadcast_service_event(media("First Track")).unwrap();

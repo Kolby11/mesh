@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "revision": 1,
   "from": {
-    "module": "@mesh/meridian-desktop"
+    "module": "@meridian/desktop"
   },
   "roots": {},
   "backgroundServices": [],
@@ -12,7 +12,7 @@
   "settings": {
     "shell": {
       "theme": {
-        "active": "@mesh/meridian:meridian"
+        "active": "@meridian/theme:meridian"
       }
     }
   }

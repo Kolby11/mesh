@@ -1,12 +1,12 @@
 {
   "schemaVersion": 3,
   "from": {
-    "module": "@mesh/blackbox"
+    "module": "@blackbox/desktop"
   },
   "settings": {
     "shell": {
       "theme": {
-        "active": "@mesh/tapedeck:tapedeck"
+        "active": "@tapedeck/theme:tapedeck"
       }
     }
   }

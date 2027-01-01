@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/nord",
+  "name": "@themes/nord",
   "version": "0.1.0",
   "description": "Nord theme palette on Material surfaces.",
   "mesh": {

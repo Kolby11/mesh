@@ -1,7 +1,7 @@
 {
-  "name": "@mesh/load-runner",
+  "name": "@widgets/load-runner",
   "version": "0.1.0",
-  "description": "A small cat for any bar that sleeps while the processor is quiet and runs faster as load rises. The pace rules are the @mesh/load-runner/pace library.",
+  "description": "A small cat for any bar that sleeps while the processor is quiet and runs faster as load rises. The pace rules are the @widgets/load-runner/pace library.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
@@ -21,7 +21,7 @@
     "provides": {
       "libraries": [
         {
-          "namespace": "@mesh/load-runner",
+          "namespace": "@widgets/load-runner",
           "path": "lib"
         }
       ]

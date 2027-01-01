@@ -72,7 +72,7 @@ test("the last round leads to the long break, then back to round one", function(
 end)
 
 test("session rules survive a missed end and unusable storage", function(h)
-    local session = require("@mesh/focus-timer/session")
+    local session = require("@widgets/focus-timer/session")
     local plan = { focus = 25, short_break = 5, long_break = 15, rounds = 4 }
     local running = session.start(session.new(plan), 1000)
     h.expect(session.left(session.restore(running, plan, 1600), 1600)).equals(900)

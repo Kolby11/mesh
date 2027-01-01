@@ -102,7 +102,7 @@ fn theme_preview_bar() {
     let catalog = GlassCatalog::new();
     for (label, theme, layout) in themes() {
         let mut bar = catalog.mount("glass-bar");
-        set_layout(&mut bar, "@mesh/glass-bar", layout);
+        set_layout(&mut bar, "@glass/bar", layout);
         update(&mut bar, "mesh.apps", glass_apps_payload(3, 6));
         let extent = SurfaceExtent::padded(BAR, BAR_PADDED);
         render(&mut bar, &theme, extent);
@@ -121,7 +121,7 @@ fn theme_preview_bar() {
         bar.key_hints.repaint = true;
 
         let mut bar = catalog.mount("glass-bar");
-        set_layout(&mut bar, "@mesh/glass-bar", layout);
+        set_layout(&mut bar, "@glass/bar", layout);
         update(
             &mut bar,
             "mesh.notifications",
@@ -145,7 +145,7 @@ fn theme_preview_dock() {
     let layouts = [("tapedeck", "tapedeck"), ("glass", "shelf")];
     for ((label, theme, _), (_, layout)) in themes().into_iter().zip(layouts) {
         let mut dock = catalog.mount("glass-dock");
-        set_layout(&mut dock, "@mesh/glass-dock", layout);
+        set_layout(&mut dock, "@glass/dock", layout);
         update(&mut dock, "mesh.apps", glass_apps_payload(6, 12));
         let size = (1200, 180);
         let extent = SurfaceExtent::unpadded(size.0, size.1);
@@ -171,7 +171,7 @@ fn theme_preview_widgets() {
     let layouts = [("tapedeck", "tapedeck"), ("glass", "widgets")];
     for ((label, theme, _), (_, layout)) in themes().into_iter().zip(layouts) {
         let mut widgets = catalog.mount("glass-widgets");
-        set_layout(&mut widgets, "@mesh/glass-widgets", layout);
+        set_layout(&mut widgets, "@glass/widgets", layout);
         update(
             &mut widgets,
             "mesh.media",
@@ -203,7 +203,7 @@ fn theme_preview_osd() {
 fn desktop_shadows_paint_into_surface_padding() {
     let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut widgets = GlassCatalog::new().mount("glass-widgets");
-    set_layout(&mut widgets, "@mesh/glass-widgets", "rail");
+    set_layout(&mut widgets, "@glass/widgets", "rail");
     let theme = themed("bubblegum", "Bubblegum");
     let extent = SurfaceExtent::padded((1600, 248), (1600, 254));
     let pixels = render(&mut widgets, &theme, extent);
@@ -225,7 +225,7 @@ fn bubblegum_sidebar_lists_running_apps_between_workspaces_and_status() {
     let theme = themed("bubblegum", "Bubblegum");
     for (height, count) in [(1768, 12), (640, 45)] {
         let mut bar = catalog.mount("glass-bar");
-        set_layout(&mut bar, "@mesh/glass-bar", "rail");
+        set_layout(&mut bar, "@glass/bar", "rail");
         bar.surface_layout.edge = mesh_core_wayland::Edge::Left;
         update(&mut bar, "mesh.apps", glass_apps_payload(count, count));
         let pixels = render(&mut bar, &theme, SurfaceExtent::unpadded(74, height));

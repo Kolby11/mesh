@@ -69,7 +69,7 @@ test("a disconnected folder drops stale choices and can be refreshed in Slovak",
     h.service(WALLPAPERS, { available = true, wallpapers = {} })
     h.expect(ui:text()).contains("V /walls nie sú žiadne obrázky")
     ui:press("Escape")
-    h.expect(ui:surface_requests("hide")[1].surface).equals("@mesh/glass-wallpapers")
+    h.expect(ui:surface_requests("hide")[1].surface).equals("@glass/wallpapers")
 end)
 
 for _, width in ipairs({ 390, 768, 1366 }) do

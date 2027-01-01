@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/vector-clock",
+  "name": "@vector/clock",
   "version": "0.1.0",
   "description": "Angular weekday badge, local time and date.",
   "mesh": {

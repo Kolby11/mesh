@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/power-flyout",
+  "name": "@widgets/power-flyout",
   "version": "0.1.0",
   "description": "Battery details, power modes and backlight control.",
   "mesh": {

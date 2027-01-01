@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/vector-spectrum",
+  "name": "@vector/spectrum",
   "version": "0.1.0",
   "description": "Slim audio spectrum with a silent baseline.",
   "mesh": {

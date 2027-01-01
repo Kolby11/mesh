@@ -119,7 +119,7 @@
 local Launcher = require("@mesh/app-launcher")
 local apps = require("mesh.apps")
 local Clock = require("./components/clock.mesh")
-local FocusTimer = require("@mesh/focus-timer")
+local FocusTimer = require("@widgets/focus-timer")
 local Workspaces = require("./components/workspaces.mesh")
 local NowPlaying = require("./components/now-playing.mesh")
 local Weather = require("./components/weather.mesh")
@@ -173,20 +173,20 @@ function onSettings()
 end
 
 function onDashboard()
-    mesh.shell.toggle_surface("@mesh/glass-dashboard")
+    mesh.shell.toggle_surface("@glass/dashboard")
 end
 
 function onWallpapers()
-    mesh.shell.toggle_surface("@mesh/wallpaper-parallax")
+    mesh.shell.toggle_surface("@wallpaper/parallax")
 end
 
 -- The launcher is a popover, not an overlay surface, so it clears the
 -- overlays it would otherwise sit on itself.
-local OVERLAYS = { "@mesh/settings", "@mesh/glass-dashboard", "@mesh/wallpaper-parallax", "@mesh/radial-launcher" }
+local OVERLAYS = { "@mesh/settings", "@glass/dashboard", "@wallpaper/parallax", "@launcher/radial" }
 function onLauncherOpenChange(event)
     if not event.open then return end
     for _, other in OVERLAYS do
-        pcall(mesh.shell.hide_surface, other)
+        mesh.shell.hide_surface(other)
     end
 end
 

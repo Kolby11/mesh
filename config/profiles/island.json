@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "revision": 5,
   "from": {
-    "module": "@mesh/island"
+    "module": "@island/desktop"
   },
   "roots": {},
   "backgroundServices": [],
@@ -17,7 +17,7 @@
         }
       },
       "theme": {
-        "active": "@mesh/onyx:onyx"
+        "active": "@themes/onyx:onyx"
       }
     }
   }

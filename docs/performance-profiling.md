@@ -272,9 +272,9 @@ The trace records discarded attempts separately. `presented` uses compositor
 display time, while `feedback` means only event arrival could be timed.
 
 ```text
-interaction #12 press on @mesh/glass-dock#default
-interaction #12 press: stage total_surface_render @mesh/glass-dock#default 4.46 ms at 5.98 ms
-interaction #12 press: first commit @mesh/glass-dock#default::child::… at 33.40 ms, presented at 36.80 ms
+interaction #12 press on @glass/dock#default
+interaction #12 press: stage total_surface_render @glass/dock#default 4.46 ms at 5.98 ms
+interaction #12 press: first commit @glass/dock#default::child::… at 33.40 ms, presented at 36.80 ms
 ```
 
 The first commit of the popup, window or layer surface a press opens is its

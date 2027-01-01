@@ -13,7 +13,7 @@ local function quote(fields)
 end
 
 local function mount(h, services, settings)
-    local ui = h.mount({ width = 1920, output = { width = 1920, height = 1080 }, theme = "@mesh/ink", services = services, settings = settings })
+    local ui = h.mount({ width = 1920, output = { width = 1920, height = 1080 }, theme = "@modern/ink", services = services, settings = settings })
     h.advance(300)
     return ui
 end

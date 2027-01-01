@@ -124,18 +124,19 @@ void CTitlebar::draw(Render::CRenderContext& ctx, PHLMONITOR monitor, const floa
         .pressed   = m_pressed,
         .rounding  = STYLE.frame > 0 ? 0.0 : WINDOW->presentation().rounding(),
     };
-    if (!m_titleTexture || state != m_painted || SCALE != m_paintedScale || g_state->styleRevision != m_paintedStyle) {
+    auto& slot = m_slots[state.active ? 1 : 0];
+    if (!slot.titleTexture || state != slot.painted || SCALE != slot.paintedScale || g_state->styleRevision != slot.paintedStyle) {
         const bool FRAMES = STYLE.frame > 0 &&
-            (!m_leftTexture || state.active != m_painted.active || state.width != m_painted.width || SCALE != m_paintedScale || g_state->styleRevision != m_paintedStyle);
-        m_titleTexture = upload(painter.title(state, SCALE));
+            (!slot.leftTexture || state.width != slot.painted.width || SCALE != slot.paintedScale || g_state->styleRevision != slot.paintedStyle);
+        slot.titleTexture = upload(painter.title(state, SCALE));
         if (FRAMES) {
-            m_leftTexture   = upload(painter.frame(FRAME_LEFT, state.active, 1, SCALE));
-            m_rightTexture  = upload(painter.frame(FRAME_RIGHT, state.active, 1, SCALE));
-            m_bottomTexture = upload(painter.frame(FRAME_BOTTOM, state.active, BOX.w, SCALE));
+            slot.leftTexture   = upload(painter.frame(FRAME_LEFT, state.active, 1, SCALE));
+            slot.rightTexture  = upload(painter.frame(FRAME_RIGHT, state.active, 1, SCALE));
+            slot.bottomTexture = upload(painter.frame(FRAME_BOTTOM, state.active, BOX.w, SCALE));
         }
-        m_painted      = state;
-        m_paintedScale = SCALE;
-        m_paintedStyle = g_state->styleRevision;
+        slot.painted      = state;
+        slot.paintedScale = SCALE;
+        slot.paintedStyle = g_state->styleRevision;
     }
 
     const auto place = [&](const SP<Render::ITexture>& texture, CBox at) {
@@ -147,14 +148,14 @@ void CTitlebar::draw(Render::CRenderContext& ctx, PHLMONITOR monitor, const floa
         data.a   = a;
         Render::IHyprRenderer::addPassElement(ctx, makeUnique<CTexPassElement>(std::move(data)));
     };
-    place(m_titleTexture, {BOX.x, BOX.y, BOX.w, BOX.h + state.rounding});
+    place(slot.titleTexture, {BOX.x, BOX.y, BOX.w, BOX.h + state.rounding});
     if (STYLE.frame > 0) {
         const auto   MAIN   = WINDOW->getWindowMainSurfaceBox();
         const double BODY   = MAIN.h;
         const double BOTTOM = BOX.y + BOX.h + BODY;
-        place(m_leftTexture, {BOX.x, BOX.y + BOX.h, STYLE.frame, BODY});
-        place(m_rightTexture, {BOX.x + BOX.w - STYLE.frame, BOX.y + BOX.h, STYLE.frame, BODY});
-        place(m_bottomTexture, {BOX.x, BOTTOM, BOX.w, STYLE.frame});
+        place(slot.leftTexture, {BOX.x, BOX.y + BOX.h, STYLE.frame, BODY});
+        place(slot.rightTexture, {BOX.x + BOX.w - STYLE.frame, BOX.y + BOX.h, STYLE.frame, BODY});
+        place(slot.bottomTexture, {BOX.x, BOTTOM, BOX.w, STYLE.frame});
     }
 }
 
@@ -170,11 +171,19 @@ void CTitlebar::damageEntire() {
     const auto WINDOW = m_window.lock();
     if (!validMapped(WINDOW))
         return;
-    const double T   = g_state->painter.style().frame;
-    auto         all = box();
-    if (T > 0)
-        all.h += WINDOW->getWindowMainSurfaceBox().h + T;
-    g_pHyprRenderer->damageBox(all.translate(WINDOW->presentation().floatingOffset()).expand(1));
+    const auto&  STYLE  = g_state->painter.style();
+    const double T      = STYLE.frame;
+    const auto   OFFSET = WINDOW->presentation().floatingOffset();
+    const auto   TOP    = box().translate(OFFSET);
+    const double ROUND  = T > 0 ? 0.0 : std::max<double>(0.0, WINDOW->presentation().rounding());
+    g_pHyprRenderer->damageBox(CBox{TOP.x, TOP.y, TOP.w, TOP.h + ROUND}.expand(1));
+    if (T > 0) {
+        const double BODY   = WINDOW->getWindowMainSurfaceBox().h;
+        const double BOTTOM = TOP.y + TOP.h + BODY;
+        g_pHyprRenderer->damageBox(CBox{TOP.x, TOP.y + TOP.h, T, BODY}.expand(1));
+        g_pHyprRenderer->damageBox(CBox{TOP.x + TOP.w - T, TOP.y + TOP.h, T, BODY}.expand(1));
+        g_pHyprRenderer->damageBox(CBox{TOP.x, BOTTOM, TOP.w, T}.expand(1));
+    }
 }
 
 eDecorationLayer CTitlebar::getDecorationLayer() {

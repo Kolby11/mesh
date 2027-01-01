@@ -12,7 +12,7 @@ test("zenith-osd aligns its drawer to the left edge when mirrored", function(h)
 
     local left_ui = h.mount({
         settings = {
-            ["@mesh/zenith-osd#test"] = { surface = { anchor = "left" } },
+            ["@zenith/osd#test"] = { surface = { anchor = "left" } },
         },
         output = { width = 1920, height = 1080 },
     })

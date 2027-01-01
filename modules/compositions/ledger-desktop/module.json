@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/ledger-desktop",
+  "name": "@ledger/desktop",
   "version": "0.2.0",
   "description": "Ledger desktop: a ruled ledger page bound to the left edge records the system state as entries with tabular figures, coloured index tabs stick out of the page for workspaces, all on a green felt desk blotter.",
   "screenshots": ["screenshots/desktop.webp"],
@@ -14,10 +14,10 @@
       },
       "modules": {
         "@mesh/sounds-timber": ">=0.1.0",
-        "@mesh/ledger": ">=0.1.0",
-        "@mesh/ledger-desk": ">=0.1.0",
-        "@mesh/ledger-workspace": ">=0.2.0",
-        "@mesh/glass-notifications": ">=0.1.0",
+        "@ledger/theme": ">=0.1.0",
+        "@ledger/desk": ">=0.1.0",
+        "@ledger/workspace": ">=0.2.0",
+        "@glass/notifications": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
@@ -31,19 +31,19 @@
     "compose": {
       "defaultHost": "@mesh/host-hyprland",
       "roots": {
-        "@mesh/ledger-desk#default": {
-          "module": "@mesh/ledger-desk",
+        "@ledger/desk#default": {
+          "module": "@ledger/desk",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/ledger-workspace#default": {
+        "@ledger/workspace#default": {
           "role": "dock",
-          "module": "@mesh/ledger-workspace",
+          "module": "@ledger/workspace",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/glass-notifications#default": {
-          "module": "@mesh/glass-notifications",
+        "@glass/notifications#default": {
+          "module": "@glass/notifications",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -73,7 +73,7 @@
         }
       },
       "settings": {
-        "@mesh/glass-notifications": {
+        "@glass/notifications": {
           "props": {
             "global": {
               "side_inset": "16px"
@@ -92,7 +92,7 @@
       },
       "resources": {
         "sounds": ["@mesh/sounds-timber"],
-        "theme": "@mesh/ledger",
+        "theme": "@ledger/theme",
         "themeBinding": "paired",
         "icons": [
           "@mesh/icons-material-symbols",

@@ -1,5 +1,21 @@
 # MESH Performance Log
 
+## 2026-12-31 — Hyprland titlebar skin scaling and dual active/inactive GPU texture slots
+
+area: `tools/hyprland-titlebars`
+
+**Problem.** Hovering across the gap between two tiled windows with `input:follow_mouse = 1` on the Windows XP layout stalled Hyprland's render thread: `CPainter::drawImage` stretched `7×29` `title-active.png` and `11×5` `frame-active-bottom.png` across window width with `CAIRO_FILTER_BEST` (Pixman 2D Lanczos3 convolution), `CTitlebar` kept only one GPU texture set (evicting active/inactive on every focus flip), `events.window.active` damaged every window on all workspaces, and `CTitlebar::damageEntire()` damaged the full client interior in addition to the four decoration strips.
+
+**Change.** `CPainter::drawImage` uses `CAIRO_FILTER_BILINEAR` for stretches and `CAIRO_FILTER_GOOD` only when downscaling more than 2× (`64×64 → 16×16` icons); `CTitlebar` retains separate active and inactive GPU texture slots (`m_slots[2]`) invalidated only on geometry/scale/title/theme/pressed changes; `events.window.active` damages only the old and new focused windows; and `CTitlebar::damageEntire()` damages only the four border/titlebar strips.
+
+**Workload.** Standalone `CPainter` benchmark linked against Hyprland 0.57.2's `pangocairo` environment (`-O2`), 20 dual-bar paints (`1430×29` titlebar + `1430×5` bottom frame + icons/buttons/caption at scale 1.0), 5 repeated runs:
+
+| Case | Before | After |
+| --- | ---: | ---: |
+| 20 uncached bar paints (total) | 568.4–568.9 ms | 1.49–1.52 ms |
+| Per window focus paint (uncached) | 28.42–28.45 ms | 0.075–0.076 ms |
+| Focus flip between two sized windows (cached slots) | 56.84–56.89 ms | 0.000 ms (0 Cairo paints) |
+
 ## 2026-12-30 — Retained display-list subtrees reuse unchanged paint spaces
 
 area: `mesh-core-render`, `mesh-core-elements`

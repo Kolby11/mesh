@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/tapedeck-desktop",
+  "name": "@tapedeck/desktop",
   "version": "0.1.0",
   "description": "Tapedeck desktop: the bottom of the screen is a brushed-metal cassette deck faceplate with piano-key workspace selectors, a cassette well and transport keys for media, a tape-counter clock, VU meters for volume and battery and a signal ladder, over a dim walnut listening room with a rack of cassette shortcuts to folders and files.",
   "screenshots": ["screenshots/desktop.webp"],
@@ -15,12 +15,12 @@
       },
       "modules": {
         "@mesh/sounds-timber": ">=0.1.0",
-        "@mesh/tapedeck": ">=0.1.0",
-        "@mesh/tapedeck-deck": ">=0.1.0",
-        "@mesh/tapedeck-room": ">=0.1.0",
-        "@mesh/tapedeck-shelf": ">=0.1.0",
-        "@mesh/glass-material": ">=0.1.0",
-        "@mesh/glass-notifications": ">=0.1.0",
+        "@tapedeck/theme": ">=0.1.0",
+        "@tapedeck/deck": ">=0.1.0",
+        "@tapedeck/room": ">=0.1.0",
+        "@tapedeck/shelf": ">=0.1.0",
+        "@glass/material": ">=0.1.0",
+        "@glass/notifications": ">=0.1.0",
         "@mesh/level-osd": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
@@ -29,7 +29,7 @@
           "optional": true
         },
         "@mesh/keybind-help": ">=0.1.0",
-        "@mesh/window-switcher": ">=0.1.0",
+        "@widgets/window-switcher": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
         "@mesh/lock-screen": ">=0.1.0"
       }
@@ -37,19 +37,19 @@
     "compose": {
       "defaultHost": "@mesh/host-hyprland",
       "roots": {
-        "@mesh/tapedeck-room#default": {
-          "module": "@mesh/tapedeck-room",
+        "@tapedeck/room#default": {
+          "module": "@tapedeck/room",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/tapedeck-shelf#default": {
-          "module": "@mesh/tapedeck-shelf",
+        "@tapedeck/shelf#default": {
+          "module": "@tapedeck/shelf",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/tapedeck-deck#default": {
+        "@tapedeck/deck#default": {
           "role": "panel",
-          "module": "@mesh/tapedeck-deck",
+          "module": "@tapedeck/deck",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -59,8 +59,8 @@
             "visible_on_start": true
           }
         },
-        "@mesh/glass-notifications#default": {
-          "module": "@mesh/glass-notifications",
+        "@glass/notifications#default": {
+          "module": "@glass/notifications",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -88,8 +88,8 @@
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/window-switcher#default": {
-          "module": "@mesh/window-switcher",
+        "@widgets/window-switcher#default": {
+          "module": "@widgets/window-switcher",
           "entrypoint": "main",
           "active": true
         },
@@ -105,7 +105,7 @@
         }
       },
       "settings": {
-        "@mesh/glass-notifications": {
+        "@glass/notifications": {
           "props": {
             "global": {
               "side_inset": "18px"
@@ -124,7 +124,7 @@
       },
       "resources": {
         "sounds": ["@mesh/sounds-timber"],
-        "theme": "@mesh/tapedeck",
+        "theme": "@tapedeck/theme",
         "themeBinding": "paired",
         "icons": [
           "@mesh/icons-material-symbols",

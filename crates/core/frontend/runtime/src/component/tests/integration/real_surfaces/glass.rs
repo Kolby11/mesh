@@ -36,7 +36,7 @@ fn themed(name: &str, title: &str) -> Theme {
     .unwrap();
     let material: ThemeModule = serde_json::from_value(material["mesh"]["theme"].clone()).unwrap();
     let mut layers = vec![ThemeModuleLayer {
-        module_id: "@mesh/glass-material".into(),
+        module_id: "@glass/material".into(),
         module: material,
         families: Vec::new(),
     }];
@@ -66,15 +66,20 @@ fn themed(name: &str, title: &str) -> Theme {
             .map(|(key, value)| (mesh_core_theme::module_token_name(&key), value))
             .collect();
         layers.push(ThemeModuleLayer {
-            module_id: format!("@mesh/{module}"),
+            module_id: manifest["name"].as_str().unwrap().into(),
             module: module_theme,
-            families: vec!["@mesh/glass-material".into()],
+            families: vec!["@glass/material".into()],
         });
     }
+    let theme_module_id = mesh_core_module::manifest::load_canonical_manifest(
+        &root().join("modules/themes").join(name),
+    )
+    .map(|m| m.manifest.package.id)
+    .unwrap_or_else(|_| format!("@mesh/{name}"));
     Theme::compose_layers(
         &default_theme(),
         &pack,
-        &format!("@mesh/{name}"),
+        &theme_module_id,
         "dark",
         layers,
         &HashMap::new(),
@@ -120,7 +125,7 @@ impl GlassCatalog {
             let compiled = compile_frontend_module(&manifest, &dir)
                 .unwrap_or_else(|error| panic!("{module}: {error}"));
             entries.insert(
-                format!("@mesh/{module}"),
+                manifest.package.id.clone(),
                 FrontendCatalogEntry {
                     module_dir: dir,
                     compiled: compiled.into(),
@@ -237,8 +242,15 @@ impl GlassCatalog {
                 .join("config/i18n/en.json");
             let catalog: serde_json::Value =
                 serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+            let mod_id = mesh_core_module::manifest::load_canonical_manifest(
+                &root().join("modules/frontend").join(module),
+            )
+            .unwrap()
+            .manifest
+            .package
+            .id;
             locale.load_module_catalog(
-                &format!("@mesh/{module}"),
+                &mod_id,
                 mesh_core_locale::compile_catalog("en", &catalog),
             );
         }
@@ -249,12 +261,23 @@ impl GlassCatalog {
         }
     }
 
+    fn module_id_for_dir(name: &str) -> String {
+        mesh_core_module::manifest::load_canonical_manifest(
+            &root().join("modules/frontend").join(name),
+        )
+        .unwrap()
+        .manifest
+        .package
+        .id
+    }
+
     fn mount(&self, name: &str) -> FrontendSurfaceComponent {
-        self.mount_instance(name, &format!("@mesh/{name}"))
+        let id = Self::module_id_for_dir(name);
+        self.mount_instance(name, &id)
     }
 
     fn mount_instance(&self, name: &str, instance: &str) -> FrontendSurfaceComponent {
-        let id = format!("@mesh/{name}");
+        let id = Self::module_id_for_dir(name);
         let entry = self.entries[&id].clone();
         let catalog = FrontendCatalog {
             modules: self.entries.clone(),
@@ -350,7 +373,7 @@ fn desktop_rail_launchers_open_inward() {
             let mut settings = component.settings.clone();
             let layout = if width < height { "rail" } else { "floating" };
             Arc::make_mut(&mut settings).set_namespace(
-                &format!("@mesh/{module}"),
+                &GlassCatalog::module_id_for_dir(module),
                 serde_json::json!({
                     "surface": { "anchor": edge },
                     "props": { "global": { "desktop_layout": layout } }
@@ -1682,7 +1705,7 @@ fn liquid_glass_desktop_cards_fit_laptop_and_large_outputs() {
     for width in [640, 800, 960, 1200, 1440, 1920, 2880] {
         let mut component = GlassCatalog::new().mount_instance(
             "glass-widgets",
-            &format!("@mesh/glass-widgets#fit-{width}-{}", std::process::id()),
+            &format!("@glass/widgets#fit-{width}-{}", std::process::id()),
         );
         update(
             &mut component,
@@ -1751,7 +1774,7 @@ fn liquid_glass_desktop_cards_resize_live_independently_and_reset() {
     }
     let mut component = GlassCatalog::new().mount_instance(
         "glass-widgets",
-        &format!("@mesh/glass-widgets#resize-{}", std::process::id()),
+        &format!("@glass/widgets#resize-{}", std::process::id()),
     );
     reduce_motion(&mut component);
     frame(&mut component, 1920, 1000);
@@ -1798,7 +1821,7 @@ fn liquid_glass_desktop_cards_resize_live_independently_and_reset() {
     for width in [640, 960, 1200] {
         let mut small = GlassCatalog::new().mount_instance(
             "glass-widgets",
-            &format!("@mesh/glass-widgets#resize-{width}-{}", std::process::id()),
+            &format!("@glass/widgets#resize-{width}-{}", std::process::id()),
         );
         frame(&mut small, width, 1000);
         let key = small.root_instance_key().to_owned();
@@ -1957,7 +1980,7 @@ fn desktop_theme_positioned_gradient_paints_a_reflection_band() {
         ),
     );
     let mut layers = vec![ThemeModuleLayer {
-        module_id: "@mesh/glass-material".into(),
+        module_id: "@glass/material".into(),
         module: ThemeModule {
             tokens: overrides,
             ..Default::default()
@@ -1975,24 +1998,24 @@ fn desktop_theme_positioned_gradient_paints_a_reflection_band() {
         ),
     );
     layers.push(ThemeModuleLayer {
-        module_id: "@mesh/glass-dock".into(),
+        module_id: "@glass/dock".into(),
         module: ThemeModule {
             tokens: dock_tokens,
             ..Default::default()
         },
-        families: vec!["@mesh/glass-material".into()],
+        families: vec!["@glass/material".into()],
     });
-    for module in ["glass-bar"] {
+    for module in ["@glass/bar"] {
         layers.push(ThemeModuleLayer {
-            module_id: format!("@mesh/{module}"),
+            module_id: module.into(),
             module: ThemeModule::default(),
-            families: vec!["@mesh/glass-material".into()],
+            families: vec!["@glass/material".into()],
         });
     }
     let themed = Theme::compose_layers(
         &default_theme(),
         &pack,
-        "@mesh/liquid-glass",
+        "@glass/liquid-theme",
         "dark",
         layers,
         &HashMap::new(),
@@ -2000,7 +2023,7 @@ fn desktop_theme_positioned_gradient_paints_a_reflection_band() {
     .unwrap();
     let mut component = GlassCatalog::new().mount_instance(
         "glass-dock",
-        &format!("@mesh/glass-dock#gradient-{}", std::process::id()),
+        &format!("@glass/dock#gradient-{}", std::process::id()),
     );
     reduce_motion(&mut component);
     let mut pixels = PixelBuffer::new(1920, 180);
@@ -2053,7 +2076,7 @@ fn desktop_widgets_export_real_blur_and_do_not_draw_scrollbars() {
     let clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component = GlassCatalog::new().mount_instance(
         "glass-widgets",
-        &format!("@mesh/glass-widgets#blur-{}", std::process::id()),
+        &format!("@glass/widgets#blur-{}", std::process::id()),
     );
     reduce_motion(&mut component);
     for (width, height) in [(1920, 1000), (640, 1000)] {
@@ -2077,7 +2100,7 @@ fn desktop_media_tracks_playback_position_and_direction() {
     let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let mut component = GlassCatalog::new().mount_instance(
         "glass-widgets",
-        &format!("@mesh/glass-widgets#playback-{}", std::process::id()),
+        &format!("@glass/widgets#playback-{}", std::process::id()),
     );
     reduce_motion(&mut component);
     let now = mesh_core_scripting::clock::wall_now()
@@ -2201,7 +2224,7 @@ fn desktop_media_tracks_playback_position_and_direction() {
 fn desktop_widgets_resize_during_playback_without_forced_rebuilds() {
     let mut component = GlassCatalog::new().mount_instance(
         "glass-widgets",
-        &format!("@mesh/glass-widgets#live-resize-{}", std::process::id()),
+        &format!("@glass/widgets#live-resize-{}", std::process::id()),
     );
     let mut media = serde_json::json!({"available":true,"playback_state":"playing","player":"test","title":"Track","artist":"Artist","position":10,"length":200,"updated_at":0});
     update(&mut component, "mesh.media", media.clone());
@@ -2304,7 +2327,7 @@ fn desktop_widgets_resize_during_playback_without_forced_rebuilds() {
 fn desktop_track_changes_resolve_and_run_component_keyframes() {
     let mut component = GlassCatalog::new().mount_instance(
         "glass-widgets",
-        &format!("@mesh/glass-widgets#motion-{}", std::process::id()),
+        &format!("@glass/widgets#motion-{}", std::process::id()),
     );
     let mut media = serde_json::json!({"available":true,"playback_state":"playing","player":"test","title":"First","artist":"Artist","position":10,"length":200,"updated_at":0});
     update(&mut component, "mesh.media", media.clone());
@@ -2352,7 +2375,7 @@ fn desktop_track_changes_resolve_and_run_component_keyframes() {
 fn desktop_seek_drag_keeps_preview_until_release_and_acknowledgement() {
     let mut component = GlassCatalog::new().mount_instance(
         "glass-widgets",
-        &format!("@mesh/glass-widgets#seek-{}", std::process::id()),
+        &format!("@glass/widgets#seek-{}", std::process::id()),
     );
     Arc::make_mut(&mut component.settings)
         .set_namespace("shell", serde_json::json!({"motion":{"reduced":true}}));
@@ -2446,7 +2469,7 @@ fn desktop_seek_then_track_switch_resets_slider_and_elapsed_time() {
         let mut component = GlassCatalog::new().mount_instance(
             "glass-widgets",
             &format!(
-                "@mesh/glass-widgets#seek-switch-{acknowledge}-{}",
+                "@glass/widgets#seek-switch-{acknowledge}-{}",
                 std::process::id()
             ),
         );
@@ -3590,7 +3613,7 @@ fn glass_first_open_profile() {
     component
         .paint_raster(&theme, extent, &mut pixels, 1.0)
         .unwrap();
-    let id = "@mesh/glass-wallpapers".to_owned();
+    let id = "@glass/wallpapers".to_owned();
     let mut samples = Vec::new();
     for round in 0..ROUNDS {
         component
@@ -3729,7 +3752,7 @@ fn glass_labels_follow_locale_changes() {
         let json: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         locale.load_module_catalog(
-            &format!("@mesh/{module}"),
+            &GlassCatalog::module_id_for_dir(module),
             mesh_core_locale::compile_catalog("sk", &json),
         );
     }

@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/frost-shell",
+  "name": "@frost/shell",
   "version": "0.1.0",
   "description": "A desktop inspired by late-2000s computers: a translucent glass taskbar with a round start button, large buttons for pinned and running applications and a notification area with a two-line clock; a glass start menu with application search, a user tile, system links and power buttons; and an aurora desktop with clock and system gadgets.",
   "mesh": {

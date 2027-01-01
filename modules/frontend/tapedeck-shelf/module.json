@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/tapedeck-shelf",
+  "name": "@tapedeck/shelf",
   "version": "0.1.0",
   "description": "A rack of cassettes on the desktop: each tape is a shortcut to one of the user's folders or a chosen file, opened with a click and managed from its context menu.",
   "mesh": {

@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/draftboard-table",
+  "name": "@draftboard/table",
   "version": "0.1.0",
   "description": "A drafting table desktop: a gridded green cutting mat with angle guides, a set square and a pencil; an acrylic day ruler along the top edge with hour ticks, a red time cursor and the launcher in the corner; a vertical ruler along the left edge with workspace tab stops, status readings and a tools drawer; a T-square whose blade carries media controls; and a pinned paper card for notifications and your own jotted notes.",
   "mesh": {

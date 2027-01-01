@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/island",
+  "name": "@island/desktop",
   "version": "0.1.0",
   "description": "A dynamic-island desktop: one black pill at the top of the screen with live activities, which morphs into every panel of the shell. Wallpaper, Settings and the lock screen complete it.",
   "screenshots": ["screenshots/desktop.webp"],
@@ -17,9 +17,9 @@
       },
       "modules": {
         "@mesh/sounds-calm": ">=0.1.0",
-        "@mesh/onyx": ">=0.1.0",
-        "@mesh/dynamic-island": ">=0.1.0",
-        "@mesh/glass-wallpaper": ">=0.1.0",
+        "@themes/onyx": ">=0.1.0",
+        "@island/dynamic-island": ">=0.1.0",
+        "@glass/wallpaper": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
         "@mesh/automation-consent": {
@@ -31,7 +31,7 @@
           "optional": true
         },
         "@mesh/keybind-help": ">=0.1.0",
-        "@mesh/window-switcher": ">=0.1.0",
+        "@widgets/window-switcher": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
         "@mesh/lock-screen": ">=0.1.0"
       }
@@ -39,13 +39,13 @@
     "compose": {
       "defaultHost": "@mesh/host-hyprland",
       "roots": {
-        "@mesh/glass-wallpaper#default": {
-          "module": "@mesh/glass-wallpaper",
+        "@glass/wallpaper#default": {
+          "module": "@glass/wallpaper",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/dynamic-island#default": {
-          "module": "@mesh/dynamic-island",
+        "@island/dynamic-island#default": {
+          "module": "@island/dynamic-island",
           "entrypoint": "main",
           "active": true
         },
@@ -65,8 +65,8 @@
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/window-switcher#default": {
-          "module": "@mesh/window-switcher",
+        "@widgets/window-switcher#default": {
+          "module": "@widgets/window-switcher",
           "entrypoint": "main",
           "active": true
         },
@@ -90,7 +90,7 @@
       },
       "resources": {
         "sounds": ["@mesh/sounds-calm"],
-        "theme": "@mesh/onyx",
+        "theme": "@themes/onyx",
         "icons": [
           "@mesh/icons-material-symbols",
           "@mesh/icons-default"

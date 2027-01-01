@@ -245,6 +245,7 @@ pub(super) fn hash_style_fields(style: &ComputedStyle, hasher: &mut impl Hasher)
     style.animations.hash(hasher);
     style.overflow_x.hash(hasher);
     style.overflow_y.hash(hasher);
+    style.scrollbar_gutter.hash(hasher);
     style.font_family.hash(hasher);
     style.used_font_size().to_bits().hash(hasher);
     style.font_weight.hash(hasher);

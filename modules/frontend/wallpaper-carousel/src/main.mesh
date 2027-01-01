@@ -48,7 +48,7 @@
 local theme = require("mesh.theme")
 local wallpapers = require("mesh.wallpapers")
 
-local SURFACE = "@mesh/wallpaper-carousel"
+local SURFACE = "@wallpaper/carousel"
 local CARD_WIDTH = 170
 -- Centre-to-centre distance between full-size cards.
 local SPACING = 204
@@ -158,7 +158,8 @@ effect(function()
         visible[#visible + 1] = {
             key = step + rank,
             rank = rank,
-            panorama = wallpaper.panorama ~= nil and wallpaper.panorama ~= "" and wallpaper.panorama or wallpaper.path,
+            panorama = wallpaper.panorama ~= nil and wallpaper.panorama ~= "" and wallpaper.panorama
+                or wallpaper.thumbnail ~= nil and wallpaper.thumbnail ~= "" and wallpaper.thumbnail or wallpaper.path,
             transform = string.format("translateX(%.1fpx) scale(%.3f)", x, scale_at(distance)),
             pan = string.format("translateX(%.1fpx)", -rank * parallax),
             selected = rank == 0,

@@ -61,7 +61,15 @@ const MAX_GRADIENT_DIMENSION: i32 = 4096;
 const MAX_SKIA_IMAGE_DIMENSION: u32 = 8192;
 const EFFECT_RASTER_CACHE_ENTRIES: usize = 128;
 const EFFECT_RASTER_CACHE_BYTES: usize = 32 * 1024 * 1024;
-type ShadowRasterKey = (i32, i32, [u32; 4], u32, u32, Option<[u32; 3]>);
+type ShadowRasterKey = (
+    i32,
+    i32,
+    [u32; 4],
+    u32,
+    u32,
+    Option<[u32; 3]>,
+    Option<(i32, i32, i32, i32, [u32; 4])>,
+);
 type GradientShaderCacheKey = (u32, u32, Vec<u32>, i32, i32);
 type RoundedGradientKey = (GradientShaderCacheKey, [u32; 4]);
 
@@ -742,6 +750,7 @@ pub(crate) struct PainterPaint {
     pub color: Color,
     pub style: PainterPaintStyle,
     pub blend_mode: PainterBlendMode,
+    pub border_style: mesh_core_elements::BorderStyle,
 }
 
 impl PainterPaint {
@@ -750,6 +759,7 @@ impl PainterPaint {
             color,
             style: PainterPaintStyle::Fill,
             blend_mode: PainterBlendMode::SrcOver,
+            border_style: mesh_core_elements::BorderStyle::Solid,
         }
     }
 
@@ -758,7 +768,16 @@ impl PainterPaint {
             color,
             style: PainterPaintStyle::Stroke(PainterStroke { width }),
             blend_mode: PainterBlendMode::SrcOver,
+            border_style: mesh_core_elements::BorderStyle::Solid,
         }
+    }
+
+    pub(crate) fn with_border_style(
+        mut self,
+        border_style: mesh_core_elements::BorderStyle,
+    ) -> Self {
+        self.border_style = border_style;
+        self
     }
 
     #[cfg(test)]
@@ -1710,10 +1729,73 @@ impl SkiaPaintBackend {
             if clipped.width <= 0 || clipped.height <= 0 || paint.color.a == 0 {
                 return;
             }
+            if paint.border_style == mesh_core_elements::BorderStyle::None {
+                return;
+            }
             if ![widths.top, widths.right, widths.bottom, widths.left]
                 .into_iter()
                 .any(|width| width > 0.0)
             {
+                return;
+            }
+
+            if matches!(
+                paint.border_style,
+                mesh_core_elements::BorderStyle::Dashed
+                    | mesh_core_elements::BorderStyle::Dotted
+            ) {
+                let stroke_width = widths
+                    .top
+                    .max(widths.right)
+                    .max(widths.bottom)
+                    .max(widths.left)
+                    .max(1.0);
+                let inset = stroke_width * 0.5;
+                let outer = Rect::from_xywh(
+                    rect.x as f32 + inset,
+                    rect.y as f32 + inset,
+                    (rect.width.max(0) as f32 - stroke_width).max(0.0),
+                    (rect.height.max(0) as f32 - stroke_width).max(0.0),
+                );
+                let stroke_radii = normalize_corners(
+                    outer.width(),
+                    outer.height(),
+                    Corners {
+                        top_left: (radii.top_left - inset).max(0.0),
+                        top_right: (radii.top_right - inset).max(0.0),
+                        bottom_right: (radii.bottom_right - inset).max(0.0),
+                        bottom_left: (radii.bottom_left - inset).max(0.0),
+                    },
+                );
+                let mut skia_paint = skia_paint(paint.color, true);
+                skia_paint.set_style(PaintStyle::Stroke);
+                skia_paint.set_stroke_width(stroke_width);
+                let intervals = match paint.border_style {
+                    mesh_core_elements::BorderStyle::Dashed => {
+                        [stroke_width * 3.0, stroke_width * 2.0]
+                    }
+                    mesh_core_elements::BorderStyle::Dotted => {
+                        skia_paint.set_stroke_cap(skia_safe::paint::Cap::Round);
+                        [0.01, stroke_width * 2.0]
+                    }
+                    _ => unreachable!(),
+                };
+                if let Some(effect) = skia_safe::PathEffect::dash(&intervals, 0.0) {
+                    skia_paint.set_path_effect(effect);
+                }
+                canvas.save();
+                canvas.clip_rect(
+                    Rect::from_xywh(
+                        clipped.x as f32,
+                        clipped.y as f32,
+                        clipped.width as f32,
+                        clipped.height as f32,
+                    ),
+                    None,
+                    false,
+                );
+                canvas.draw_rrect(rrect_from_corners(outer, stroke_radii), &skia_paint);
+                canvas.restore();
                 return;
             }
 
@@ -1776,6 +1858,7 @@ impl SkiaPaintBackend {
 
     fn cached_shadow_image(
         &self,
+        border_rect: ClipRect,
         radii: Corners,
         shadow: BoxShadow,
         shadow_rect: ClipRect,
@@ -1786,6 +1869,18 @@ impl SkiaPaintBackend {
         } else {
             add_corner_radius(radii, shadow.spread_radius)
         };
+        let outer_cutout = (!shadow.inset).then_some((
+            border_rect.x - shadow_rect.x,
+            border_rect.y - shadow_rect.y,
+            border_rect.width,
+            border_rect.height,
+            [
+                radii.top_left.to_bits(),
+                radii.top_right.to_bits(),
+                radii.bottom_right.to_bits(),
+                radii.bottom_left.to_bits(),
+            ],
+        ));
         let key = (
             shadow_rect.width,
             shadow_rect.height,
@@ -1807,6 +1902,7 @@ impl SkiaPaintBackend {
                 shadow.offset_y.to_bits(),
                 shadow.spread_radius.to_bits(),
             ]),
+            outer_cutout,
         );
         SHADOW_RASTER_CACHE.with(|cache| {
             let mut cache = cache.borrow_mut();
@@ -1844,6 +1940,24 @@ impl SkiaPaintBackend {
                 surface
                     .canvas()
                     .draw_rrect(rrect_from_corners(rect, shadow_radii), &paint);
+                if border_rect.width > 0 && border_rect.height > 0 {
+                    let punch_rect = Rect::from_xywh(
+                        (blur_pad + border_rect.x - shadow_rect.x) as f32,
+                        (blur_pad + border_rect.y - shadow_rect.y) as f32,
+                        border_rect.width as f32,
+                        border_rect.height as f32,
+                    );
+                    let mut clear_paint = skia_safe::Paint::default();
+                    clear_paint.set_blend_mode(skia_safe::BlendMode::Clear);
+                    clear_paint.set_anti_alias(true);
+                    if corners_have_radius(radii) {
+                        surface
+                            .canvas()
+                            .draw_rrect(rrect_from_corners(punch_rect, radii), &clear_paint);
+                    } else {
+                        surface.canvas().draw_rect(punch_rect, &clear_paint);
+                    }
+                }
             }
             let image = surface.image_snapshot();
             cache.insert(key, image.clone(), bytes);
@@ -1925,7 +2039,7 @@ impl SkiaPaintBackend {
         let image = if native {
             None
         } else {
-            self.cached_shadow_image(radii, shadow, shadow_rect, blur_pad)
+            self.cached_shadow_image(rect, radii, shadow, shadow_rect, blur_pad)
         };
         if let Some(image) = image {
             crate::prepared_scene::retain_image(&image);
@@ -1958,7 +2072,7 @@ impl SkiaPaintBackend {
             None,
             false,
         );
-        let rect = Rect::from_xywh(
+        let shadow_rect_f = Rect::from_xywh(
             shadow_rect.x as f32,
             shadow_rect.y as f32,
             shadow_rect.width as f32,
@@ -1974,13 +2088,67 @@ impl SkiaPaintBackend {
             ));
         }
         if shadow.inset {
-            draw_inset_mask(canvas, rect, radii, shadow, &paint);
-        } else {
-            let radii = add_corner_radius(radii, shadow.spread_radius);
-            if corners_have_radius(radii) {
-                canvas.draw_rrect(rrect_from_corners(rect, radii), &paint);
+            draw_inset_mask(canvas, shadow_rect_f, radii, shadow, &paint);
+        } else if !native
+            && let Some(pad_2) = blur_pad.checked_mul(2)
+            && let (Some(w), Some(h)) = (
+                clipped.width.checked_add(pad_2),
+                clipped.height.checked_add(pad_2),
+            )
+            && effect_raster_bytes(w, h).is_some()
+            && let Some(mut offscreen) = skia_safe::surfaces::raster(
+                &ImageInfo::new(
+                    (w, h),
+                    skia_safe::ColorType::RGBA8888,
+                    skia_safe::AlphaType::Premul,
+                    None,
+                ),
+                None,
+                None,
+            )
+        {
+            let off_canvas = offscreen.canvas();
+            off_canvas.translate((
+                (blur_pad - clipped.x) as f32,
+                (blur_pad - clipped.y) as f32,
+            ));
+            let shadow_radii = add_corner_radius(radii, shadow.spread_radius);
+            if corners_have_radius(shadow_radii) {
+                off_canvas.draw_rrect(rrect_from_corners(shadow_rect_f, shadow_radii), &paint);
             } else {
-                canvas.draw_rect(rect, &paint);
+                off_canvas.draw_rect(shadow_rect_f, &paint);
+            }
+            if rect.width > 0 && rect.height > 0 {
+                let border_f = Rect::from_xywh(
+                    rect.x as f32,
+                    rect.y as f32,
+                    rect.width as f32,
+                    rect.height as f32,
+                );
+                let mut clear_paint = skia_safe::Paint::default();
+                clear_paint.set_blend_mode(skia_safe::BlendMode::Clear);
+                clear_paint.set_anti_alias(true);
+                if corners_have_radius(radii) {
+                    off_canvas.draw_rrect(rrect_from_corners(border_f, radii), &clear_paint);
+                } else {
+                    off_canvas.draw_rect(border_f, &clear_paint);
+                }
+            }
+            let image = offscreen.image_snapshot();
+            canvas.draw_image(
+                image,
+                (
+                    (clipped.x - blur_pad) as f32,
+                    (clipped.y - blur_pad) as f32,
+                ),
+                None,
+            );
+        } else {
+            let shadow_radii = add_corner_radius(radii, shadow.spread_radius);
+            if corners_have_radius(shadow_radii) {
+                canvas.draw_rrect(rrect_from_corners(shadow_rect_f, shadow_radii), &paint);
+            } else {
+                canvas.draw_rect(shadow_rect_f, &paint);
             }
         }
         canvas.restore_to_count(save_count);
@@ -3417,14 +3585,14 @@ mod tests {
         };
         let _ = release_unreferenced_effect_rasters();
         let held = SkiaPaintBackend
-            .cached_shadow_image(Corners::all(8.0), shadow, rect(60), 18)
+            .cached_shadow_image(rect(60), Corners::all(8.0), shadow, rect(60), 18)
             .unwrap();
-        drop(SkiaPaintBackend.cached_shadow_image(Corners::all(8.0), shadow, rect(80), 18));
+        drop(SkiaPaintBackend.cached_shadow_image(rect(80), Corners::all(8.0), shadow, rect(80), 18));
         let released = release_unreferenced_effect_rasters();
         assert_eq!(released, (80 + 36) * (40 + 36) * 4);
         // The held raster stays cached: the next paint gets the same image.
         let again = SkiaPaintBackend
-            .cached_shadow_image(Corners::all(8.0), shadow, rect(60), 18)
+            .cached_shadow_image(rect(60), Corners::all(8.0), shadow, rect(60), 18)
             .unwrap();
         assert_eq!(again.unique_id(), held.unique_id());
     }

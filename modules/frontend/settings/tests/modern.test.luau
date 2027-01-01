@@ -1,6 +1,6 @@
 local test = require("mesh.test")
 test("Dark Modern exposes profile switching and search", function(h)
-    local ui = h.mount({props={modern=true},theme="@mesh/ink",width=1200,output={width=1320,height=900},
+    local ui = h.mount({props={modern=true},theme="@modern/ink",width=1200,output={width=1320,height=900},
     })
     h.advance(500)
     h.expect(ui:diagnostics()).count(0)

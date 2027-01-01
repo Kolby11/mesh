@@ -1,7 +1,7 @@
 {
-  "name": "@mesh/focus-timer",
+  "name": "@widgets/focus-timer",
   "version": "0.1.0",
-  "description": "Focus timer for any bar: rounds of focus and breaks on a dial, do not disturb while focusing and a sound when a phase ends. The session rules are the @mesh/focus-timer/session library.",
+  "description": "Focus timer for any bar: rounds of focus and breaks on a dial, do not disturb while focusing and a sound when a phase ends. The session rules are the @widgets/focus-timer/session library.",
   "mesh": {
     "apiVersion": "0.1",
     "kind": "ui",
@@ -41,7 +41,7 @@
     "provides": {
       "libraries": [
         {
-          "namespace": "@mesh/focus-timer",
+          "namespace": "@widgets/focus-timer",
           "path": "lib"
         }
       ]

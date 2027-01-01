@@ -1,0 +1,68 @@
+{
+  "name": "@launcher/split",
+  "version": "0.1.0",
+  "description": "Two-pane centered application launcher: a wallpaper preview card on the left and a searchable app list on the right.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "minRuntime": 6,
+    "uses": {
+      "iconRequirements": {
+        "required": [
+          "application-x-executable"
+        ]
+      },
+      "interfaces": {
+        "mesh.apps": ">=1.0",
+        "mesh.theme": ">=1.0"
+      },
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.apps.read",
+        "service.apps.launch"
+      ],
+      "resources": {
+        "icons": ["@mesh/icons-material-symbols"]
+      }
+    },
+    "entry": "src/main.mesh",
+    "surface": {
+      "exclusive_group": "overlay",
+      "aliases": ["split-launcher"],
+      "anchor": "top",
+      "layer": "overlay",
+      "keyboard_mode": "exclusive",
+      "visible_on_start": false
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Split launcher"
+        }
+      ]
+    },
+    "accessibility": {
+      "role": "dialog"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        { "id": "en", "locale": "en", "path": "config/i18n/en.json" },
+        { "id": "sk", "locale": "sk", "path": "config/i18n/sk.json" }
+      ],
+      "keybinds": {
+        "close": {
+          "label": { "t": "keybind.close", "fallback": "Close launcher" },
+          "category": { "t": "keybind.category", "fallback": "Launcher" },
+          "trigger": { "kind": "shortcut", "key": "Escape" }
+        }
+      }
+    }
+  }
+}

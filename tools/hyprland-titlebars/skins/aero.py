@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws the glossy title bar skin of @mesh/frutiger-aero.
+"""Draws the glossy title bar skin of @aero/theme.
 
 Original artwork: gel-like orb buttons on a two-tone gloss bar, computed from
 the palettes below. Needs only the standard library.

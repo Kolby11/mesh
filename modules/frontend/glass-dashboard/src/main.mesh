@@ -35,7 +35,7 @@ local Stats = require("./components/stats.mesh")
 local Player = require("./components/player.mesh")
 local Inbox = require("./components/inbox.mesh")
 
-local SURFACE = "@mesh/glass-dashboard"
+local SURFACE = "@glass/dashboard"
 
 greeting = ""
 date_label = ""

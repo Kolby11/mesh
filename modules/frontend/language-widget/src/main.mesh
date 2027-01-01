@@ -80,7 +80,7 @@ end)
         border-style: solid;
         border-color: transparent;
         transform: scale(1);
-        text-wrap: none;
+        white-space: nowrap;
         transition-property: color, border-color, transform;
         transition-duration: var(--animation-duration-medium);
         transition-timing-function: var(--animation-curves-bezier-standard);

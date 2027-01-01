@@ -921,7 +921,7 @@ async fn run_backend_service(
     }
 
     let mut interval_ms = bounded_poll_interval_ms(&ctx);
-    let mut tick = make_interval(interval_ms, true);
+    let mut tick = make_interval(interval_ms, false);
     let mut last_state_fingerprint: Option<u64> = None;
     let mut consecutive_poll_failures = 0;
     let mut consecutive_stream_failures = 0;
@@ -1135,6 +1135,11 @@ async fn run_backend_service(
                 ).await {
                     break;
                 }
+            }
+            _ = wait_scheduled_refresh(ctx),
+                if poll_enabled && has_consumers && !refresh_requested && !ctx.poll_in_flight() => {
+                ctx.take_scheduled_refresh();
+                refresh_requested = true;
             }
             // A provider without `on_poll` is purely event- and command-driven:
             // it never needs a periodic wakeup.
@@ -1931,6 +1936,21 @@ fn make_interval(interval_ms: u64, immediate: bool) -> tokio::time::Interval {
     interval
 }
 
+async fn wait_scheduled_refresh(ctx: &BackendScriptContext) {
+    let notify = ctx.refresh_notify();
+    loop {
+        match ctx.scheduled_refresh_deadline() {
+            Some(deadline) => {
+                tokio::select! {
+                    _ = tokio::time::sleep_until(deadline) => return,
+                    _ = notify.notified() => {}
+                }
+            }
+            None => notify.notified().await,
+        }
+    }
+}
+
 fn refresh_interval(
     ctx: &BackendScriptContext,
     active_interval_ms: &mut u64,
@@ -2381,10 +2401,11 @@ mod tests {
             state = { polls = 0, unit = "" }
             local polling = false
             function start()
-                mesh.service.set_poll_interval(600000)
+                mesh.service.set_poll_interval(1)
             end
             function on_command_probe() return { ok = true, polling = polling } end
             function on_poll()
+                mesh.service.set_poll_interval(600000)
                 assert(not polling)
                 polling = true
                 local unit = mesh.config().unit
@@ -2456,7 +2477,7 @@ mod tests {
                 "label": "demo",
                 "nested": { "enabled": true }
             }),
-            "function start()\nmesh.service.set_poll_interval(1000)\nend\n\
+            "function start()\nmesh.service.set_poll_interval(1000)\non_poll()\nend\n\
              function on_poll()\nlocal cfg = mesh.config()\nmesh.service.emit({ label = cfg.label, enabled = cfg.nested.enabled })\nend".to_string(),
             update_tx,
             cmd_rx,
@@ -2714,7 +2735,7 @@ mod tests {
             CapabilitySet::default(),
             serde_json::json!({}),
             "local tick = 0\n\
-             function start()\nmesh.service.set_poll_interval(1000)\nend\n\
+             function start()\nmesh.service.set_poll_interval(1000)\non_poll()\nend\n\
              function on_poll()\n\
                tick = tick + 1\n\
                if tick == 1 then\n\
@@ -2760,7 +2781,7 @@ mod tests {
             CapabilitySet::default(),
             serde_json::json!({}),
             "local tick = 0\n\
-             function start()\nmesh.service.set_poll_interval(1000)\nend\n\
+             function start()\nmesh.service.set_poll_interval(1000)\non_poll()\nend\n\
              function on_poll()\n\
                tick = tick + 1\n\
                mesh.service.emit({ event = \"poll\", tick = tick })\n\

@@ -39,7 +39,7 @@
 local Emblem = require("./emblem.mesh")
 local session = require("mesh.session")
 
-local SURFACE = "@mesh/xp-shell#turnoff"
+local SURFACE = "@xp/shell#turnoff"
 
 ready = computed(function() return session.available end)
 

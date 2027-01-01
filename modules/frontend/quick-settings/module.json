@@ -17,7 +17,7 @@
         "@mesh/overlay-kit": ">=0.1.0",
         "@mesh/theme-catalog": ">=0.1.0",
         "@mesh/brightness": ">=0.1.0",
-        "@mesh/glass-material": ">=0.1.0",
+        "@glass/material": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/audio": ">=0.1.0",
         "@mesh/volume-mixer": ">=0.1.0"

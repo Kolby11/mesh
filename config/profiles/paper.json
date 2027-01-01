@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "revision": 1,
   "from": {
-    "module": "@mesh/paper-desktop"
+    "module": "@paper/desktop"
   },
   "roots": {},
   "backgroundServices": [],
@@ -12,7 +12,7 @@
   "settings": {
     "shell": {
       "theme": {
-        "active": "@mesh/paper:paper"
+        "active": "@paper/theme:paper"
       }
     }
   }

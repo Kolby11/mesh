@@ -16,7 +16,7 @@
         "locale.read"
       ],
       "modules": {
-        "@mesh/glass-material": ">=0.1.0"
+        "@glass/material": ">=0.1.0"
       },
       "iconRequirements": {
         "required": [

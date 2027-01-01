@@ -157,10 +157,15 @@ fn run_inline_tests(name: &str, source: &str) {
     let module = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(module.path().join("tests")).unwrap();
     std::fs::write(module.path().join("tests/inline.test.luau"), source).unwrap();
+    let module_id = mesh_core_module::manifest::load_canonical_manifest(
+        &root.join("modules/frontend").join(name),
+    )
+    .map(|m| m.manifest.package.id)
+    .unwrap_or_else(|_| format!("@mesh/{name}"));
     let reports = run_module_tests(
         &root.join("config/module.json"),
         module.path(),
-        &format!("@mesh/{name}"),
+        &module_id,
         None,
     );
     assert_eq!(reports[0].error, None);
@@ -179,7 +184,7 @@ fn a_mount_keeps_its_work_area_once_the_surface_reserves_space() {
     let reports = run_module_tests(
         &root.join("config/module.json"),
         &root.join("modules/frontend/tapedeck-shelf"),
-        "@mesh/tapedeck-shelf",
+        "@tapedeck/shelf",
         Some("a short output gets a second column"),
     );
     let outcomes = reports

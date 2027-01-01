@@ -183,6 +183,7 @@ pub struct ScriptContext {
     pub(super) effect_revision: Arc<std::sync::atomic::AtomicU64>,
     pub(super) effect_member_reads: Arc<Mutex<Option<HashSet<String>>>>,
     pub(super) tracking_effect_members: Arc<AtomicBool>,
+    pub(super) clock_reads: Arc<Mutex<Option<(bool, bool)>>>,
     /// `computed(fn)` values, created with `_ENV`.
     pub(super) computeds: Option<Arc<super::computed::Computeds>>,
     /// Globals that hold a computed and have been published as state.
@@ -193,6 +194,8 @@ pub struct ScriptContext {
     pub(super) live_binding_generations: std::cell::RefCell<HashMap<String, u64>>,
     /// Typed `mesh.shell` effects waiting for the shell to drain them.
     pub(super) shell_effects: super::shell_api::ShellEffectQueue,
+    /// Surface IDs currently mounted in the active shell profile, if provided.
+    pub(super) mounted_surfaces: Arc<Mutex<Option<HashSet<String>>>>,
 }
 
 impl Drop for ScriptContext {
@@ -468,11 +471,13 @@ impl ScriptContext {
             effect_revision: Arc::default(),
             effect_member_reads: Arc::default(),
             tracking_effect_members: Arc::default(),
+            clock_reads: Arc::default(),
             computeds: None,
             computed_global_names: HashSet::new(),
             computed_errors: Vec::new(),
             live_binding_generations: std::cell::RefCell::default(),
             shell_effects: super::shell_api::ShellEffectQueue::new(budget.clone()),
+            mounted_surfaces: Arc::default(),
             budget,
             realm_policy,
         })
@@ -484,6 +489,10 @@ impl ScriptContext {
 
     pub fn set_optional_interfaces(&mut self, interfaces: HashSet<String>) {
         self.optional_interfaces = Arc::new(interfaces);
+    }
+
+    pub fn set_mounted_surfaces(&mut self, surfaces: impl IntoIterator<Item = String>) {
+        *self.mounted_surfaces.lock().unwrap() = Some(surfaces.into_iter().collect());
     }
 
     /// Library roots `require` may load from. Set before the script loads.
@@ -577,14 +586,14 @@ impl ScriptContext {
                 if let Some(id) = index_computeds.global(&name) {
                     return index_computeds.read(lua, id);
                 }
-                if tracking_effect_members.load(Ordering::Acquire) {
-                    let value = observed_reads.raw_get::<LuaValue>(&key)?;
-                    if !matches!(value, LuaValue::Nil) {
+                let value = observed_reads.raw_get::<LuaValue>(&key)?;
+                if !matches!(value, LuaValue::Nil) {
+                    if tracking_effect_members.load(Ordering::Acquire) {
                         // The read is recorded; later reads in this run are raw.
                         observed_reads.raw_set(&key, LuaValue::Nil)?;
                         observed_env.raw_set(&key, &value)?;
-                        return Ok(value);
                     }
+                    return Ok(value);
                 }
                 let value = host_reads.raw_get::<LuaValue>(&key)?;
                 if !matches!(value, LuaValue::Nil) {

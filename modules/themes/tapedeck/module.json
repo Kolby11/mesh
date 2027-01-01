@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/tapedeck",
+  "name": "@tapedeck/theme",
   "version": "0.1.0",
   "description": "Tapedeck: brushed aluminium faceplates with black engraving, amber VU lamps, chrome piano keys and walnut cheeks in a dim listening room; condensed grotesque labels.",
   "mesh": {
@@ -29,7 +29,7 @@
           "extends": "@mesh/material:material",
           "recommends": {
             "sounds": ["@mesh/sounds-timber"],
-            "composition": "@mesh/tapedeck-desktop",
+            "composition": "@tapedeck/desktop",
             "fonts": [
               "TeX Gyre Heros Cn",
               "Noto Sans"

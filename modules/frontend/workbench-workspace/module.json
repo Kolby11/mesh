@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/workbench-workspace",
+  "name": "@workbench/workspace",
   "version": "0.1.0",
   "description": "A maker's pegboard covering the desktop: tools hang from pegs as widgets — a shop clock, a tape measure that reads the battery, a spirit level for the volume, a work radio for media, a clipboard of notifications and a shipping tag for the network.",
   "mesh": {

@@ -356,7 +356,7 @@ end
 
     .person-name, .button-label {
         height: auto;
-        text-wrap: none;
+        white-space: nowrap;
         font-size: var(--overlay-item-size);
         font-weight: var(--overlay-button-weight);
         color: inherit;

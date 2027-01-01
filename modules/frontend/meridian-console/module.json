@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/meridian-console",
+  "name": "@meridian/console",
   "version": "0.1.0",
   "description": "Meridian touch console",
   "mesh": {

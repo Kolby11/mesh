@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "revision": 2,
   "from": {
-    "module": "@mesh/liquid-glass-desktop"
+    "module": "@glass/liquid-desktop"
   },
   "roots": {},
   "backgroundServices": [],
@@ -13,13 +13,13 @@
     "shell": {
       "keyboard": {
         "assigned": {
-          "@mesh/glass-dock#default": {
+          "@glass/dock#default": {
             "grid": "a"
           }
         }
       },
       "theme": {
-        "active": "@mesh/liquid-glass:liquid-glass"
+        "active": "@glass/liquid-theme:liquid-glass"
       }
     }
   }

@@ -52,7 +52,7 @@ for _,variant in {"forest","lickintosh"} do
 end
 
 test("the forest title opens the player, and the search only when nothing plays",function(h)
-    for title,surface in {["Song"]="@mesh/compact-controls",[""]="launcher"} do
+    for title,surface in {["Song"]="@compact/controls",[""]="launcher"} do
         local ui = h.mount({width=1440,props={variant="forest"},services={["mesh.media"]={available=true,title=title,playback_state="paused"}}})
         h.advance(300)
         ui:find({class="title"}):click()
@@ -141,7 +141,7 @@ test("the forest power flyout gives each power profile label its full line heigh
         width = 1440,
         output = { width = 1440, height = 900 },
         props = { variant = "forest" },
-        theme = "@mesh/forest-night",
+        theme = "@forest/theme",
         settings = { shell = { fonts = { base_size = 16, ui_family = "JetBrainsMono Nerd Font" } } },
         services = {
             ["mesh.power"] = { available = true, level = 0, charging = false },

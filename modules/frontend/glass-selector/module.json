@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/glass-selector",
+  "name": "@glass/selector",
   "version": "0.1.0",
   "description": "Keyboard shell chooser",
   "mesh": {

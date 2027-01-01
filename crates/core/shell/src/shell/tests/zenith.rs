@@ -2,16 +2,16 @@ use super::common::*;
 use super::*;
 
 const ROOTS: [&str; 11] = [
-    "@mesh/glass-wallpaper#default",
-    "@mesh/zenith-frame#default",
-    "@mesh/zenith-frame#top",
-    "@mesh/zenith-frame#right",
-    "@mesh/zenith-frame#bottom",
-    "@mesh/zenith-bar#default",
-    "@mesh/zenith-dashboard#default",
-    "@mesh/zenith-session#default",
-    "@mesh/glass-notifications#default",
-    "@mesh/zenith-osd#default",
+    "@glass/wallpaper#default",
+    "@zenith/frame#default",
+    "@zenith/frame#top",
+    "@zenith/frame#right",
+    "@zenith/frame#bottom",
+    "@zenith/bar#default",
+    "@zenith/dashboard#default",
+    "@zenith/session#default",
+    "@glass/notifications#default",
+    "@zenith/osd#default",
     "@mesh/settings#default",
 ];
 
@@ -76,11 +76,11 @@ fn zenith_profile_resolves_its_composition_and_mounts_every_root() {
         }
         let graph = shell.installed_module_graph.as_ref().unwrap();
         for module in [
-            "@mesh/zenith-frame",
-            "@mesh/zenith-bar",
-            "@mesh/zenith-dashboard",
-            "@mesh/zenith-session",
-            "@mesh/zenith-osd",
+            "@zenith/frame",
+            "@zenith/bar",
+            "@zenith/dashboard",
+            "@zenith/session",
+            "@zenith/osd",
         ] {
             assert!(
                 graph.module(module).is_some_and(|module| module.enabled),
@@ -89,7 +89,7 @@ fn zenith_profile_resolves_its_composition_and_mounts_every_root() {
         }
         let settings = &shell.settings_store;
         for edge in ["top", "right", "bottom"] {
-            let namespace = settings.namespace(&format!("@mesh/zenith-frame#{edge}"));
+            let namespace = settings.namespace(&format!("@zenith/frame#{edge}"));
             assert_eq!(namespace["surface"]["anchor"], edge, "{namespace}");
             assert_eq!(namespace["props"]["global"]["strip"], true, "{namespace}");
         }
@@ -99,8 +99,8 @@ fn zenith_profile_resolves_its_composition_and_mounts_every_root() {
 #[test]
 fn zenith_hover_bridge_survives_transfer_and_reentry_then_dismisses() {
     use mesh_core_presentation::WindowEvent::{PointerLeave, PointerMove};
-    const FRAME: &str = "@mesh/zenith-frame#top";
-    const PANEL: &str = "@mesh/zenith-dashboard#default";
+    const FRAME: &str = "@zenith/frame#top";
+    const PANEL: &str = "@zenith/dashboard#default";
     with_zenith(|shell| {
         shell.presentation_engine.testing_report_configured_sizes();
         shell

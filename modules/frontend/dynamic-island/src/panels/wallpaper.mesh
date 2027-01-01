@@ -11,11 +11,27 @@
             </column>
         {:else}
             <scroll class="wp-list" style="scroll-fade: 20px">
-                <row class="wp-grid">
+                <row class="wp-grid" class:wp-grid-center={#items < 3} role="menu" aria-label={t("panel.wallpaper")}>
                     {#for item in items key={item.path}}
-                        <button class={item.current and "wp-thumb wp-thumb-on" or "wp-thumb"} onclick={pick(item.path)} aria-label={item.name} aria-pressed={item.current} title={item.name}>
-                            <image class="wp-thumb-image" src={item.thumbnail} alt="" />
-                        </button>
+                        {#if item.initial}
+                            <button ref="initialThumb" role="menuitemradio" aria-checked={item.current}
+                                class={item.current and "wp-thumb wp-thumb-on" or "wp-thumb"}
+                                onclick={pick(item.path)} aria-label={item.name} title={item.name}>
+                                <image class="wp-thumb-image" src={item.thumbnail} alt="" />
+                                <box class="wp-check" hidden={not item.current} aria-hidden="true">
+                                    <icon class="wp-check-glyph" name="object-select" size="14" />
+                                </box>
+                            </button>
+                        {:else}
+                            <button role="menuitemradio" aria-checked={item.current}
+                                class={item.current and "wp-thumb wp-thumb-on" or "wp-thumb"}
+                                onclick={pick(item.path)} aria-label={item.name} title={item.name}>
+                                <image class="wp-thumb-image" src={item.thumbnail} alt="" />
+                                <box class="wp-check" hidden={not item.current} aria-hidden="true">
+                                    <icon class="wp-check-glyph" name="object-select" size="14" />
+                                </box>
+                            </button>
+                        {/if}
                     {/for}
                 </row>
             </scroll>
@@ -28,8 +44,33 @@ local t = import("mesh.i18n", "t")
 local ok_wallpapers, wallpapers = pcall(require, "mesh.wallpapers")
 local ok_theme, theme = pcall(require, "mesh.theme")
 
+onresize = nil
 folder = ""
 items = {}
+
+local THUMB_W = 212
+local THUMB_H = 128
+local GAP = 10
+local GRID_PAD = 6
+local MAX_COLUMNS = 4
+local MAX_ROWS = 3
+-- Exact surrounding chrome: panel border/padding (26) + body padding (8) = 34 W;
+-- 26 + 8 + header row (34) + gap (12) = 80 H.
+local CHROME_W = 34
+local CHROME_H = 80
+local EMPTY_W = 610
+local EMPTY_H = 220
+
+-- Lock the initial ref target once per mount so selecting another wallpaper
+-- never swaps branches under the focused button.
+local initial_path = ""
+local did_focus = false
+
+local function focus_initial()
+    if refs.initialThumb.present then
+        refs.initialThumb:focus()
+    end
+end
 
 effect(function()
     local list = {}
@@ -42,11 +83,58 @@ effect(function()
                 name = item.name,
                 thumbnail = item.thumbnail ~= "" and item.thumbnail or item.path,
                 current = item.path == current,
+                initial = false,
             })
         end
     end
+
+    if #list > 0 then
+        if initial_path == "" then
+            initial_path = list[1].path
+            for _, item in list do
+                if item.current then
+                    initial_path = item.path
+                    break
+                end
+            end
+        end
+        local matched = false
+        for _, item in list do
+            if item.path == initial_path then
+                item.initial = true
+                matched = true
+                break
+            end
+        end
+        if not matched then
+            initial_path = list[1].path
+            list[1].initial = true
+        end
+    end
+
     items = list
+
+    if #list == 0 then
+        if onresize then onresize("wallpaper", EMPTY_W, EMPTY_H) end
+    else
+        local columns = math.clamp(#list, 1, MAX_COLUMNS)
+        local rows = math.clamp(math.ceil(#list / columns), 1, MAX_ROWS)
+        local width = math.max(EMPTY_W, columns * THUMB_W + (columns - 1) * GAP + 2 * GRID_PAD + CHROME_W)
+        local height = CHROME_H + 2 * GRID_PAD + rows * THUMB_H + (rows - 1) * GAP
+        if onresize then onresize("wallpaper", width, height) end
+        if not did_focus then
+            did_focus = true
+            task.delay(0, focus_initial)
+        end
+    end
 end)
+
+function init(self)
+    if #items > 0 and not did_focus then
+        did_focus = true
+        task.delay(0, focus_initial)
+    end
+end
 
 function pick(path)
     if ok_theme then theme.set_backdrop_image(path) end
@@ -55,16 +143,20 @@ end
 
 <style>
     .wp-wallpaper { width: 100%; height: 100%; gap: 12px; padding: 4px; }
-    .wp-head { height: 34px; gap: 14px; align-items: center; justify-content: space-between; }
+    .wp-head { height: 34px; flex-shrink: 0; padding: 0 6px; gap: 14px; align-items: center; justify-content: space-between; }
     .wp-heading { height: auto; font-size: 18px; font-weight: 700; color: var(--island-text); }
     .wp-folder { flex-shrink: 1; min-width: 0; font-size: 12px; white-space: nowrap; text-overflow: ellipsis; color: var(--island-text-muted); }
     .wp-empty { flex-grow: 1; gap: 10px; align-items: center; justify-content: center; }
     .wp-empty-glyph { width: 40px; height: 40px; color: var(--island-text-muted); }
     .wp-empty-text { font-size: 14px; color: var(--island-text-muted); }
-    .wp-list { flex-grow: 1; }
-    .wp-grid { gap: 10px; flex-wrap: wrap; }
+    .wp-list { flex-grow: 1; min-height: 0; width: 100%; }
+    .wp-grid { width: 100%; height: auto; padding: 6px; gap: 10px; flex-wrap: wrap; align-content: flex-start; }
+    .wp-grid-center { justify-content: center; }
 
+    /* `outline-offset: -2px` aligns the platform `:focus-visible` ring flush
+       with the 2 px border box so focused + active items draw one ring, not two. */
     .wp-thumb {
+        position: relative;
         width: 212px;
         flex-shrink: 0;
         height: 128px;
@@ -72,11 +164,30 @@ end
         overflow: hidden;
         border-radius: 16px;
         border: 2px solid transparent;
+        outline-offset: -2px;
         background: var(--island-tile);
         transition: border-color 180ms cubic-bezier(0.2, 0, 0, 1), transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     .wp-thumb:hover { transform: scale(1.03); }
     .wp-thumb.wp-thumb-on { border-color: var(--island-accent); }
-    .wp-thumb-image { width: 100%; height: 100%; object-fit: cover; }
+    .wp-thumb-image { width: 100%; height: 100%; border-radius: 14px; object-fit: cover; }
+
+    .wp-check {
+        position: absolute;
+        right: 8px;
+        bottom: 8px;
+        width: 24px;
+        height: 24px;
+        align-items: center;
+        justify-content: center;
+        border-radius: 12px;
+        background: var(--island-accent);
+        color: var(--island-on-accent);
+    }
+    .wp-check-glyph { width: 14px; height: 14px; color: inherit; }
+
+    @context (motion: reduced) {
+        .wp-thumb { transition: none; }
+    }
 </style>

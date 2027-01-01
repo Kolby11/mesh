@@ -13,7 +13,7 @@
       },
       "modules": {
         "@mesh/overlay-kit": ">=0.1.0",
-        "@mesh/glass-material": ">=0.1.0"
+        "@glass/material": ">=0.1.0"
       },
       "resources": {
         "icons": [
@@ -44,6 +44,9 @@
       ]
     },
     "provides": {
+      "components": {
+        "picker": { "entry": "src/picker.mesh" }
+      },
       "extensionPoints": {
         "mesh.navigation.item": [
           {

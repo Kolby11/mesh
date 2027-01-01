@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/material-desktop",
+  "name": "@material/desktop",
   "version": "0.1.0",
   "description": "Material reference desktop composition.",
   "screenshots": ["screenshots/desktop.webp"],
@@ -16,7 +16,7 @@
       },
       "modules": {
         "@mesh/sounds-calm": ">=0.1.0",
-        "@mesh/material-workspace": ">=0.1.0",
+        "@material/workspace": ">=0.1.0",
         "@mesh/material": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
@@ -26,14 +26,14 @@
           "optional": true
         },
         "@mesh/lock-screen": ">=0.1.0",
-        "@mesh/glass-notifications": ">=0.1.0"
+        "@glass/notifications": ">=0.1.0"
       }
     },
     "compose": {
       "defaultHost": "@mesh/host-hyprland",
       "roots": {
-        "@mesh/material-workspace#default": {
-          "module": "@mesh/material-workspace",
+        "@material/workspace#default": {
+          "module": "@material/workspace",
           "entrypoint": "main",
           "active": true
         },
@@ -58,8 +58,8 @@
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/glass-notifications#default": {
-          "module": "@mesh/glass-notifications",
+        "@glass/notifications#default": {
+          "module": "@glass/notifications",
           "entrypoint": "main",
           "active": true
         }

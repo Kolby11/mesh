@@ -55,12 +55,12 @@ local function run(program, args)
     return trim(result.stdout)
 end
 
-local function run_raw(program, args)
-    local result = mesh.exec(program, args or {})
-    if not result.success then
+local function read_file(path)
+    local ok, result = pcall(mesh.read_file, path)
+    if not ok or type(result) ~= "table" or not result.success then
         return ""
     end
-    return result.stdout or ""
+    return result.contents or ""
 end
 
 local function rename_args(name)
@@ -173,7 +173,7 @@ local function read_state()
     local kernel = run("uname", { "-r" })
     local architecture = run("uname", { "-m" })
     local system = run("uname", { "-s" })
-    local os_release = run("cat", { "/etc/os-release" })
+    local os_release = trim(read_file("/etc/os-release"))
     local release = parse_os_release(os_release)
     local hostname = run("hostname", {})
     local desktop = ""
@@ -188,9 +188,9 @@ local function read_state()
 
     local os_name = first_non_empty(release.NAME, release.PRETTY_NAME, system)
     local os_version = first_non_empty(release.VERSION_ID, release.VERSION)
-    local cpuinfo = run_raw("cat", { "/proc/cpuinfo" })
+    local cpuinfo = read_file("/proc/cpuinfo")
     local processor = parse_processor(cpuinfo)
-    local memory_total_bytes = parse_memory_bytes(run("cat", { "/proc/meminfo" }))
+    local memory_total_bytes = parse_memory_bytes(read_file("/proc/meminfo"))
 
     return {
         available = kernel ~= "" or hostname ~= "",
@@ -204,7 +204,7 @@ local function read_state()
         processor = processor,
         memory_total_bytes = memory_total_bytes,
         graphics = parse_graphics(),
-        uptime_seconds = parse_uptime_seconds(run("cat", { "/proc/uptime" })),
+        uptime_seconds = parse_uptime_seconds(read_file("/proc/uptime")),
     }
 end
 
@@ -226,6 +226,6 @@ function on_poll(self)
         return
     end
     local next_state = table.clone(state)
-    next_state.uptime_seconds = parse_uptime_seconds(run("cat", { "/proc/uptime" }))
+    next_state.uptime_seconds = parse_uptime_seconds(read_file("/proc/uptime"))
     state = next_state
 end

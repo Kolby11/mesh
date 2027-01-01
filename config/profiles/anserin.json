@@ -1,12 +1,12 @@
 {
   "schemaVersion": 3,
   "from": {
-    "module": "@mesh/anserin"
+    "module": "@anserin/desktop"
   },
   "settings": {
     "shell": {
       "theme": {
-        "active": "@mesh/nocturne:nocturne"
+        "active": "@nocturne/theme:nocturne"
       },
       "render": {
         "backdrop": {

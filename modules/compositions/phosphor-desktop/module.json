@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/phosphor-desktop",
+  "name": "@phosphor/desktop",
   "version": "0.1.0",
   "description": "Phosphor desktop: a green instrument cluster. A vertical rail of round gauges on the left edge (chronometer, workspace channels, processor and memory, volume, battery, signal), a radar scope whose contacts are the workspaces, and a bench oscilloscope tracing the playing track, all on a graticule backdrop. An instrument lab of developer tools slides out of the rail.",
   "screenshots": ["screenshots/desktop.webp"],
@@ -14,10 +14,10 @@
       },
       "modules": {
         "@mesh/sounds-terminal": ">=0.1.0",
-        "@mesh/phosphor": ">=0.1.0",
-        "@mesh/phosphor-rail": ">=0.1.0",
-        "@mesh/phosphor-scope": ">=0.1.0",
-        "@mesh/phosphor-workspace": ">=0.1.0",
+        "@phosphor/theme": ">=0.1.0",
+        "@phosphor/rail": ">=0.1.0",
+        "@phosphor/scope": ">=0.1.0",
+        "@phosphor/workspace": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
@@ -31,8 +31,8 @@
     "compose": {
       "defaultHost": "@mesh/host-hyprland",
       "roots": {
-        "@mesh/phosphor-scope#default": {
-          "module": "@mesh/phosphor-scope",
+        "@phosphor/scope#default": {
+          "module": "@phosphor/scope",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -41,9 +41,9 @@
             "keyboard_mode": "none"
           }
         },
-        "@mesh/phosphor-rail#default": {
+        "@phosphor/rail#default": {
           "role": "dock",
-          "module": "@mesh/phosphor-rail",
+          "module": "@phosphor/rail",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -52,8 +52,8 @@
             "keyboard_mode": "on_demand"
           }
         },
-        "@mesh/phosphor-workspace#default": {
-          "module": "@mesh/phosphor-workspace",
+        "@phosphor/workspace#default": {
+          "module": "@phosphor/workspace",
           "entrypoint": "main",
           "active": true,
           "surface": {
@@ -87,7 +87,7 @@
       },
       "resources": {
         "sounds": ["@mesh/sounds-terminal"],
-        "theme": "@mesh/phosphor",
+        "theme": "@phosphor/theme",
         "icons": [
           "@mesh/icons-material-symbols"
         ]

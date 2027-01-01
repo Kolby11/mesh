@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/nocturne-sky",
+  "name": "@nocturne/sky",
   "version": "0.1.0",
   "description": "Full-output night sky for the nocturne desktop: a deep blue gradient, a faint starfield with a few slow twinkles, a low moon haze and a dark ridge along the horizon.",
   "mesh": {

@@ -31,7 +31,7 @@ pub fn task_schedule_revision() -> u64 {
     SCHEDULE_REVISION.load(std::sync::atomic::Ordering::Acquire)
 }
 
-fn schedule_changed() {
+pub(super) fn schedule_changed() {
     SCHEDULE_REVISION.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
 }
 
@@ -643,9 +643,30 @@ impl ScriptContext {
         globals.set("task", task).map_err(lua_err)
     }
 
-    /// The earliest deadline among this instance's pending tasks.
+    /// The earliest deadline among this instance's pending tasks or reactive
+    /// clock readers.
     pub fn next_task_deadline(&self) -> Option<Instant> {
-        self.tasks.lock().unwrap().next_deadline()
+        match (
+            self.tasks.lock().unwrap().next_deadline(),
+            self.next_clock_deadline(),
+        ) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    fn next_clock_deadline(&self) -> Option<Instant> {
+        let computed = self
+            .computeds
+            .as_deref()
+            .and_then(super::computed::Computeds::next_clock_boundary_ms);
+        let effect = self.effect_clock_boundary_ms();
+        let boundary_ms = match (computed, effect) {
+            (Some(a), Some(b)) => a.min(b),
+            (a, b) => a.or(b)?,
+        };
+        let wall = wall_ms(crate::clock::wall_now());
+        Some(crate::clock::now() + Duration::from_millis(boundary_ms.saturating_sub(wall)))
     }
 
     /// Pending tasks, for tests and diagnostics.
@@ -660,13 +681,16 @@ impl ScriptContext {
     /// queued while this runs wait for the next call.
     pub fn run_due_tasks(&mut self, now: Instant) -> Vec<ScriptError> {
         let mut errors = Vec::new();
-        if self
+        let task_due = self
             .tasks
             .lock()
             .unwrap()
             .next_deadline()
-            .is_none_or(|due| due > now)
-        {
+            .is_some_and(|due| due <= now);
+        let clock_due = self
+            .next_clock_deadline()
+            .is_some_and(|due| due <= now);
+        if !task_due && !clock_due {
             return errors;
         }
         if let Err(error) = self.ensure_initialized() {

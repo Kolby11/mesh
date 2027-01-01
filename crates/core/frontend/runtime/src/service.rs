@@ -520,12 +520,12 @@ mod tests {
         let requests = script_events_to_requests(vec![PublishedEvent {
             channel: "mesh.apps.activate".into(),
             payload: serde_json::json!({ "id": "kitty" }),
-            source_module_id: "@mesh/glass-dock".into(),
+            source_module_id: "@glass/dock".into(),
             source_capabilities: mesh_core_capability::CapabilitySet::from_ids([
                 "service.apps.launch",
             ]),
             call_id: Some(7),
-            source_instance_id: Some("@mesh/glass-dock#default".into()),
+            source_instance_id: Some("@glass/dock#default".into()),
         }]);
 
         assert!(

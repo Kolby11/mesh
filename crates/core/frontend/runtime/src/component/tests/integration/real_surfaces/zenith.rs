@@ -29,23 +29,29 @@ fn zenith_theme(mode: &str) -> Theme {
             .map(|theme| serde_json::from_value(theme.clone()).unwrap())
             .unwrap_or_default();
         let family = json["mesh"]["uses"]["modules"]
-            .get("@mesh/glass-material")
+            .get("@glass/material")
             .is_some();
         (module, family)
     };
     let (material, _) = declared(root().join("modules/libraries/glass-material"));
     let mut layers = vec![ThemeModuleLayer {
-        module_id: "@mesh/glass-material".into(),
+        module_id: "@glass/material".into(),
         module: material,
         families: Vec::new(),
     }];
     for module in MODULES {
-        let (declaration, family) = declared(root().join("modules/frontend").join(module));
+        let mod_dir = root().join("modules/frontend").join(module);
+        let mod_id = mesh_core_module::manifest::load_canonical_manifest(&mod_dir)
+            .unwrap()
+            .manifest
+            .package
+            .id;
+        let (declaration, family) = declared(mod_dir);
         layers.push(ThemeModuleLayer {
-            module_id: format!("@mesh/{module}"),
+            module_id: mod_id,
             module: declaration,
             families: if family {
-                vec!["@mesh/glass-material".into()]
+                vec!["@glass/material".into()]
             } else {
                 Vec::new()
             },
@@ -54,7 +60,7 @@ fn zenith_theme(mode: &str) -> Theme {
     Theme::compose_layers(
         &default_theme(),
         &pack,
-        "@mesh/zenith",
+        "@zenith/theme",
         mode,
         layers,
         &HashMap::new(),
@@ -119,8 +125,15 @@ fn install_material_icons() {
         .iter()
         .chain(["profile-switcher", "profile-menu"].iter())
         .map(|module| {
+            let mod_id = mesh_core_module::manifest::load_canonical_manifest(
+                &root().join("modules/frontend").join(module),
+            )
+            .unwrap()
+            .manifest
+            .package
+            .id;
             (
-                format!("@mesh/{module}"),
+                mod_id,
                 mesh_core_icon::FrontendIconBindings {
                     declared_pack_chain: vec!["@mesh/icons-material-symbols".into()],
                     ..Default::default()
@@ -198,7 +211,7 @@ fn mount(
     if !props.is_null() {
         let mut settings = surface.settings.clone();
         Arc::make_mut(&mut settings).set_namespace(
-            &format!("@mesh/{module}"),
+            &catalog.module_id_for_dir(module),
             serde_json::json!({"props":{"global":props}}),
         );
         surface.apply_settings(&settings).unwrap();
@@ -347,17 +360,17 @@ fn zenith_surfaces_mount_and_render_the_framed_desktop() {
             .resolve_token_references("var(--color-surface)")
             .unwrap();
         for (width, height) in [(1280_u32, 800_u32), (2880, 1620)] {
-            let mut canvas = mount(&catalog, "zenith-frame", "@mesh/zenith-frame#default", serde_json::Value::Null);
-            let mut bar = mount(&catalog, "zenith-bar", "@mesh/zenith-bar#default", serde_json::Value::Null);
-            let mut dashboard = mount(&catalog, "zenith-dashboard", "@mesh/zenith-dashboard#default", serde_json::Value::Null);
-            let mut session = mount(&catalog, "zenith-session", "@mesh/zenith-session#default", serde_json::Value::Null);
+            let mut canvas = mount(&catalog, "zenith-frame", "@zenith/frame#default", serde_json::Value::Null);
+            let mut bar = mount(&catalog, "zenith-bar", "@zenith/bar#default", serde_json::Value::Null);
+            let mut dashboard = mount(&catalog, "zenith-dashboard", "@zenith/dashboard#default", serde_json::Value::Null);
+            let mut session = mount(&catalog, "zenith-session", "@zenith/session#default", serde_json::Value::Null);
             let mut toasts = mount(
                 &catalog,
                 "glass-notifications",
-                "@mesh/glass-notifications#default",
+                "@glass/notifications#default",
                 serde_json::json!({"side_inset":"12px"}),
             );
-            let mut osd = mount(&catalog, "zenith-osd", "@mesh/zenith-osd#default", serde_json::Value::Null);
+            let mut osd = mount(&catalog, "zenith-osd", "@zenith/osd#default", serde_json::Value::Null);
             update(&mut osd, "mesh.audio", serde_json::json!({"available":true,"percent":72,"muted":false}));
 
             let frame = render(&mut canvas, &theme, width, height);
@@ -370,12 +383,12 @@ fn zenith_surfaces_mount_and_render_the_framed_desktop() {
                 let mut strip = mount(
                     &catalog,
                     "zenith-frame",
-                    &format!("@mesh/zenith-frame#{edge}"),
+                    &format!("@zenith/frame#{edge}"),
                     serde_json::json!({"strip": true}),
                 );
                 let mut settings = strip.settings.clone();
                 Arc::make_mut(&mut settings).set_namespace(
-                    "@mesh/zenith-frame",
+                    "@zenith/frame",
                     serde_json::json!({"props":{"global":{"strip":true}},"surface":{"anchor":edge}}),
                 );
                 strip.apply_settings(&settings).unwrap();
@@ -455,7 +468,7 @@ fn zenith_dashboard_tabs_switch_pages() {
     let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let catalog = GlassCatalog::with_extra_modules(&MODULES);
     let theme = zenith_theme("dark");
-    let mut dashboard = mount(&catalog, "zenith-dashboard", "@mesh/zenith-dashboard#default", serde_json::Value::Null);
+    let mut dashboard = mount(&catalog, "zenith-dashboard", "@zenith/dashboard#default", serde_json::Value::Null);
     render(&mut dashboard, &theme, 1218, 780);
     for (tab, expected) in [
         ("tabMedia", "Platform four"),
@@ -481,11 +494,57 @@ fn zenith_dashboard_tabs_switch_pages() {
 }
 
 #[test]
+fn zenith_dashboard_tab_key_moves_across_tabs() {
+    let _clock = mesh_core_scripting::clock::ManualClock::hold();
+    let catalog = GlassCatalog::with_extra_modules(&MODULES);
+    let theme = zenith_theme("dark");
+    let mut dashboard = mount(&catalog, "zenith-dashboard", "@zenith/dashboard#default", serde_json::Value::Null);
+    render(&mut dashboard, &theme, 1218, 780);
+
+    let press = |dashboard: &mut FrontendSurfaceComponent, key: &str| {
+        dashboard
+            .handle_input(
+                &theme,
+                1218,
+                780,
+                ComponentInput::KeyPressed {
+                    key: key.into(),
+                    modifiers: Default::default(),
+                },
+            )
+            .unwrap();
+        render(dashboard, &theme, 1218, 780);
+    };
+
+    press(&mut dashboard, "Tab");
+    assert_eq!(
+        dashboard.focused_key.as_deref(),
+        Some(crate::component::testing::glass::reference(&dashboard, "tabHome").as_str())
+    );
+
+    press(&mut dashboard, "Tab");
+    assert_eq!(
+        dashboard.focused_key.as_deref(),
+        Some(crate::component::testing::glass::reference(&dashboard, "tabMedia").as_str())
+    );
+    press(&mut dashboard, "Enter");
+    assert!(rendered_text(&dashboard).iter().any(|label| label == "Platform four"));
+
+    press(&mut dashboard, "Tab");
+    assert_eq!(
+        dashboard.focused_key.as_deref(),
+        Some(crate::component::testing::glass::reference(&dashboard, "tabPerformance").as_str())
+    );
+    press(&mut dashboard, "Enter");
+    assert!(rendered_text(&dashboard).iter().any(|label| label == "Storage"));
+}
+
+#[test]
 fn zenith_launcher_shift_tab_from_search_reaches_grid_control() {
     let _clock = mesh_core_scripting::clock::ManualClock::hold();
     let catalog = GlassCatalog::with_extra_modules(&MODULES);
     let theme = zenith_theme("dark");
-    let mut bar = mount(&catalog, "zenith-bar", "@mesh/zenith-bar#default", serde_json::Value::Null);
+    let mut bar = mount(&catalog, "zenith-bar", "@zenith/bar#default", serde_json::Value::Null);
     render(&mut bar, &theme, RAIL, 1080);
     bar.focused_key = Some(crate::component::testing::glass::reference(&bar, "glassLauncher"));
     for (key, shift) in [("Enter", false), ("Tab", true)] {

@@ -171,6 +171,12 @@ impl FrontendSurfaceComponent {
             self.focus_visible_id = self.focused_id;
         }
         if let Some(focused_key) = focused_key {
+            let input_bound_before = if is_input_key(tree, &focused_key) {
+                find_node_by_key(tree, &focused_key)
+                    .and_then(|node| self.evaluate_bound_input_value(node))
+            } else {
+                None
+            };
             let mut requests = self.dispatch_focused_keyboard_handler(
                 tree,
                 &focused_key,
@@ -185,6 +191,18 @@ impl FrontendSurfaceComponent {
                 let input_node = find_node_by_key(tree, &focused_key)
                     .expect("is_input_key verified the focused input exists");
                 let input_id = input_node.id;
+                if let Some(bound_after) = self.evaluate_bound_input_value(input_node)
+                    && Some(&bound_after) != input_bound_before.as_ref()
+                {
+                    self.input_cursors.insert(input_id, bound_after.len());
+                    self.set_input_selection_anchor(input_id, None);
+                    self.input_preedits.remove(&input_id);
+                    self.input_authored_values
+                        .insert(input_id, bound_after.clone());
+                    self.input_values.insert(input_id, bound_after);
+                    self.invalidate_text_state();
+                    return Ok(requests);
+                }
                 let editable = is_editable_input_key(tree, &focused_key);
                 let kind = mesh_core_elements::element_contract_for_tag(source_element_tag(
                     input_node,
@@ -274,6 +292,19 @@ impl FrontendSurfaceComponent {
                 })
             {
                 return Ok(Vec::new());
+            }
+        }
+
+        if matches!(key.as_str(), "Escape")
+            && !modifiers.ctrl
+            && !modifiers.alt
+            && !self.light_dismissals.is_empty()
+        {
+            let requests = self.light_dismiss_escape(tree)?;
+            if !requests.is_empty() {
+                self.clear_selection();
+                self.invalidate_interaction_restyle();
+                return Ok(requests);
             }
         }
 

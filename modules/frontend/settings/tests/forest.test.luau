@@ -1,7 +1,7 @@
 local test = require("mesh.test")
 
 test("Forest opens on style controls and can switch to wallpaper", function(h)
-    local ui = h.mount({props={start_on_appearance=true},theme="@mesh/forest-night",width=1200,output={width=1320,height=900}})
+    local ui = h.mount({props={start_on_appearance=true},theme="@forest/theme",width=1200,output={width=1320,height=900}})
     h.advance(300)
     h.expect(ui:find({role="slider",name="Background opacity"}).visible).equals(true)
     ui:find({role="button",name="wallpaper"}):tap()

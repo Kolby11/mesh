@@ -16,6 +16,7 @@
         "exec.argv:wpctl:[\"set-mute\",\"*\",\"*\"]"
       ],
       "optionalCapabilities": [
+        "pipewire.control",
         "exec.argv:wpctl:[\"inspect\",\"*\"]",
         "exec.argv:pw-metadata:[\"-n\",\"default\",\"--\",\"*\",\"target.object\",\"*\",\"Spa:Id\"]"
       ],

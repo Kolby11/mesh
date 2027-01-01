@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/meridian-ribbon",
+  "name": "@meridian/ribbon",
   "version": "0.1.0",
   "description": "Meridian task ribbon",
   "mesh": {

@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "revision": 1,
   "from": {
-    "module": "@mesh/prose-desktop"
+    "module": "@prose/desktop"
   },
   "roots": {},
   "backgroundServices": [],
@@ -15,7 +15,7 @@
         "ui_family": "TeX Gyre Pagella"
       },
       "theme": {
-        "active": "@mesh/prose:prose"
+        "active": "@prose/theme:prose"
       }
     }
   }

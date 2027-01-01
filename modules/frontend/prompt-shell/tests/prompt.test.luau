@@ -180,7 +180,7 @@ test("the shell key keeps its icon clear of the key number", function(h)
 end)
 
 test("the Quit dialog keeps the keyboard inside and stays readable", function(h)
-    local ui = mount(h, "line", { theme = "@mesh/prompt" })
+    local ui = mount(h, "line", { theme = "@prompt/theme" })
     ui:find({ ref = "dosQuit" }):press("Enter")
     h.advance(900)
     h.expect(ui:find({ role = "button", name = "Suspend" }).focused).truthy()

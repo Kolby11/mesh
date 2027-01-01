@@ -10,9 +10,9 @@
 
 <script lang="luau">
 local settings = require("mesh.settings")
-local Clock = require("@mesh/vector-clock")
-local Picker = require("@mesh/vector-picker")
-local Spectrum = require("@mesh/vector-spectrum")
+local Clock = require("@vector/clock")
+local Picker = require("@vector/picker")
+local Spectrum = require("@vector/spectrum")
 
 -- The clock and picker size text before painting and cancel the board
 -- transform on their labels so glyph masks stay at device resolution.

@@ -15,6 +15,7 @@
     },
     "uses": {
       "capabilities": [
+        "env.read:HYPRLAND_INSTANCE_SIGNATURE",
         "exec.argv:sh:[\"-c\",\"printf '%s' \\\"$HYPRLAND_INSTANCE_SIGNATURE\\\"\"]",
         "exec.argv:sh:[\"-c\",\"printf '%s' \\\"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\\\"\"]",
         "net.socket",

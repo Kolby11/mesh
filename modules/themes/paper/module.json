@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/paper",
+  "name": "@paper/theme",
   "version": "0.1.0",
   "description": "Paper: an e-ink page \u2014 warm off-white stock, near-black ink and a single vermilion, Palatino text with a hairline-thin display serif, square corners, hairline rules, no shadows and almost no motion.",
   "mesh": {
@@ -29,7 +29,7 @@
           "extends": "@mesh/material:material",
           "recommends": {
             "sounds": ["@mesh/sounds-timber"],
-            "composition": "@mesh/paper-desktop",
+            "composition": "@paper/desktop",
             "fonts": [
               "TeX Gyre Pagella",
               "Noto Serif Display"

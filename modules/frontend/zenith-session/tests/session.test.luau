@@ -15,7 +15,7 @@ test("each action hides the drawer and calls its session method", function(h)
         local calls = ui:calls("mesh.session")
         h.expect(calls).count(1)
         h.expect(calls[1].method).equals(method)
-        h.expect(ui:surface_requests("hide")[1].surface).equals("@mesh/zenith-session")
+        h.expect(ui:surface_requests("hide")[1].surface).equals("@zenith/session")
     end
 end)
 
@@ -30,7 +30,7 @@ test("Close hides the drawer without calling the service", function(h)
     local ui = h.mount({ services = { ["mesh.session"] = {} } })
     ui:find({ role = "button", name = "Close" }):click()
     h.expect(ui:calls("mesh.session")).count(0)
-    h.expect(ui:surface_requests("hide")[1].surface).equals("@mesh/zenith-session")
+    h.expect(ui:surface_requests("hide")[1].surface).equals("@zenith/session")
 end)
 
 test("the drawer mirrors itself for a dock on the right", function(h)

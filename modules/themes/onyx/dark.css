@@ -88,7 +88,7 @@
 
 /* The island is pitch black at 90% opacity with a faint neutral rim, the
    reference's look; compositor glass shows through the remaining 10%. */
-@module "@mesh/dynamic-island" {
+@module "@island/dynamic-island" {
   :root {
     --island-fill: #000000e6;
     --island-text: #e2e2e2;
@@ -103,7 +103,7 @@
   }
 }
 
-@module "@mesh/glass-wallpaper" {
+@module "@glass/wallpaper" {
   :root {
     --wallpaper-base: linear-gradient(165deg, #0b0710, #000000);
     --wallpaper-glow-primary: radial-gradient(ellipse at 22% 18%, #640060, transparent 68%);

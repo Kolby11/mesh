@@ -116,7 +116,7 @@ local ContextMenu = require("@mesh/overlay-kit/menu")
 
 local apps = require("mesh.apps")
 local wm = require("mesh.wm")
-local tasks = require("@mesh/xp-shell/tasks")
+local tasks = require("@xp/shell/tasks")
 local workspaces = require("@mesh/workspaces/model")
 local audio = require("@mesh/audio/model")
 local power = require("@mesh/power/model")

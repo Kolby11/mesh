@@ -131,16 +131,16 @@ local THEME_EXEMPT = { enabled = true, themes = true }
 -- the threshold sits above the theme's shadow alpha and below its glass fill.
 -- The dashboard and wallpaper picker raise it past their full-screen dimmers.
 local GLASS_LAYERS = {
-    ["@mesh/glass-widgets#default"] = { preset = "mesh", edge = 22 },
-    ["@mesh/glass-bar#default"] = { preset = "mesh-pill", edge = 12 },
-    ["@mesh/glass-dock#default"] = { preset = "mesh-pill", edge = 12 },
-    ["@mesh/glass-notifications#default"] = { preset = "mesh", edge = 22 },
-    ["@mesh/glass-dashboard#default"] = {
+    ["@glass/widgets#default"] = { preset = "mesh", edge = 22 },
+    ["@glass/bar#default"] = { preset = "mesh-pill", edge = 12 },
+    ["@glass/dock#default"] = { preset = "mesh-pill", edge = 12 },
+    ["@glass/notifications#default"] = { preset = "mesh", edge = 22 },
+    ["@glass/dashboard#default"] = {
         preset = "mesh-dashboard", edge = 16, threshold = 0.40,
         min_blur = 1.0, extra_blur_passes = 2,
     },
     ["@mesh/settings#default"] = { preset = "mesh", edge = 22 },
-    ["@mesh/glass-wallpapers#default"] = { preset = "mesh", edge = 22, threshold = 0.40 },
+    ["@glass/wallpapers#default"] = { preset = "mesh", edge = 22, threshold = 0.40 },
 }
 
 -- Runs inside Hyprland. `MESH_GLASS_STRENGTH` ({ blur, liquid }, 0-100) and
@@ -1048,6 +1048,7 @@ local function surface_effects(p)
     if p.animation == "none" then
         out.no_anim = true
     elseif p.animation then
+        out.no_anim = false
         out.animation = SURFACE_STYLES[p.animation]
     end
     return out
@@ -1061,12 +1062,14 @@ end
 
 -- The rules as Hyprland's rule tables.
 local function rule_set(rules, glass)
-    local set = { windows = {}, layers = {} }
-    if glass then
-        set.layers[1] = { match = { namespace = "^@mesh/compact-controls#.*$" }, no_anim = true }
-    else
+    local set = {
+        windows = {},
+        -- MESH surfaces drive their own open, close and resize transitions in CSS.
+        layers = { { match = { namespace = "^@[a-z0-9_-]+/.*$" }, no_anim = true } },
+    }
+    if not glass then
         -- Surfaces that opt into blur carry a `:blur` namespace suffix.
-        set.layers[1] = { match = { namespace = "^@[a-z0-9_-]+/.*:blur$" }, blur = true, ignore_alpha = 0 }
+        set.layers[#set.layers + 1] = { match = { namespace = "^@[a-z0-9_-]+/.*:blur$" }, blur = true, ignore_alpha = 0 }
     end
     for _, rule in rules do
         if rule.enabled then
@@ -1694,8 +1697,12 @@ local function sync(self, force)
 end
 
 function start(self)
-    local detected = mesh.exec("sh", { "-c", DETECT })
-    instance = detected.success == true and detected.stdout or ""
+    if type(mesh.env) == "function" and mesh.service.has_capability("env.read:HYPRLAND_INSTANCE_SIGNATURE") then
+        instance = mesh.env("HYPRLAND_INSTANCE_SIGNATURE") or ""
+    else
+        local detected = mesh.exec("sh", { "-c", DETECT })
+        instance = detected.success == true and detected.stdout or ""
+    end
     state.available = instance ~= ""
     local config = settings()
     local shell = type(config.__shell) == "table" and config.__shell or {}

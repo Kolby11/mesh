@@ -1,0 +1,99 @@
+{
+  "name": "@wallpaper/honeycomb",
+  "version": "0.1.0",
+  "description": "Full-screen wallpaper picker: a comb of hexagonal tiles that scrolls sideways, with filters by colour, favourites and name. Look after the hexagon view of skwd-wall (github.com/liixini/skwd-wall), as shown in reddit.com/r/unixporn/comments/1yv436w.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "minRuntime": 6,
+    "uses": {
+      "iconRequirements": {
+        "required": [
+          "emblem-favorite",
+          "media-playlist-shuffle",
+          "object-select",
+          "preferences-system",
+          "system-search",
+          "view-conceal",
+          "view-refresh"
+        ]
+      },
+      "interfaces": {
+        "mesh.theme": ">=1.0",
+        "mesh.wallpapers": ">=1.1"
+      },
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.theme.control",
+        "service.wallpapers.read"
+      ],
+      "resources": {
+        "icons": ["@mesh/icons-material-symbols"]
+      }
+    },
+    "theme": {
+      "tokens": {
+        "honeycomb.scrim": "rgba(0,0,0,0.34)",
+        "honeycomb.chip": "var(--color-surface-container)",
+        "honeycomb.chip.hover": "var(--color-surface-container-highest)",
+        "honeycomb.ink": "var(--color-on-surface)",
+        "honeycomb.accent": "var(--color-primary)",
+        "honeycomb.on.accent": "var(--color-on-primary)",
+        "honeycomb.edge": "rgba(255,255,255,0.42)",
+        "honeycomb.tile": "var(--color-surface-container-high)"
+      }
+    },
+    "entry": "src/main.mesh",
+    "surface": {
+      "exclusive_group": "overlay",
+      "aliases": ["wallpapers"],
+      "anchor": "top",
+      "layer": "overlay",
+      "keyboard_mode": "exclusive",
+      "visible_on_start": false
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Honeycomb wallpaper picker"
+        }
+      ],
+      "libraries": [
+        { "namespace": "@wallpaper/honeycomb", "path": "lib" }
+      ]
+    },
+    "accessibility": {
+      "role": "dialog"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        { "id": "en", "locale": "en", "path": "config/i18n/en.json" },
+        { "id": "sk", "locale": "sk", "path": "config/i18n/sk.json" }
+      ],
+      "keybinds": {
+        "close": {
+          "label": { "t": "keybind.close", "fallback": "Close wallpaper picker" },
+          "category": { "t": "keybind.category", "fallback": "Wallpapers" },
+          "trigger": { "kind": "shortcut", "key": "Escape" }
+        },
+        "random": {
+          "label": { "t": "toolbar.random", "fallback": "Random wallpaper" },
+          "category": { "t": "keybind.category", "fallback": "Wallpapers" },
+          "trigger": { "kind": "shortcut", "modifiers": ["ctrl"], "key": "r" }
+        },
+        "favourite": {
+          "label": { "t": "keybind.favourite", "fallback": "Add to or remove from favourites" },
+          "category": { "t": "keybind.category", "fallback": "Wallpapers" },
+          "trigger": { "kind": "shortcut", "modifiers": ["ctrl"], "key": "d" }
+        }
+      }
+    }
+  }
+}

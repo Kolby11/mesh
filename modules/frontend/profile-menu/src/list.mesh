@@ -1,0 +1,413 @@
+<props>
+{
+    -- Whether the host shows the list: showing it again clears the filter and
+    -- the last switch report.
+    active = { type = "bool", default = false },
+    flat = { type = "bool", default = true },
+    -- For a host that draws the panel itself: no border, rounding or entry animation.
+    embedded = { type = "bool", default = false },
+    surface = { type = "color", default = "var(--color-surface)", label = t("var.surface", "Menu background") },
+    outline = { type = "color", default = "var(--color-outline-variant)", label = t("var.outline", "Menu border") },
+    radius = { type = "size", default = "var(--radius-lg)", label = t("var.radius", "Menu corner radius") },
+    ink = { type = "color", default = "var(--color-on-surface)", label = t("var.ink", "Row text") },
+    muted_ink = { type = "color", default = "var(--color-on-surface-variant)", label = t("var.muted_ink", "Secondary text") },
+    row_hover = { type = "color", default = "var(--color-surface-container-high)", label = t("var.row_hover", "Row hover background") },
+    row_radius = { type = "size", default = "var(--radius-md)", label = t("var.row_radius", "Row corner radius") },
+    accent = { type = "color", default = "var(--color-primary)", label = t("var.accent", "Active row background") },
+    on_accent = { type = "color", default = "var(--color-on-primary)", label = t("var.on_accent", "Active row text") },
+}
+</props>
+
+<template>
+    <column
+        class="menu" class:flat={props.flat} class:menu-embedded={props.embedded}
+    >
+        <row class="menu-heading">
+            <text class="menu-title" role="heading" aria-level="2">{t("title")}</text>
+            {#if searchable and query ~= ""}
+                <button class="clear" ref="clearProfileFilter" onclick={clearFilter}>{t("clear-filter")}</button>
+            {/if}
+        </row>
+        {#if searchable}<input ref="profileFilter" class="filter" value={query} oninput={onFilter} onkeydown={onFilterKey} aria-label={t("filter")} placeholder={t("filter")} />{/if}
+        {#if status_text ~= ""}<text class="status" class:status-error={status_error} role="status">{status_text}</text>{/if}
+        <scroll-area class="profile-results" style={list_style} aria-label={t("profiles")}>
+            {#if empty}<text class="empty" role="status">{t("empty")}</text>{/if}
+            <column class="rows" role="menu" aria-label={t("profiles")}>
+                {#for profile in profiles key={profile.id}}
+                    <button
+                        class="row"
+                        class:row-active={profile.active}
+                        class:row-pending={profile.pending}
+                        onclick={onSwitch(profile.id)}
+                        onkeydown={onRowKey}
+                        ref={profile.row_ref}
+                        role="menuitemradio"
+                        aria-label={profile.display}
+                        aria-checked={profile.active}
+                    >
+                        <column class="preset-copy">
+                            <text class="row-label">{profile.display}</text>
+                            <text class="preset-detail" hidden={profile.summary == ""}>{profile.summary}</text>
+                        </column>
+                        <icon class="row-check" name="object-select" size="16" hidden={not profile.active} />
+                    </button>
+                {/for}
+            </column>
+        </scroll-area>
+    </column>
+</template>
+
+<script lang="luau">
+local packages = require("mesh.packages")
+
+-- Called once a switch lands, and when the active profile is chosen again.
+onclose = nil
+local function close()
+    if onclose then onclose() end
+end
+
+profiles = {}
+query = ""
+searchable = false
+empty = false
+list_style = "height: 0px;"
+status_text = ""
+status_error = false
+
+-- The profile this menu asked for, shown as pending until the transactional
+-- switch commits and `active_profile` reports it.
+local requested = nil
+local requested_from = nil
+local was_open = false
+local switch_token = nil
+-- A committed switch replaces the shell within seconds even on a loaded
+-- machine; past this the request is reported as not taken.
+local SWITCH_TIMEOUT_MS = 30000
+
+local presets = require("@mesh/presets/model")
+local label = presets.name
+
+local function searchWords(text)
+    local words = {}
+    for word in string.gmatch(string.lower(text), "[^%s_-]+") do
+        table.insert(words, word)
+    end
+    return words
+end
+
+local function matches(name, words)
+    for _, word in words do
+        if not string.find(name, word, 1, true) then return false end
+    end
+    return true
+end
+
+effect(function()
+    local active = packages.active_profile or ""
+    -- Clear the marker once the switch lands, once another switch supersedes
+    -- it, or when the menu is reopened after a switch that never took effect.
+    local reopened = props.active and not was_open
+    was_open = props.active
+    if reopened then
+        query = ""
+        status_text = ""
+        status_error = false
+    end
+    if requested ~= nil and (requested == active or active ~= requested_from or reopened) then
+        if requested == active and props.active then close() end
+        requested = nil
+        requested_from = nil
+        switch_token = nil
+        if not reopened then status_text = "" end
+    end
+    local list = {}
+    local installed = packages.profiles or {}
+    searchable = #installed > 6
+    local words = searchWords(searchable and query or "")
+    local details = packages.profile_details or {}
+    local labelCounts = {}
+    for _, id in installed do
+        local name = label(id)
+        local summary = presets.summary(details[id])
+        if not matches(string.lower(name .. " " .. summary), words) then continue end
+        local key = string.lower(name)
+        labelCounts[key] = (labelCounts[key] or 0) + 1
+        list[#list + 1] = {
+            id = id,
+            label = name,
+            summary = summary,
+            row_ref = "profile_" .. id,
+            active = id == active,
+            pending = id == requested,
+        }
+    end
+    for _, profile in list do
+        profile.display = labelCounts[string.lower(profile.label)] > 1 and profile.id or profile.label
+    end
+    profiles = list
+    empty = #list == 0
+    -- A searchable list keeps the height it opened with while filtering: a
+    -- shrinking popup would be repositioned by the compositor, often off-screen.
+    local visible_rows = searchable and 6 or math.max(1, #list)
+    list_style = string.format("height: %dpx;", visible_rows * 54)
+end)
+
+function onFilter(value)
+    query = tostring(type(value) == "table" and value.value or value or "")
+end
+
+function clearFilter()
+    if not props.active or not searchable then return end
+    query = ""
+    refs.profileFilter:focus()
+end
+
+-- In a popover core closes on Escape; a host that embeds the list elsewhere
+-- hears it through `onclose`.
+function onRowKey(event)
+    if event.key == "Escape" then
+        close()
+        return
+    end
+    if not props.active or not searchable then return end
+    local mods = event.modifiers
+    if mods.ctrl and not mods.alt and not mods.shift and string.lower(event.key) == "f" then
+        refs.profileFilter:focus()
+    end
+end
+
+-- The core reports rejections as English diagnostics; the menu names the
+-- kind of problem in the user's language and leaves the detail to the log.
+local function reasonText(reason)
+    local lower = string.lower(reason)
+    if string.find(lower, "not installed", 1, true) or string.find(lower, "not an installed", 1, true) then
+        return t("switch-reason-missing")
+    end
+    if string.find(lower, "manifest", 1, true) or string.find(lower, "invalid", 1, true) then
+        return t("switch-reason-invalid")
+    end
+    return t("switch-reason-other")
+end
+
+local function failSwitch(token, id, reason, localized)
+    if switch_token ~= token then return end
+    switch_token = nil
+    requested = nil
+    requested_from = nil
+    status_error = true
+    local message = t("switch-failed", {name = label(id)})
+    if type(reason) == "string" and reason ~= "" then
+        message = message .. " " .. (localized and reason or reasonText(reason))
+    end
+    status_text = message
+end
+
+-- The menu stays open while the switch prepares, so a rejected switch is
+-- reported where it was asked for instead of the menu vanishing.
+function onSwitch(id)
+    if id == packages.active_profile then
+        close()
+        return
+    end
+    requested = id
+    requested_from = packages.active_profile or ""
+    status_error = false
+    status_text = t("switching", {name = label(id)})
+    local token = {}
+    switch_token = token
+    local call = packages.switch_profile(id)
+    task.spawn(function()
+        local snapshot = call:await()
+        if snapshot and snapshot.done and snapshot.status ~= "applied" then
+            local result = snapshot.result
+            failSwitch(token, id, type(result) == "table" and result.error or nil)
+        end
+    end)
+    task.spawn(function()
+        task.sleep(SWITCH_TIMEOUT_MS)
+        failSwitch(token, id, t("switch-kept", {name = label(requested_from or "")}), true)
+    end)
+end
+function onFilterKey(event)
+    if event and event.key == "Escape" then
+        close()
+        return
+    end
+    if not event or not props.active or not searchable or #profiles == 0 then return end
+    if event.key == "ArrowDown" or event.key == "ArrowUp" then
+        local index = event.key == "ArrowDown" and 1 or #profiles
+        refs[profiles[index].row_ref]:focus()
+    elseif event.key == "Enter" then
+        local typed = string.lower(query):match("^%s*(.-)%s*$")
+        if not typed:find("[^%s_-]") then return end
+        local exactLabel = nil
+        local labelCount = 0
+        for _, profile in profiles do
+            if string.lower(profile.id) == typed then
+                onSwitch(profile.id)
+                return
+            end
+            if string.lower(profile.label) == typed then
+                exactLabel = profile.id
+                labelCount += 1
+            end
+        end
+        if #profiles == 1 then
+            onSwitch(profiles[1].id)
+        elseif labelCount == 1 then
+            onSwitch(exactLabel)
+        end
+    end
+end
+</script>
+
+<style>
+    .menu {
+        width: 338px;
+        gap: 4px;
+        padding: 10px;
+        border-radius: prop(radius);
+        border: 1px solid prop(outline);
+        background: prop(surface);
+        backdrop-filter: blur(var(--effect-backdrop-blur-popup-radius));
+        box-shadow: var(--shadow-umbra-lg);
+        animation: menu-in 220ms cubic-bezier(0.05, 0.7, 0.1, 1) both;
+    }
+
+    .profile-results, .filter, .rows { width: 100%; }
+    .rows { gap: 4px; padding-right: 20px; }
+    .empty {
+        height: 20px;
+        margin: 8px 10px;
+        color: prop(muted_ink);
+    }
+
+    /* The bottom margin keeps the platform focus ring (2px outline at a 2px
+    offset) clear of the results, which paint above the input. */
+    .filter {
+        margin-bottom: 4px;
+        border-width: 1px;
+        border-style: solid;
+        border-color: prop(outline);
+        border-radius: prop(row_radius);
+        background: prop(surface);
+        color: prop(ink);
+    }
+
+    .filter::placeholder { color: prop(muted_ink); }
+
+    .status {
+        width: 100%;
+        height: auto;
+        padding: 4px 8px;
+        white-space: normal;
+        font-size: var(--typography-size-sm);
+        color: prop(muted_ink);
+    }
+    .status-error {
+        border-radius: var(--radius-md);
+        background: var(--color-error-container);
+        color: var(--color-on-error-container);
+    }
+
+    .menu.flat { backdrop-filter: none; box-shadow: none; }
+    .menu-embedded { border: none; border-radius: 0; animation: none; }
+
+    .menu-heading { width: 100%; height: 24px; justify-content: space-between; align-items: center; }
+
+    .clear {
+        height: 24px;
+        padding: 0 8px;
+        flex-shrink: 0;
+        align-items: center;
+        border-radius: var(--radius-full);
+        background: transparent;
+        font-size: var(--typography-size-xs);
+        color: prop(accent);
+    }
+
+    .clear:hover { background: prop(row_hover); }
+
+    .menu-title {
+        flex-shrink: 1;
+        min-width: 0;
+        height: 20px;
+        text-overflow: ellipsis;
+        padding-inline: 8px;
+        font-size: var(--typography-size-xs);
+        font-weight: 600;
+        color: prop(muted_ink);
+    }
+
+    .row {
+        width: 100%;
+        height: 50px;
+        padding: 0 10px;
+        justify-content: space-between;
+        align-items: center;
+        border-radius: prop(row_radius);
+        border-width: 1px;
+        border-style: solid;
+        border-color: transparent;
+        background: transparent;
+        color: prop(ink);
+        transform: scale(1);
+        transition-property: transform, background-color, border-color, color;
+        transition-duration: var(--animation-duration-short);
+        transition-timing-function: var(--animation-curves-bezier-emphasized-decelerate);
+    }
+
+    /* Rows span the popover, so hover fills rather than scales (a scaled row
+    would clip at the menu edge); focus and press match every other control. */
+    .row:hover {
+        background: prop(row_hover);
+    }
+
+    .row:focus-visible { outline-offset: -2px; }
+
+    .row:active {
+        transform: scale(var(--animation-scale-press));
+        transition-duration: var(--animation-duration-fast);
+    }
+
+    .row-active,
+    .row-active:hover {
+        background: prop(accent);
+        color: prop(on_accent);
+    }
+
+    .row-pending {
+        opacity: 0.6;
+    }
+
+    .preset-copy { flex-grow: 1; flex-shrink: 1; min-width: 0; gap: 1px; color: inherit; }
+    .preset-detail { height: 17px; font-size: var(--typography-size-xs); color: prop(muted_ink); text-overflow: ellipsis; }
+    .row-active .preset-detail { color: prop(on_accent); }
+
+    .row-label {
+        flex-shrink: 1;
+        min-width: 0;
+        height: 20px;
+        text-overflow: ellipsis;
+        font-size: var(--typography-size-md);
+        font-weight: 500;
+        color: inherit;
+    }
+
+    .row-check {
+        width: 16px;
+        height: 16px;
+        color: inherit;
+    }
+
+    @keyframes menu-in {
+        0% {
+            opacity: 0;
+            transform: translateY(-6px);
+        }
+        100% {
+            opacity: 1;
+            transform: translateY(0px);
+        }
+    }
+</style>

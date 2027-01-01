@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/window-switcher",
+  "name": "@widgets/window-switcher",
   "version": "0.2.0",
   "description": "Keyboard-driven overlay that lists open windows, most recently used first, and switches to the chosen one.",
   "mesh": {

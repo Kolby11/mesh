@@ -1,12 +1,12 @@
 {
   "schemaVersion": 3,
   "from": {
-    "module": "@mesh/macshell"
+    "module": "@macshell/desktop"
   },
   "settings": {
     "shell": {
       "theme": {
-        "active": "@mesh/liquid-glass:liquid-glass"
+        "active": "@glass/liquid-theme:liquid-glass"
       },
       "render": {
         "backdrop": {

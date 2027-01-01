@@ -312,6 +312,23 @@ fn surface_operations() -> [(&'static str, ShellOperationFn); 11] {
     ]
 }
 
+pub(crate) fn effect_surface_id(effect: &FrontendEffect) -> Option<&str> {
+    match effect {
+        FrontendEffect::Surface(surface) => Some(match surface {
+            SurfaceEffect::Toggle { surface_id }
+            | SurfaceEffect::Show { surface_id }
+            | SurfaceEffect::Hide { surface_id }
+            | SurfaceEffect::HidePopover { surface_id, .. }
+            | SurfaceEffect::ActivatePopover { surface_id, .. }
+            | SurfaceEffect::SetRole { surface_id, .. }
+            | SurfaceEffect::ToggleRole { surface_id }
+            | SurfaceEffect::SetChildRole { surface_id, .. }
+            | SurfaceEffect::Position { surface_id, .. } => surface_id.as_str(),
+        }),
+        _ => None,
+    }
+}
+
 impl ScriptContext {
     /// Install `mesh.shell`. The capability is checked here, once; each
     /// function then only checks a captured flag, and raises a capability
@@ -323,15 +340,27 @@ impl ScriptContext {
             .is_granted(&Capability::new(SHELL_SURFACE_CAPABILITY));
         for (name, build) in surface_operations() {
             let queue = self.shell_effects.clone();
+            let mounted_surfaces = Arc::clone(&self.mounted_surfaces);
             shell
                 .set(
                     name,
                     self.lua()
-                        .create_function(move |_lua, args: mlua::Variadic<LuaValue>| {
+                        .create_function(move |lua, args: mlua::Variadic<LuaValue>| {
                             if !granted {
                                 return Err(denied(name, SHELL_SURFACE_CAPABILITY));
                             }
-                            queue.push(build(&args)?)
+                            let effect = build(&args)?;
+                            if let Some(surface_id) = effect_surface_id(&effect)
+                                && let Some(mounted) = mounted_surfaces.lock().unwrap().as_ref()
+                                && !mounted.contains(surface_id)
+                            {
+                                return Ok((
+                                    LuaValue::Boolean(false),
+                                    LuaValue::String(lua.create_string("missing_surface")?),
+                                ));
+                            }
+                            queue.push(effect)?;
+                            Ok((LuaValue::Boolean(true), LuaValue::Nil))
                         })
                         .map_err(lua_err)?,
                 )

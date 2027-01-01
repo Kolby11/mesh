@@ -241,7 +241,7 @@ tooltip {
    (hyprglass) draws it instead; fills keep an even alpha above its contour
    mask threshold of 0.04 and shadows stay below it, so each shape gets its
    own glass edge. */
-@module "@mesh/glass-material" {
+@module "@glass/material" {
   :root {
     --glass-shadow-group: 0 4px 14px #00041073;
     --glass-control-shadow: none;
@@ -322,20 +322,20 @@ tooltip {
   }
 }
 
-@module "@mesh/glass-bar" {
+@module "@glass/bar" {
   :root {
     --island-surface: linear-gradient(to bottom, #2a2e37f7, #15181efa);
   }
 }
 
-@module "@mesh/glass-dashboard" {
+@module "@glass/dashboard" {
   :root {
     --dashboard-surface: linear-gradient(to bottom, #2a2e37f7, #15181efa);
     --dashboard-tile: #363a43;
   }
 }
 
-@module "@mesh/glass-wallpaper" {
+@module "@glass/wallpaper" {
   :root {
     --wallpaper-base: linear-gradient(160deg, #0b1030, #07101f);
     --wallpaper-glow-primary: radial-gradient(ellipse at 20% 20%, #2b6cff, transparent 60%);
@@ -376,7 +376,7 @@ scroll::thumb {
   border: 1px solid color-mix(in srgb, var(--color-on-surface) 28%, transparent);
 }
 
-@module "@mesh/compact-controls" {
+@module "@compact/controls" {
   :root {
     --dial-panel: #1c2026;
     --dial-ink: #ffffff;

@@ -507,7 +507,7 @@ keep its own `onactivate`/`onclick`; it runs for a click and for Enter alike,
 before `onselect`.
 
 Without a popover the list box is always shown, which suits a launcher or
-command palette whose field and results share one panel (`@mesh/phosphor-rail`'s
+command palette whose field and results share one panel (`@phosphor/rail`'s
 launcher). `event.reason` is `enter`, `tab` or `click`. A free-text field also
 calls `onselect` with `value = nil` when Enter commits its text. Set
 `selected` on the option that is the current value; it is independent of the

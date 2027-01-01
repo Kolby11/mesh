@@ -216,13 +216,15 @@ impl FrontendSurfaceComponent {
             self.surface_envelope_reserve = None;
             return surface_root_paint_overflow(tree, desktop);
         };
-        if let Some((recorded, frozen)) = self.surface_envelope_reserve
+        let root_size = (root.layout.width, root.layout.height);
+        if let Some((recorded, cached_size, frozen)) = self.surface_envelope_reserve
+            && cached_size == root_size
             && rect_contains(recorded, raw_envelope)
         {
             return frozen;
         }
         let recorded = match self.surface_envelope_reserve {
-            Some((previous, _)) => union_layout_rects(previous, raw_envelope),
+            Some((previous, _, _)) => union_layout_rects(previous, raw_envelope),
             None => raw_envelope,
         };
         let base = surface_root_paint_overflow(tree, desktop);
@@ -248,10 +250,38 @@ impl FrontendSurfaceComponent {
         let mut right = slack(envelope.x + envelope.width - origin_x - root.layout.width);
         let mut bottom = slack(envelope.y + envelope.height - origin_y - root.layout.height);
         match self.surface_layout.edge {
-            Edge::Top => bottom = bottom.max(extra_h),
-            Edge::Bottom => top = top.max(extra_h),
-            Edge::Left => right = right.max(extra_w),
-            Edge::Right => left = left.max(extra_w),
+            Edge::Top => {
+                bottom = bottom.max(extra_h);
+                if !self.surface_spans_width {
+                    let half = extra_w.div_ceil(2);
+                    left = left.max(half);
+                    right = right.max(half);
+                }
+            }
+            Edge::Bottom => {
+                top = top.max(extra_h);
+                if !self.surface_spans_width {
+                    let half = extra_w.div_ceil(2);
+                    left = left.max(half);
+                    right = right.max(half);
+                }
+            }
+            Edge::Left => {
+                right = right.max(extra_w);
+                if self.surface_layout.center && !self.surface_spans_height {
+                    let half = extra_h.div_ceil(2);
+                    top = top.max(half);
+                    bottom = bottom.max(half);
+                }
+            }
+            Edge::Right => {
+                left = left.max(extra_w);
+                if self.surface_layout.center && !self.surface_spans_height {
+                    let half = extra_h.div_ceil(2);
+                    top = top.max(half);
+                    bottom = bottom.max(half);
+                }
+            }
             Edge::TopLeft => {
                 right = right.max(extra_w);
                 bottom = bottom.max(extra_h);
@@ -275,7 +305,7 @@ impl FrontendSurfaceComponent {
             right: base.right.saturating_add(right),
             bottom: base.bottom.saturating_add(bottom),
         };
-        self.surface_envelope_reserve = Some((recorded, overflow));
+        self.surface_envelope_reserve = Some((recorded, root_size, overflow));
         overflow
     }
 
@@ -288,9 +318,9 @@ impl FrontendSurfaceComponent {
         let had_real_size = self
             .last_surface_size
             .is_some_and(|(w, h)| w > 1 || h > 1);
-        let self_measured_for_animation = self.surface_layout.role
+        let self_measured_for_animation = (self.surface_layout.role
             == mesh_core_wayland::SurfaceRole::Layer
-            && !self.popup_promoted
+            || self.popup_promoted)
             && had_real_size
             && self.last_measured_size == Some(target);
         let was_resized = self.surface_resized;
@@ -3134,6 +3164,7 @@ impl FrontendSurfaceComponent {
         // frame out — and recorded `last_surface_size` — against the tooltip
         // reserve, e.g. 1920x201 for a 1920x56 bar.
         let bound = extent.compositor_bound();
+        self.compositor_bound_extent = bound;
         let content_width = if requested_width == 0 || (bound && extent.content_width_known()) {
             extent.content_width().max(1)
         } else {
@@ -3972,13 +4003,31 @@ impl FrontendSurfaceComponent {
             );
         }
         if let Some(action) = self.deferred_script_reveal.take() {
-            let key = self.ref_node_keys.get_mut().get(&action.target).cloned();
+            let key = crate::component::interaction_state::resolve_ref_target_key(
+                self.ref_node_keys.get_mut(),
+                &action.target,
+            )
+            .cloned();
             if let Some(key) = key {
                 self.reveal_script_element(&tree, &key, &action.options);
             }
         }
+        let resize_requests = self.dispatch_post_layout_resize_events(&tree)?;
+        self.pending_paint_requests.extend(resize_requests);
         if let Some(previous) = self.last_tree.replace(tree) {
             crate::deferred_drop::defer_drop(previous);
+        }
+        if self
+            .deferred_script_focus
+            .as_ref()
+            .is_some_and(|deferred| !deferred.awaiting_frame)
+        {
+            let focus_requests =
+                self.settle_deferred_script_focus(mesh_core_scripting::clock::now())?;
+            self.pending_paint_requests.extend(focus_requests);
+        } else if !self.pending_element_actions.is_empty() {
+            let action_requests = self.apply_element_actions()?;
+            self.pending_paint_requests.extend(action_requests);
         }
         self.frame_dirty.clear();
         self.advance_interaction_frame(
@@ -4053,5 +4102,65 @@ impl FrontendSurfaceComponent {
             .iter()
             .map(|id| self.retained_display_list.painted_subtree_bounds(*id))
             .collect()
+    }
+
+    fn dispatch_post_layout_resize_events(
+        &mut self,
+        tree: &WidgetNode,
+    ) -> Result<Vec<CoreRequest>, ComponentError> {
+        fn collect<'a>(
+            node: &'a WidgetNode,
+            offset_x: f32,
+            offset_y: f32,
+            seen: &mut HashMap<NodeId, (f32, f32, f32, f32)>,
+            previous: &HashMap<NodeId, (f32, f32, f32, f32)>,
+            changed: &mut Vec<(&'a WidgetNode, (f32, f32, f32, f32))>,
+        ) {
+            if node.event_handlers.contains_key("resize")
+                || node.event_handler_calls.contains_key("resize")
+            {
+                let rect = (
+                    offset_x + node.layout.x,
+                    offset_y + node.layout.y,
+                    node.layout.width,
+                    node.layout.height,
+                );
+                seen.insert(node.id, rect);
+                let is_changed = previous.get(&node.id).is_none_or(|&(px, py, pw, ph)| {
+                    (px - rect.0).abs() > 0.01
+                        || (py - rect.1).abs() > 0.01
+                        || (pw - rect.2).abs() > 0.01
+                        || (ph - rect.3).abs() > 0.01
+                });
+                if is_changed {
+                    changed.push((node, rect));
+                }
+            }
+            let scroll = node.resolved_scroll_metrics();
+            let child_offset_x = offset_x - scroll.x;
+            let child_offset_y = offset_y - scroll.y;
+            for child in &node.children {
+                collect(child, child_offset_x, child_offset_y, seen, previous, changed);
+            }
+        }
+
+        let mut seen = HashMap::new();
+        let mut changed = Vec::new();
+        collect(tree, 0.0, 0.0, &mut seen, &self.last_resize_rects, &mut changed);
+        self.last_resize_rects = seen;
+        if changed.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut requests = Vec::new();
+        for (node, (x, y, width, height)) in changed {
+            let event = serde_json::json!({
+                "width": width,
+                "height": height,
+                "x": x,
+                "y": y,
+            });
+            requests.extend(self.call_resolved_node_handler(node, "resize", &[event])?);
+        }
+        Ok(requests)
     }
 }

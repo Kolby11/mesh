@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "revision": 5,
   "from": {
-    "module": "@mesh/forest"
+    "module": "@forest/desktop"
   },
   "roots": {},
   "backgroundServices": [],
@@ -29,7 +29,7 @@
         }
       },
       "theme": {
-        "active": "@mesh/forest-night:forest-night"
+        "active": "@forest/theme:forest-night"
       }
     }
   }

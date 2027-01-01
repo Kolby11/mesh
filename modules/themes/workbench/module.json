@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/workbench",
+  "name": "@workbench/theme",
   "version": "0.1.0",
   "description": "Workbench: hardboard pegboard browns, plywood, masking tape and marker ink with safety red and tape-measure yellow; a casual marker face.",
   "mesh": {
@@ -29,7 +29,7 @@
           "extends": "@mesh/material:material",
           "recommends": {
             "sounds": ["@mesh/sounds-terminal"],
-            "composition": "@mesh/workbench-desktop",
+            "composition": "@workbench/desktop",
             "fonts": [
               "FantasqueSansM Nerd Font",
               "Noto Sans"

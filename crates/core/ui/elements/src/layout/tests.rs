@@ -173,6 +173,7 @@ fn text_measure_key_includes_all_shaping_inputs_and_revisions() {
         line_height: 1.4,
         text_direction: TextDirection::Ltr,
         white_space: WhiteSpace::Normal,
+        text_overflow: crate::TextOverflow::Clip,
         max_lines: None,
         language: Arc::from(""),
         shaping_features: Arc::from(""),
@@ -3414,4 +3415,105 @@ fn even_spacing_distributes_free_space_at_both_ends_of_each_axis() {
         (root.children[1].layout.x, root.children[1].layout.y),
         (20.0, 60.0)
     );
+}
+
+#[test]
+fn scrollbar_gutter_reserves_theme_and_css_gutter_on_scrollable_axes() {
+    use crate::style::{Overflow, ScrollbarGutter, StyleContext, StyleResolver};
+    use mesh_core_component::style::{Declaration, Selector, StyleRule, StyleValue};
+    use mesh_core_theme::parse_theme_css;
+
+    let mut theme = mesh_core_theme::default_theme();
+    let xp_overlay =
+        parse_theme_css("xp-gutter", "XP Gutter", ":root { --scrollbar-thickness: 16px; --scrollbar-gutter: stable; }")
+            .unwrap();
+    for (k, v) in xp_overlay.tokens() {
+        theme.tokens_mut().insert(k.clone(), v.clone());
+    }
+    let resolver = StyleResolver::new(&theme);
+
+    // Theme `--scrollbar-gutter: stable` + `--scrollbar-thickness: 16px` reserves 4 + 16 = 20px on the right.
+    let mut scroll = make_node("scroll", Dimension::Px(200.0), Dimension::Px(100.0));
+    scroll.computed_style = resolver.resolve_node_style(
+        &[],
+        "scroll",
+        &[],
+        None,
+        StyleContext::default(),
+        crate::tree::NodeState::default(),
+    );
+    scroll.computed_style.width = Dimension::Px(200.0);
+    scroll.computed_style.height = Dimension::Px(100.0);
+    assert_eq!(scroll.computed_style.scrollbar_gutter, ScrollbarGutter::Stable);
+    scroll.children = vec![make_node("row", Dimension::Percent(100.0), Dimension::Px(30.0))].into();
+    LayoutEngine::compute(&mut scroll, 200.0, 100.0);
+    assert_eq!((scroll.children[0].layout.x, scroll.children[0].layout.width), (0.0, 180.0));
+
+    // Intrinsic / auto-sized scroll container automatically widens by 20px to make room for the scrollbar.
+    let mut fitted = scroll.clone();
+    fitted.computed_style.width = Dimension::Auto;
+    fitted.children = vec![make_node("item", Dimension::Px(100.0), Dimension::Px(30.0))].into();
+    let mut host = make_node("row", Dimension::Px(400.0), Dimension::Px(100.0));
+    host.computed_style.direction = FlexDirection::Row;
+    host.computed_style.align_items = AlignItems::Start;
+    host.children = vec![fitted].into();
+    LayoutEngine::compute(&mut host, 400.0, 100.0);
+    assert_eq!(host.children[0].layout.width, 120.0);
+    assert_eq!(host.children[0].children[0].layout.width, 100.0);
+
+    // `scrollbar-gutter: stable both-edges` reserves 20px symmetrically on both sides.
+    let both_rules = vec![StyleRule {
+        selector: Selector::Class("sym".into()),
+        declarations: vec![Declaration {
+            property: "scrollbar-gutter".into(),
+            value: StyleValue::Literal("stable both-edges".into()),
+        }],
+        container_query: None,
+        context: None,
+    }];
+    let mut sym = make_node("scroll", Dimension::Px(200.0), Dimension::Px(100.0));
+    sym.computed_style = resolver.resolve_node_style(
+        &both_rules,
+        "scroll",
+        &["sym".into()],
+        None,
+        StyleContext::default(),
+        crate::tree::NodeState::default(),
+    );
+    sym.computed_style.width = Dimension::Px(200.0);
+    sym.computed_style.height = Dimension::Px(100.0);
+    sym.children = vec![make_node("row", Dimension::Percent(100.0), Dimension::Px(30.0))].into();
+    LayoutEngine::compute(&mut sym, 200.0, 100.0);
+    assert_eq!((sym.children[0].layout.x, sym.children[0].layout.width), (20.0, 160.0));
+
+    // Explicit `scrollbar-gutter: auto` opts back into 0px overlay even when the theme sets `stable`.
+    let overlay_rules = vec![StyleRule {
+        selector: Selector::Class("overlay".into()),
+        declarations: vec![Declaration {
+            property: "scrollbar-gutter".into(),
+            value: StyleValue::Literal("auto".into()),
+        }],
+        container_query: None,
+        context: None,
+    }];
+    let mut overlay = make_node("scroll", Dimension::Px(200.0), Dimension::Px(100.0));
+    overlay.computed_style = resolver.resolve_node_style(
+        &overlay_rules,
+        "scroll",
+        &["overlay".into()],
+        None,
+        StyleContext::default(),
+        crate::tree::NodeState::default(),
+    );
+    overlay.computed_style.width = Dimension::Px(200.0);
+    overlay.computed_style.height = Dimension::Px(100.0);
+    overlay.children = vec![make_node("row", Dimension::Percent(100.0), Dimension::Px(30.0))].into();
+    LayoutEngine::compute(&mut overlay, 200.0, 100.0);
+    assert_eq!((overlay.children[0].layout.x, overlay.children[0].layout.width), (0.0, 200.0));
+
+    // Non-scrollable `overflow: hidden` never reserves a scrollbar gutter.
+    overlay.computed_style.scrollbar_gutter = ScrollbarGutter::Stable;
+    overlay.computed_style.overflow_y = Overflow::Hidden;
+    LayoutEngine::compute(&mut overlay, 200.0, 100.0);
+    assert_eq!(overlay.children[0].layout.width, 200.0);
 }

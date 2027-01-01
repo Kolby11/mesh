@@ -119,7 +119,7 @@ test("a playing track repaints at the trace's rate", function(h)
     local state = services()
     state["mesh.media"].playback_state = "playing"
     state["mesh.media"].length = 100
-    local ui = h.mount({ services = state, theme = "@mesh/phosphor" })
+    local ui = h.mount({ services = state, theme = "@phosphor/theme" })
     h.service("mesh.media", { updated_at = h.now() })
     h.advance(1000)
     -- Eight trace frames, plus the stepped radar sweep and ping.

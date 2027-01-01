@@ -78,7 +78,7 @@ local t = import("mesh.i18n", "t")
 local theme = require("mesh.theme")
 local wallpapers = require("mesh.wallpapers")
 
-local SURFACE = "@mesh/glass-wallpapers"
+local SURFACE = "@glass/wallpapers"
 -- Card slots on each side of the focused one. Every slot is always laid out,
 -- empty ones invisibly, so the carousel keeps one width and the focused card
 -- stays centred at either end of the list.

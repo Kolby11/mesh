@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/compact-controls",
+  "name": "@compact/controls",
   "version": "0.1.0",
   "description": "Compact control center",
   "mesh": {
@@ -69,7 +69,7 @@
         "@mesh/system": ">=0.1.0",
         "@mesh/power-profile-interface": ">=0.1.0",
         "@mesh/profile-menu": ">=0.1.0",
-        "@mesh/power-flyout": ">=0.1.0"
+        "@widgets/power-flyout": ">=0.1.0"
       },
       "resources": {
         "icons": [

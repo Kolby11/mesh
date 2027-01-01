@@ -305,7 +305,7 @@ mod tests {
     fn issue(code: &str, severity: IssueSeverity, seconds: u64) -> ProjectedIssue {
         ProjectedIssue {
             id: code.into(),
-            module_id: "@mesh/glass-widgets".into(),
+            module_id: "@glass/widgets".into(),
             instance_id: String::new(),
             severity,
             category: DiagnosticCategory::Runtime,
@@ -336,9 +336,9 @@ mod tests {
             .expect("mesh.diagnostics state was published")
     }
 
-    const CODE: &str = "frontend-runtime:render:@mesh/glass-widgets:@mesh/glass-widgets#default";
-    const MESSAGE: &str = "frontend runtime '@mesh/glass-widgets#default' failed during render: \
-        component '@mesh/glass-widgets' script error: runtime error: \
+    const CODE: &str = "frontend-runtime:render:@glass/widgets:@glass/widgets#default";
+    const MESSAGE: &str = "frontend runtime '@glass/widgets#default' failed during render: \
+        component '@glass/widgets' script error: runtime error: \
         [string \"/home/user/mesh/modules/frontend/glass-widgets/src/main.mesh\"]:7: boom; \
         the failed work was contained and the last successful tree or a bounded error \
         placeholder is retained";
@@ -359,7 +359,7 @@ mod tests {
         let mut shell = Shell::new();
         let diagnostics = shell
             .diagnostics
-            .register_instance("@mesh/glass-widgets", "@mesh/glass-widgets#default");
+            .register_instance("@glass/widgets", "@glass/widgets#default");
         shell.sync_diagnostics_service_state().unwrap();
         assert_eq!(published(&shell)["issues"], serde_json::json!([]));
 
@@ -368,7 +368,7 @@ mod tests {
         let state = published(&shell);
         assert_eq!(state["error_count"], 1);
         let issue = &state["issues"][0];
-        assert_eq!(issue["module_id"], "@mesh/glass-widgets");
+        assert_eq!(issue["module_id"], "@glass/widgets");
         assert_eq!(issue["module_name"], "Glass widgets");
         assert_eq!(issue["severity"], "error");
         assert_eq!(issue["category"], "runtime");
@@ -394,7 +394,7 @@ mod tests {
         let mut shell = Shell::new();
         let diagnostics = shell
             .diagnostics
-            .register_instance("@mesh/glass-widgets", "@mesh/glass-widgets#default");
+            .register_instance("@glass/widgets", "@glass/widgets#default");
         record(&diagnostics);
         shell.sync_diagnostics_service_state().unwrap();
         let id = published(&shell)["issues"][0]["id"].as_str().unwrap().to_string();

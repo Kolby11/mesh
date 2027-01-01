@@ -1,0 +1,93 @@
+{
+  "name": "@wallpaper/slice",
+  "version": "0.1.0",
+  "description": "Centered wallpaper slice carousel with a floating filter pill bar: category tabs, colour swatches, search, shuffle, and narrow vertical side strips flanking a large featured preview.",
+  "mesh": {
+    "apiVersion": "0.1",
+    "kind": "ui",
+    "minRuntime": 6,
+    "uses": {
+      "iconRequirements": {
+        "required": [
+          "folder",
+          "media-playlist-shuffle",
+          "preferences-system",
+          "system-search",
+          "view-grid",
+          "window-close"
+        ]
+      },
+      "interfaces": {
+        "mesh.theme": ">=1.0",
+        "mesh.wallpapers": ">=1.1"
+      },
+      "capabilities": [
+        "shell.surface",
+        "theme.read",
+        "locale.read",
+        "service.theme.control",
+        "service.wallpapers.read"
+      ],
+      "resources": {
+        "icons": ["@mesh/icons-material-symbols"]
+      }
+    },
+    "entry": "src/main.mesh",
+    "surface": {
+      "exclusive_group": "overlay",
+      "aliases": ["wallpapers"],
+      "anchor": "top",
+      "layer": "overlay",
+      "keyboard_mode": "exclusive",
+      "visible_on_start": false
+    },
+    "provides": {
+      "layout": [
+        {
+          "id": "main",
+          "entrypoint": "src/main.mesh",
+          "label": "Wallpaper slice picker"
+        }
+      ]
+    },
+    "accessibility": {
+      "role": "dialog"
+    },
+    "i18n": {
+      "defaultLocale": "en"
+    },
+    "contributes": {
+      "i18n": [
+        { "id": "en", "locale": "en", "path": "config/i18n/en.json" },
+        { "id": "sk", "locale": "sk", "path": "config/i18n/sk.json" }
+      ],
+      "keybinds": {
+        "close": {
+          "label": { "t": "keybind.close", "fallback": "Close wallpaper picker" },
+          "category": { "t": "keybind.category", "fallback": "Wallpapers" },
+          "trigger": { "kind": "shortcut", "key": "Escape" }
+        },
+        "previous": {
+          "label": { "t": "keybind.previous", "fallback": "Previous wallpaper" },
+          "category": { "t": "keybind.category", "fallback": "Wallpapers" },
+          "trigger": { "kind": "shortcut", "key": "Left" }
+        },
+        "next": {
+          "label": { "t": "keybind.next", "fallback": "Next wallpaper" },
+          "category": { "t": "keybind.category", "fallback": "Wallpapers" },
+          "trigger": { "kind": "shortcut", "key": "Right" }
+        },
+        "apply": {
+          "label": { "t": "keybind.apply", "fallback": "Apply wallpaper" },
+          "category": { "t": "keybind.category", "fallback": "Wallpapers" },
+          "trigger": { "kind": "shortcut", "key": "Return" }
+        },
+        "random": {
+          "label": { "t": "toolbar.random", "fallback": "Random wallpaper" },
+          "category": { "t": "keybind.category", "fallback": "Wallpapers" },
+          "trigger": { "kind": "shortcut", "modifiers": ["ctrl"], "key": "r" }
+        }
+      }
+    }
+  }
+}

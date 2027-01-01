@@ -15,7 +15,7 @@
 
 <script lang="luau">
 local t = import("mesh.i18n", "t")
-local icons = require("@mesh/dynamic-island/icons")
+local icons = require("@island/dynamic-island/icons")
 
 onopen = nil
 ontoggle = nil

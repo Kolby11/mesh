@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/folio-desktop",
+  "name": "@folio/desktop",
   "version": "0.1.0",
   "description": "Folio desktop: the screen is a warm two-page magazine spread with a masthead clock, the current track set as a pull quote and a contents page of applications, closed by a running footer of small-caps status footnotes and workspace page numbers.",
   "screenshots": ["screenshots/desktop.webp"],
@@ -14,10 +14,10 @@
       },
       "modules": {
         "@mesh/sounds-timber": ">=0.1.0",
-        "@mesh/gruvbox-folio": ">=0.1.0",
-        "@mesh/folio-spread": ">=0.1.0",
-        "@mesh/folio-footnotes": ">=0.1.0",
-        "@mesh/glass-notifications": ">=0.1.0",
+        "@folio/theme": ">=0.1.0",
+        "@folio/spread": ">=0.1.0",
+        "@folio/footnotes": ">=0.1.0",
+        "@glass/notifications": ">=0.1.0",
         "@mesh/settings": ">=0.1.0",
         "@mesh/monitor-identify": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
@@ -31,18 +31,18 @@
     "compose": {
       "defaultHost": "@mesh/host-hyprland",
       "roots": {
-        "@mesh/folio-spread#default": {
-          "module": "@mesh/folio-spread",
+        "@folio/spread#default": {
+          "module": "@folio/spread",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/folio-footnotes#default": {
-          "module": "@mesh/folio-footnotes",
+        "@folio/footnotes#default": {
+          "module": "@folio/footnotes",
           "entrypoint": "main",
           "active": true
         },
-        "@mesh/glass-notifications#default": {
-          "module": "@mesh/glass-notifications",
+        "@glass/notifications#default": {
+          "module": "@glass/notifications",
           "entrypoint": "main",
           "active": true
         },
@@ -81,7 +81,7 @@
       },
       "resources": {
         "sounds": ["@mesh/sounds-timber"],
-        "theme": "@mesh/gruvbox-folio",
+        "theme": "@folio/theme",
         "themeBinding": "paired",
         "icons": [
           "@mesh/icons-material-symbols",

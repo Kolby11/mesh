@@ -131,7 +131,7 @@ test("Escape closes the picker, then leaves edit mode", function(h)
 end)
 
 test("a stored layout is restored as saved and bad records are dropped", function(h)
-    local grid = require("@mesh/material-workspace/grid")
+    local grid = require("@material/workspace/grid")
     local layout = grid.add(grid.defaults(), "weather", 8)
     layout = grid.place(layout, "weather-2", 5, 4, 8)
     layout = grid.remove(layout, "system-1")
@@ -151,7 +151,7 @@ test("a stored layout is restored as saved and bad records are dropped", functio
 end)
 
 test("a narrower grid reflows widgets without overlap", function(h)
-    local grid = require("@mesh/material-workspace/grid")
+    local grid = require("@material/workspace/grid")
     local narrow = grid.arrange(grid.defaults(), 4)
     local cells = {}
     for _, widget in narrow do
@@ -229,7 +229,7 @@ test("a drag follows the pointer on the grid the open picker shrinks", function(
 end)
 
 test("an edit on a narrow output keeps the cells of the wide layout", function(h)
-    local grid = require("@mesh/material-workspace/grid")
+    local grid = require("@material/workspace/grid")
     local wide = grid.defaults()
     wide = grid.place(wide, "weather-1", 8, 1, 11)
     wide = grid.place(wide, "media-1", 7, 5, 11)
@@ -242,7 +242,7 @@ test("an edit on a narrow output keeps the cells of the wide layout", function(h
 end)
 
 test("what is stored after an edit draws as the edit did, at any width", function(h)
-    local grid = require("@mesh/material-workspace/grid")
+    local grid = require("@material/workspace/grid")
     for cols = 2, 9 do
         local list = grid.defaults()
         for step = 1, 40 do
@@ -415,7 +415,7 @@ test("each kind shows its content and mounts without diagnostics", function(h)
 end)
 
 test("layouts saved before heights could change load unchanged", function(h)
-    local grid = require("@mesh/material-workspace/grid")
+    local grid = require("@material/workspace/grid")
     local old = {
         { id = "clock-1", kind = "clock", col = 3, row = 2, w = 4, h = 2 },
         { id = "media-1", kind = "media", col = 0, row = 0, w = 3, h = 2 },

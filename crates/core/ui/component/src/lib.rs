@@ -246,6 +246,11 @@ pub enum PropType {
     Token,
     Duration,
     Icon,
+    Module,
+    Surface,
+    App,
+    Fill,
+    Ref,
 }
 
 impl PropType {
@@ -261,6 +266,11 @@ impl PropType {
             "token" => Self::Token,
             "duration" => Self::Duration,
             "icon" => Self::Icon,
+            "module" => Self::Module,
+            "surface" => Self::Surface,
+            "app" => Self::App,
+            "fill" => Self::Fill,
+            "ref" => Self::Ref,
             _ => return None,
         })
     }
@@ -277,6 +287,11 @@ impl PropType {
             Self::Token => "token",
             Self::Duration => "duration",
             Self::Icon => "icon",
+            Self::Module => "module",
+            Self::Surface => "surface",
+            Self::App => "app",
+            Self::Fill => "fill",
+            Self::Ref => "ref",
         }
     }
 
@@ -284,9 +299,17 @@ impl PropType {
         match self {
             Self::Number | Self::Int | Self::Duration => "number",
             Self::Bool => "boolean",
-            Self::Size | Self::Enum | Self::String | Self::Color | Self::Token | Self::Icon => {
-                "string"
-            }
+            Self::Size
+            | Self::Enum
+            | Self::String
+            | Self::Color
+            | Self::Token
+            | Self::Icon
+            | Self::Module
+            | Self::Surface
+            | Self::App
+            | Self::Fill
+            | Self::Ref => "string",
         }
     }
 }
@@ -480,7 +503,7 @@ pub fn normalize_prop_value(
             .map(PropValue::Number)
             .unwrap_or(PropValue::String(value)),
         (
-            PropType::Size | PropType::Color | PropType::Token | PropType::Icon,
+            PropType::Size | PropType::Color | PropType::Token | PropType::Icon | PropType::Fill,
             PropValue::String(value),
         ) => PropValue::String(value.trim().to_string()),
         (_, value) => value,
@@ -515,7 +538,12 @@ fn validate_prop_value_raw(def: &PropDef, value: &PropValue) -> Result<(), PropV
             }),
             _ => Err(type_error(def, "string enum value", value)),
         },
-        PropType::String => match value {
+        PropType::String
+        | PropType::Module
+        | PropType::Surface
+        | PropType::App
+        | PropType::Fill
+        | PropType::Ref => match value {
             PropValue::String(_) => Ok(()),
             _ => Err(type_error(def, "string", value)),
         },
@@ -696,9 +724,16 @@ pub fn parse_prop_literal(def: &PropDef, value: &str) -> Result<PropValue, PropV
             .map(PropValue::Number)
             .unwrap_or_else(|_| PropValue::String(value.to_string())),
         PropType::Duration => PropValue::String(value.to_string()),
-        PropType::Enum | PropType::String | PropType::Color | PropType::Token | PropType::Icon => {
-            PropValue::String(value.to_string())
-        }
+        PropType::Enum
+        | PropType::String
+        | PropType::Color
+        | PropType::Token
+        | PropType::Icon
+        | PropType::Module
+        | PropType::Surface
+        | PropType::App
+        | PropType::Fill
+        | PropType::Ref => PropValue::String(value.to_string()),
     };
     normalize_prop_value(def, value)
 }

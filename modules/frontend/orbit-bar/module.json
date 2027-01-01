@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/orbit-bar",
+  "name": "@orbit/bar",
   "version": "0.1.0",
   "description": "Orbit island and floating controls",
   "mesh": {

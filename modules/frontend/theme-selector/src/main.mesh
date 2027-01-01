@@ -153,7 +153,7 @@ local function short_id(id)
     return string.match(id, ":([^:]+)$") or id
 end
 
--- The service reports qualified ids (`@mesh/nord:nord`) while the shipped
+-- The service reports qualified ids (`@themes/nord:nord`) while the shipped
 -- list that stands in for a missing catalog names themes by their short id.
 local function same_theme(a, b)
     return a == b or short_id(a) == short_id(b)
@@ -179,7 +179,7 @@ local function build_option(option, current)
     }
 end
 
--- Service theme ids are module-qualified (`@mesh/nord:nord`); a shipped theme
+-- Service theme ids are module-qualified (`@themes/nord:nord`); a shipped theme
 -- keeps its tuned swatch whatever module provides it.
 -- Independent modules and compatibility warnings are only named when the
 -- theme has any, so the usual case stays one short sentence.

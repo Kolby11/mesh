@@ -21,7 +21,7 @@ fn mount_launcher() -> FrontendSurfaceComponent {
     let compiled = compile_frontend_module(&manifest, &dir).unwrap();
     let mut entries = HashMap::new();
     entries.insert(
-        "@mesh/radial-launcher".to_string(),
+        "@launcher/radial".to_string(),
         FrontendCatalogEntry {
             module_dir: dir.clone(),
             compiled: compiled.clone().into(),
@@ -32,7 +32,7 @@ fn mount_launcher() -> FrontendSurfaceComponent {
         .unwrap()
         .manifest;
     entries.insert(
-        "@mesh/drawing-canvas".into(),
+        "@widgets/drawing-canvas".into(),
         FrontendCatalogEntry {
             compiled: compile_frontend_module(&canvas_manifest, &canvas_dir)
                 .unwrap()
@@ -72,7 +72,7 @@ fn mount_launcher() -> FrontendSurfaceComponent {
     )
     .unwrap();
     locale.load_module_catalog(
-        "@mesh/radial-launcher",
+        "@launcher/radial",
         mesh_core_locale::compile_catalog("en", &catalog),
     );
     let mut component = FrontendSurfaceComponent::new_for_test(
@@ -85,13 +85,13 @@ fn mount_launcher() -> FrontendSurfaceComponent {
         interfaces,
         test_settings_store(),
     )
-    .with_instance_id("@mesh/radial-launcher");
+    .with_instance_id("@launcher/radial");
     component.locale = locale.snapshot();
     component
         .mount(ComponentContext {
-            component_id: "@mesh/radial-launcher".into(),
-            surface_id: "@mesh/radial-launcher".into(),
-            diagnostics: Diagnostics::new("@mesh/radial-launcher".to_string()),
+            component_id: "@launcher/radial".into(),
+            surface_id: "@launcher/radial".into(),
+            diagnostics: Diagnostics::new("@launcher/radial".to_string()),
         })
         .unwrap();
     component.visible = true;

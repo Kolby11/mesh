@@ -103,6 +103,8 @@ literal_properties! { raw, style, value;
         => { style.overflow_x = value.0 .0; style.overflow_y = value.0 .1 };
     OverflowX(Overflow): "overflow-x" => Some(parse_overflow(raw)) => style.overflow_x = value;
     OverflowY(Overflow): "overflow-y" => Some(parse_overflow(raw)) => style.overflow_y = value;
+    ScrollbarGutterValue(ScrollbarGutter): "scrollbar-gutter" => ScrollbarGutter::from_css(raw)
+        => { style.scrollbar_gutter = value; style.scrollbar_gutter_explicit = true };
     FlexWrapValue(FlexWrap): "flex-wrap" => Some(match raw {
         "wrap" => FlexWrap::Wrap,
         "wrap-reverse" => FlexWrap::WrapReverse,
@@ -117,7 +119,9 @@ literal_properties! { raw, style, value;
         _ => AlignSelf::Stretch,
     }) => style.align_self = value;
     FlexDirectionValue(FlexDirection): "flex-direction" => Some(match raw {
-        "column" | "column-reverse" => FlexDirection::Column,
+        "column" => FlexDirection::Column,
+        "column-reverse" => FlexDirection::ColumnReverse,
+        "row-reverse" => FlexDirection::RowReverse,
         _ => FlexDirection::Row,
     }) => style.direction = value;
     JustifyContentValue(JustifyContent): "justify-content" => Some(match raw {
@@ -143,6 +147,8 @@ literal_properties! { raw, style, value;
         "none" => Display::None,
         _ => Display::Flex,
     }) => style.display = value;
+    BorderStyleValue(BorderStyle): "border-style" => parse_border_style(raw) => style.border_style = value;
+    ObjectFitValue(ObjectFit): "object-fit" => parse_object_fit(raw) => style.object_fit = value;
 }
 
 /// The `overflow` shorthand's two axes as one copyable operation value.

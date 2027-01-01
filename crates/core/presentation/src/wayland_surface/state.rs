@@ -417,6 +417,7 @@ pub(super) struct State {
     pub(super) keyboard_hold: super::keyboard_hold::KeyboardHold,
     pub(super) outside_dismissal: super::outside_dismissal::OutsideDismissalWaiters,
     pub(super) outside_dismissal_grab: Option<HyprlandFocusGrabV1>,
+    pub(super) held_press: Option<super::outside_dismissal::HeldPress>,
     /// Surfaces asked to take keyboard focus before their compositor object
     /// existed; the request runs when the surface is installed.
     pub(super) pending_keyboard_focus: std::collections::HashSet<String>,
@@ -1246,6 +1247,7 @@ impl State {
         self.focus_grab_seats.clear();
         self.outside_dismissal = Default::default();
         self.outside_dismissal_grab = None;
+        self.held_press = None;
         self.pending_keyboard_focus.clear();
         self.keyboard_hold = Default::default();
         self.close_requests.clear();

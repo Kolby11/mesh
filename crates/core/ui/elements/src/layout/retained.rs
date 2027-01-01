@@ -447,6 +447,7 @@ pub(super) fn update_text_context(
                     line_height: node.computed_style.used_line_height(),
                     text_direction: node.computed_style.text_direction,
                     white_space: node.computed_style.white_space,
+                    text_overflow: node.computed_style.text_overflow,
                     max_lines: node.computed_style.text_line_limit(),
                     language: node
                         .attributes

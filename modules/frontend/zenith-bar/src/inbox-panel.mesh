@@ -1,0 +1,55 @@
+<props>
+{
+    side = { type = "enum", options = { "left", "right" }, default = "right" },
+    open = { type = "bool", default = false },
+}
+</props>
+
+<template>
+    <Drawer side={props.side} anchor_ref="zenithInbox" open={props.open} label={t("bar.notifications")} onchange={onOpenChange} onenter={onEnter} onleave={onLeave} travel={370}>
+        <box class="inbox-content"><Inbox active={props.open or leaving} flat={true} surface="var(--color-surface)" card="var(--color-surface-container)" card_radius="17px" /></box>
+    </Drawer>
+</template>
+
+<script lang="luau">
+local Drawer = require("./drawer.mesh")
+local Inbox = require("@mesh/dnd-widget/inbox")
+
+onchange = nil
+onenter = nil
+onleave = nil
+
+function onEnter()
+    if onenter then onenter() end
+end
+
+function onLeave()
+    if onleave then onleave() end
+end
+
+-- The list stays live while the panel slides out, so it leaves as it was.
+local EXIT_MS = 400
+leaving = false
+local settled
+
+effect(function()
+    if props.open then
+        if settled then task.cancel(settled) end
+        settled = nil
+        leaving = true
+    elseif leaving and settled == nil then
+        settled = task.delay(EXIT_MS, function()
+            settled = nil
+            leaving = false
+        end)
+    end
+end)
+
+function onOpenChange(value, reason)
+    if onchange then onchange("inbox", value, reason) end
+end
+</script>
+
+<style>
+    .inbox-content { padding: 0 4px; }
+</style>

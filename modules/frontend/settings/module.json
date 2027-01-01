@@ -105,6 +105,7 @@
         "service.automation.control"
       ],
       "optionalCapabilities": [
+        "service.composition.control",
         "service.device.rename",
         "service.accessibility.read",
         "service.accessibility.control",
@@ -134,8 +135,8 @@
         "@mesh/audio-devices-interface": ">=1.0.0",
         "@mesh/default-apps-interface": ">=1.0.0",
         "@mesh/autostart-interface": ">=1.0.0",
-        "@mesh/glass-material": ">=0.1.0",
-        "@mesh/glass-controls": ">=0.1.0",
+        "@glass/material": ">=0.1.0",
+        "@glass/controls": ">=0.1.0",
         "@mesh/settings-kit": ">=0.1.0",
         "@mesh/audio": ">=0.1.0",
         "@mesh/volume-mixer": ">=0.1.0",

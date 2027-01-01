@@ -11,7 +11,7 @@ things with Hyprland:
 
 Both are opt-in per shell. Every shipped shell turns the generated
 configuration on for window colors and decoration, so switching shells
-switches the window look; only `@mesh/glass` (and the shells extending it)
+switches the window look; only `@glass/desktop` (and the shells extending it)
 also binds keys and drives liquid glass. With the integration off, MESH writes
 nothing to Hyprland.
 
@@ -80,7 +80,7 @@ the shared settings file to use the same values in every profile. The
 `@mesh/host-hyprland` machine preset starts the backend as a background
 service. A shell can seed its own preferences in `compose.settings`, for
 example `{"enabled": true, "keybinds": false}`
-(`@mesh/glass`: `{"enabled": true, "glass": true}`, keybinds on).
+(`@glass/desktop`: `{"enabled": true, "glass": true}`, keybinds on).
 
 While it is enabled, the backend:
 
@@ -110,14 +110,14 @@ its parts list below; everything else stays yours. Each MESH bind first runs
 | `decoration` | on | Rounding, border width, gaps, blur, shadow, opacity and dimming |
 | `animations` | on | Window open and close, fade, border and workspace animations with one `mesh_window` curve |
 | `rules` | on | [Window rules](#window-rules), and blur behind MESH surfaces that ask for it (`:blur`) while `glass` is off |
-| `glass` | off (on in `@mesh/glass`) | Loads the hyprglass plugin, defines the `mesh` presets and binds MESH's glass layers to them |
+| `glass` | off (on in `@glass/desktop`) | Loads the hyprglass plugin, defines the `mesh` presets and binds MESH's glass layers to them |
 
 Title bars are a value of the window look, not a part: see [Title bars](#title-bars).
 
 ### Liquid glass (hyprglass)
 
 The `glass` part draws real refraction behind MESH's glass surfaces with the
-[hyprglass](https://github.com/hyprnux/hyprglass) plugin. The `@mesh/glass`
+[hyprglass](https://github.com/hyprnux/hyprglass) plugin. The `@glass/desktop`
 shell depends on `@mesh/hyprland-config` and turns `enabled` and `glass` on in
 its own settings, so it brings the glass with it; other shells leave it off.
 
@@ -188,10 +188,10 @@ Hyprland's border and corner rounding while the plugin draws it.
 
 | Theme or shell | Bars |
 | -------------- | ---- |
-| `@mesh/windows-xp` | Image skins of its seven schemes |
-| `@mesh/frutiger-aero` (Aero shell) | Glossy bar with gel buttons, drawn by `tools/hyprland-titlebars/skins/aero.py` |
-| `@mesh/amber-crt`, `@mesh/phosphor`, `@mesh/prompt` | Text-mode bars with `[_][+][x]` |
-| `@mesh/frost`, `@mesh/tapedeck` | Pale gloss gradient; brushed metal with boxed buttons |
+| `@xp/theme` | Image skins of its seven schemes |
+| `@aero/theme` (Aero shell) | Glossy bar with gel buttons, drawn by `tools/hyprland-titlebars/skins/aero.py` |
+| `@amber/theme`, `@phosphor/theme`, `@prompt/theme` | Text-mode bars with `[_][+][x]` |
+| `@frost/theme`, `@tapedeck/theme` | Pale gloss gradient; brushed metal with boxed buttons |
 | Macshell, Lickintosh | Centered title, round buttons on the left, set by the shell |
 
 | Setting | Default | Meaning |
@@ -215,8 +215,8 @@ values. Any setting except `enabled` can be overridden there, binds included:
 "@mesh/hyprland-config": {
   "enabled": true,
   "themes": {
-    "@mesh/liquid-glass:liquid-glass": { "glass": true, "window": { "rounding": 22 }, "bind_launcher": "SUPER + Space" },
-    "@mesh/amber-crt:amber-crt": { "glass": false, "window": { "gaps_out": 0 } }
+    "@glass/liquid-theme:liquid-glass": { "glass": true, "window": { "rounding": 22 }, "bind_launcher": "SUPER + Space" },
+    "@amber/theme:amber-crt": { "glass": false, "window": { "gaps_out": 0 } }
   }
 }
 ```
@@ -364,7 +364,7 @@ An empty value leaves the action unbound. `extra_binds` adds more:
 "@mesh/hyprland-config": {
   "enabled": true,
   "bind_launcher": "SUPER + Space",
-  "extra_binds": { "SUPER + O": "surface toggle @mesh/glass-widgets" }
+  "extra_binds": { "SUPER + O": "surface toggle @glass/widgets" }
 }
 ```
 
@@ -373,8 +373,8 @@ alias take binds through the module's actions:
 
 ```json
 "extra_binds": {
-  "SUPER + S": "action @mesh/dynamic-island search",
-  "SUPER + C": "action @mesh/dynamic-island clock"
+  "SUPER + S": "action @island/dynamic-island search",
+  "SUPER + C": "action @island/dynamic-island clock"
 }
 ```
 

@@ -169,7 +169,7 @@ fn equal_props_replacement_does_not_reset_optimistic_state() {
         r#"
 level = 50
 local runs = 0
-effect(function() runs = runs + 1; executions = runs; level = 50 end)
+effect(function() local _ = props and props.step; runs = runs + 1; executions = runs; level = 50 end)
 function scroll() level = level - 5 end
 "#,
     )

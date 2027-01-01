@@ -40,8 +40,9 @@ local t = import("mesh.i18n", "t")
 local calendar = require("@mesh/clock/calendar")
 
 offset = 0
-today = calendar.day(os.time())
-task.every(60000, function() today = calendar.day(os.time()) end, { align = "minute" })
+today = computed(function()
+    return calendar.day(mesh.clock and mesh.clock.minute() or os.time())
+end)
 
 local first = computed(function() return calendar.first(today, offset) end)
 month_label = computed(function() return calendar.title(first()) end)

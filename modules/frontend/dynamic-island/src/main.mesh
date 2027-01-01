@@ -70,7 +70,7 @@
                             <WorkspacesPanel onresize={resizePanel} onclose={closePanel} onpreview={toggleWindowPreview}
                                 preview_phase={preview_phase} preview_frame={preview_frame} />
                         {:else if view.panel == "wallpaper"}
-                            <WallpaperPanel />
+                            <WallpaperPanel onresize={resizePanel} />
                         {:else if view.panel == "capture"}
                             <CapturePanel />
                         {:else if view.panel == "notes"}
@@ -162,13 +162,13 @@ local PANELS = {
     clock = { w = 680, h = 520 },
     weather = { w = 1000, h = 660 },
     resources = { w = 760, h = 600 },
-    wallpaper = { w = 920, h = 518 },
+    wallpaper = { w = 924, h = 358 },
     capture = { w = 560, h = 390 },
     notes = { w = 620, h = 520 },
     clipboard = { w = 620, h = 540 },
     shortcuts = { w = 720, h = 560 },
     search = { w = 610, h = 66 },
-    launcher = { w = 654, h = 316 },
+    launcher = { w = 668, h = 206 },
     system = { w = 690, h = 310 },
 }
 -- Tab order: switching to a panel later in it slides the new content in
@@ -388,7 +388,7 @@ local function endPreview()
     local request = preview_request
     preview_request = nil
     preview_phase, preview_frame = "grid", ""
-    if request and request.accepted and capture.active and capture.owner == "@mesh/dynamic-island" then
+    if request and request.accepted and capture.active and capture.owner == "@island/dynamic-island" then
         capture.stop()
     end
 end
@@ -407,7 +407,7 @@ local function receivePreview()
     if not capture then return end
     local active, owner, phase, frame, reason = capture.active, capture.owner, capture.phase, capture.frame, capture.error
     if not preview_request or not preview_request.accepted then return end
-    if active and owner == "@mesh/dynamic-island" then
+    if active and owner == "@island/dynamic-island" then
         preview_request.observed = true
         if phase == "streaming" and frame then
             preview_phase, preview_frame = "streaming", frame
@@ -435,7 +435,7 @@ function toggleWindowPreview()
         local result = ok and reply and reply.result
         request.accepted = result and result.ok == true
         if preview_request ~= request then
-            if request.accepted and not preview_request and capture.active and capture.owner == "@mesh/dynamic-island" then
+            if request.accepted and not preview_request and capture.active and capture.owner == "@island/dynamic-island" then
                 capture.stop()
             end
         elseif not request.accepted then
@@ -769,14 +769,7 @@ local note_serial = 0
 local function note_text(value)
     local text = string.gsub(tostring(value or ""), "%s+", " ")
     text = string.gsub(string.gsub(text, "^ ", ""), " $", "")
-    if #text > NOTE_LENGTH then
-        text = string.sub(text, 1, NOTE_LENGTH)
-        for _ = 1, 3 do
-            if utf8.len(text) then break end
-            text = string.sub(text, 1, -2)
-        end
-    end
-    return text
+    return mesh.locale.truncate(text, NOTE_LENGTH)
 end
 
 local function publish_notes(list)

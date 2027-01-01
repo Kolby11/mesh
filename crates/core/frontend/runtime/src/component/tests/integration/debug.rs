@@ -649,7 +649,7 @@ fn settings_surface_renders_backend_pages_and_advanced_controls_from_the_package
                         "diagnostics": []
                     },
                     {
-                        "id": "@mesh/gruvbox-dark",
+                        "id": "@themes/gruvbox-dark",
                         "kind": "theme",
                         "enabled": true,
                         "uses": {},
@@ -689,14 +689,14 @@ fn settings_surface_renders_backend_pages_and_advanced_controls_from_the_package
             service: "mesh.theme".into(),
             source_module: "@mesh/core-settings".into(),
             payload: serde_json::json!({
-                "current": "@mesh/gruvbox-dark:gruvbox-dark",
-                "theme_id": "@mesh/gruvbox-dark:gruvbox-dark",
+                "current": "@themes/gruvbox-dark:gruvbox-dark",
+                "theme_id": "@themes/gruvbox-dark:gruvbox-dark",
                 "is_dark": true,
                 "themes": [
-                    { "id": "@mesh/gruvbox-dark:gruvbox-dark", "label": "Gruvbox Dark" }
+                    { "id": "@themes/gruvbox-dark:gruvbox-dark", "label": "Gruvbox Dark" }
                 ],
                 "available": [
-                    "@mesh/gruvbox-dark:gruvbox-dark"
+                    "@themes/gruvbox-dark:gruvbox-dark"
                 ],
                 "system_resources": {
                     "active_icon_theme": "Papirus-Dark",

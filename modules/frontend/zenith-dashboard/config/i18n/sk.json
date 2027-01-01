@@ -1,6 +1,8 @@
 {
   "dashboard.title": "Prehľad",
   "dashboard.close": "Zavrieť prehľad",
+  "dashboard.wallpapers": "Tapety",
+  "prop.wallpaper_picker": "Modul na výber tapety; prázdna hodnota skryje tlačidlo",
   "dashboard.morning": "Dobré ráno",
   "dashboard.afternoon": "Dobré popoludnie",
   "dashboard.evening": "Dobrý večer",

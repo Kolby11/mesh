@@ -99,7 +99,7 @@ input {
   background: #151a30;
 }
 
-@module "@mesh/glass-wallpaper" {
+@module "@glass/wallpaper" {
   :root {
     --wallpaper-base: linear-gradient(160deg, #090e27, #242b69, #775287, #de8b86);
     --wallpaper-glow-primary: radial-gradient(ellipse at 70% 40%, #738bdf66, transparent);

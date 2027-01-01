@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/liquid-glass-desktop",
+  "name": "@glass/liquid-desktop",
   "version": "0.1.0",
   "description": "Floating top panel and bottom application shelf.",
   "screenshots": ["screenshots/desktop.webp"],
@@ -7,43 +7,43 @@
     "apiVersion": "0.1",
     "kind": "composition",
     "minRuntime": 2,
-    "extends": "@mesh/glass",
+    "extends": "@glass/desktop",
     "uses": {
       "modules": {
         "@mesh/sounds-glass": ">=0.1.0",
         "@mesh/auth-prompt": ">=0.1.0",
-        "@mesh/liquid-glass": ">=0.1.0",
+        "@glass/liquid-theme": ">=0.1.0",
         "@mesh/level-osd": ">=0.1.0"
       }
     },
     "compose": {
       "resources": {
         "sounds": ["@mesh/sounds-glass"],
-        "theme": "@mesh/liquid-glass"
+        "theme": "@glass/liquid-theme"
       },
       "settings": {
-        "@mesh/glass-bar": {
+        "@glass/bar": {
           "props": {
             "global": {
               "desktop_layout": "floating"
             }
           }
         },
-        "@mesh/glass-dock": {
+        "@glass/dock": {
           "props": {
             "global": {
               "desktop_layout": "floating"
             }
           }
         },
-        "@mesh/glass-widgets": {
+        "@glass/widgets": {
           "props": {
             "global": {
               "desktop_layout": "floating"
             }
           }
         },
-        "@mesh/glass-notifications#default": {
+        "@glass/notifications#default": {
           "surface": {
             "anchor": "right"
           }

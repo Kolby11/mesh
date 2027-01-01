@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/phosphor-rail",
+  "name": "@phosphor/rail",
   "version": "0.1.0",
   "description": "Phosphor instrument rail on the left edge: a launcher button, a chronometer dial, workspace channels, a dual processor and memory gauge, a volume gauge that opens a fader, a battery gauge, signal bars, and keys for notifications, the instrument lab, settings, shell profiles and power.",
   "mesh": {
@@ -31,7 +31,7 @@
         "@mesh/volume-mixer": ">=0.1.0",
         "@mesh/system": ">=0.1.0",
         "@mesh/notifications": ">=0.1.0",
-        "@mesh/crt-material": ">=0.1.0",
+        "@amber/crt-material": ">=0.1.0",
         "@mesh/profile-switcher": ">=0.1.0"
       },
       "optionalInterfaces": {

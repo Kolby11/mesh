@@ -1,0 +1,718 @@
+<props>
+{
+    rows = { type = "int", default = 6, min = 3, max = 9, label = t("prop.rows", "Tiles from top to bottom") },
+    close_on_apply = { type = "bool", default = true, label = t("prop.close_on_apply", "Close after choosing a wallpaper") },
+}
+</props>
+
+<template>
+    <box class="hc-overlay" aria-label={t("picker.title")} keybind="close" onkeybind={onClose} onpresswithin={onPress}>
+        <button class="hc-scrim" onclick={onClose} aria-label={t("keybind.close")} tabindex="-1" data-tooltip-disabled="true" />
+
+        <scroll class="hc-scroll" ref="comb" hidden={#columns == 0} onscroll={onWheel} ontwofingerscroll={onPan}>
+            <row class="hc-comb" style:width={comb_width} style:padding-left={comb_left} onclick={onClose}>
+                {#for column in columns key={column.id}}
+                    <box class="hc-column" style:width={column_width} style:animation-delay={column.delay}>
+                        {#for tile in column.tiles key={tile.path}}
+                            <shape
+                                class="hc-tile"
+                                class:hc-tile-current={tile.path == current}
+                                class:hc-tile-cursor={tile.path == cursor}
+                                type="path"
+                                d="M25 0 L75 0 L100 50 L75 100 L25 100 L0 50 Z"
+                                clip-children="true"
+                                style:top={tile.top}
+                                style:width={tile_width}
+                                style:height={tile_height}
+                            >
+                                <button class="hc-pick" onclick={onPick(tile.path)} title={tile.name} aria-label={tile.label} aria-pressed={tile.path == current} tabindex="-1">
+                                    <image class="hc-picture" src={tile.picture} hidden={tile.picture == ""} alt="" style:width={picture_width} style:height={tile_height} style:left={picture_left} />
+                                </button>
+                                <shape class="hc-ring" type="path" path-fill="none" d="M25 0 L75 0 L100 50 L75 100 L25 100 L0 50 Z" aria-hidden="true" />
+                                <shape class="hc-kind" type="path" view-box="0 0 40 18" d="M7 0 L40 0 L33 18 L0 18 Z" aria-hidden="true">
+                                    <text class="hc-kind-text">{tile.kind}</text>
+                                </shape>
+                                {#if tile.path == current}
+                                    <box class="hc-mark" aria-hidden="true">
+                                        <icon class="hc-mark-glyph" name="object-select" size="16" />
+                                    </box>
+                                {/if}
+                                <button class="hc-heart" class:hc-heart-on={tile.favourite} onclick={onFavourite(tile.path)} aria-label={tile.heart_label} aria-pressed={tile.favourite} tabindex="-1">
+                                    <icon class="hc-heart-glyph" name="emblem-favorite" size="16" />
+                                </button>
+                            </shape>
+                        {/for}
+                    </box>
+                {/for}
+            </row>
+        </scroll>
+
+        <column class="hc-notice" hidden={notice == ""}>
+            <text class="hc-notice-text">{notice}</text>
+            <button class="hc-reset" hidden={not filtered} onclick={onReset}>
+                <text class="hc-reset-text">{t("picker.show_all")}</text>
+            </button>
+        </column>
+
+        <row class="hc-toolbar" role="toolbar" aria-label={t("picker.title")} style:margin={toolbar_margin}>
+            <button class="hc-toolbar-ground" onclick={onPress} aria-hidden="true" tabindex="-1" data-tooltip-disabled="true" />
+            <shape class="hc-chip" type="path" view-box="0 0 46 30" d="M8 0 L38 0 L46 15 L38 30 L8 30 L0 15 Z" role="button" tabindex="0"
+                onclick={onRandom} keybind="random" onkeybind={onRandom} title={t("toolbar.random")} aria-label={t("toolbar.random")}>
+                <icon class="hc-chip-glyph" name="media-playlist-shuffle" size="18" />
+            </shape>
+            <shape class="hc-chip" class:hc-chip-on={only_favourites} type="path" view-box="0 0 46 30" d="M8 0 L38 0 L46 15 L38 30 L8 30 L0 15 Z" role="button" tabindex="0"
+                onclick={onFavourites} keybind="favourite" onkeybind={onFavouriteKey} title={favourites_label} aria-label={favourites_label} aria-pressed={only_favourites}>
+                <icon class="hc-chip-glyph" name="emblem-favorite" size="18" />
+            </shape>
+            <row class="hc-swatches">
+                {#for swatch in swatches key={swatch.id}}
+                    <button class="hc-swatch" onclick={onColour(swatch.id)} disabled={swatch.count == 0} title={swatch.label} aria-label={swatch.label} aria-pressed={swatch.id == colour}>
+                        <shape class="hc-swatch-face" class:hc-swatch-on={swatch.id == colour} class:hc-swatch-none={swatch.count == 0} type="path" view-box="0 0 18 30" d="M5 0 L13 0 L18 15 L13 30 L5 30 L0 15 Z"
+                            style:background-color={swatch.color} aria-hidden="true" />
+                    </button>
+                {/for}
+            </row>
+            <shape class="hc-chip" class:hc-chip-on={query ~= ""} type="path" view-box="0 0 46 30" d="M8 0 L38 0 L46 15 L38 30 L8 30 L0 15 Z" role="button" tabindex="0"
+                onclick={onSearchChip} title={t("toolbar.search")} aria-label={t("toolbar.search")} aria-pressed={searching or query ~= ""}>
+                <icon class="hc-chip-glyph" name="system-search" size="18" />
+            </shape>
+            <shape class="hc-chip" type="path" view-box="0 0 46 30" d="M8 0 L38 0 L46 15 L38 30 L8 30 L0 15 Z" role="button" tabindex="0"
+                onclick={onRefresh} title={t("toolbar.refresh")} aria-label={t("toolbar.refresh")}>
+                <icon class="hc-chip-glyph" name="view-refresh" size="18" />
+            </shape>
+            <shape class="hc-chip" type="path" view-box="0 0 46 30" d="M8 0 L38 0 L46 15 L38 30 L8 30 L0 15 Z" role="button" tabindex="0"
+                onclick={onSettings} title={t("toolbar.settings")} aria-label={t("toolbar.settings")}>
+                <icon class="hc-chip-glyph" name="preferences-system" size="18" />
+            </shape>
+            <shape class="hc-chip" type="path" view-box="0 0 46 30" d="M8 0 L38 0 L46 15 L38 30 L8 30 L0 15 Z" role="button" tabindex="0"
+                onclick={onClose} title={t("keybind.close")} aria-label={t("keybind.close")}>
+                <icon class="hc-chip-glyph" name="view-conceal" size="18" />
+            </shape>
+            <shape class="hc-field" class:hc-field-on={searching or query ~= ""} type="path" view-box="0 0 240 30" d="M8 0 L232 0 L240 15 L232 30 L8 30 L0 15 Z">
+                <input class="hc-input" ref="search" autofocus="true" value={query} oninput={onSearch} onkeydown={onKey}
+                    placeholder={t("toolbar.search")} aria-label={t("toolbar.search")} />
+            </shape>
+        </row>
+    </box>
+</template>
+
+<script lang="luau">
+local t = import("mesh.i18n", "t")
+local theme = require("mesh.theme")
+local wallpapers = require("mesh.wallpapers")
+local comb = require("@wallpaper/honeycomb/comb")
+
+local SURFACE = "@wallpaper/honeycomb"
+-- Thumbnails are 640x400, so a picture as high as its tile covers it.
+local PICTURE_RATIO = 1.6
+-- Columns appear one after another, starting at the wallpaper in use.
+local COLUMN_DELAY_MS = 26
+local LAST_DELAYED_COLUMN = 9
+-- A wheel notch is 15 axis units; it moves the comb by most of a column.
+local NOTCH_UNITS = 15
+local COLUMNS_PER_NOTCH = 0.75
+local PAN_GAIN = 1.6
+
+columns = {}
+swatches = {}
+query = ""
+colour = ""
+only_favourites = false
+searching = false
+favourites = {}
+-- The tile the arrow keys chose; nothing is marked until one is pressed.
+cursor = ""
+notice = ""
+filtered = false
+favourites_label = ""
+comb_width = "0px"
+comb_left = "0px"
+column_width = "0px"
+tile_width = "0px"
+tile_height = "0px"
+picture_width = "0px"
+picture_left = "0px"
+toolbar_margin = "8px"
+
+local saved = nil
+local origin = 0
+
+current = computed(function() return theme.backdrop_image or "" end)
+
+local function px(value) return string.format("%dpx", value) end
+
+local library = computed(function()
+    local list = {}
+    if not wallpapers.available then return list end
+    for _, item in wallpapers.wallpapers do
+        list[#list + 1] = {
+            path = item.path,
+            name = item.name,
+            lower = string.lower(item.name),
+            thumbnail = item.thumbnail ~= item.path and item.thumbnail or "",
+            family = comb.family(item.color),
+            kind = string.upper(string.match(item.path, "%.(%w+)$") or ""),
+        }
+    end
+    return list
+end)
+
+-- Decoding full-size images for the tiles is slow and refuses the largest
+-- ones, so a tile stays plain until its thumbnail is made. Without a single
+-- thumbnail after a while, nothing on this machine makes them.
+local PATIENCE_MS = 6000
+originals = false
+
+local function has_thumbnails()
+    for _, item in library() do
+        if item.thumbnail ~= "" then return true end
+    end
+    return false
+end
+
+local shown = computed(function()
+    local needle = string.lower(query)
+    local list = {}
+    for _, item in library() do
+        if (colour == "" or item.family == colour)
+            and (not only_favourites or favourites[item.path])
+            and (needle == "" or string.find(item.lower, needle, 1, true)) then
+            list[#list + 1] = item
+        end
+    end
+    return list
+end)
+
+-- The whole output: what other surfaces reserve and what they leave free.
+local function screen()
+    local area = surface and surface.work_area
+    local edge = surface and surface.safe_area
+    if not area then return 1920, 1080, { top = 0, left = 0, right = 0, bottom = 0 } end
+    edge = edge or { top = 0, left = 0, right = 0, bottom = 0 }
+    return area.width + edge.left + edge.right, area.height + edge.top + edge.bottom, edge
+end
+
+local layout = computed(function()
+    local width, height = screen()
+    return comb.arrange(#shown(), width, height, props.rows)
+end)
+
+effect(function()
+    local _, _, edge = screen()
+    toolbar_margin = string.format("%dpx 0px 0px %dpx", edge.top + 8, edge.left + 8)
+end)
+
+effect(function()
+    local place = layout()
+    local picture = math.ceil(place.tile_h * PICTURE_RATIO)
+    comb_width, comb_left, column_width = px(place.width), px(place.left), px(place.pitch_x)
+    tile_width, tile_height = px(place.tile_w), px(place.tile_h)
+    picture_width, picture_left = px(picture), px(math.floor((place.tile_w - picture) / 2))
+end)
+
+effect(function()
+    local place, list = layout(), shown()
+    local result = {}
+    for index, item in list do
+        local column = (index - 1) // place.column
+        local entry = result[column + 1]
+        if not entry then
+            entry = {
+                id = column,
+                delay = string.format("%dms", math.min(math.abs(column - origin), LAST_DELAYED_COLUMN) * COLUMN_DELAY_MS),
+                tiles = {},
+            }
+            result[column + 1] = entry
+        end
+        local favourite = favourites[item.path] == true
+        entry.tiles[#entry.tiles + 1] = {
+            path = item.path,
+            name = item.name,
+            picture = item.thumbnail ~= "" and item.thumbnail or originals and item.path or "",
+            kind = item.kind,
+            top = px(comb.row_top(place, column, (index - 1) % place.column)),
+            favourite = favourite,
+            label = item.path == current and t("tile.current", { name = item.name }) or t("tile.use", { name = item.name }),
+            heart_label = favourite and t("tile.unfavourite", { name = item.name }) or t("tile.favourite", { name = item.name }),
+        }
+    end
+    columns = result
+end)
+
+effect(function()
+    filtered = colour ~= "" or only_favourites or query ~= ""
+    if #shown() > 0 then
+        notice = ""
+    elseif not wallpapers.available then
+        notice = t("picker.unavailable")
+    elseif #library() == 0 then
+        notice = t("picker.empty", { directory = wallpapers.directory })
+    else
+        notice = t("picker.no_match")
+    end
+end)
+
+effect(function()
+    local counts, liked = {}, 0
+    for _, item in library() do
+        if item.family then counts[item.family] = (counts[item.family] or 0) + 1 end
+        if favourites[item.path] then liked += 1 end
+    end
+    local list = {}
+    for _, family in comb.FAMILIES do
+        local count = counts[family.id] or 0
+        list[#list + 1] = {
+            id = family.id, color = family.swatch, count = count,
+            label = t("toolbar.colour", { colour = t("colour." .. family.id), count = count }),
+        }
+    end
+    swatches = list
+    favourites_label = t("toolbar.favourites", { count = liked })
+end)
+
+local function index_of(path)
+    for index, item in shown() do
+        if item.path == path then return index end
+    end
+    return nil
+end
+
+-- Where the comb is heading, while it is moving.
+local heading = nil
+local settle = nil
+
+local function scroll_to(left, duration)
+    local place = layout()
+    local width = screen()
+    heading = math.clamp(left, 0, math.max(0, place.width - width))
+    if duration then
+        refs.comb:scroll_to(0, heading, { smooth = true, duration = duration })
+    else
+        refs.comb:scroll_to(0, heading)
+    end
+    if settle then task.cancel(settle) end
+    settle = task.delay((duration or 0) + 60, function() heading, settle = nil, nil end)
+end
+
+local function scroll_by(distance, duration)
+    scroll_to((heading or tonumber(refs.comb.scroll_left) or 0) + distance, duration)
+end
+
+local function column_centre(index)
+    local place = layout()
+    return place.left + (index - 1) // place.column * place.pitch_x + place.tile_w / 2
+end
+
+local function centre_on(index, duration)
+    local width = screen()
+    scroll_to(column_centre(index) - width / 2, duration)
+end
+
+-- Scrolls just enough to show the tile and a part of the column after it.
+local function reveal(index)
+    local place = layout()
+    local width = screen()
+    local from = heading or tonumber(refs.comb.scroll_left) or 0
+    local reach = place.tile_w / 2 + place.pitch_x / 2
+    local centre = column_centre(index)
+    if centre - reach < from then
+        scroll_to(centre - reach, 260)
+    elseif centre + reach > from + width then
+        scroll_to(centre + reach - width, 260)
+    end
+end
+
+local waiting = nil
+local was_visible = false
+effect(function()
+    if surface.visible == was_visible then return end
+    was_visible = surface.visible
+    if was_visible then
+        local index = index_of(current)
+        origin = index and (index - 1) // layout().column or 0
+        if index then centre_on(index) end
+        refs.search:focus()
+        if not originals then
+            waiting = task.delay(PATIENCE_MS, function()
+                waiting = nil
+                originals = #library() > 0 and not has_thumbnails()
+            end)
+        end
+    else
+        if waiting then task.cancel(waiting) end
+        waiting = nil
+        query, colour, only_favourites, searching, cursor = "", "", false, false, ""
+    end
+end)
+
+function init(self)
+    saved = self.storage
+    local list = {}
+    for _, path in saved.favourites or {} do list[path] = true end
+    favourites = list
+end
+
+local function toggle_favourite(path)
+    local list, paths = table.clone(favourites), {}
+    list[path] = not list[path] or nil
+    for key in list do paths[#paths + 1] = key end
+    table.sort(paths)
+    favourites = list
+    saved.favourites = paths
+end
+
+local function apply(path)
+    if path ~= current then theme.set_backdrop_image(path) end
+end
+
+local function step(delta)
+    local list = shown()
+    if #list == 0 then return end
+    local from = index_of(cursor)
+    local target = from and math.clamp(from + delta, 1, #list) or index_of(current) or 1
+    cursor = list[target].path
+    reveal(target)
+end
+
+function onClose() mesh.shell.hide_surface(SURFACE) end
+
+function onPick(path)
+    apply(path)
+    if props.close_on_apply then onClose() end
+end
+
+function onFavourite(path) toggle_favourite(path) end
+
+function onFavouriteKey()
+    local path = cursor ~= "" and cursor or current
+    if index_of(path) then toggle_favourite(path) end
+end
+
+function onRandom()
+    local list = shown()
+    if #list < 2 then return end
+    local index = index_of(current)
+    local pick = math.random(1, index and #list - 1 or #list)
+    if index and pick >= index then pick += 1 end
+    apply(list[pick].path)
+    centre_on(pick, 420)
+end
+
+local function refilter()
+    cursor = ""
+    scroll_to(0)
+end
+
+function onFavourites()
+    only_favourites = not only_favourites
+    refilter()
+end
+
+function onColour(id)
+    colour = colour == id and "" or id
+    refilter()
+end
+
+function onReset()
+    query, colour, only_favourites = "", "", false
+    refilter()
+end
+
+function onSearchChip()
+    searching = not (searching or query ~= "")
+    if not searching and query ~= "" then onSearch("") end
+end
+
+function onSearch(value)
+    query = tostring(value or "")
+    refilter()
+    if query ~= "" and #shown() > 0 then cursor = shown()[1].path end
+end
+
+function onRefresh() wallpapers.refresh() end
+
+function onSettings() mesh.shell.show_surface("@mesh/settings") end
+
+-- The keys belong to the search field, whatever was pressed.
+function onPress() refs.search:focus() end
+
+function onKey(event)
+    local key = event.key
+    local place = layout()
+    local column = place.column
+    local page = math.max(1, screen() // place.pitch_x - 2) * column
+    if key == "ArrowUp" then
+        step(-1)
+    elseif key == "ArrowDown" then
+        step(1)
+    elseif key == "ArrowLeft" and query == "" then
+        step(-column)
+    elseif key == "ArrowRight" and query == "" then
+        step(column)
+    elseif key == "PageUp" then
+        step(-page)
+    elseif key == "PageDown" then
+        step(page)
+    elseif key == "Enter" and cursor ~= "" then
+        onPick(cursor)
+    end
+end
+
+local function dominant(event)
+    local x, y = tonumber(event.delta.x) or 0, tonumber(event.delta.y) or 0
+    return math.abs(x) > math.abs(y) and x or y
+end
+
+function onWheel(event)
+    scroll_by(-dominant(event) / NOTCH_UNITS * COLUMNS_PER_NOTCH * layout().pitch_x, 220)
+end
+
+function onPan(event)
+    scroll_by(-dominant(event) * PAN_GAIN, 120)
+end
+</script>
+
+<style>
+    .hc-overlay {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        exclusive-zone: ignore;
+        open-origin: none;
+        background: transparent;
+        opacity: 1;
+        transition: opacity 340ms cubic-bezier(0.3, 0.2, 0.2, 1);
+    }
+
+    .hc-overlay.mesh-surface-exiting { opacity: 0; }
+
+    @keyframes hc-fade {
+        from { opacity: 0; }
+        to { opacity: 1; }
+    }
+
+    @keyframes hc-column-in {
+        from { opacity: 0; transform: translateY(46px) scale(0.94); }
+        to { opacity: 1; transform: translateY(0px) scale(1); }
+    }
+
+    @keyframes hc-toolbar-in {
+        from { opacity: 0; transform: translateY(-46px); }
+        to { opacity: 1; transform: translateY(0px); }
+    }
+
+    .hc-scrim {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        padding: 0;
+        border-radius: 0;
+        background: var(--honeycomb-scrim);
+        animation: hc-fade var(--animation-duration-long) var(--animation-curves-bezier-standard);
+    }
+
+    .hc-scroll {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        overflow-x: auto;
+        overflow-y: hidden;
+        background: transparent;
+        transform: scale(1);
+        transition: transform 340ms cubic-bezier(0.3, 0.2, 0.2, 1);
+    }
+
+    .hc-scroll.mesh-surface-exiting { transform: scale(0.97); }
+    .hc-scroll::track { width: 0px; background: transparent; }
+    .hc-scroll::thumb { background: transparent; }
+
+    .hc-comb { height: 100%; flex-shrink: 0; gap: 0; }
+
+    /* Tiles are wider than their column and reach into the next one. */
+    .hc-column {
+        position: relative;
+        height: 100%;
+        flex-shrink: 0;
+        animation: hc-column-in var(--animation-duration-extra-long) cubic-bezier(0.05, 0.7, 0.1, 1) both;
+    }
+
+    .hc-tile {
+        position: absolute;
+        left: 0;
+        background: var(--honeycomb-tile);
+    }
+
+    .hc-pick {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        padding: 0;
+        border-radius: 0;
+        background: transparent;
+    }
+
+    .hc-picture {
+        position: absolute;
+        top: 0;
+        transform: scale(1);
+        transition: transform var(--animation-duration-medium) var(--animation-curves-bezier-standard-decelerate);
+    }
+
+    .hc-tile:hover .hc-picture { transform: scale(1.07); }
+
+    /* The tile clips the outer half of the stroke. */
+    .hc-ring {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        border: 3px solid var(--honeycomb-edge);
+    }
+
+    .hc-tile:hover .hc-ring { border: 6px solid var(--honeycomb-edge); }
+    .hc-tile-current .hc-ring, .hc-tile-current:hover .hc-ring { border: 8px solid var(--honeycomb-accent); }
+    .hc-tile-cursor .hc-ring, .hc-tile-cursor:hover .hc-ring { border: 10px solid var(--honeycomb-ink); }
+
+    .hc-kind {
+        position: absolute;
+        bottom: 9%;
+        left: 50%;
+        width: 40px;
+        height: 18px;
+        margin-left: -20px;
+        align-items: center;
+        justify-content: center;
+        pointer-events: none;
+        background: rgba(20, 20, 24, 0.62);
+        border: 1px solid rgba(255, 255, 255, 0.5);
+    }
+
+    .hc-kind-text { font-size: 10px; font-weight: 700; color: #ffffff; }
+
+    .hc-mark, .hc-heart {
+        position: absolute;
+        top: 11%;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        align-items: center;
+        justify-content: center;
+        border-radius: 14px;
+    }
+
+    .hc-mark { left: 24%; background: var(--honeycomb-accent); pointer-events: none; }
+    .hc-mark-glyph { width: 16px; height: 16px; color: var(--honeycomb-on-accent); }
+
+    .hc-heart {
+        right: 24%;
+        opacity: 0;
+        background: rgba(20, 20, 24, 0.62);
+        transition: opacity var(--animation-duration-short) var(--animation-curves-bezier-standard);
+    }
+
+    .hc-heart-glyph { --icon-fill: 0; width: 16px; height: 16px; color: #ffffff; }
+    .hc-tile:hover .hc-heart, .hc-tile-cursor .hc-heart, .hc-heart-on { opacity: 1; }
+    .hc-heart:hover { background: rgba(20, 20, 24, 0.86); }
+    .hc-heart-on .hc-heart-glyph { --icon-fill: 1; color: #ff6b81; }
+
+    .hc-toolbar {
+        position: absolute;
+        top: 0;
+        left: 0;
+        height: 30px;
+        gap: 2px;
+        align-items: center;
+        animation: hc-toolbar-in var(--animation-duration-extra-long) cubic-bezier(0.05, 0.7, 0.1, 1) both;
+    }
+
+    .hc-swatches { height: 30px; gap: 0; margin: 0 4px; align-items: center; }
+
+    .hc-chip {
+        width: 46px;
+        height: 30px;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        background: var(--honeycomb-chip);
+        transition: background-color var(--animation-duration-short) var(--animation-curves-bezier-standard);
+    }
+
+    .hc-chip-glyph { width: 18px; height: 18px; color: var(--honeycomb-ink); pointer-events: none; }
+    .hc-chip:hover, .hc-chip:focus-visible { background: var(--honeycomb-chip-hover); }
+    .hc-chip-on, .hc-chip-on:hover { background: var(--honeycomb-accent); }
+    .hc-chip-on .hc-chip-glyph { --icon-fill: 1; color: var(--honeycomb-on-accent); }
+
+    /* Takes the presses that miss a hexagon, which would otherwise reach the
+    comb below and close it. */
+    .hc-toolbar-ground {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        padding: 0;
+        border-radius: 0;
+        background: transparent;
+    }
+
+    .hc-swatch { width: 18px; height: 30px; padding: 0; flex-shrink: 0; border-radius: 6px; background: transparent; }
+
+    .hc-swatch-face {
+        width: 18px;
+        height: 30px;
+        pointer-events: none;
+        transform: scale(0.86);
+        transition: transform var(--animation-duration-short) var(--animation-curves-bezier-standard);
+    }
+
+    .hc-swatch-none { opacity: 0.35; }
+    .hc-swatch:hover .hc-swatch-face, .hc-swatch:focus-visible .hc-swatch-face { transform: scale(1); }
+    .hc-swatch-on, .hc-swatch:hover .hc-swatch-on { transform: scale(1.1); border: 3px solid var(--honeycomb-ink); }
+
+    /* Stays focused while it is out of sight, so typing always searches. */
+    .hc-field {
+        width: 240px;
+        height: 30px;
+        flex-shrink: 0;
+        align-items: center;
+        opacity: 0;
+        pointer-events: none;
+        background: var(--honeycomb-chip);
+        transition: opacity var(--animation-duration-short) var(--animation-curves-bezier-standard);
+    }
+
+    .hc-field-on { opacity: 1; pointer-events: auto; }
+
+    .hc-input {
+        width: 100%;
+        height: 30px;
+        padding: 0 18px;
+        border: none;
+        background: transparent;
+        font-size: 13px;
+        color: var(--honeycomb-ink);
+    }
+
+    /* The folder is read after the surface opens, so the message waits. */
+    .hc-notice {
+        position: absolute;
+        top: 45%;
+        left: 0;
+        width: 100%;
+        gap: 14px;
+        align-items: center;
+        animation: hc-fade var(--animation-duration-long) var(--animation-curves-bezier-standard) 500ms both;
+    }
+
+    .hc-notice-text { max-width: 80%; font-size: 18px; font-weight: 600; color: #ffffff; text-overflow: ellipsis; }
+    .hc-reset { height: 34px; padding: 0 18px; align-items: center; justify-content: center; border-radius: var(--radius-full); background: var(--honeycomb-accent); }
+    .hc-reset-text { font-size: 13px; font-weight: 600; color: var(--honeycomb-on-accent); }
+</style>

@@ -2,7 +2,7 @@ local test = require("mesh.test")
 
 local function mount(h, tasks, options)
     options = options or {}
-    options.theme = "@mesh/bubblegum"
+    options.theme = "@bubblegum/theme"
     options.services = { ["mesh.calendar"] = { upcoming = {} }, ["mesh.tasks"] = { tasks = tasks } }
     return h.mount(options)
 end

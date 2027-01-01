@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/dynamic-island",
+  "name": "@island/dynamic-island",
   "version": "0.1.0",
   "description": "A dynamic island at the top of the screen: a black pill with a status face, faces for media and notifications, live activities for volume, brightness, workspaces, tracks, notifications and recording, and one surface that morphs into Home, media, notifications, controls, clock, calendar, weather, search, apps, resources, workspaces, wallpapers, recording, notes, clipboard history, shortcuts, Settings and power panels.",
   "mesh": {
@@ -166,7 +166,7 @@
       ],
       "libraries": [
         {
-          "namespace": "@mesh/dynamic-island",
+          "namespace": "@island/dynamic-island",
           "path": "lib"
         }
       ]

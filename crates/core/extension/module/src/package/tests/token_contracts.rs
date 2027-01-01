@@ -186,7 +186,7 @@ fn shipped_ui_and_theme_reads_use_the_semantic_contract_or_local_tokens() {
                     | "theme_styles_component_internals"
                     | "theme_sets_undeclared_module_token"
             ) || (diagnostic.status == "hardcoded_color_in_component_style"
-                && diagnostic.module_id.starts_with("@mesh/glass-"))
+                && diagnostic.module_id.starts_with("@glass/"))
         })
         .collect::<Vec<_>>();
     assert!(diagnostics.is_empty(), "{diagnostics:#?}");
@@ -461,7 +461,7 @@ fn shipped_glass_material_resolves_and_paints_under_every_theme_mode() {
                     mode,
                     [
                         ThemeModuleLayer {
-                            module_id: "@mesh/glass-material".into(),
+                            module_id: "@glass/material".into(),
                             module: ThemeModule {
                                 tokens: tokens.clone(),
                                 ..Default::default()
@@ -469,9 +469,9 @@ fn shipped_glass_material_resolves_and_paints_under_every_theme_mode() {
                             families: vec![],
                         },
                         ThemeModuleLayer {
-                            module_id: "@mesh/glass-bar".into(),
+                            module_id: "@glass/bar".into(),
                             module: ThemeModule::default(),
-                            families: vec!["@mesh/glass-material".into()],
+                            families: vec!["@glass/material".into()],
                         },
                     ],
                     &std::collections::HashMap::new(),
@@ -479,7 +479,7 @@ fn shipped_glass_material_resolves_and_paints_under_every_theme_mode() {
                 .unwrap();
                 for name in tokens.keys() {
                     let resolved = theme
-                        .resolve_token_value(&format!("@mesh/glass-bar.{name}"))
+                        .resolve_token_value(&format!("@glass/bar.{name}"))
                         .unwrap()
                         .unwrap()
                         .to_string();
@@ -508,7 +508,7 @@ fn shipped_glass_material_resolves_and_paints_under_every_theme_mode() {
                     None,
                     StyleContext::default(),
                     mesh_core_elements::tree::NodeState::default(),
-                    Some("@mesh/glass-bar"),
+                    Some("@glass/bar"),
                 );
                 let stops: Vec<Color> = match &style.background_paint {
                     BackgroundPaint::LinearGradient(gradient) => vec![gradient.from, gradient.to],
@@ -559,7 +559,7 @@ fn shipped_glass_material_resolves_and_paints_under_every_theme_mode() {
                     );
                 } else {
                     let foreground = theme
-                        .resolve_token_value("@mesh/glass-bar.glass.text")
+                        .resolve_token_value("@glass/bar.glass.text")
                         .unwrap()
                         .unwrap()
                         .to_string();

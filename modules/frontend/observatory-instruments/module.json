@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/observatory-instruments",
+  "name": "@observatory/instruments",
   "version": "0.1.0",
   "description": "An observing station for daylight, battery endurance, CPU history, network traffic and calendar progress.",
   "mesh": {

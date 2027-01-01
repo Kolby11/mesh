@@ -27,7 +27,7 @@ fn imported_module_styles_do_not_reach_the_bar_status_row() {
     paint(&mut component, WIDTH, 58);
     let tree = component.last_tree.as_ref().unwrap();
     let status = node_with_class(tree, "status").unwrap();
-    assert_eq!(status.module_id(), Some("@mesh/glass-bar"));
+    assert_eq!(status.module_id(), Some("@glass/bar"));
     let battery = node_with_class(status, "status-battery").unwrap();
     assert!(battery.layout.width > 0.0, "battery pill is shown");
     let trigger = node_with_class(status, "control-trigger").unwrap();

@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/glass-wallpaper",
+  "name": "@glass/wallpaper",
   "version": "0.1.0",
   "description": "Full-output wallpaper matching the shell’s refraction source. If the selected image cannot load, the theme gradient and glows return.",
   "mesh": {

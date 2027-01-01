@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/atlas-desktop",
+  "name": "@atlas/desktop",
   "version": "0.1.0",
   "description": "Desktop instruments and shortcuts",
   "mesh": {

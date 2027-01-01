@@ -121,14 +121,5 @@ fn script_override(
         other => lua.from_value::<Value>(other)?,
     };
     let host = entry.get("effective").unwrap_or(&Value::Null);
-    Ok((!same_value(&current, host)).then_some(current))
-}
-
-/// JSON equality that treats `12` and `12.0` alike: Luau numbers round-trip
-/// as floats, while host values may be integers.
-fn same_value(left: &Value, right: &Value) -> bool {
-    match (left, right) {
-        (Value::Number(left), Value::Number(right)) => left.as_f64() == right.as_f64(),
-        _ => left == right,
-    }
+    Ok((!crate::context::state::reactive_values_equal(&current, host)).then_some(current))
 }

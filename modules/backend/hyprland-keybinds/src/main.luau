@@ -130,8 +130,11 @@ end
 
 local function resolve_paths()
     if paths then return paths end
-    local result = mesh.exec("sh", { "-c", HOME_SCRIPT })
-    local home = result.success and (result.stdout or ""):gsub("%s+$", "") or ""
+    local home = mesh.paths and mesh.paths.home or ""
+    if home:sub(1, 1) ~= "/" then
+        local result = mesh.exec("sh", { "-c", HOME_SCRIPT })
+        home = result.success and (result.stdout or ""):gsub("%s+$", "") or ""
+    end
     if home:sub(1, 1) ~= "/" then
         return nil
     end

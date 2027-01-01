@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/workbench-shelf",
+  "name": "@workbench/shelf",
   "version": "0.1.0",
   "description": "A plywood shelf across the top of the workbench desktop: a toolbox that opens the launcher, parts bins for workspaces, a masking-tape clock, status tags and a breaker switch for the session.",
   "mesh": {

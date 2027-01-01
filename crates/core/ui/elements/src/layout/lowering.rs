@@ -20,6 +20,7 @@ pub(super) struct TextMeasureData {
     pub(super) line_height: f32,
     pub(super) text_direction: crate::TextDirection,
     pub(super) white_space: crate::WhiteSpace,
+    pub(super) text_overflow: crate::TextOverflow,
     pub(super) max_lines: Option<u32>,
     pub(super) language: Arc<str>,
     pub(super) shaping_features: Arc<str>,
@@ -42,6 +43,7 @@ impl TextMeasureData {
             line_height: node.computed_style.used_line_height(),
             text_direction: node.computed_style.text_direction,
             white_space: node.computed_style.white_space,
+            text_overflow: node.computed_style.text_overflow,
             max_lines: node.computed_style.text_line_limit(),
             language: node
                 .attributes
@@ -265,6 +267,7 @@ pub(super) fn own_taffy_style(
         record_taffy_diagnostic(report, node, CONTENT_DIMENSION_TAFFY_DIAGNOSTIC);
     }
 
+    let gutter = style.scrollbar_gutter_insets();
     let mut taffy = taffy_style::Style {
         display: match if node.is_closed_container() || node.is_render_target() {
             Display::None
@@ -305,7 +308,15 @@ pub(super) fn own_taffy_style(
             height: taffy_dimension(style.height),
         },
         min_size: TaffySize {
-            width: taffy_dimension(style.min_width),
+            width: if node.tag == "text"
+                && matches!(style.min_width, Dimension::Auto)
+                && (style.text_overflow == crate::TextOverflow::Ellipsis
+                    || style.overflow_x != Overflow::Visible)
+            {
+                taffy_style::Dimension::length(0.0)
+            } else {
+                taffy_dimension(style.min_width)
+            },
             height: input_line_min_height(node)
                 .map_or_else(|| taffy_dimension(style.min_height), taffy_style::Dimension::length),
         },
@@ -318,10 +329,12 @@ pub(super) fn own_taffy_style(
             // margins are surface placement, lowered by the shell after
             // layout; applying them here would both move the pixels inside
             // the buffer and apply the compositor margin a second time.
+            // Trailing `auto` margins still defeat `<surface>` cross-axis
+            // stretch while keeping the root pinned to `(padding.left, padding.top)`.
             TaffyRect {
-                left: taffy_style::LengthPercentageAuto::auto(),
+                left: taffy_style::LengthPercentageAuto::length(0.0),
                 right: taffy_style::LengthPercentageAuto::auto(),
-                top: taffy_style::LengthPercentageAuto::auto(),
+                top: taffy_style::LengthPercentageAuto::length(0.0),
                 bottom: taffy_style::LengthPercentageAuto::auto(),
             }
         } else {
@@ -333,10 +346,10 @@ pub(super) fn own_taffy_style(
             }
         },
         padding: TaffyRect {
-            left: taffy_length(style.padding.left),
-            right: taffy_length(style.padding.right),
-            top: taffy_length(style.padding.top),
-            bottom: taffy_length(style.padding.bottom),
+            left: taffy_length(style.padding.left + gutter.left),
+            right: taffy_length(style.padding.right + gutter.right),
+            top: taffy_length(style.padding.top + gutter.top),
+            bottom: taffy_length(style.padding.bottom + gutter.bottom),
         },
         border: TaffyRect {
             left: taffy_length(style.border_width.left),
@@ -381,12 +394,21 @@ pub(super) fn own_taffy_style(
         },
         flex_direction: match style.direction {
             FlexDirection::Row => taffy_style::FlexDirection::Row,
+            FlexDirection::RowReverse => taffy_style::FlexDirection::RowReverse,
             FlexDirection::Column => taffy_style::FlexDirection::Column,
+            FlexDirection::ColumnReverse => taffy_style::FlexDirection::ColumnReverse,
         },
         flex_basis: taffy_dimension(style.flex_basis),
         aspect_ratio: style.aspect_ratio,
         flex_grow: style.flex_grow.max(0.0),
-        flex_shrink: style.flex_shrink.max(0.0),
+        flex_shrink: if node.is_surface_root()
+            && matches!(style.width, Dimension::Fit)
+            && !matches!(style.max_width, Dimension::Percent(_))
+        {
+            0.0
+        } else {
+            style.flex_shrink.max(0.0)
+        },
         ..Default::default()
     };
 
@@ -550,14 +572,26 @@ pub(super) fn measure_taffy_node(
             measured
         };
 
+    let min_content_clamped = available_space.width == TaffyAvailableSpace::MinContent
+        && known_dimensions.width.is_none()
+        && (text.text_overflow == crate::TextOverflow::Ellipsis
+            || style.overflow.x != taffy_style::Overflow::Visible);
+
     // Layout rounds boxes to whole pixels, and the painter wraps at the
     // rounded width. Round intrinsic width up so the shaped line still fits.
+    let clamped_width = if min_content_clamped {
+        0.0
+    } else if let Some(max_w) = definite_max_content_width(style) {
+        measured_width.min(max_w).ceil()
+    } else {
+        measured_width.ceil()
+    };
     let size = TaffySize {
-        width: known_dimensions.width.unwrap_or(measured_width.ceil()),
+        width: known_dimensions.width.unwrap_or(clamped_width),
         height: known_dimensions.height.unwrap_or(measured_height),
     };
     let mut probes = text.probes.borrow_mut();
-    if let Some(entries) = probes.as_mut() {
+    if !min_content_clamped && let Some(entries) = probes.as_mut() {
         if let Some(entry) = entries.iter_mut().find(|entry| {
             entry.max_width == max_width && entry.known_dimensions == known_dimensions
         }) {

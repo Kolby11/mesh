@@ -144,7 +144,7 @@ function onType(event)
     refs.search:focus()
 end
 function onClose()
-    mesh.shell.hide_surface("@mesh/launchpad")
+    mesh.shell.hide_surface("@launcher/launchpad")
 end
 function onLaunch(id)
     apps.activate(id)

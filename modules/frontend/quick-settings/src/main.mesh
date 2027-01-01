@@ -300,7 +300,7 @@ exit accelerates so it stays visible instead of vanishing in its first frame. */
     font-size: var(--typography-size-xs);
     font-weight: 600;
     color: var(--color-on-surface-variant);
-    text-wrap: none;
+    white-space: nowrap;
     min-width: 32px;
     justify-content: end;
     align-items: center;
@@ -361,7 +361,7 @@ exit accelerates so it stays visible instead of vanishing in its first frame. */
     font-weight: 600;
     color: var(--color-on-surface-variant);
     text-transform: uppercase;
-    text-wrap: none;
+    white-space: nowrap;
     min-width: 64px;
 }
 
@@ -401,6 +401,6 @@ exit accelerates so it stays visible instead of vanishing in its first frame. */
     font-size: var(--typography-size-xs);
     font-weight: 600;
     color: inherit;
-    text-wrap: none;
+    white-space: nowrap;
 }
 </style>

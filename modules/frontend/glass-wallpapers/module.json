@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/glass-wallpapers",
+  "name": "@glass/wallpapers",
   "version": "0.1.0",
   "description": "Liquid-glass wallpaper picker: a tilted carousel of your wallpapers with a colour strip; choosing one changes the backdrop every glass surface refracts.",
   "mesh": {
@@ -12,7 +12,7 @@
         "mesh.wallpapers": ">=1.0"
       },
       "modules": {
-        "@mesh/glass-material": ">=0.1.0"
+        "@glass/material": ">=0.1.0"
       },
       "resources": {
         "icons": [

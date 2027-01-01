@@ -126,6 +126,11 @@ fn collapse_promoted_popover_node(node: &mut WidgetNode) {
 fn keep_promoted_popover_root_size(root: &mut WidgetNode) {
     root.computed_style.flex_shrink = 0.0;
     root.computed_style.align_self = mesh_core_elements::style::AlignSelf::Start;
+    if super::source_element_tag(root) == "popover"
+        && matches!(root.computed_style.width, mesh_core_elements::Dimension::Auto)
+    {
+        root.computed_style.width = mesh_core_elements::Dimension::Fit;
+    }
 }
 
 fn collapse_promoted_window_node(node: &mut WidgetNode) {

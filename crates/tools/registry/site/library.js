@@ -209,7 +209,7 @@
     draw();
   }
 
-  /** `@mesh/windows-xp-desktop` → `Windows XP`, cased as its author writes it. */
+  /** `@xp/desktop` → `Windows XP`, cased as its author writes it. */
   function title(id, pkg) {
     if (pkg.themes?.length === 1) return pkg.themes[0].label;
     const words = id.split("/")[1].replace(/-(desktop|theme)$/, "").replaceAll("-", " ");

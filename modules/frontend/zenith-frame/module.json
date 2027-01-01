@@ -1,5 +1,5 @@
 {
-  "name": "@mesh/zenith-frame",
+  "name": "@zenith/frame",
   "version": "0.1.0",
   "description": "Screen-edge frame with rounded inner corners. The default instance paints the frame on the bottom layer; edge instances reserve the top, right and bottom strips so windows sit inside it. Hovering the middle of the top strip opens the Zenith dashboard.",
   "mesh": {

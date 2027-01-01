@@ -1,5 +1,5 @@
 local test = require("mesh.test")
-local week = require("@mesh/paper-page/week")
+local week = require("@paper/page/week")
 
 local function iso(year, month, day)
     local date = os.date("*t", os.time({ year = year, month = month, day = day, hour = 12 }))

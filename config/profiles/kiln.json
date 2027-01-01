@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "revision": 1,
   "from": {
-    "module": "@mesh/kiln-desktop"
+    "module": "@kiln/desktop"
   },
   "roots": {},
   "backgroundServices": [],
@@ -12,7 +12,7 @@
   "settings": {
     "shell": {
       "theme": {
-        "active": "@mesh/kiln:kiln"
+        "active": "@kiln/theme:kiln"
       }
     }
   }

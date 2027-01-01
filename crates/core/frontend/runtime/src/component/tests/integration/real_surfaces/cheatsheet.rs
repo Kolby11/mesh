@@ -16,7 +16,7 @@ fn mount_sheet() -> FrontendSurfaceComponent {
     let compiled = compile_frontend_module(&manifest, &dir).unwrap();
     let mut entries = HashMap::new();
     entries.insert(
-        "@mesh/cheatsheet".to_string(),
+        "@widgets/cheatsheet".to_string(),
         FrontendCatalogEntry {
             module_dir: dir.clone(),
             compiled: compiled.clone().into(),
@@ -48,7 +48,7 @@ fn mount_sheet() -> FrontendSurfaceComponent {
     )
     .unwrap();
     locale.load_module_catalog(
-        "@mesh/cheatsheet",
+        "@widgets/cheatsheet",
         mesh_core_locale::compile_catalog("en", &catalog),
     );
     let mut component = FrontendSurfaceComponent::new_for_test(
@@ -61,13 +61,13 @@ fn mount_sheet() -> FrontendSurfaceComponent {
         interfaces,
         test_settings_store(),
     )
-    .with_instance_id("@mesh/cheatsheet");
+    .with_instance_id("@widgets/cheatsheet");
     component.locale = locale.snapshot();
     component
         .mount(ComponentContext {
-            component_id: "@mesh/cheatsheet".into(),
-            surface_id: "@mesh/cheatsheet".into(),
-            diagnostics: Diagnostics::new("@mesh/cheatsheet".to_string()),
+            component_id: "@widgets/cheatsheet".into(),
+            surface_id: "@widgets/cheatsheet".into(),
+            diagnostics: Diagnostics::new("@widgets/cheatsheet".to_string()),
         })
         .unwrap();
     component.visible = true;

@@ -75,6 +75,10 @@ local function observe_external()
 end
 
 local function interrupt()
+    if source then
+        local ok = mesh.signal_stream(source, "INT")
+        return { ok = ok, error = ok and "" or "could not signal wf-recorder" }
+    end
     local result = mesh.exec("pkill", { "-INT", "-x", "wf-recorder" })
     return { ok = result.success, error = result.stderr }
 end

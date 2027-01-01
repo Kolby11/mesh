@@ -334,7 +334,7 @@ and each instance labels its own output.
 
 A root's own instance takes its first output and keeps its instance id, VM and
 storage. Each further output gets a separate component instance with its own
-state, addressed as `<instance id>@<connector>` (`@mesh/glass-wallpaper#default@DP-2`).
+state, addressed as `<instance id>@<connector>` (`@glass/wallpaper#default@DP-2`).
 Such an instance reads the root's settings and props, is not a profile root,
 and shows, hides and toggles with its root; module ids and aliases resolve to
 the root alone. When outputs are connected, disconnected or rearranged, or the

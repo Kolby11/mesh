@@ -1,0 +1,150 @@
+<template>
+    <row class="drawer" onpointerenter={onEnter} onpointerleave={onLeave}>
+        <box class="fillet">
+            <box class="fillet-cut fillet-cut-left" />
+        </box>
+        <column class="panel" light-dismiss={held} ondismiss={onClose} onpresswithin={hold} aria-label={t("launcher.title")}>
+            <Picker bind:this={picker} flat={true} surface="linear-gradient(var(--color-surface), var(--color-surface))" onclose={onClose} />
+        </column>
+        <box class="fillet">
+            <box class="fillet-cut fillet-cut-right" />
+        </box>
+    </row>
+</template>
+
+<script lang="luau">
+local Picker = require("@mesh/app-launcher/picker")
+
+local SURFACE = "@zenith/launcher"
+
+picker = nil
+held = false
+
+local sliding_out = false
+local LEAVE_MS = 180
+local CLOSED_MS = 400
+local leaving = nil
+local clearing = nil
+
+local function stay()
+    if leaving then task.cancel(leaving) end
+    leaving = nil
+end
+
+function hold()
+    stay()
+    held = true
+end
+
+function onClose()
+    stay()
+    held = false
+    mesh.shell.hide_surface(SURFACE)
+end
+
+effect(function()
+    if clearing then
+        task.cancel(clearing)
+        clearing = nil
+    end
+    if surface.visible then
+        if picker then picker.focusSearch() end
+        return
+    end
+    stay()
+    held = false
+    sliding_out = false
+    clearing = task.delay(CLOSED_MS, function()
+        clearing = nil
+        if picker then picker.clearSearch() end
+    end)
+end)
+
+function onEnter()
+    stay()
+    if sliding_out then mesh.shell.show_surface(SURFACE) end
+    sliding_out = false
+end
+
+function onLeave()
+    stay()
+    if held then return end
+    leaving = task.delay(LEAVE_MS, function()
+        leaving = nil
+        sliding_out = true
+        mesh.shell.hide_surface(SURFACE)
+    end)
+end
+</script>
+
+<style>
+    .drawer {
+        width: fit;
+        gap: 0;
+        align-items: flex-end;
+        overflow: hidden;
+        exclusive-zone: none;
+        background: transparent;
+        open-origin: none;
+        transition: opacity 340ms linear, width 440ms cubic-bezier(0.22, 1, 0.36, 1), height 440ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .panel {
+        width: fit;
+        padding: 18px 20px 16px;
+        border-radius: 25px 25px 0 0;
+        background: var(--color-surface);
+        color: var(--color-on-surface);
+        transform: translateY(0px);
+        transition: transform var(--animation-duration-extra-long) cubic-bezier(0.05, 0.7, 0.1, 1);
+    }
+
+    .fillet {
+        position: relative;
+        width: 25px;
+        height: 25px;
+        overflow: hidden;
+        background: transparent;
+        transform: translateY(0px);
+        transition: transform var(--animation-duration-extra-long) cubic-bezier(0.05, 0.7, 0.1, 1);
+    }
+
+    @keyframes drawer-in {
+        from { transform: translateY(480px); }
+        to { transform: translateY(0px); }
+    }
+
+    @keyframes fillet-in {
+        from { transform: translateY(25px); }
+        to { transform: translateY(0px); }
+    }
+
+    .panel { animation: drawer-in var(--animation-duration-extra-long) cubic-bezier(0.05, 0.7, 0.1, 1); }
+    .fillet { animation: fillet-in var(--animation-duration-extra-long) cubic-bezier(0.05, 0.7, 0.1, 1); }
+
+    .panel.mesh-surface-exiting {
+        animation: none;
+        transition: transform 340ms cubic-bezier(0.3, 0.2, 0.2, 1);
+        transform: translateY(480px);
+    }
+
+    .fillet.mesh-surface-exiting {
+        animation: none;
+        transition: transform 340ms cubic-bezier(0.3, 0.2, 0.2, 1);
+        transform: translateY(25px);
+    }
+
+    .fillet-cut {
+        position: absolute;
+        bottom: 0px;
+        width: 50px;
+        height: 50px;
+        border-radius: 25px;
+        outline: 30px solid var(--color-surface);
+        outline-offset: 0px;
+        background: transparent;
+    }
+
+    .fillet-cut-left { left: -25px; }
+    .fillet-cut-right { left: 0px; }
+</style>

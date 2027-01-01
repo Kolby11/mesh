@@ -25,7 +25,7 @@ local function mount(h, theme, services)
 end
 
 test("a lone last wallpaper tile is as wide as the others and keeps its aspect ratio", function(h)
-    local ui = mount(h, "@mesh/liquid-glass", wallpapers(7))
+    local ui = mount(h, "@glass/liquid-theme", wallpapers(7))
     local tiles = ui:all({ class = "wallpaper-choice" })
     h.expect(#tiles).equals(6)
     ui:find({ role = "button", name = "Show more" }):click()
@@ -41,7 +41,7 @@ test("a lone last wallpaper tile is as wide as the others and keeps its aspect r
     h.expect(math.abs(ratio - 16 / 9)).below(0.05)
 end)
 
-for _, theme in { "@mesh/liquid-glass", "@mesh/material" } do
+for _, theme in { "@glass/liquid-theme", "@mesh/material" } do
     test("the " .. theme .. " selected nav item and theme tile follow the orange accent", function(h)
         local ui = mount(h, theme, {})
         ui:find({ role = "button", name = "Orange" }):click()
